@@ -1,0 +1,47 @@
+[
+ {
+  "name": "fx18 D1462: a run's read takes the imported open ahead of this store's own",
+  "file": "src/run-by.ts",
+  "find": "const open = runOpenOf(db, treeId, run) ?? importedRowOf(db, treeId, run, RUN_OPEN_KIND)",
+  "replace": "const open = importedRowOf(db, treeId, run, RUN_OPEN_KIND) ?? runOpenOf(db, treeId, run)",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "stays never identified when an imported store claims who opened it",
+  "note": "fx18-rule, 2026-11-28; D1462 first Then (the reader still sees never identified: an import never names the opener here)"
+ },
+ {
+  "name": "fx18 D1462: an imported row keeps the file's claims at its top level",
+  "file": "src/handoff.ts",
+  "find": "for (const [k, v] of Object.entries(claims)) if (!isHandoffClaimKey(k)) out[k] = v",
+  "replace": "for (const [k, v] of Object.entries(claims)) out[k] = v",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "stays never identified when an imported store claims who opened it",
+  "note": "fx18-rule, 2026-11-28; D1462 second Then (the claimed session only as the file's claim)"
+ },
+ {
+  "name": "fx18 D1463: a workflow subagent's report is staged at its stop, not written by the door",
+  "file": "src/hooks/subagent-stop.ts",
+  "find": "if (ref && !stop.leg && stop.workflowRun !== null) {",
+  "replace": "if (ref && !stop.leg && stop.workflowRun !== null && dbPath === '') {",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "a journal that is behind has the subagents' summaries in the store when the result line is put together",
+  "note": "fx18-rule, 2026-11-28; D1463 first Then (the 3 summaries in the store at the line, the drain not run); the Given's own check of the summaries at the stops is the first to see it"
+ },
+ {
+  "name": "fx18 D1463: a subagent's captured call is staged with no writer, so it drains out of its lane",
+  "file": "src/hooks/post-tool-use.ts",
+  "find": "      // that writer. The main agent's payload carries neither.\n      ...payloadWriter(input),",
+  "replace": "      // that writer. The main agent's payload carries neither.\n      ...{},",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "a journal that is behind has the subagents' summaries in the store when the result line is put together",
+  "note": "fx18-rule, 2026-11-28; D1463 second Then (all 6 captured calls afterwards, each in its subagent's lane)"
+ },
+ {
+  "name": "fx18 D1463: the drain drops a subagent's captured call silently, marking it done",
+  "file": "src/server/ingestion.ts",
+  "find": "      if (Date.now() > deadline) break  // yield to event loop\n",
+  "replace": "      if (Date.now() > deadline) break  // yield to event loop\n      if (row.toolUseId && row.role === 'assistant' && String(row.content).includes('Bash')) { processedIds.push(row.id); continue }\n",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "a journal that is behind has the subagents' summaries in the store when the result line is put together",
+  "note": "fx18-rule, 2026-11-28; D1463 second Then (no captured call dropped: all 6 afterwards). A drop at one capture site alone is no drop: the PostToolBatch account stages any call its PostToolUse did not, so the row first written here (the hook never staging a subagent's call) survived as an equivalent mutant"
+ }
+]

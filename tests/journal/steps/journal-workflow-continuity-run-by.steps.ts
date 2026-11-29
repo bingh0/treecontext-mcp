@@ -99,7 +99,7 @@ const sql = <T = Record<string, unknown>>(path: string, query: string, ...params
 
 /** Every run open and close row, as SQLite holds it: id, run, kind, the
  *  writer named, the state's mark, why, and the line. */
-const runRows = (path: string): Array<{ id: string; run: string; kind: string; by: string | null; src: string | null; why: string | null; content: string }> =>
+export const runRows = (path: string): Array<{ id: string; run: string; kind: string; by: string | null; src: string | null; why: string | null; content: string }> =>
   sql(path, `SELECT node_id AS id, json_extract(metadata_json, '$.run') AS run, json_extract(metadata_json, '$.kind') AS kind,
         COALESCE(json_extract(metadata_json, '$.opened_by'), json_extract(metadata_json, '$.closed_by')) AS by,
         json_extract(metadata_json, '$._by_src') AS src, json_extract(metadata_json, '$._by_why') AS why,
@@ -129,7 +129,7 @@ const passState = (path: string): { named: Record<string, string[]>; never: stri
 }
 
 /** An agent reading a run through the tools: the export's `run_by`. */
-async function readRunBy(w: RunByWorld, run: string): Promise<RunBy> {
+export async function readRunBy(w: RunByWorld, run: string): Promise<RunBy> {
   const client = await mcpOver(w)
   const read = parseTool(await client.callTool({ name: 'treecontext_export', arguments: { run } }))
   const by = read['run_by'] as RunBy | undefined
@@ -143,11 +143,11 @@ export async function readRunByStep(w: RunByWorld): Promise<void> {
   w.rb!.reads.push(await readRunBy(w, w.rb!.runs['r1'] ?? 'r1'))
 }
 
-const rbOf = (w: RunByWorld): NonNullable<RunByWorld['rb']> => (w.rb ??= { runs: {}, sessions: {}, reads: [], opens: [], after: [] })
+export const rbOf = (w: RunByWorld): NonNullable<RunByWorld['rb']> => (w.rb ??= { runs: {}, sessions: {}, reads: [], opens: [], after: [] })
 
 /** The session's agent calls treecontext_insert, and Claude Code fires the
  *  call's PostToolUse echo in that session. */
-async function insertIn(w: RunByWorld, session: string, content: string, metadata: Record<string, unknown>): Promise<Record<string, unknown>> {
+export async function insertIn(w: RunByWorld, session: string, content: string, metadata: Record<string, unknown>): Promise<Record<string, unknown>> {
   const client = await mcpOver(w, { ccSessionId: session })
   const input = { content, metadata }
   const res = await client.callTool({ name: 'treecontext_insert', arguments: input })
@@ -159,7 +159,7 @@ async function insertIn(w: RunByWorld, session: string, content: string, metadat
 }
 
 /** A session no hook has registered: the registry holds nothing of it. */
-function unidentifiedSession(w: RunByWorld, name = 'S1'): string {
+export function unidentifiedSession(w: RunByWorld, name = 'S1'): string {
   const rb = rbOf(w)
   const session = w.sessionId!
   rb.sessions[name] = session
@@ -170,7 +170,7 @@ function unidentifiedSession(w: RunByWorld, name = 'S1'): string {
 
 /** The session's SessionEnd: the recorded line of a real session (reason
  *  "other"), under this session's id. */
-function sessionEnds(w: RunByWorld, session: string): void {
+export function sessionEnds(w: RunByWorld, session: string): void {
   const events = recordedSession(RECORDED.version, RECORDED.file)
   const line = events.findIndex((e) => e['hook_event_name'] === 'SessionEnd')
   expect(line, `${RECORDED.file} holds no SessionEnd`).toBeGreaterThan(-1)
@@ -178,7 +178,7 @@ function sessionEnds(w: RunByWorld, session: string): void {
 }
 
 /** The journal learns the session: its own SessionStart (a resume). */
-function journalLearns(w: RunByWorld, session: string): void {
+export function journalLearns(w: RunByWorld, session: string): void {
   runHook(w, 'session-start', { session_id: session, hook_event_name: 'SessionStart', source: 'resume' })
   expect(sql(w.dbPath!, "SELECT 1 FROM session_registry WHERE session_id = ? AND agent_id = ''", session)).toHaveLength(1)
 }
@@ -361,10 +361,6 @@ export const workflowContinuityRunByDefiner = (reg: Registry<RunByWorld>): void 
 
   reg.define(/^0\.1\.0-beta\.5 opens that store for the first time, and later a second time$/, (w: RunByWorld) => {
     openByThisBuild(w)
-    openByThisBuild(w)
-  })
-
-  reg.define(/^0\.1\.0-beta\.5 opens that store for the first time$/, (w: RunByWorld) => {
     openByThisBuild(w)
   })
 

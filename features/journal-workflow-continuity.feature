@@ -13,7 +13,7 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
   room, summaries are archived last; when the client changes what it
   sends, the journal says so.
 
-  Rulings D489, D490, D515, D516, D518, D519, D520, D524, D528, D540, D542, D543, D548, D558, D563, D564, D565, D570, D571, D572, D574, D579, D587, D588, D592, D603, D604, D607, D610, D616, D637, D632, D645, D648, D649, D650, D652 of the beta.5 interview, 2026-11-15 to 2026-11-18.
+  Rulings D489, D490, D515, D516, D518, D519, D520, D524, D528, D540, D542, D543, D548, D563, D564, D565, D570, D571, D572, D574, D579, D587, D588, D592, D603, D604, D607, D610, D616, D637, D632, D645, D648, D649, D650, D652 of the beta.5 interview, 2026-11-15 to 2026-11-18.
   Every Then here reads the store, a hook's emitted context, or a tool's or a command's reply, never a live reply.
 
   # ---- a /clear while a workflow runs (D489, D490)
@@ -381,11 +381,12 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
       | ends            |
       | is noticed gone |
 
-  @D540
-  Scenario: a run "never identified" is named when evidence turns up later
+  @D540 @D1462
+  Scenario: a run "never identified" stays never identified when an imported store claims who opened it
     Given a run "r1" whose opener reads "never identified"
-    When a store imported from the machine that ran the session shows that the agent of the session "S7" opened it
-    Then an agent that reads the run "r1" sees the agent of the session "S7" named as its opener
+    When a store imported from the machine that ran the session claims that the agent of the session "S7" opened it
+    Then an agent that reads the run "r1" sees its opener as "never identified", with the reason that the session ended unidentified
+    And a reader of the store by plain SQL finds the opening of "r1" this store wrote unchanged, and the imported opening of "r1" beside it naming the session "S7" only as the file's claim
 
   @D540
   Scenario Outline: a run in the state <state> has its opener or closer read <wording>
@@ -419,7 +420,7 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
     When the workflow is relaunched, naming the run "r1"
     Then an agent that reads the run "r1" sees it open again
 
-  # ---- the upgrade pass over an older store (D518 as amended by D541, D548, D558)
+  # ---- the upgrade pass over an older store (D518 as amended by D541, D548)
 
   @D518
   Scenario Outline: of <runs> "unnamed" runs, <named> are named from the records once and <unsettled> read "never identified"
@@ -465,30 +466,6 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
     And the context the session-start hook emits for that session carries no line about runs named or "never identified"
     And the session-start hook returns with no upgrade pass over runs having run before it
 
-  @D558
-  Scenario Outline: of <tied> lanes with a tied reply and <untied> without one, the tied are given the reply as their summary
-    Given a store written before 0.1.0-beta.5 holding 7 runs recorded as "unnamed", <tied> subagent lanes with no summary whose last act was a structured reply the records hold whole and tie to that subagent, and <untied> lanes with no summary that left no such reply
-    When 0.1.0-beta.5 opens that store and the first session after the upgrade starts
-    Then a reader of the store by plain SQL finds each of the <tied> lanes with its captured reply as its summary, marked as filled in at the upgrade with the moment of it
-    And a reader of the store by plain SQL finds each of the <tied> summaries byte for byte the captured reply it came from
-    And a reader of the store by plain SQL finds each captured reply row of the <tied> lanes unchanged byte for byte
-    And a reader of the store by plain SQL finds the <untied> lanes still without a summary
-    And a reader of the one backup lying beside the store by plain SQL finds the 7 runs reading "unnamed" and the <tied> lanes without a summary
-    And the context the session-start hook emits for that session <told>
-
-    Examples:
-      | tied  | untied | told                                                      |
-      | 0     | 0      | carries no line about lanes given a summary               |
-      | 1     | 0      | says 1 lane was given a summary and 0 were not            |
-      | 0     | 1      | says 0 lanes were given a summary and 1 was not           |
-
-  @D558
-  Scenario: a lane whose reply the records do not tie to its subagent is left without a summary
-    Given a store written before 0.1.0-beta.5 holding a lane of the subagent "s2" with no summary, whose structured reply the records do not tie to "s2" alone
-    When 0.1.0-beta.5 opens that store for the first time
-    Then a reader of the store by plain SQL finds the lane of "s2" without a summary
-    And the output of the first open says that 1 lane was not given a summary
-
   # ---- a workflow across install --force while the older server holds the store (D706)
 
   @D706
@@ -502,19 +479,12 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
 
   # ---- the journal unable to write (D563, D564, D565, D587, D588)
 
-  @D563
+  @D563 @D1463
   Scenario: a journal that is behind has the subagents' summaries in the store when the result line is put together and drops no captured tool call
-    Given a journal behind while a workflow of 3 subagents runs, with their 3 summaries and 6 captured tool calls waiting to be written, and room on the disk
+    Given a journal behind while a workflow of 3 subagents runs, their 3 summaries written as each subagent stops and their 6 captured tool calls waiting to be written, with room on the disk
     When the workflow's result arrives and the line beside it is put together, and later the journal has written what was waiting
     Then a reader of the store by plain SQL at the moment the line is put together finds the 3 summaries in the store, whether or not the 6 captured tool calls are in it yet
     And a reader of the store by plain SQL afterwards finds all 6 captured tool calls
-
-  @D563
-  Scenario: on a disk with no room left the notes agents chose to write are what remain
-    Given a journal with a summary, a bookmark, a chapter summary, a checkpoint and 6 captured tool calls waiting, and room on the disk for those four and 2 tool calls only
-    When the journal writes what it can
-    Then a reader of the store by plain SQL finds the summary, the bookmark, the chapter summary and the checkpoint among the rows that remain, with 2 of the captured tool calls
-    And a reader of the store by plain SQL finds a gap marked where the 4 captured tool calls not saved belong
 
   @D564
   Scenario: a workflow of 1 subagent rides out 1 minute in which the journal saves nothing

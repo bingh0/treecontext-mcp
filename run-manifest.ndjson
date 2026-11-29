@@ -749,10 +749,9 @@
 {"file":"features/journal-workflow-continuity.feature","title":"a finding seen broken and working at the same moment does not clear","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a finished run of 1 subagent has its captured tool calls archived before its summary","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a headless session ending with the reason \"other\" after its workflow's result leaves its run finished","status":"passed"}
-{"file":"features/journal-workflow-continuity.feature","title":"a journal that is behind has the subagents' summaries in the store when the result line is put together and drops no captured tool call","status":"unbound"}
+{"file":"features/journal-workflow-continuity.feature","title":"a journal that is behind has the subagents' summaries in the store when the result line is put together and drops no captured tool call","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a killed session's workflow of 3 subagents is settled when the next session's start notices it gone [1]","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a killed session's workflow of 3 subagents is settled when the next session's start notices it gone [2]","status":"passed"}
-{"file":"features/journal-workflow-continuity.feature","title":"a lane whose reply the records do not tie to its subagent is left without a summary","status":"unbound"}
 {"file":"features/journal-workflow-continuity.feature","title":"a new finding rides once in the next session's packet, even when other sections give way","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a read of a run partly archived says which part and where the archive is","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a relaunch before any list without it settles the earlier launch's 2 unfinished subagents at the relaunch [2]","status":"passed"}
@@ -763,7 +762,7 @@
 {"file":"features/journal-workflow-continuity.feature","title":"a relaunched run that the client's list names under its new task id stays open","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a result that arrives while the journal is unavailable is recorded late and the next session is told its record was completed late [1]","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a result that arrives while the journal is unavailable is recorded late and the next session is told its record was completed late with 12 events lost [2]","status":"passed"}
-{"file":"features/journal-workflow-continuity.feature","title":"a run \"never identified\" is named when evidence turns up later","status":"unbound"}
+{"file":"features/journal-workflow-continuity.feature","title":"a run \"never identified\" stays never identified when an imported store claims who opened it","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a run \"r5\" that an agent opened itself, with no workflow is still closed by hand through the tools [1]","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a run \"r6\" that a harness opened itself, with no workflow is still closed by hand through the tools [2]","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a run in the state closed by the agent of the session \"S1\" has its opener or closer read as the agent of the session \"S1\" [1]","status":"passed"}
@@ -816,14 +815,10 @@
 {"file":"features/journal-workflow-continuity.feature","title":"enrichment that can no longer be read, the prompt of the subagent \"s2\", reads as unknown [3]","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"enrichment that can no longer be read, which subagents the inner workflow of \"s2\" started, reads as unknown [4]","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"install wires the client's session-end event and its failure event","status":"passed"}
-{"file":"features/journal-workflow-continuity.feature","title":"of 0 lanes with a tied reply and 0 without one, the tied are given the reply as their summary [1]","status":"unbound"}
-{"file":"features/journal-workflow-continuity.feature","title":"of 0 lanes with a tied reply and 1 without one, the tied are given the reply as their summary [3]","status":"unbound"}
 {"file":"features/journal-workflow-continuity.feature","title":"of 1 \"unnamed\" runs, 0 are named from the records once and 1 read \"never identified\" [2]","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"of 1 \"unnamed\" runs, 1 are named from the records once and 0 read \"never identified\" [1]","status":"passed"}
-{"file":"features/journal-workflow-continuity.feature","title":"of 1 lanes with a tied reply and 0 without one, the tied are given the reply as their summary [2]","status":"unbound"}
 {"file":"features/journal-workflow-continuity.feature","title":"of 7 \"unnamed\" runs, 5 are named from the records once and 2 read \"never identified\" [3]","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"of two workflows of the same name, only the one whose task id the client's list drops reads stopped before finishing","status":"passed"}
-{"file":"features/journal-workflow-continuity.feature","title":"on a disk with no room left the notes agents chose to write are what remain","status":"unbound"}
 {"file":"features/journal-workflow-continuity.feature","title":"sessions from before beta.5 with no end recorded are left as they are at the first beta.5 session start","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"the doctor adds nothing else for workflows","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"the doctor counts the runs read \"never identified\" and those written before beta.5","status":"passed"}

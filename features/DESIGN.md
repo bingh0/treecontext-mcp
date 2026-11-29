@@ -783,9 +783,15 @@ selected (D613, D614).
   any one agent's history is rebuilt by reading its rows in time order,
   lanes are laid side by side by their times, and no order is made up
   between two agents' rows of one instant. Under load the journal may
-  be late and is never incomplete; curated rows are written first and
-  given up last. [ruled: D560, D563, D564, D1300] The subagents' summaries are
-  in the store at the result; captured calls of the last seconds before a
+  be late and is never incomplete; what an agent chose to write comes
+  first. Where the store cannot be written, an agent's own note,
+  bookmark, chapter summary or checkpoint is refused and the agent told,
+  so it writes it again; captured events wait beside the store in the
+  order they arrived, and what cannot wait is a gap in its lane, whatever
+  its kind: no order by kind decides what is given up. [ruled: D560, D563,
+  D564, D587, D1300, D1461] The subagents' summaries are in the store at
+  the result, each written as its subagent stops [ruled: D1463]; captured
+  calls of the last seconds before a
   result or a headless exit wait in the store and become rows when the next
   server on that store starts, nothing lost. [ruled: D672 as D1182 fences
   it; D513, D514 not built]
@@ -808,12 +814,15 @@ selected (D613, D614).
   read.** An outcome, "not yet ended", "never identified", "stopped
   before finishing", is a reading of the evidence a row holds, so a
   later release can change a word without rewriting a store for the
-  word's sake, as this one does for a subagent once read as cut. Three
+  word's sake, as this one does for a subagent once read as cut. Two
   steps do write to an older store at the upgrade, once and behind a
-  backup, and each is ruled: naming the runs recorded as unnamed, and
-  giving old lanes the summaries their replies held (D541, D548, D558).
+  backup, and each is ruled: naming the runs recorded as unnamed, and the
+  first session waiting for that pass (D541, D548).
   [chosen; the visionary's "language should reflect what the current
-  state is", D540] A workflow's subagent with no stop event reads "not
+  state is", D540] An old lane with no summary is left without one.
+  [ruled: D1460] A store imported from another machine never changes who
+  this store's own rows say opened or closed a run; its account is kept
+  as the file's claim. [ruled: D1462] A workflow's subagent with no stop event reads "not
   yet ended" wherever it is shown. [ruled: D715] The doctor's label for
   a run the client stopped listing with no result is "stopped
   unfinished". [ruled: D712]
