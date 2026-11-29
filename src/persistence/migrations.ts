@@ -318,8 +318,10 @@ function quarantineSuspectBackup(backupPath: string, reason: string): string | n
 }
 
 /**
- * What a copy holds, by the three measures D1162 compares: the number of
- * `nodes` rows, the highest rowid and the newest `updated_at`. Two copies
+ * What a copy holds, by the measures D1162 compares: the number of
+ * `nodes` rows, the highest rowid and the newest `updated_at`, and, where a
+ * `staging` table exists, its row count and highest id (an event a hook
+ * captured and no server has drained yet is in no `nodes` row). Two copies
  * with the same measures hold the same store as of the same moment. `null`
  * when the copy cannot be read (then nothing counts as the same).
  */
@@ -334,7 +336,14 @@ function measureCopy(path: string): string | null {
       const row = bak
         .prepare('SELECT COUNT(node_id) AS n, MAX(rowid) AS r, MAX(updated_at) AS u FROM nodes')
         .get() as { n: number; r: number | null; u: number | string | null }
-      return JSON.stringify([row.n, row.r, row.u])
+      const hasStaging = bak
+        .prepare("SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = 'staging'")
+        .get() !== undefined
+      if (!hasStaging) return JSON.stringify([row.n, row.r, row.u])
+      const st = bak
+        .prepare('SELECT COUNT(*) AS n, MAX(rowid) AS r FROM staging')
+        .get() as { n: number; r: number | null }
+      return JSON.stringify([row.n, row.r, row.u, st.n, st.r])
     } finally {
       bak.close()
     }
