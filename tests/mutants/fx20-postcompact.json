@@ -173,8 +173,8 @@
  {
   "name": "D1644: the AGENTS.md block carries the line",
   "file": "src/server/installer.ts",
-  "find": "${PACKET_RECORD_LINE}\nA session whose first message opens with",
-  "replace": "A session whose first message opens with",
+  "find": "${PACKET_RECORD_LINE}\nHandoff:",
+  "replace": "Handoff:",
   "test": "tests/journal/shards/journal-orchestration.test.ts",
   "filter": "a record authorises nothing new",
   "note": "fx20-postcompact, 2026-11-29"

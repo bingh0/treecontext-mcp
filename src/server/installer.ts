@@ -2881,7 +2881,6 @@ Elsewhere nothing is captured for you: only what you insert is kept.
    If resume_pointers non-empty, \`treecontext_export(node_id)\` on each.
 2. \`treecontext_query("what was I working on, what was the next step")\`
 Only then proceed with the user's request.
-${PACKET_RECORD_LINE}
 A session whose first message opens with "treecontext: you are the … worker of the run", "treecontext: you are a one-off … worker of the run" or "treecontext: your instructions were invalid" is a worker of a run: it skips these Session Start steps and begins from that message.
 
 ## What to Write Manually
@@ -2908,6 +2907,7 @@ Two kinds:
 
 After a /clear, open your first reply with the re-orientation packet you
 received at session start, shown to the developer as is, in order.
+${PACKET_RECORD_LINE}
 Handoff: export the chapter summaries to a file in the repository and
 commit it; the teammate pulls and imports it with \`treecontext_import\`
 and the file's path.
