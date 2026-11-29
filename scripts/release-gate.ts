@@ -107,8 +107,8 @@ export function openScenarioWip(root: string = ROOT): OpenScenarios[] {
   return out
 }
 
-function openWipSentence(): string {
-  const open = openScenarioWip()
+function openWipSentence(root: string = ROOT): string {
+  const open = openScenarioWip(root)
   const entries = open.reduce((n, o) => n + o.titles.length, 0)
   const examples = open.reduce((n, o) => n + o.examples, 0)
   if (entries === 0) return 'every whole-feature ruling is bound and no scenario-scoped entry is open.'
@@ -161,40 +161,54 @@ function main(): void {
     process.exit(1)
   }
 
-  if (WHOLE_FEATURE_WIP.length === 0) {
-    console.log(`release-gate: no whole-feature wip rulings — ${openWipSentence()}`)
-    return
+  const report = gateReport(WHOLE_FEATURE_WIP, process.env[ENV_KEY])
+  for (const l of report.lines) (report.exit === 0 ? console.log : console.error)(l)
+  if (report.exit !== 0) process.exit(report.exit)
+}
+
+/** What the gate prints and how it exits, for the rulings in the register
+ *  and the value of TREECONTEXT_RELEASE_ACCEPTS_UNBOUND: exit 0 prints to
+ *  stdout (no ruling, or every ruling accepted: "proceeding"), exit 1 to
+ *  stderr (a name with no ruling, or a ruling not accepted: "REFUSING").
+ *  Each ruling on the refusal and on the proceeding line is told by
+ *  `rulingLines` (gate 2, D-words-2). Exported so the refusal and the
+ *  proceeding print can be tested with a ruling made for the test. */
+export interface GateReport { exit: 0 | 1; lines: string[] }
+
+export function gateReport(rulings: readonly WholeFeatureWipRuling[], acceptsEnv: string | undefined, root: string = ROOT): GateReport {
+  if (rulings.length === 0) {
+    return { exit: 0, lines: [`release-gate: no whole-feature wip rulings — ${openWipSentence(root)}`] }
   }
 
-  const accepted = (process.env[ENV_KEY] ?? '')
+  const accepted = (acceptsEnv ?? '')
     .split(/[,\s]+/)
     .map(s => s.trim())
     .filter(Boolean)
 
-  const ruled = new Set(WHOLE_FEATURE_WIP.map(r => r.feature))
+  const ruled = new Set(rulings.map(r => r.feature))
   const unknown = accepted.filter(a => !ruled.has(a))
   if (unknown.length > 0) {
-    console.error(`release-gate: ${ENV_KEY} names features with no whole-feature ruling: ${unknown.join(', ')}`)
-    console.error(`             ruled surfaces are: ${[...ruled].join(', ')}`)
-    process.exit(1)
+    return { exit: 1, lines: [
+      `release-gate: ${ENV_KEY} names features with no whole-feature ruling: ${unknown.join(', ')}`,
+      `             ruled surfaces are: ${[...ruled].join(', ')}`,
+    ] }
   }
 
-  const blocking = WHOLE_FEATURE_WIP.filter(r => !accepted.includes(r.feature))
+  const blocking = rulings.filter(r => !accepted.includes(r.feature))
   if (blocking.length === 0) {
-    console.log(`release-gate: proceeding — this release accepts ${accepted.join(', ')} as unbound:\n`)
-    for (const r of WHOLE_FEATURE_WIP) for (const l of rulingLines(r)) console.log(l)
-    return
+    const lines = [`release-gate: proceeding — this release accepts ${accepted.join(', ')} as unbound:\n`]
+    for (const r of rulings) lines.push(...rulingLines(r, root))
+    return { exit: 0, lines }
   }
 
-  console.error('release-gate: REFUSING to pack.\n')
-  console.error('These product surfaces have a charter that has not executed whole:\n')
+  const lines = ['release-gate: REFUSING to pack.\n', 'These product surfaces have a charter that has not executed whole:\n']
   for (const r of blocking) {
-    for (const l of rulingLines(r)) console.error(l)
-    console.error('')
+    lines.push(...rulingLines(r, root))
+    lines.push('')
   }
-  console.error('Bind the feature, or state that this release does not need it:\n')
-  console.error(`  ${ENV_KEY}="${blocking.map(r => r.feature).join(',')}" npm run pack:beta\n`)
-  process.exit(1)
+  lines.push('Bind the feature, or state that this release does not need it:\n')
+  lines.push(`  ${ENV_KEY}="${blocking.map(r => r.feature).join(',')}" npm run pack:beta\n`)
+  return { exit: 1, lines }
 }
 
 // Run as the gate (`npm run release-gate`, `tsx scripts/release-gate.ts`);

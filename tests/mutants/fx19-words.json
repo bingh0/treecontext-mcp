@@ -191,7 +191,7 @@
  {
   "name": "fx19-words C-N2: the CHANGELOG names a settings file alone",
   "file": "CHANGELOG.md",
-  "find": "except that a file install writes that is a link to a file install can write (a settings file, a client's JSON MCP configuration, an instruction file, the skill, treecontext's own config) is now written through the link",
+  "find": "except that a file install writes that is a link to a file install can write (a settings file, a client's JSON MCP configuration, an instruction file, the skill) is now written through the link",
   "replace": "except that a settings file that is a link to a file install can write is now written through the link",
   "test": "tests/release-notes-words.test.ts",
   "filter": "11. a file install writes",
@@ -200,7 +200,7 @@
  {
   "name": "fx19-words C-N2: the README names a settings file alone",
   "file": "README.md",
-  "find": "it. A file install writes (a `settings.json` there, a client's JSON MCP\nconfiguration, an instruction file, the skill, treecontext's own config)\nthat is a link",
+  "find": "it. A file install writes (a `settings.json` there, a client's JSON MCP\nconfiguration, an instruction file, the skill)\nthat is a link",
   "replace": "it. A `settings.json` there that is a link",
   "test": "tests/release-notes-words.test.ts",
   "filter": "11. a file install writes",
@@ -304,5 +304,95 @@
   "test": "tests/release-notes-words.test.ts",
   "filter": "14. a run of a session",
   "note": "fx19-words, 2026-11-29; the old entry's title back"
+ },
+ {
+  "name": "fx19-words R1: the trust contract says an unread call record is swept once a day old",
+  "file": "docs/security.md",
+  "find": "one no call read is deleted once it is a day old, by the next sweep of that store (a server open on the store sweeps it; so does about one record write in a hundred there), so one written beside a store no server opens can stay longer.",
+  "replace": "and one no call read is swept once it is a day old.",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "9. the trust contract",
+  "note": "fx19-words fix round 1, 2026-11-29; review11-words R1: the first build's words restored"
+ },
+ {
+  "name": "fx19-words R1: the trust contract says an unread call record is deleted after a day",
+  "file": "docs/security.md",
+  "find": "one no call read is deleted once it is a day old, by the next sweep of that store (a server open on the store sweeps it; so does about one record write in a hundred there), so one written beside a store no server opens can stay longer.",
+  "replace": "one no call read is deleted after a day.",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "9. the trust contract",
+  "note": "fx19-words fix round 1, 2026-11-29; review11-words R1, the reviewer's M2: the README's old words in the trust contract"
+ },
+ {
+  "name": "fx19-words N4: the CHANGELOG lists treecontext's own config as newly written through a link",
+  "file": "CHANGELOG.md",
+  "find": "an instruction file, the skill) is now written through the link",
+  "replace": "an instruction file, the skill, treecontext's own config) is now written through the link",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "11. a file install writes",
+  "note": "fx19-words fix round 1, 2026-11-29; the first build's list item restored"
+ },
+ {
+  "name": "fx19-words N4: the CHANGELOG says nothing of the TOML files",
+  "file": "CHANGELOG.md",
+  "find": "and the link stays. A TOML file install writes",
+  "replace": "and the link stays. A file install writes",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "11. a file install writes",
+  "note": "fx19-words fix round 1, 2026-11-29; the TOML sentence's subject made the old list's again, so the sentence no longer names the TOML files"
+ },
+ {
+  "name": "fx19-words N4: the README lists treecontext's own config with the files whose link is replaced",
+  "file": "README.md",
+  "find": "configuration, an instruction file, the skill)\nthat is a link",
+  "replace": "configuration, an instruction file, the skill, treecontext's own config)\nthat is a link",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "11. a file install writes",
+  "note": "fx19-words fix round 1, 2026-11-29; the first build's list item restored"
+ },
+ {
+  "name": "fx19-words N4: the README says nothing of the TOML files",
+  "file": "README.md",
+  "find": " A\nTOML file install writes (Codex CLI's `config.toml`, treecontext's own\n`config.toml`) that is a link is written where it points too; where that\nfile cannot be written, install refuses the write and says why. An\n",
+  "replace": " An\n",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "11. a file install writes",
+  "note": "fx19-words fix round 1, 2026-11-29; the TOML sentence dropped"
+ },
+ {
+  "name": "fx19-words N2: the refusal names a blocking ruling's feature only",
+  "file": "scripts/release-gate.ts",
+  "find": "    lines.push(...rulingLines(r, root))\n    lines.push('')\n",
+  "replace": "    lines.push(`  ${r.feature}`)\n    lines.push('')\n",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "15. the gate",
+  "note": "fx19-words fix round 1, 2026-11-29; the reviewer's M1: the refusal as it printed before D-words-2"
+ },
+ {
+  "name": "fx19-words N2: the proceeding line names no ruling",
+  "file": "scripts/release-gate.ts",
+  "find": "    for (const r of rulings) lines.push(...rulingLines(r, root))\n",
+  "replace": "    void root\n",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "15. the gate",
+  "note": "fx19-words fix round 1, 2026-11-29; the proceeding line without the rulings' lines"
+ },
+ {
+  "name": "fx19-words N2: the refusal names every ruling, accepted ones too",
+  "file": "scripts/release-gate.ts",
+  "find": "  for (const r of blocking) {\n    lines.push(...rulingLines(r, root))",
+  "replace": "  for (const r of rulings) {\n    lines.push(...rulingLines(r, root))",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "15. the gate",
+  "note": "fx19-words fix round 1, 2026-11-29; the accepted ruling told as blocking"
+ },
+ {
+  "name": "fx19-words N2: the gate refuses an accepted ruling",
+  "file": "scripts/release-gate.ts",
+  "find": "  const blocking = rulings.filter(r => !accepted.includes(r.feature))\n",
+  "replace": "  const blocking = rulings.filter(r => accepted.length >= 0 && r.feature !== '')\n",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "15. the gate",
+  "note": "fx19-words fix round 1, 2026-11-29; every ruling blocking whatever is accepted"
  }
 ]

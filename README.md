@@ -430,11 +430,14 @@ and a backup that cannot be made refuses the write.
 settings, its skills and `.claude.json` from that directory, and install
 writes them there: run install with the variable set as your sessions set
 it. A file install writes (a `settings.json` there, a client's JSON MCP
-configuration, an instruction file, the skill, treecontext's own config)
+configuration, an instruction file, the skill)
 that is a link to a shared file is written where it points, and stays a
 link; where the file it points to cannot be
 written, install replaces the link with a plain file holding the merged
-content, as it did before, and names the link and where it pointed. An
+content, as it did before, and names the link and where it pointed. A
+TOML file install writes (Codex CLI's `config.toml`, treecontext's own
+`config.toml`) that is a link is written where it points too; where that
+file cannot be written, install refuses the write and says why. An
 install before 0.1.0-beta.5 wrote the hooks, the tool approvals and the
 skill to `~/.claude` instead, which such a session never reads, so nothing
 was captured: doctor names it (`Claude Code: config directory`) with

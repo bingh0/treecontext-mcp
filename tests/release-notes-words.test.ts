@@ -13,7 +13,7 @@ import { join } from 'node:path'
 import { claudeHooksBlock } from '../src/server/installer.js'
 import { CLAUDE_HOOK_SCRIPTS } from '../src/server/hook-command-owner.js'
 import { WHOLE_FEATURE_WIP } from './journal/wip-register.js'
-import { rulingLines } from '../scripts/release-gate.js'
+import { gateReport, rulingLines } from '../scripts/release-gate.js'
 
 const ROOT = join(import.meta.dirname, '..')
 const read = (p: string): string => readFileSync(join(ROOT, p), 'utf8')
@@ -135,7 +135,10 @@ describe('the release notes say what the build does (gate 2, D-words)', () => {
   })
 
   it('9. the trust contract lists the call records, and the README says when an unread one goes (D-words-6, 4; A2-5)', () => {
-    expect(read('docs/security.md')).toContain('| `~/.treecontext/stores/<name>/call-records.d/` |')
+    const security = read('docs/security.md')
+    expect(security).toContain('| `~/.treecontext/stores/<name>/call-records.d/` |')
+    expect(security, 'the A2-5 claim again (R1)').not.toContain('one no call read is swept once it is a day old')
+    expect(security).toContain('one no call read is deleted once it is a day old, by the next sweep of that store (a server open on the store sweeps it; so does about one record write in a hundred there), so one written beside a store no server opens can stay longer.')
     const readme = oneLine(read('README.md'))
     expect(readme).not.toContain('or a session that crashed) is deleted after a day.')
     expect(readme).toContain('is deleted once it is a day old, by the next sweep of that store')
@@ -148,8 +151,18 @@ describe('the release notes say what the build does (gate 2, D-words)', () => {
   it('11. a file install writes through a link is any such file, not a settings file alone (C-N2)', () => {
     const s = oneLine(beta5())
     expect(s).not.toContain('except that a settings file that is a link to a file install can write is now written through the link')
-    expect(s).toContain('except that a file install writes that is a link to a file install can write (a settings file, a client\'s JSON MCP configuration, an instruction file, the skill, treecontext\'s own config) is now written through the link')
-    expect(oneLine(read('README.md'))).toContain('A file install writes (a `settings.json` there, a client\'s JSON MCP configuration, an instruction file, the skill, treecontext\'s own config) that is a link to a shared file is written where it points')
+    expect(s).toContain('except that a file install writes that is a link to a file install can write (a settings file, a client\'s JSON MCP configuration, an instruction file, the skill) is now written through the link')
+    const readme = oneLine(read('README.md'))
+    expect(readme).toContain('A file install writes (a `settings.json` there, a client\'s JSON MCP configuration, an instruction file, the skill) that is a link to a shared file is written where it points')
+    // The TOML files (Codex CLI's config, treecontext's own) went through
+    // writeTarget before beta.5 too, and an unwritable target is refused,
+    // not replaced: they are said apart, not in the list of what is new
+    // (review11-words N4; the gate's "treecontext's own config" item).
+    const toml = /export function writeTomlKeepingBackup[\s\S]*?\n}\n/.exec(read('src/server/installer.ts'))![0]
+    expect(toml).toContain('unwritableFile(path)')
+    expect(toml).toContain('writeTarget(path)')
+    expect(s).toContain('A TOML file install writes (Codex CLI\'s `config.toml`, treecontext\'s own `config.toml`) that is a link was written through it before this release too; where the file it points to cannot be written, install refuses the write and says why, and the link is not replaced.')
+    expect(readme).toContain('A TOML file install writes (Codex CLI\'s `config.toml`, treecontext\'s own `config.toml`) that is a link is written where it points too; where that file cannot be written, install refuses the write and says why.')
   })
 
   it('12. the hand-back promise is fenced where it does not reach (A2-1, B2-2, B2-3, D1583)', () => {
@@ -185,5 +198,50 @@ describe('the release notes say what the build does (gate 2, D-words)', () => {
     const oos = read('features/OUT-OF-SCOPE.md')
     expect(oneLine(mdSection(oos, 'Declined'))).toContain('(D1581, D1580, D1305, 2026-11-29)')
     expect(oneLine(mdSection(oos, 'Deferred'))).not.toContain('A run whose session the journal never identified, noticed gone')
+  })
+
+  it('15. the gate\'s refusal and its proceeding line name each ruling\'s scenarios and count (D-words-2, review11-words N2)', () => {
+    const root = mkdtempSync(join(tmpdir(), 'tc-gate-'))
+    try {
+      writeFileSync(join(root, 'run-manifest.ndjson'), [
+        '{"run-manifest":1}',
+        '{"file":"features/f-one.feature","title":"x","status":"unbound"}',
+        '{"file":"features/f-two.feature","title":"z [1]","status":"unbound"}',
+        '{"file":"features/f-two.feature","title":"z [2]","status":"unbound"}',
+      ].join('\n') + '\n')
+      // Two rulings made for the test: one scoped, one whole.
+      const rulings = [
+        { feature: 'f-one', reason: 'one row held', ruledOn: '2026-11-28', scenarios: ['x'] },
+        { feature: 'f-two', reason: 'all of it', ruledOn: '2026-11-18' },
+      ]
+      const one = rulingLines(rulings[0]!, root)
+      const two = rulingLines(rulings[1]!, root)
+      expect(one).toContain('    holds 1 scenario open; 1 unbound example in the last full run:')
+      expect(two).toContain('    holds the whole feature open; 2 unbound examples in the last full run')
+
+      const refused = gateReport(rulings, 'f-one', root)
+      expect(refused.exit).toBe(1)
+      expect(refused.lines).toEqual([
+        'release-gate: REFUSING to pack.\n',
+        'These product surfaces have a charter that has not executed whole:\n',
+        ...two,
+        '',
+        'Bind the feature, or state that this release does not need it:\n',
+        '  TREECONTEXT_RELEASE_ACCEPTS_UNBOUND="f-two" npm run pack:beta\n',
+      ])
+
+      const none = gateReport(rulings, undefined, root)
+      expect(none.exit).toBe(1)
+      expect(none.lines.slice(2, 2 + one.length)).toEqual(one)
+      expect(none.lines).toContain('  TREECONTEXT_RELEASE_ACCEPTS_UNBOUND="f-one,f-two" npm run pack:beta\n')
+
+      const proceeding = gateReport(rulings, 'f-one, f-two', root)
+      expect(proceeding.exit).toBe(0)
+      expect(proceeding.lines).toEqual(['release-gate: proceeding — this release accepts f-one, f-two as unbound:\n', ...one, ...two])
+
+      const unknown = gateReport(rulings, 'f-three', root)
+      expect(unknown.exit).toBe(1)
+      expect(unknown.lines[0]).toBe('release-gate: TREECONTEXT_RELEASE_ACCEPTS_UNBOUND names features with no whole-feature ruling: f-three')
+    } finally { rmSync(root, { recursive: true, force: true }) }
   })
 })
