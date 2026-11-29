@@ -32,6 +32,7 @@ import { placementsOf } from '../../../src/persistence/lane-scope.js'
 import { laneOfRow, UNKNOWN_LANE } from '../../../src/references.js'
 import { TICKET_ENV } from '../../../src/ticket.js'
 import { CALL_RECORD_WHY } from '../../../src/server/server.js'
+import { postCompactSteps } from './journal-orchestration-fx20.steps.js'
 
 // ── journal-orchestration ───────────────────────────────────────────────
 //
@@ -324,7 +325,7 @@ function git(cwd: string, ...args: string[]): string {
  *  — asked of the real resolver in a subprocess under the sandbox's
  *  home, so a worktree and its main checkout are seen to share it the
  *  way the hooks see it. */
-async function openGitWorld(w: OrchestrationWorld, opts: { mainStart?: boolean } = {}): Promise<void> {
+export async function openGitWorld(w: OrchestrationWorld, opts: { mainStart?: boolean } = {}): Promise<void> {
   w.home = realpathSync.native(mkdtempSync(join(tmpdir(), 'tc-orch-home-')))
   w.defer(() => rmSync(w.home!, { recursive: true, force: true }))
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'tc-orch-repo-')))
@@ -376,6 +377,9 @@ export const orchestrationDefiner = (reg: Registry<OrchestrationWorld>): void =>
   oneLaneSteps(reg)
   // D379: a helper's chapter in a placed session (its own section, below).
   helperChapterSteps(reg)
+  // D1640 to D1644: the compaction summary, the side calls of three
+  // recordings, and a record authorising nothing new (their own file).
+  postCompactSteps(reg as never)
   // ── D186: one hop deep, the rest on request ──
   reg.define(/^an entry A, an entry B that names A, and an entry C that names B$/, async (w) => {
     await openWorld(w)
