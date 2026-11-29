@@ -183,11 +183,13 @@ export function landsAsSideCall(meta: Record<string, unknown> | null): boolean {
 /** D1619: a row landing as a side call, as an import or a merge lands it:
  *  kind `client-side-call`, its `refs` dropped (a fenced row's first line
  *  never rides on another row's hits, attack F7) and never a resume
- *  pointer (`next_session`). Every other key, and the content, as it came. */
+ *  pointer (`next_session`, `status`). Every other key, a handoff's claims
+ *  included, and the content, as it came. */
 export function asSideCall(meta: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = { ...meta, kind: CLIENT_SIDE_CALL_KIND }
   delete out['refs']
   delete out['next_session']
+  delete out['status']
   return out
 }
 

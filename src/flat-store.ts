@@ -901,6 +901,7 @@ export class FlatStore implements MemoryStore {
     const pointers = this.db.prepare(
       `SELECT node_id, metadata_json, session_key FROM nodes WHERE tree_id = ?
          AND (json_extract(metadata_json, '$.next_session') = 1 OR json_extract(metadata_json, '$.status') = 'active')
+         AND ${clientFenceSql('metadata_json')}
          AND ${own.sql}
        ORDER BY created_at DESC, rowid DESC`,
     ).all(this.treeId, ...own.params) as Array<{ node_id: string; metadata_json: string | null; session_key: string | null }>
@@ -976,7 +977,7 @@ export class FlatStore implements MemoryStore {
     const rows = this.db.prepare(
       `SELECT node_id, metadata_json, session_key FROM nodes WHERE tree_id = ? AND COALESCE(source_label, '') != 'auto-capture' AND (
          json_extract(metadata_json, '$.next_session') = 1 OR json_extract(metadata_json, '$.status') = 'active'
-         OR json_extract(metadata_json, '$.brief_for') = ?)`,
+         OR json_extract(metadata_json, '$.brief_for') = ?) AND ${clientFenceSql('metadata_json')}`,
     ).all(this.treeId, briefRole) as Array<{ node_id: string; metadata_json: string | null; session_key: string | null }>
     // D379: the spawning lane's pointers as status lists them.
     const placed = placementsOf(this.db, rows.map((r) => r.session_key))
@@ -3841,6 +3842,7 @@ export class FlatStore implements MemoryStore {
          WHERE tree_id = ?
            AND (json_extract(metadata_json, '$.next_session') = 1
                 OR json_extract(metadata_json, '$.status') = 'active')
+           AND ${clientFenceSql('metadata_json')}
          ORDER BY created_at DESC, rowid DESC`,
       )
       .all(this.treeId) as unknown as Array<NodeRow & { content: unknown; session_key: string | null }>
@@ -4080,6 +4082,7 @@ export class FlatStore implements MemoryStore {
          WHERE tree_id = ?
            AND (json_extract(metadata_json, '$.next_session') = 1
                 OR json_extract(metadata_json, '$.status') = 'active')
+           AND ${clientFenceSql('metadata_json')}
          ORDER BY created_at DESC, rowid DESC`,
       )
       .all(this.treeId) as unknown as Array<{

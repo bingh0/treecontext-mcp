@@ -17,7 +17,8 @@ Feature: Orchestration inside one store — lanes that stay their own
   (D196); lanes are metadata inside them.
 
   Rulings D147, D148, D150, D167, D169, D186, D190 of the hackathon
-  interview, 2026-10-05 to 2026-10-07; D263 of 2026-10-10; D372 to D376
+  interview, 2026-10-05 to 2026-10-07; D263 of 2026-10-10 (amended by
+  D1611 to D1620 of 2026-11-29: the client's own text is fenced); D372 to D376
   and D378 of 2026-11-02 (the main checkout's own lane: status, the fresh
   start, the search scope read from the registry, the recovery snapshot's
   lane, the unknown writer, the chapter from before writers were
@@ -34,25 +35,34 @@ Feature: Orchestration inside one store — lanes that stay their own
     When the tester finishes
     Then the orchestrator searching "CSRF" finds that report marked as the tester subagent's summary
 
-  @D263
-  Scenario: the client's own internal agent is marked as such, never as a subagent
+  @D263 @D1612 @D1615 @D1617
+  Scenario: the client's own side call is kept whole and fenced, never a subagent's
     Given a session in which the client's compaction summarizer finishes, with an agent id nobody registered and no agent type
     When its report is captured and ingested
-    Then the entry carries the kind "internal-summary" and the writer "claude-code"
-    And the orchestrator searching the report's own words finds it
+    Then the entry carries the kind "client-side-call" and the writer "claude-code"
+    And the orchestrator searching the report's own words does not find it, nor with scope "all"
+    And the orchestrator searching the report's own words with the kind named finds it, saying that Claude Code wrote it by itself and the developer did not type it
     And it is not marked as any subagent's summary
     # Claude Code fires SubagentStop for agents nobody spawned, the
     # compaction summarizer and prompt-suggestion side calls; on the
     # owner's store they outnumbered real subagents ten to one over two
-    # days and led the default handoff file. Captured whole, nothing is
-    # filtered; only the marking changes (D263).
+    # days and led the default handoff file (D263). A prompt suggestion is
+    # written in the developer's voice, so it is fenced from every reader
+    # that does not name its kind (D1615), and kept whole (D1611).
 
-  @D263
-  Scenario: internal summaries already stored are re-marked when a newer treecontext opens the store
+  @D263 @D1618
+  Scenario: the client's own text already stored is fenced when a newer treecontext opens the store
     Given a store in which an earlier treecontext stored an untyped SubagentStop report as a subagent's summary beside a typed subagent's summary
     When this treecontext opens the store
-    Then the untyped report carries the kind "internal-summary" and the writer "claude-code", its content unchanged
+    Then the untyped report carries the kind "client-side-call" and the writer "claude-code", its content unchanged
     And the typed subagent's summary is unchanged
+
+  @D1619
+  Scenario: an agent cannot give its note a kind only the store writes
+    Given an orchestrating session in the main checkout
+    When the agent inserts a note with the metadata kind "client-side-call"
+    Then the note is stored with no kind, and the reply says "client-side-call" is a kind only the store writes
+    And the orchestrator searching the note's own words finds it
 
   @D148
   Scenario: the orchestrator reads the subagent's trail on its own

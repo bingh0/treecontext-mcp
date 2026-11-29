@@ -224,14 +224,16 @@ const inList = (n: number): string => `(${Array.from({ length: n }, () => '?').j
 /** A curated row of one of the two kinds (D158): a bookmark, live or
  *  superseded, or a chapter summary — a pointer, live or since
  *  superseded by another pointer. A superseded plain note is neither. */
+// D1615: a row of a fenced kind is never a pointer, whatever flag a file
+// or a restore carried onto it.
 const CHECKPOINT_ROW = `COALESCE(source_label, '') != 'auto-capture' AND (
   json_extract(metadata_json, '$.kind') = '${BOOKMARK_KIND}'
   OR json_extract(metadata_json, '$.next_session') = 1
-  OR json_extract(metadata_json, '$.status') IN ('active', 'superseded'))`
+  OR json_extract(metadata_json, '$.status') IN ('active', 'superseded')) AND ${clientFenceSql('metadata_json')}`
 
 const LIVE_POINTER = `COALESCE(source_label, '') != 'auto-capture' AND (
   json_extract(metadata_json, '$.next_session') = 1
-  OR json_extract(metadata_json, '$.status') = 'active')`
+  OR json_extract(metadata_json, '$.status') = 'active') AND ${clientFenceSql('metadata_json')}`
 
 /** Not a subagent's row (D169: a subagent's checkpoints are always marked
  *  as its own). A subagent shares its orchestrator's session id, so the
@@ -554,6 +556,7 @@ function handoffLines(db: DatabaseType, nowSec: number): string[] {
       `SELECT node_id, created_at, content FROM nodes WHERE json_extract(metadata_json, '$._handoff_file') = ?
           AND json_extract(metadata_json, '$._handoff_claims.next_session') = 1
           AND COALESCE(json_extract(metadata_json, '$.kind'), '') != '${BOOKMARK_KIND}'
+          AND ${clientFenceSql('metadata_json')}
         ORDER BY created_at DESC, rowid DESC LIMIT 1`,
     ).get(g.file) as { node_id: string; created_at: number; content: unknown } | undefined
     let when = 'no chapter summary'

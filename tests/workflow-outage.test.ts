@@ -651,8 +651,8 @@ describe('a named-type subagent\'s start and stop wait out an outage like a defa
     expect(readPendingLines(w.dbPath!)).toEqual([])
     const order = rowsOf(w.dbPath!, `SELECT json_extract(payload, '$.agent_id') AS agent FROM held_events WHERE kind = ? AND session_id = ? ORDER BY id`, DOOR_EVENT_KIND, session).map((r) => r['agent'])
     expect(order).toEqual([wo.agents[0], 'internal-agent-3'])
-    // Replayed after the start it waited behind: the internal agent's report, no gap.
-    expect(untypedOutcome(w, 'internal-agent-3')).toEqual({ rows: [{ kind: 'internal-summary', writer: 'claude-code' }], gaps: [] })
+    // Replayed after the start it waited behind: the client's side call (D1612), no gap.
+    expect(untypedOutcome(w, 'internal-agent-3')).toEqual({ rows: [{ kind: 'client-side-call', writer: 'claude-code' }], gaps: [] })
   }, LONG)
 })
 

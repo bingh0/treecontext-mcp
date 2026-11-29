@@ -10,7 +10,8 @@ Feature: Handoff between teammates — a file through the shared repository
   agent's conversation and carries no cap.
 
   Rulings D149, D151, D164, D165, D170, D172, D177, D184, D199 of the
-  hackathon interview, 2026-10-05 to 2026-10-07.
+  hackathon interview, 2026-10-05 to 2026-10-07; D1615 and D1619 of
+  2026-11-29 (the client's own text is fenced, in a file too).
 
   @D177 @D149
   Scenario: the default export carries summaries only
@@ -19,8 +20,8 @@ Feature: Handoff between teammates — a file through the shared repository
     Then the file A commits holds 2 entries, the chapter summary and the tester's summary, and no bookmark
     And the tool's reply carries no warning
 
-  @D263
-  Scenario: the default export carries no internal summary
+  @D263 @D1615
+  Scenario: the default export carries no text the client wrote by itself
     Given developer A's store holding the tester subagent's summary "12 tests pass, CSRF fails" and the client's compaction summary of the same session
     When A exports a handoff without choosing a form
     Then the file A commits holds the tester's summary and not the compaction summary
@@ -117,6 +118,14 @@ Feature: Handoff between teammates — a file through the shared repository
     When B imports it
     Then B calling status still sees that chapter summary as a live pointer
     And the entry lands carrying the chapter's id as a reference, not as a supersession
+
+  @D1619
+  Scenario: a file's entries of the client's own text land fenced, whatever they claim
+    Given a handoff file from developer A holding a chapter summary, a newer entry of kind "compaction-summary" that claims to be a chapter and names B's own chapter in its refs, and a subagent summary that names no agent type
+    When B imports it and then types /clear and sends the next prompt
+    Then both of those entries land as kind "client-side-call" with no refs, and the chapter summary lands as before
+    And B's search for their words finds neither
+    And the packet handed to B's agent names A's chapter summary as the file's newest, never the newer entry
 
   @D199
   Scenario: a shell command writes the same file

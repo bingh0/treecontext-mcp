@@ -121,15 +121,15 @@ export const workflowContinuityFx9Definer = (reg: Registry<Fx9World>): void => {
       [f9.names['s1']!, OUTCOME_WITH_SUMMARY], [f9.names['s2']!, OUTCOME_LIVE], [f9.names['s3']!, OUTCOME_LIVE]].sort())
   })
 
-  reg.define(/^a reader of the store by plain SQL finds the summarizer's report marked as the client's internal summary and not among the 3 subagents of "r1"$/, (w: Fx9World) => {
+  reg.define(/^a reader of the store by plain SQL finds the summarizer's report marked as the client's side call and not among the 3 subagents of "r1"$/, (w: Fx9World) => {
     const f9 = w.f9!
     const summarizer = f9.events[lineOf(f9.events, 'PreCompact') + 1]!
     expect(summarizer['hook_event_name']).toBe('SubagentStop')
     const report = String(summarizer['last_assistant_message'])
     expect(report.length).toBeGreaterThan(200)
-    const rows = sql<{ content: string; metadata_json: string }>(w, "SELECT content, metadata_json FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'internal-summary'")
+    const rows = sql<{ content: string; metadata_json: string }>(w, "SELECT content, metadata_json FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'client-side-call'")
       .map((r) => ({ text: decodeContent(r.content), meta: JSON.parse(r.metadata_json) as Record<string, unknown> }))
-    // The report is kept whole, marked as the client's own, written by the client (so is the one-word report of the client's other helper, "/compact", at line 12).
+    // The report is kept whole, fenced as the client's side call, written by the client (so is the one-word report of the client's other helper, "/compact", at line 12; D1612).
     const internal = f9.events.filter((e) => e['hook_event_name'] === 'SubagentStop' && e['agent_type'] === '').map((e) => String(e['last_assistant_message']))
     expect(internal).toHaveLength(2)
     expect(rows.map((r) => r.text).sort()).toEqual(internal.sort())
