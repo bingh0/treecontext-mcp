@@ -1,0 +1,74 @@
+[
+ {
+  "name": "fx19-packet D1570 [1]: the prompt hook stages no envelope's kind",
+  "file": "src/hooks/user-prompt-submit.ts",
+  "find": "    ...(isClientEnvelope(message, readNote) ? { kind: CLIENT_ENVELOPE_KIND } : {}),\n",
+  "replace": "    ...(false ? { kind: CLIENT_ENVELOPE_KIND } : {}),\n",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "filter": "agent-message> report, still staged",
+  "note": "fx19-packet, 2026-11-29; A2-3: the subagent's report is marked when staged"
+ },
+ {
+  "name": "fx19-packet D1570 [2]: the prompt hook loads no notification reader",
+  "file": "src/hooks/user-prompt-submit.ts",
+  "find": "const readNote = mayBeTaskNotification(userMessage) ? (await import('../workflow-runs.js')).readTaskNotificationOf : undefined",
+  "replace": "const readNote = undefined",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "filter": "task-notification>, still staged",
+  "note": "fx19-packet, 2026-11-29; A2-3: a workflow's task notification is marked when staged"
+ },
+ {
+  "name": "fx19-packet D1570 [3]: an agent-message report is not read as the client's",
+  "file": "src/hooks/user-prompt-submit.ts",
+  "find": "  if (agentMessageFromOf(prompt) !== null) return true\n",
+  "replace": "  if (agentMessageFromOf(prompt) === '\\u0000') return true\n",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "filter": "the recorded envelopes are the client",
+  "note": "fx19-packet, 2026-11-29; the agent-message parser decides"
+ },
+ {
+  "name": "fx19-packet D1570 [4]: a notification with the developer's text after it is read as the client's",
+  "file": "src/hooks/user-prompt-submit.ts",
+  "find": "return readNote(prompt) !== null && prompt.trimEnd().endsWith(TASK_NOTIFICATION_CLOSE)",
+  "replace": "return readNote(prompt) !== null",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "filter": "text before or after an envelope",
+  "note": "fx19-packet, 2026-11-29; the parsers match the whole prompt"
+ },
+ {
+  "name": "fx19-packet D1570 [5]: the journal's envelope rows are developer turns again",
+  "file": "src/checkpoints.ts",
+  "find": "\n  AND COALESCE(json_extract(metadata_json, '$.kind'), '') != '${CLIENT_ENVELOPE_KIND}'`",
+  "replace": "`",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "filter": "drained into the journal",
+  "note": "fx19-packet, 2026-11-29; A2-3: USER_TURN leaves marked rows out"
+ },
+ {
+  "name": "fx19-packet D1570 [6]: staged envelope rows are developer turns again",
+  "file": "src/checkpoints.ts",
+  "find": "const STAGED_USER_TURN = `role = 'user' AND COALESCE(kind, '') != '${CLIENT_ENVELOPE_KIND}'`",
+  "replace": "const STAGED_USER_TURN = `role = 'user'`",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "filter": "still staged",
+  "note": "fx19-packet, 2026-11-29; A2-3: the staged reads leave marked rows out"
+ },
+ {
+  "name": "fx19-packet D1570 [7]: a staging table with no kind column fails the turn reads",
+  "file": "src/checkpoints.ts",
+  "find": "if (err instanceof Error && /no such column/i.test(err.message)) return read(`role = 'user'`)",
+  "replace": "if (err instanceof Error && /no such column/i.test(err.message)) throw err",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "filter": "no kind column",
+  "note": "fx19-packet, 2026-11-29; an older store's staging is read without the kind"
+ },
+ {
+  "name": "fx19-packet D1570 [8]: a notification replayed after an outage is not marked",
+  "file": "src/hooks/door-replay.ts",
+  "find": "if (door.shape === 'whole') stagePrompt(input, ctx.at, readTaskNotificationOf)",
+  "replace": "if (door.shape === 'whole') stagePrompt(input, ctx.at)",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "filter": "an outage: a typed prompt and a task notification",
+  "note": "fx19-packet, 2026-11-29; the drain's replay of a held prompt marks it as the hook does"
+ }
+]

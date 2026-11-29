@@ -19,6 +19,19 @@
 export const TURN_PROMPT_KIND = 'turn-prompt'
 
 /**
+ * D1570: the staged kind of a prompt that is wholly the client's envelope,
+ * not text the developer typed: a background Agent-tool subagent's
+ * `<agent-message>` report (Claude Code 2.1.332, door-tools.ts
+ * agentMessageFromOf) or a background task's `<task-notification>`
+ * (workflow-runs.ts readTaskNotificationOf, and its closing tag at the
+ * prompt's end). The row stays a `user` row of the journal, searchable as
+ * before; the clear packet's recent turns, its turn count and the rounds
+ * the bookmark ask counts leave it out (checkpoints.ts USER_TURN). A
+ * prompt that only quotes such text is the developer's and is not marked.
+ */
+export const CLIENT_ENVELOPE_KIND = 'client-envelope'
+
+/**
  * D415: Antigravity CLI's PostToolUse, staged as the account of a call held
  * until its result is read from agy's transcript (hooks/agy.ts). The drain
  * writes no entry from it: the hook journals the call at the PostInvocation

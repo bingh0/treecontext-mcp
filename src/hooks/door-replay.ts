@@ -36,6 +36,7 @@ import { handleSubagentStart } from './subagent-start.js'
 import { handleSubagentStop } from './subagent-stop.js'
 import { stagePrompt } from './user-prompt-submit.js'
 import { promptDoor } from './user-prompt-door.js'
+import { readTaskNotificationOf } from '../workflow-runs.js'
 import { stageStopText } from './stop.js'
 import { noteOutage } from '../persistence/outage.js'
 import { noteBackgroundTasks } from './background-tasks.js'
@@ -55,7 +56,7 @@ async function dispatch(e: HeldEvent, input: Record<string, unknown>, ctx: Repla
     case 'subagent-stop': await handleSubagentStop(input); return
     case 'user-prompt-submit':
       // An outage's prompt waited whole (D564): its row is staged now, at its moment.
-      if (door.shape === 'whole') stagePrompt(input, ctx.at)
+      if (door.shape === 'whole') stagePrompt(input, ctx.at, readTaskNotificationOf)
       await promptDoor(input, ctx.at)
       return
     case 'stop':

@@ -11,6 +11,7 @@ import { outageWaitOf, admitsByWrite } from './door-wait.js'
 import { admitByWrite, takeAdmissionRefusal } from './admission.js'
 import { writeSessionBeacon } from '../session-beacon.js'
 import { STORE_SAFETY_CAP, activeIndexCap } from '../persistence/capture-constants.js'
+import { CLIENT_ENVELOPE_KIND } from '../persistence/capture-marks.js'
 
 export async function main(preParsed?: Record<string, unknown>): Promise<void> {
   try {
@@ -55,6 +56,9 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     // by default the whole message is indexed (activeIndexCap('user') is
     // Infinity unless TREECONTEXT_INDEX_CAP narrows it).
     const at = eventNowSec()
+    // D1570: a task notification's reader is loaded only for a prompt that
+    // may be one (#65); the notification's door loads it next anyway.
+    const readNote = mayBeTaskNotification(userMessage) ? (await import('../workflow-runs.js')).readTaskNotificationOf : undefined
     // D564, D588: a store that cannot be written now keeps the prompt whole
     // beside it, for the drain to write when it can, a workflow's result
     // closing its run then at the result's own moment. A workflow's result
@@ -69,7 +73,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
       if (waits) (await import('./door-hold.js')).waitAtDoor(dbPath, input, { hook: 'user-prompt-submit', shape: 'whole', at, wait: wait! })
       else {
         if (admitsByWrite()) admitByWrite()
-        const refused = stagePrompt(input, at)
+        const refused = stagePrompt(input, at, readNote)
         const refusal = takeAdmissionRefusal()
         if (refused !== null && refusal !== null) {
           ;(await import('./door-hold.js')).holdAtOutage(dbPath, input, { hook: 'user-prompt-submit', at, refusal, wait })
@@ -83,7 +87,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
         process.exit(0)
         return
       }
-    } else stagePrompt(input, at)
+    } else stagePrompt(input, at, readNote)
 
     // D548: the upgrade pass's notice kept for this session by its start
     // that waited for the upgrade (session-start.ts sessionStartDoor), told
@@ -121,9 +125,29 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
 }
 
 
+/** The tag that closes the client's task notification (workflow-runs.ts
+ *  reads the same). */
+const TASK_NOTIFICATION_CLOSE = '</task-notification>'
+
+/** D1570: is this prompt wholly the client's envelope, no text the
+ *  developer typed? A subagent's `<agent-message>` report as
+ *  agentMessageFromOf reads it (the tag, the hand-back frame, the closing
+ *  tag at the end), or a task notification readTaskNotificationOf reads
+ *  whose closing tag ends the prompt. `readNote` is that reader, passed in
+ *  by a caller that has it loaded; without it no notification is one. A
+ *  prompt that only quotes either is the developer's. */
+export function isClientEnvelope(prompt: unknown, readNote?: (p: unknown) => object | null): boolean {
+  if (typeof prompt !== 'string') return false
+  if (agentMessageFromOf(prompt) !== null) return true
+  if (readNote === undefined || !mayBeTaskNotification(prompt)) return false
+  return readNote(prompt) !== null && prompt.trimEnd().endsWith(TASK_NOTIFICATION_CLOSE)
+}
+
 /** A prompt's row, staged as the hook stages it (and as the drain stages a
- *  prompt that waited out an outage, at its moment). */
-export function stagePrompt(input: Record<string, unknown>, at: number): string | null {
+ *  prompt that waited out an outage, at its moment). A prompt that is the
+ *  client's envelope is marked with its kind (D1570): a row of the journal
+ *  like any prompt, but no developer turn. */
+export function stagePrompt(input: Record<string, unknown>, at: number, readNote?: (p: unknown) => object | null): string | null {
   const message = input['user_message'] || input['prompt']
   if (typeof message !== 'string' || message === '') return null
   const content = message.substring(0, STORE_SAFETY_CAP)
@@ -134,6 +158,7 @@ export function stagePrompt(input: Record<string, unknown>, at: number): string 
     timestamp: at,
     priority: 1,
     indexLen: Math.min(activeIndexCap('user'), content.length),
+    ...(isClientEnvelope(message, readNote) ? { kind: CLIENT_ENVELOPE_KIND } : {}),
   })
 }
 
