@@ -798,8 +798,8 @@ selected (D613, D614).
   D564, D587, D1300, D1461] The subagents' summaries are in the store at
   the result, each written as its subagent stops [ruled: D1463]; captured
   calls of the last seconds before a result or a headless exit wait in
-  the store and become rows at the next drain of any server open on that
-  store, else when the next one starts, each keeping its event's moment,
+  the store and become rows at the next drain of any capturing server
+  open on that store, else when the next capturing one starts, each keeping its event's moment,
   nothing lost; nothing drains at the result or at the exit. [ruled: D672
   as D1490 amends it, D1182; D513, D514 not built]
 - **The client events the hooks hold are the journal's, and only the
@@ -829,7 +829,11 @@ selected (D613, D614).
   state is", D540] An old lane with no summary is left without one.
   [ruled: D1460] A store imported from another machine never changes who
   this store's own rows say opened or closed a run; its account is kept
-  as the file's claim. [ruled: D1462] A workflow's subagent with no stop event reads "not
+  as the file's claim. [ruled: D1462] A run opened in a session the
+  journal never registered reads "not yet known" unless that session's
+  end reaches the journal or this store's own records later name who; the
+  server noticing at its exit that its own client has gone is open for
+  beta.6 as an improvement, not owed. [ruled: D1580, D1581] A workflow's subagent with no stop event reads "not
   yet ended" wherever it is shown. [ruled: D715] The doctor's label for
   a run the client stopped listing with no result is "stopped
   unfinished". [ruled: D712]
@@ -910,8 +914,8 @@ selected (D613, D614).
   (D1101, D1175); two prompts of one turn that wait beside the store are kept apart, by id and text (D1150); the shared
   temp place trusted only if it is yours (D1151); tool-written rows
   following the client's process marker (D1170); events at a result or an
-  exit become rows at the next drain of a server open on the store, else
-  at the next server start (D1182, D1490); one temp home for the
+  exit become rows at the next drain of a capturing server open on the
+  store, else at the next capturing server's start (D1182, D1490); one temp home for the
   whole test run (D1190). [ruled: D1080 to D1084, D1090, D1100, D1101,
   D1150, D1151, D1170, D1175, D1182, D1190]
 - **Upkeep is owed to a signal, never to a calendar.** Probes are run
@@ -929,7 +933,8 @@ selected (D613, D614).
   sizes are bound from real recordings; scale beyond them is best effort,
   attended to here (bounds, indexes, no scan per row) and not held by
   contract rows, and a field report reopens it. [ruled: D634, D664,
-  D665] The order in which the journal writes is
+  D665] A scenario made smaller to a recorded size with no row of its
+  own is listed for the owner's read. [ruled: D1582] The order in which the journal writes is
   shown by what a reader finds, never by a claim about the order
   itself. [ruled: D654] Where a scenario says a row or a line is
   marked, the build fixes one literal for each mark in the design tier
@@ -1129,3 +1134,4 @@ newest lines had been prepended out of order.*
 - **2026-11-28** — the debt rounds' rulings cited (D1223, D1325 to D1329, D1331, D1332, D1334 to D1338, D1382, D1420): the two sentences added to the lines on what is added unasked and on how the contract is bound; no constraint changed.
 - **2026-11-28** — Claude Code's config directory (D1440): the install line says install writes where `CLAUDE_CONFIG_DIR` puts Claude Code's settings and skill; D51's constraint, carried out where it was not.
 - **2026-11-28** — the owner's rulings 1 and 5 of the held rows (D1490 to D1493): the line on the held calls at a result or an exit says they become rows at the next drain of any server open on the store, else at the next start (D672 as D1490 amends it); a briefed workflow subagent is sent back for its checkpoint only once its key is its own, as `D326` has a leg (D1491, D1492), and the scenario of sixty-four reviewers sent back once each is struck (D1493). No constraint changed.
+- **2026-11-29** — the owner's narrowing of the last held row (D1580, D1581): a run opened in a session the journal never registered reads "not yet known" unless that session's end reaches the journal or this store's own records later name who, the server's notice at its exit open for beta.6 and not owed; a size made smaller with no row is listed for his read (D1582); the held calls become rows at a capturing server's drain, as the second gate's reader found the build does (D-words-6). No constraint changed.

@@ -275,6 +275,18 @@ re-decided, and the previous text is in git history.
   and whether a new idea could make it work is an open research question;
   its two scenarios left the feature file and the wip register. Reopens
   only if a new idea is proposed. (D1230, 2026-11-27)
+- **A run whose session vanished unregistered, settled as "never
+  identified"** — declined for beta.5 by the owner's narrowing: a
+  workflow's run opened in a session the journal never registered reads
+  "not yet known" unless that session's end reaches the journal or this
+  store's own records later name the opener or closer; a session no hook
+  of its own registered has no client process on record, so it is never
+  noticed gone. The scenario row "is noticed gone" is struck. The stdio
+  server noticing at its exit that its own client has gone, and settling
+  only the runs it can prove were its own, is open for beta.6 as an
+  improvement, not owed. Reopens in beta.6 when that design is attacked
+  and holds, or when a user reports such a run. (D1581, D1580, D1305,
+  2026-11-29)
 
 ## Deferred
 
@@ -495,11 +507,12 @@ re-decided, and the previous text is in git history.
 - **The journal has not caught up at a workflow's result, or at a session's
   exit right after it** — what was captured in the last seconds (a
   workflow subagent's last tool calls, the result's prompt, the last reply)
-  waits in the store and becomes rows at the next drain of any treecontext
-  server open on that store, which drains every session's events (a
-  Claude Code session's server drains every 5 seconds; a burst of many
-  subagents takes longer), or, where none is open, when the next one
-  starts. The server's shutdown and the session-end hook drain nothing.
+  waits in the store and becomes rows at the next drain of any capturing
+  treecontext server open on that store (Claude Code's, or Codex CLI's or
+  Antigravity CLI's with their hooks installed), which drains every
+  session's events (a Claude Code session's server drains every 5
+  seconds; a burst of many subagents takes longer), or, where none is
+  open, when the next capturing one starts. The server's shutdown and the session-end hook drain nothing.
   Nothing is lost, it is late, and each row keeps the moment its event was
   captured: a reader who looks at once by export, search or plain SQL may
   not find the last tool calls, the result's prompt or the last reply.
@@ -558,16 +571,21 @@ re-decided, and the previous text is in git history.
   original's notes, turns and supersessions as they stood at the fork is
   left for a later release. Reopens when a user asks for it or the
   pointer is shown not to be enough. (D899, 2026-11-21)
-- **A run whose session the journal never identified, noticed gone** — in
-  beta.5 a workflow's run opened in a session the journal never
-  registered, whose client then went with no end event of that session
-  reaching the journal, reads "not yet known" until evidence names it.
-  How a later build settles it is not decided: the run is opened by a
-  hook, so the server's notice of its own client gone reaches only rows it
-  can prove were its own; a beta.6 design settles only those, after the
-  drain at a session's end, with its route attacked before it is built;
-  writing the client's process onto the run row is one route, not the
-  only one. Reopens in beta.6. (D1305, D1464, D540, 2026-11-28)
+- **An Agent-tool subagent sent back to hand back its report, when it is
+  a briefed leg or a /clear comes between its two stops** — a briefed leg
+  (an Agent-tool subagent started under a brief) is retired at its first
+  stop with that stop's closing text as its return and summary; the report
+  it then hands back is in its lane as the hand-back call's row, or, where
+  its transcript can be read, a second summary row beside the first, and
+  the line beside its report names the first stop's row. A /clear between
+  a subagent's two stops leaves its hand-back unheld, and the lane ends at
+  the first stop. A plain Agent-tool subagent whose two stops come in one
+  session has its hand-back as its one summary, as before. The fix (hold
+  the hand-back for a leg its own stop retired and replace the first
+  return at the second stop; find a stopped registration along the /clear
+  chain) is open for beta.6 and needs one driven recording of a briefed
+  leg sent back; none exists. Reopens in beta.6. (D1583, D1360, D1363,
+  2026-11-29)
 
 ## Named assumptions
 
@@ -1411,6 +1429,15 @@ re-decided, and the previous text is in git history.
   another machine never changes who this store's own rows say opened or
   closed a run, its account kept as the file's claim. (D1306 reversed by
   D1465, as D1462 has it, 2026-11-28)
+- Declined alternatives, a deferral ended, a run whose session the
+  journal never identified, noticed gone — settled as "never identified"
+  by a later build, writing the client's process onto the run row or the
+  server noticing its own client gone, held past beta.5; ended on
+  2026-11-29 by the owner's narrowing: such a run reads "not yet known"
+  unless that session's end reaches the journal or this store's own
+  records later name the opener, said as a limit; the server's notice at
+  its exit stays open for beta.6 as an improvement, not owed. (D1305
+  reversed by D1581, as D1580 has it, 2026-11-29)
 
 ## Sanctioned changes
 
@@ -2081,3 +2108,9 @@ feature (D1330, a Declined entry) and his keeping the scenario of
 sixty-four reviewers held (D1333, in the Deferred entry D810 opened); and
 D1230's declined dense search, ruled on 2026-11-27, is now an entry of
 its own beside the Pure-dense retrieval entry it restates.
+The owner's narrowing of 2026-11-29 (D1580, D1581) ended the Deferred
+entry of a run whose session vanished unregistered, moved it to the
+Roads not taken and added one Declined entry in its place, the
+server's notice at its exit named there as open for beta.6; the second
+gate's fence of a subagent sent back to hand back (D1583) added one
+Deferred entry.
