@@ -22,7 +22,7 @@ import { MAIN_WRITER, sessionChainWith } from './persistence/session-registry.js
 import { packetRoom } from './packet-limit.js'
 import { placementsOf } from './persistence/lane-scope.js'
 import { replaying } from './hooks/replay-context.js'
-import { PRE_TOOL_USE_MARK, AGY_CALL_MARK, UNRESOLVED_CALL_MARKS, resolvedCallEntrySql } from './persistence/capture-marks.js'
+import { PRE_TOOL_USE_MARK, AGY_CALL_MARK, UNRESOLVED_CALL_MARKS, CLIENT_ENVELOPE_KIND, resolvedCallEntrySql } from './persistence/capture-marks.js'
 
 export { ageText, plural }
 
@@ -322,7 +322,21 @@ export function countSessionEntries(db: DatabaseType, chain: string[], after: nu
   return Number(nodes) + Number(staged)
 }
 
-const USER_TURN = `COALESCE(source_label, '') = 'auto-capture' AND json_extract(metadata_json, '$.role') = 'user'`
+// D1570: a prompt that is wholly the client's envelope (a subagent's
+// `<agent-message>` report, a task notification) is a row of the journal
+// but no turn of the developer's: its staged kind leaves it out.
+const USER_TURN = `COALESCE(source_label, '') = 'auto-capture' AND json_extract(metadata_json, '$.role') = 'user'
+  AND COALESCE(json_extract(metadata_json, '$.kind'), '') != '${CLIENT_ENVELOPE_KIND}'`
+const STAGED_USER_TURN = `role = 'user' AND COALESCE(kind, '') != '${CLIENT_ENVELOPE_KIND}'`
+
+/** A staged read of the developer's turns, on a staging table too old to
+ *  carry the row's kind (before migration 027) read without it. */
+function stagedTurnsRead<T>(read: (turn: string) => T): T {
+  try { return read(STAGED_USER_TURN) } catch (err) {
+    if (err instanceof Error && /no such column/i.test(err.message)) return read(`role = 'user'`)
+    throw err
+  }
+}
 
 /** The developer's own captured turns since `after` — a round is one. */
 export function countUserTurns(db: DatabaseType, chain: string[], after: number): number {
@@ -330,9 +344,9 @@ export function countUserTurns(db: DatabaseType, chain: string[], after: number)
     `SELECT COUNT(*) AS n FROM nodes WHERE ${IN_TREES} AND session_key IN ${inList(chain.length)} AND created_at > ? AND ${USER_TURN}`,
   ).get(...chain, after) as { n: number }).n
   const staged = hasTable(db, 'staging')
-    ? (db.prepare(
-      `SELECT COUNT(*) AS n FROM staging WHERE session_id IN ${inList(chain.length)} AND processed = 0 AND role = 'user' AND timestamp > ?`,
-    ).get(...chain, after) as { n: number }).n
+    ? stagedTurnsRead((turn) => (db.prepare(
+      `SELECT COUNT(*) AS n FROM staging WHERE session_id IN ${inList(chain.length)} AND processed = 0 AND ${turn} AND timestamp > ?`,
+    ).get(...chain, after) as { n: number }).n)
     : 0
   return Number(nodes) + Number(staged)
 }
@@ -347,10 +361,10 @@ export function newestUserTurns(db: DatabaseType, chain: string[], after: number
   ).all(...chain, after, limit) as Array<{ created_at: number; content: unknown }>)
     .map((r) => ({ at: r.created_at, content: decodeContent(r.content as string | Buffer | null) }))
   if (hasTable(db, 'staging')) {
-    for (const r of db.prepare(
-      `SELECT timestamp, content FROM staging WHERE session_id IN ${inList(chain.length)} AND processed = 0 AND role = 'user' AND timestamp > ?
+    for (const r of stagedTurnsRead((turn) => db.prepare(
+      `SELECT timestamp, content FROM staging WHERE session_id IN ${inList(chain.length)} AND processed = 0 AND ${turn} AND timestamp > ?
         ORDER BY timestamp DESC, id DESC LIMIT ?`,
-    ).all(...chain, after, limit) as Array<{ timestamp: number; content: string }>) {
+    ).all(...chain, after, limit) as Array<{ timestamp: number; content: string }>)) {
       turns.push({ at: r.timestamp, content: r.content })
     }
   }

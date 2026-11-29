@@ -3,7 +3,7 @@ import { resolveDbPath, writeStaging, parseHookInput, isDirectInvocation, openHo
 import { existsSync } from 'node:fs'
 import { runByPassReportKeyOf } from '../persistence/run-by-notice.js'
 import { forkTellPending } from './fork-quick.js'
-import { mayBeTaskNotification, agentMessageFromOf } from '../door-tools.js'
+import { mayBeTaskNotification, agentMessageFromOf, AGENT_MESSAGE_CLOSE, TASK_NOTIFICATION_OPEN } from '../door-tools.js'
 import { fitResultLines } from '../workflow-result-line.js'
 import { dbg } from '../debug.js'
 import { eventNowSec } from './replay-context.js'
@@ -11,6 +11,7 @@ import { outageWaitOf, admitsByWrite } from './door-wait.js'
 import { admitByWrite, takeAdmissionRefusal } from './admission.js'
 import { writeSessionBeacon } from '../session-beacon.js'
 import { STORE_SAFETY_CAP, activeIndexCap } from '../persistence/capture-constants.js'
+import { CLIENT_ENVELOPE_KIND } from '../persistence/capture-marks.js'
 
 export async function main(preParsed?: Record<string, unknown>): Promise<void> {
   try {
@@ -55,6 +56,10 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     // by default the whole message is indexed (activeIndexCap('user') is
     // Infinity unless TREECONTEXT_INDEX_CAP narrows it).
     const at = eventNowSec()
+    // D1570: a task notification's reader is loaded only for a prompt that
+    // holds one's opening anywhere (#65), so that a report followed by a
+    // notification is read here as the drain's replay reads it.
+    const readNote = typeof userMessage === 'string' && userMessage.includes(TASK_NOTIFICATION_OPEN) ? (await import('../workflow-runs.js')).readTaskNotificationOf : undefined
     // D564, D588: a store that cannot be written now keeps the prompt whole
     // beside it, for the drain to write when it can, a workflow's result
     // closing its run then at the result's own moment. A workflow's result
@@ -69,7 +74,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
       if (waits) (await import('./door-hold.js')).waitAtDoor(dbPath, input, { hook: 'user-prompt-submit', shape: 'whole', at, wait: wait! })
       else {
         if (admitsByWrite()) admitByWrite()
-        const refused = stagePrompt(input, at)
+        const refused = stagePrompt(input, at, readNote)
         const refusal = takeAdmissionRefusal()
         if (refused !== null && refusal !== null) {
           ;(await import('./door-hold.js')).holdAtOutage(dbPath, input, { hook: 'user-prompt-submit', at, refusal, wait })
@@ -83,7 +88,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
         process.exit(0)
         return
       }
-    } else stagePrompt(input, at)
+    } else stagePrompt(input, at, readNote)
 
     // D548: the upgrade pass's notice kept for this session by its start
     // that waited for the upgrade (session-start.ts sessionStartDoor), told
@@ -121,9 +126,51 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
 }
 
 
+/** The tag that closes the client's task notification (workflow-runs.ts
+ *  reads the same). */
+const TASK_NOTIFICATION_CLOSE = '</task-notification>'
+
+/** The first closing tag of either envelope at or after `from`: the index
+ *  just past it, or -1 where none is. */
+function envelopeCloseAfter(prompt: string, from: number): number {
+  const ends = [AGENT_MESSAGE_CLOSE, TASK_NOTIFICATION_CLOSE]
+    .map((t) => { const i = prompt.indexOf(t, from); return i === -1 ? -1 : i + t.length })
+    .filter((i) => i !== -1)
+  return ends.length > 0 ? Math.min(...ends) : -1
+}
+
+/** D1570: is this prompt wholly the client's, no text the developer typed?
+ *  It is when it is a sequence of whole envelopes with nothing but
+ *  whitespace between and around them (D726: one message can hold two
+ *  results). The prompt is cut after each closing tag of either envelope;
+ *  each piece, trimmed, is a subagent's `<agent-message>` report as
+ *  agentMessageFromOf reads it (the tag, the hand-back frame, the closing
+ *  tag at its end), or a task notification readTaskNotificationOf reads
+ *  that ends with its closing tag; what follows the last closing tag is
+ *  whitespace. `readNote` is that reader, passed in by a caller that has it
+ *  loaded; without it no notification is one. Anything else is the
+ *  developer's: hiding a developer turn is the worse error, so a prompt
+ *  this cannot read whole (text between two envelopes, a report whose own
+ *  text quotes a closing tag) stays a turn of the packet. */
+export function isClientEnvelope(prompt: unknown, readNote?: (p: unknown) => object | null): boolean {
+  if (typeof prompt !== 'string') return false
+  let at = 0
+  for (;;) {
+    const end = envelopeCloseAfter(prompt, at)
+    if (end === -1) return prompt.slice(at).trim() === '' && at > 0
+    const piece = prompt.slice(at, end)
+    const whole = agentMessageFromOf(piece) !== null
+      || (readNote !== undefined && mayBeTaskNotification(piece) && piece.endsWith(TASK_NOTIFICATION_CLOSE) && readNote(piece) !== null)
+    if (!whole) return false
+    at = end
+  }
+}
+
 /** A prompt's row, staged as the hook stages it (and as the drain stages a
- *  prompt that waited out an outage, at its moment). */
-export function stagePrompt(input: Record<string, unknown>, at: number): string | null {
+ *  prompt that waited out an outage, at its moment). A prompt that is the
+ *  client's envelope is marked with its kind (D1570): a row of the journal
+ *  like any prompt, but no developer turn. */
+export function stagePrompt(input: Record<string, unknown>, at: number, readNote?: (p: unknown) => object | null): string | null {
   const message = input['user_message'] || input['prompt']
   if (typeof message !== 'string' || message === '') return null
   const content = message.substring(0, STORE_SAFETY_CAP)
@@ -134,6 +181,7 @@ export function stagePrompt(input: Record<string, unknown>, at: number): string 
     timestamp: at,
     priority: 1,
     indexLen: Math.min(activeIndexCap('user'), content.length),
+    ...(isClientEnvelope(message, readNote) ? { kind: CLIENT_ENVELOPE_KIND } : {}),
   })
 }
 

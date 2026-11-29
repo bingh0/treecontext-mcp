@@ -1,4 +1,4 @@
-import { AGY_CALL_MARK } from '../persistence/capture-marks.js'
+import { AGY_CALL_MARK, CLIENT_ENVELOPE_KIND } from '../persistence/capture-marks.js'
 import { packetRoom } from '../packet-limit.js'
 import * as fs from 'fs'
 import { fileURLToPath } from 'node:url'
@@ -826,11 +826,17 @@ export function getRecentStaging(
   // D408: a Codex PreToolUse held as a call's account is no entry of its
   // own (its PostToolUse or its no-result entry is), so it is not recent
   // activity either. Asked of the table: a store below 034 has no mark.
-  const held = stagingHasCallId(db) ? `AND (captured_from IS NULL OR captured_from <> 'pre-tool-use')` : ''
+  const cols = new Set((db.prepare('PRAGMA table_info(staging)').all() as Array<{ name: string }>).map((c) => c.name))
+  const held = cols.has('tool_use_id') ? `AND (captured_from IS NULL OR captured_from <> 'pre-tool-use')` : ''
+  // D1570: a prompt that is wholly the client's envelope (a subagent's
+  // report, a task notification) is no message of the developer's, so
+  // "Recent user messages" leaves it out as the packet does. A store below
+  // 027 has no kind and is read as before.
+  const envelope = cols.has('kind') ? `AND COALESCE(kind, '') <> '${CLIENT_ENVELOPE_KIND}'` : ''
   return db.prepare(
     `SELECT role, content, tool_name as toolName, timestamp
      FROM staging
-     WHERE (session_id = ? OR session_id IS NULL) ${held}
+     WHERE (session_id = ? OR session_id IS NULL) ${held} ${envelope}
      ORDER BY timestamp DESC, id DESC
      LIMIT ?`
   ).all(sessionId, limit) as Array<{ role: string; content: string; toolName: string | null; timestamp: number }>

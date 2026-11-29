@@ -175,7 +175,7 @@ ratification. [ruled: D253] The constraints the build must not cross:
   developer turns since the bookmark, each cut to its first line with
   its length, with the omitted count; the one-line chapter reminder.
   About `3000` characters; anything more is the agent's deliberate fetch
-  by id. [ruled: D187, D162, D186] The packet rides the hook's
+  by id. [ruled: D187, D162, D186, D1570, D1571] The packet rides the hook's
   `additionalContext`, the same channel the rehydration text uses today.
   [chosen] Recorded 2026-10-08: the closing line is settled in the code,
   not in a ruling — the packet ends with the one-line chapter
@@ -1136,3 +1136,5 @@ newest lines had been prepended out of order.*
 - **2026-11-28** — Claude Code's config directory (D1440): the install line says install writes where `CLAUDE_CONFIG_DIR` puts Claude Code's settings and skill; D51's constraint, carried out where it was not.
 - **2026-11-28** — the owner's rulings 1 and 5 of the held rows (D1490 to D1493): the line on the held calls at a result or an exit says they become rows at the next drain of any server open on the store, else at the next start (D672 as D1490 amends it); a briefed workflow subagent is sent back for its checkpoint only once its key is its own, as `D326` has a leg (D1491, D1492), and the scenario of sixty-four reviewers sent back once each is struck (D1493). No constraint changed.
 - **2026-11-29** — a developer's hook that is not a command (D1540): the install line cites it; D51's merge, carried out where it was not. No constraint changed.
+- **2026-11-29** — the packet's newest turns are the developer's own (D1570): the re-orientation line cites the row that leaves the client's envelopes (a task notification, an Agent-tool subagent's report) out of the turns and the rounds; no constraint changed.
+- **2026-11-29** — the text a session start adds after a compaction (D1571): its "Recent user messages" leaves out the client's envelopes that D1570 marks, as the packet does; cited on the re-orientation line beside D1570; no constraint changed.
