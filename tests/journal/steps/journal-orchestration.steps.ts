@@ -1813,6 +1813,8 @@ export const orchestrationDefiner = (reg: Registry<OrchestrationWorld>): void =>
     expect(block, JSON.stringify(w.read)).toBeTruthy()
     expect(block.lane).toBe('main')
     expect(block.searched).toContain("the main checkout's own lane (main)")
+    // D1610: the words carry the one-hop reach of D374 too.
+    expect(block.searched).toContain('the entries its live resume pointers and briefs refer to, whichever lane holds them')
     expect(block.widen).toContain('scope "all"')
   })
   reg.define(/^the worktree's session running the same search gets its own chapter and conversation and none of the main checkout's$/, async (w) => {
@@ -1820,6 +1822,7 @@ export const orchestrationDefiner = (reg: Registry<OrchestrationWorld>): void =>
     const reply = await searchAs(w, w.laneSessions![lane]!, w.laneWords!)
     expectOwnLaneReply(w, reply, lane)
     expect((reply['scope'] as { searched?: string }).searched).toContain(`this worktree's own lane (${lane})`)
+    expect((reply['scope'] as { searched?: string }).searched).toContain('the entries its live resume pointers and briefs refer to, whichever lane holds them')
   })
   reg.define(/^either session asking for the whole store gets both$/, async (w) => {
     for (const lane of Object.keys(w.laneTurns!)) {

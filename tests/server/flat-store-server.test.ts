@@ -79,6 +79,20 @@ describe('AC3.1 + AC3.4 + AC3.5 backend-agnostic end-to-end', () => {
     expect(s.total_nodes).toBe(0)
     await h.close()
   })
+
+  it('an export by id counts the entry it returned in the session stats (D1609)', async () => {
+    const h = await flatHarness('count.db')
+    const ins = parse(await h.client.callTool({ name: 'treecontext_insert', arguments: { content: 'a counted entry' } }))
+    const before = parse(await h.client.callTool({ name: 'treecontext_status', arguments: {} }))
+    // The stats are the process's, shared by every server a test file opens: measure the change.
+    const was = before.session_stats.export as { calls: number; nodesExported: number }
+    const exp = parse(await h.client.callTool({ name: 'treecontext_export', arguments: { node_id: ins.node_id } }))
+    expect(exp.nodes).toHaveLength(1)
+    await h.client.callTool({ name: 'treecontext_export', arguments: { node_id: ins.node_id } })
+    const after = parse(await h.client.callTool({ name: 'treecontext_status', arguments: {} }))
+    expect(after.session_stats.export).toEqual({ calls: was.calls + 2, nodesExported: was.nodesExported + 2 })
+    await h.close()
+  })
 })
 
 describe('AC3.3 legacy mode params on the slimmed surface', () => {

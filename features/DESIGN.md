@@ -476,6 +476,13 @@ ratification. [ruled: D253] The constraints the build must not cross:
   "writer unknown", its own lane for supersession, never main's; a row
   with no stamp at all stays main's. Nothing new is stamped and nothing
   stored is rewritten. [ruled: D372, D373, D374, D375, D376, D377]
+  Amended 2026-11-29: the words of a lane-scoped search's reply name
+  the whole of what the search covers, the one-hop reach included: the
+  entries the lane's live resume pointers and briefs refer to, whichever
+  lane holds them, so a hit from another lane reads as referred to and
+  not as a leak; what a search covers is unchanged. [ruled: D1610] An
+  export of one entry by id counts that entry in the session's
+  statistics, as every other export does. [ruled: D1609]
   Amended 2026-11-28: on Claude Code a treecontext call's agent is read
   from the call's own record before any time rule. Install wires
   PreToolUse for treecontext's own tools to a hook that writes one file

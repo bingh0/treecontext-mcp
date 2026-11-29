@@ -1,0 +1,20 @@
+[
+  {
+    "name": "fx20: an export by id counts no entry",
+    "file": "src/server/server.ts",
+    "find": "stats.recordExport(Array.isArray(parsed.nodes) ? parsed.nodes.length : 0)",
+    "replace": "stats.recordExport(0)",
+    "test": "tests/server/flat-store-server.test.ts",
+    "filter": "D1609",
+    "note": "D1609, from the smoke test of the beta.5 build on a second machine, 2026-11-29: the by-id export counted its calls and never its entries"
+  },
+  {
+    "name": "fx20: the lane's scope words leave out the one-hop reach",
+    "file": "src/server/server.ts",
+    "find": "          + 'and the entries its live resume pointers and briefs refer to, whichever lane holds them'\n",
+    "replace": "          + ''\n",
+    "test": "tests/journal/shards/journal-orchestration.test.ts",
+    "filter": "the orientation search is scoped to the session's own lane",
+    "note": "D1610, from the same smoke test: scope.searched named the lane's rows and left out what D374's one hop reaches"
+  }
+]

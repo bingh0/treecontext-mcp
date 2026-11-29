@@ -1246,7 +1246,8 @@ export function createServer(
         + 'waiting on it, a search is read as that subagent\'s and covers its role\'s '
         + 'trail and the plan it was spawned under (a workflow\'s default subagent: its own lane, '
         + 'its run\'s launch and script, and the plan); a session\'s own agent in the main checkout or a '
-        + 'git worktree searches its own lane (its sessions, its helpers\' reports, its imports), '
+        + 'git worktree searches its own lane (its sessions, its helpers\' reports, its imports, '
+        + 'and the entries its live resume pointers and briefs refer to), '
         + 'and so does a caller the journal cannot tell apart from it; '
         + '"all" searches the whole store. Otherwise every search covers the whole store. '
         + 'The reply\'s scope says which ran.',
@@ -1415,9 +1416,13 @@ export function createServer(
         const stamp = writerStamp(liveCtx, cc, told.caller)
         const callSubagent = stamp.src === 'call' && stamp.agentId !== undefined
         const toldSubagent = stamp.src === 'provisional' || callSubagent || stamp.src === 'declared' || stamp.src === 'ticket-claim'
+        // D1610: the words name the one-hop reach of D374 too, so a hit that
+        // sits in another lane is read as referred to, never as a leak.
+        const laneReachWords = "its sessions' own rows, its helpers' reports and its imports, never a helper's trail; "
+          + 'and the entries its live resume pointers and briefs refer to, whichever lane holds them'
         const laneWords = (placed: string): string => (placed === MAIN_WRITER
-          ? "the main checkout's own lane (main): its sessions' own rows, its helpers' reports and its imports, never a helper's trail"
-          : `this worktree's own lane (${placed}): its sessions' own rows, its helpers' reports and its imports, never a helper's trail`)
+          ? `the main checkout's own lane (main): ${laneReachWords}`
+          : `this worktree's own lane (${placed}): ${laneReachWords}`)
         if (run !== undefined) {
           const rs = typeof scoping.runScopeFor === 'function' ? scoping.runScopeFor(run) : null
           if (rs === null) throw new Error(`No workflow run "${run}" is known to this store: pass the run's id as the line beside its result or treecontext_status gives it.`)
@@ -2077,8 +2082,10 @@ export function createServer(
           if (exceedsCeiling(json)) {
             return { content: [{ type: 'text' as const, text: JSON.stringify({ error: exportOverCeilingMessage(node_id, Buffer.byteLength(json, 'utf8')), node_id }) }], isError: true }
           }
-          const parsed = JSON.parse(json) as { node_count?: number }
-          stats.recordExport(parsed.node_count ?? 0)
+          // D1609: the by-id reply carries its entries as `nodes` and no
+          // `node_count` (that is the handoff's), so the entries are counted.
+          const parsed = JSON.parse(json) as { nodes?: unknown[] }
+          stats.recordExport(Array.isArray(parsed.nodes) ? parsed.nodes.length : 0)
           return maybeShield('treecontext_export', { content: [{ type: 'text' as const, text: json }] })
         }
         if (session !== undefined) {

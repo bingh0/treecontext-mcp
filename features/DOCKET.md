@@ -8694,3 +8694,17 @@ D1608 2026-11-29 [V] ratifies D1583
   resp:  a briefed leg the client sends back keeps its first stop's text as its summary in this build, said as a limit, the fix open for `beta.6` from one driven recording, as `D1583` has it [V]
   touches: D1583
 # the owner's ruling of 2026-11-29, in his words, whole: "accept all"; "all" are the fifteen items put to him that day in plain words for his read after the second gate and round 9, each with the coordinator's recommendation: items 1 to 3 the rows `D1383`, `D1337` and `D1582`, where the record carried his acceptance for less than he had been asked; items 4 to 7 the rows of rounds 7 and 8 marked for his read and not put to him before, `D1400`, `D1420`, `D1440` with `D1441`, `D1463`, `D1492`, `D1510`, `D1511`, `D1520`; item 8 `D1464`, ended by `D1584`; items 9 to 15 round 9's rows `D1540` to `D1544`, `D1550`, `D1551`, `D1560`, `D1561`, `D1570`, `D1571` and `D1583`; this row is his ratification of one of them (item 15)
+
+D1609 2026-11-29 [V]
+  resp:  an export of one entry by its id counts the entries it returned in the session's statistics, `session_stats.export.nodesExported`, as every other export does; a call that returns one entry adds one to the calls and one to the entries [V]
+  ->     structural
+  serves: N8 N2
+  touches: none
+# the owner's direction of 2026-11-29, in his words, whole: "let's fix the counter and scope text before we release beta.5"; put to him as two findings of the smoke test of the `beta.5` build on a second machine (Claude Code `2.1.332`), the wording of this row the coordinator's; the server read a `node_count` from the by-id reply, a field only the handoff export carries (the by-id reply is `version`, `namespace`, `exported_by`, `nodes`), so the calls were counted and the entries stayed {0} since `0.1.0-beta.1` (commit 703db72, 2026-10-09); the smoke test read the statistics after its exports of resume pointers and found the count at zero; the server now counts the reply's `nodes`; a counter only, in memory, read by status: no stored row and no other reply changes
+
+D1610 2026-11-29 [V]
+  resp:  the words of a lane-scoped search's reply, `scope.searched`, name everything the search covers as `D374` rules it: the lane's sessions' own rows, its helpers' reports and its imports, never a helper's trail, and the entries its live resume pointers and briefs refer to, whichever lane holds them; the main checkout's form and a worktree's say the same; the `scope` parameter's description says it too; what a search covers is not changed [V]
+  ->     structural
+  serves: N14 N20 N21
+  touches: D374
+# the owner's direction of 2026-11-29, in his words, whole: "let's fix the counter and scope text before we release beta.5"; put to him as two findings of the smoke test of the `beta.5` build on a second machine (Claude Code `2.1.332`), the wording of this row the coordinator's; `D374` gives a lane's default search the entries its live pointers and briefs reference, one hop, and the reply's words left that out, so the smoke test's agent on the main checkout, shown a worktree's row that twelve entries reference (main's live pointers among them), reported it as a row from outside the scope; the row was reached as ruled; the road not taken is to mark each reached hit with its lane: a new field on every hit, for `beta.6` if a field report asks for it
