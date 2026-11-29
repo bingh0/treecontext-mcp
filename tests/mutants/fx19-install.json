@@ -122,7 +122,7 @@
   "find": "(copyOwnedCommand(cmd) || LEGACY_HOOK_PREFIXES.some(p => cmd.includes(p)))",
   "replace": "[TC_HOOK_PREFIX, ...LEGACY_HOOK_PREFIXES].some(p => cmd.includes(p))",
   "test": "tests/server/install-beside-developer-hooks.test.ts",
-  "filter": "install keeps a command of the developer",
+  "filter": "writes install keeps a command of the developer",
   "note": "fx19-install, 2026-11-29, fix round 1; review N1, at install"
  },
  {
