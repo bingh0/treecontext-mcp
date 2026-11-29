@@ -54,7 +54,7 @@
   "note": "fx18-reading, 2026-11-28; a report before the stop is told as an ended leg"
  },
  {
-  "name": "fx18-reading K reading:110: the row is written at the hand-back, not at the stop (the 'no row yet' And)",
+  "name": "fx18-reading K reading:110: the row is written at the hand-back, not at the stop (fails at the reviewer's own Then, line 114)",
   "file": "src/hooks/post-tool-door.ts",
   "find": "  if (reply !== null && callerAgent && typeof session_id === 'string' && session_id !== '') {\n",
   "replace": "  if (reply !== null && callerAgent && typeof session_id === 'string' && session_id !== '') {\n    (await import('./shared.js')).writeStaging(dbPath, { sessionId: session_id, role: 'assistant', content: reply.text, timestamp: at, priority: 1, indexLen: reply.text.length, agentId: callerAgent, ...(callerType ? { agentType: callerType } : {}), kind: 'subagent-summary' })\n",
@@ -63,7 +63,16 @@
   "note": "fx18-reading, 2026-11-28; no summary row exists beside the report"
  },
  {
-  "name": "fx18-reading K reading:110: the stop writes no summary row for the builder",
+  "name": "fx18-reading K reading:110: the builder's report at the door writes the summary row beside it, before the stop (the builder's 'no summary row yet' And, line 117)",
+  "file": "src/hooks/user-prompt-door.ts",
+  "find": "  tell(pointer !== null ? [pointer] : [])\n}",
+  "replace": "  if (pointer !== null && pointer.includes('not written yet')) (await import('./shared.js')).writeStaging(dbPath, { sessionId, role: 'assistant', content: pointer, timestamp: Date.now() / 1000, priority: 1, indexLen: pointer.length, agentId, kind: 'subagent-summary' })\n  tell(pointer !== null ? [pointer] : [])\n}",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "briefed leg",
+  "note": "fx18-reading, 2026-11-29; review10 R1: the row is written at the <agent-message> report, the order D1363 rejected"
+ },
+ {
+  "name": "fx18-reading K reading:110: the stop writes no summary row for the builder (fails at the reviewer's own Then, line 114)",
   "file": "src/flat-store.ts",
   "find": "            kind: SUBAGENT_SUMMARY_KIND, ...legReturnStamp(this.db, lane), ...this.hooksDoorStamp(lane, 'hooks'), _cc_session_id: ref.sessionId,\n            // A reply held cut",
   "replace": "            kind: 'note', ...legReturnStamp(this.db, lane), ...this.hooksDoorStamp(lane, 'hooks'), _cc_session_id: ref.sessionId,\n            // A reply held cut",
@@ -81,7 +90,7 @@
   "note": "fx18-reading, 2026-11-28; the row is the words it handed back"
  },
  {
-  "name": "fx18-reading L reading:347: a subagent told by its call record is given the breadcrumbs and the count line",
+  "name": "fx18-reading L reading:347: a subagent told by its call record is given the count line (lane null: the tester's count-line Then, line 358)",
   "file": "src/server/server.ts",
   "find": "            queryOpts.laneScope = laneScope\n",
   "replace": "            queryOpts.laneScope = laneScope\n            aside = { lane: null }\n",
@@ -124,5 +133,23 @@
   "test": "tests/journal/shards/journal-workflow-reading.test.ts",
   "filter": "breadcrumbs and the count line go",
   "note": "fx18-reading, 2026-11-28; D590 the line counts 2 subagent lanes with no summary"
+ },
+ {
+  "name": "fx18-reading L reading:347: a subagent told by its call record is given the session's lane as an aside (the tester's breadcrumbs Then, line 358)",
+  "file": "src/server/server.ts",
+  "find": "            queryOpts.laneScope = laneScope\n",
+  "replace": "            queryOpts.laneScope = laneScope\n            aside = { lane: typeof scoping.placedLaneOf === 'function' && cc.ccSessionId !== null ? scoping.placedLaneOf(cc.ccSessionId) : null }\n",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "breadcrumbs and the count line go",
+  "note": "fx18-reading, 2026-11-29; review10 R3: breadcrumbs reach a subagent"
+ },
+ {
+  "name": "fx18-reading L reading:347: a default subagent of the run (agent-a05) is given the count line (a05's own Then, line 360)",
+  "file": "src/server/server.ts",
+  "find": "            const own = agentId !== undefined && stamp.writer.endsWith(`@${agentId}`)\n",
+  "replace": "            const own = agentId !== undefined && stamp.writer.endsWith(`@${agentId}`)\n            if (own) aside = { lane: null }\n",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "breadcrumbs and the count line go",
+  "note": "fx18-reading, 2026-11-29; review10 R4: only the default subagent's own lane is told as the session's agent"
  }
 ]
