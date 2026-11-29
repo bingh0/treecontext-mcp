@@ -33,6 +33,7 @@ import { laneOfRow, UNKNOWN_LANE } from '../../../src/references.js'
 import { TICKET_ENV } from '../../../src/ticket.js'
 import { CALL_RECORD_WHY } from '../../../src/server/server.js'
 import { postCompactSteps } from './journal-orchestration-fx20.steps.js'
+import { PACKET_RECORD_LINE } from '../../../src/record-guidance.js'
 
 // ── journal-orchestration ───────────────────────────────────────────────
 //
@@ -1684,8 +1685,11 @@ export const orchestrationDefiner = (reg: Registry<OrchestrationWorld>): void =>
       if (String(placed$).startsWith('not')) {
         expectNoneOf(packet, [bm])
         // The self lines end with the chapter's referrers: what follows is
-        // the start's own payload (a resume's snapshot line), or nothing.
-        expect(lines.length === 3 || /^(No prior snapshot|Snapshot #)/.test(lines[3]!), packet).toBe(true)
+        // the start's own payload (a resume's snapshot line), or nothing,
+        // after a fresh start's line that a record authorises nothing new
+        // (D1644).
+        const rest = lines.slice(3).filter((l) => l !== PACKET_RECORD_LINE)
+        expect(rest.length === 0 || /^(No prior snapshot|Snapshot #)/.test(rest[0]!), packet).toBe(true)
         continue
       }
       // Then the bookmark and its referrers, as the /clear packet orders
@@ -1748,9 +1752,10 @@ export const orchestrationDefiner = (reg: Registry<OrchestrationWorld>): void =>
     const packet = w.startPackets!['main']!
     expect(otherLanesLineOf(packet), packet).toBeUndefined()
     // The self lines end with the chapter's referrers. A fresh session with
-    // nothing staged adds nothing after them: the start's "no prior
-    // context" fallback would contradict the lines above it.
-    expect(packet.split('\n').slice(2)).toEqual(['  referenced by: none'])
+    // nothing staged adds nothing after them but the line that a record
+    // authorises nothing new (D1644): the start's "no prior context"
+    // fallback would contradict the lines above it.
+    expect(packet.split('\n').slice(2)).toEqual(['  referenced by: none', PACKET_RECORD_LINE])
   })
 
   // ── D376: the undetermined writers in status and the packet ──

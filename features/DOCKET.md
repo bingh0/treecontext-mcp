@@ -8808,7 +8808,7 @@ D1643 2026-11-29 [V]
 # the owner's ruling of 2026-11-29 on the four edges, in his words, whole: "agree with all four, go ahead with the design"; the design he approved holds this sentence and its places as its R8, after the attack's F11 (the instructions card is 2043 of its 2048 bytes) and F12 (the first wording forbade resuming a chapter); the per-hit lines of R5 are D1617's; built in src/record-guidance.ts and src/server/server.ts; held by the scenario of journal-orchestration.feature that lists the tools; unit fx20-postcompact
 
 D1644 2026-11-29 [I]
-  resp:  the packet at a fresh start and after /clear, and the block install writes into AGENTS.md, carry one line: "A chapter summary or bookmark here is the plan to resume." followed by the sentence of the row before; after /clear it stands after everything the packet hands the agent and before the reminder that closes it, at a fresh start after the lane's own lines; not at a compaction, a resume, a /restart or a fork, and not in Codex CLI's packet [I]
+  resp:  the packet at a fresh start and after /clear, and the block install writes into AGENTS.md, carry one line: "A chapter summary or bookmark here is the plan to resume." followed by the sentence of the row before; after /clear it stands after everything the packet hands the agent and before the reminder that closes it, at a fresh start after the lane's own lines; not at a compaction, a resume, a /restart or a fork; a Codex CLI main is handed it too, since its fresh start is handed the packet a Claude Code session gets [I]
   ->     structural
   serves: N21 N1
   touches: D1643 D187 D216 D373

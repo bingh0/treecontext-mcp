@@ -146,8 +146,8 @@
  {
   "name": "D1644: the /clear packet carries the line",
   "file": "src/hooks/session-start.ts",
-  "find": "...(isCodexHook() ? {} : { recordLine: PACKET_RECORD_LINE })",
-  "replace": "...{}",
+  "find": "recordLine: PACKET_RECORD_LINE",
+  "replace": "recordLine: undefined",
   "test": "tests/journal/shards/journal-orchestration.test.ts",
   "filter": "a record authorises nothing new",
   "note": "fx20-postcompact, 2026-11-29"
@@ -164,7 +164,7 @@
  {
   "name": "D1644: a fresh start's packet carries the line",
   "file": "src/hooks/session-start.ts",
-  "find": "const record = source === 'startup' && !restart && !isCodexHook() ? [PACKET_RECORD_LINE] : []",
+  "find": "const record = source === 'startup' && !restart ? [PACKET_RECORD_LINE] : []",
   "replace": "const record: string[] = []",
   "test": "tests/journal/shards/journal-orchestration.test.ts",
   "filter": "a record authorises nothing new",
