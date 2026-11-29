@@ -21,6 +21,8 @@ import { COMPACTION_SUMMARY_KIND, CLIENT_SIDE_CALL_KIND, CLIENT_WRITER, clientKi
 import { claudeHooksBlock, claudeUnwiredEventsDetail, claudeCaptureEventsUnwired } from '../src/server/installer.js'
 import { codexHooksBlock } from '../src/server/codex-hooks.js'
 import { DOOR_EVENT_KIND, heldEventOfLine, readPendingLines } from '../src/persistence/held-events.js'
+import { markSessionWaiting } from '../src/persistence/held-marks.js'
+import { stagingHookOf } from '../src/hooks/shared.js'
 import { drain } from './journal/steps/journal-workflow-outage.steps.js'
 import { clockAt } from './journal/steps/journal-workflow-continuity-ends.steps.js'
 
@@ -117,6 +119,27 @@ describe('PostCompact stages the compaction summary as one row (D1640)', () => {
     expect(rawAll(w as never, 'SELECT kind FROM held_events')).toEqual([{ kind: DOOR_EVENT_KIND }])
     expect(rawAll(w as never, "SELECT node_id FROM nodes WHERE source_label = 'capture-gap'")).toEqual([])
   }, LONG)
+
+  it('an event of a session that already waits beside the store waits behind it, on a store that could be written, and the drain stages it in order', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession('2.1.332', 'sidecall-compact.ndjson')
+    const post = ofEvent(events, 'PostCompact')[0]!
+    w.sessionId = String(post['session_id'])
+    runHook(w, 'session-start', { ...events[0]!, cwd: w.proj }, clockAt(3_000))
+    // An earlier event of the session waits (its session's mark beside the store).
+    markSessionWaiting(w.dbPath!, w.sessionId)
+    runHook(w, 'post-compact', { ...post, cwd: w.proj }, clockAt(3_050))
+    expect(readPendingLines(w.dbPath!).map((l) => heldEventOfLine(l)).map((e) => [e.door?.hook, e.door?.shape, Math.floor(e.receivedAt)])).toEqual([['post-compact', 'whole', 3_050]])
+    expect(rawAll(w as never, 'SELECT 1 FROM staging WHERE kind = ?', COMPACTION_SUMMARY_KIND)).toEqual([])
+    await drain(w.dbPath!)
+    expect(rowsOfKind(w, COMPACTION_SUMMARY_KIND).map((r) => [r.text, Math.floor(r.at)])).toEqual([[String(post['compact_summary']), 3_050]])
+  }, LONG)
+
+  it('a refused staging write of the summary is named as the PostCompact hook\'s', () => {
+    expect(stagingHookOf({ role: 'assistant', kind: COMPACTION_SUMMARY_KIND })).toBe('post-compact')
+    expect(stagingHookOf({ role: 'assistant', kind: CLIENT_SIDE_CALL_KIND })).toBe('subagent-stop')
+  })
 })
 
 describe('install wires PostCompact for Claude Code alone, and doctor names it when it is missing (D1640)', () => {
