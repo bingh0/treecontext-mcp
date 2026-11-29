@@ -573,7 +573,9 @@ the visionary ratified on 2026-11-01, D345).
   return. [ruled: D1363] The gate's rulings sharpen it: a
   key the hooks door inferred from the role's newest brief never
   triggers the send-back, only a key the leg wrote under does [ruled:
-  D326]; a brief is in effect until a newer one for the same role and
+  D326], a workflow's subagent under a brief included, its start naming
+  who will checkpoint the key and that its first write under a key of
+  the run makes that key its own [ruled: D1491, D1492]; a brief is in effect until a newer one for the same role and
   key supersedes it or its run closes [ruled: D327]; a hooks-door leg
   that is cut is known cut at its session's next start, resume or
   clear, as the hook already retires subagents left live [ruled:
@@ -791,10 +793,11 @@ selected (D613, D614).
   its kind: no order by kind decides what is given up. [ruled: D560, D563,
   D564, D587, D1300, D1461] The subagents' summaries are in the store at
   the result, each written as its subagent stops [ruled: D1463]; captured
-  calls of the last seconds before a
-  result or a headless exit wait in the store and become rows when the next
-  server on that store starts, nothing lost. [ruled: D672 as D1182 fences
-  it; D513, D514 not built]
+  calls of the last seconds before a result or a headless exit wait in
+  the store and become rows at the next drain of any server open on that
+  store, else when the next one starts, each keeping its event's moment,
+  nothing lost; nothing drains at the result or at the exit. [ruled: D672
+  as D1490 amends it, D1182; D513, D514 not built]
 - **The client events the hooks hold are the journal's, and only the
   reading build's.** No build's drain, old or new, journals a held
   event; held events leave with their session at the valve and count in
@@ -903,7 +906,8 @@ selected (D613, D614).
   (D1101, D1175); two prompts of one turn that wait beside the store are kept apart, by id and text (D1150); the shared
   temp place trusted only if it is yours (D1151); tool-written rows
   following the client's process marker (D1170); events at a result or an
-  exit become rows at the next server start (D1182); one temp home for the
+  exit become rows at the next drain of a server open on the store, else
+  at the next server start (D1182, D1490); one temp home for the
   whole test run (D1190). [ruled: D1080 to D1084, D1090, D1100, D1101,
   D1150, D1151, D1170, D1175, D1182, D1190]
 - **Upkeep is owed to a signal, never to a calendar.** Probes are run
@@ -1120,3 +1124,4 @@ newest lines had been prepended out of order.*
 - **2026-11-27** — the beta.5 section brought to the build's head: the fork unit and the fix round's rulings entered (D860 to D907, D1040 to D1190), `StopFailure` wired (D607), the held calls at a result or exit restated as D1182 fences them (D672, D513, D514), and the metapackage line says its plan is historical.
 - **2026-11-28** — the debt rounds' rulings cited (D1223, D1325 to D1329, D1331, D1332, D1334 to D1338, D1382, D1420): the two sentences added to the lines on what is added unasked and on how the contract is bound; no constraint changed.
 - **2026-11-28** — Claude Code's config directory (D1440): the install line says install writes where `CLAUDE_CONFIG_DIR` puts Claude Code's settings and skill; D51's constraint, carried out where it was not.
+- **2026-11-28** — the owner's rulings 1 and 5 of the held rows (D1490 to D1493): the line on the held calls at a result or an exit says they become rows at the next drain of any server open on the store, else at the next start (D672 as D1490 amends it); a briefed workflow subagent is sent back for its checkpoint only once its key is its own, as `D326` has a leg (D1491, D1492), and the scenario of sixty-four reviewers sent back once each is struck (D1493). No constraint changed.

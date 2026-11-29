@@ -70,6 +70,30 @@ records no client process, so no session in it has an end or a process.
 journal-workflow-continuity binding of "sessions from before 0.1.0-beta.5
 with no end recorded" (D648).
 
+`cut-legs/treecontext.db` (recorded 2026-11-28, Linux): a store the
+published `treecontext-mcp@0.1.0-beta.4` (installed from npm under Node
+24.22.3) wrote, made by `make-cut-legs-store.mjs` (beside this file)
+running that build's own library (`FlatStore.writeBrief`) and its own
+`session-start` and `subagent-start` hook scripts against a scratch home and
+project, fed five events of one recorded Claude Code session
+(`tests/fixtures/claude-code-hooks/2.1.327/terminal-clear-stop-restart.ndjson`,
+session 675f1889, lines 27, 65, 66, 67 and 99, in file order): the session
+starts, a brief for the role `workflow-subagent` (run `r1`, key
+`login-form`) is written, the three default subagents of a workflow start
+and are stopped from the `/workflows` view with no stop event of theirs,
+and the client is restarted (`SessionStart` source `resume`, the same
+session id); then copied out with `VACUUM INTO`. The brief makes
+0.1.0-beta.4 register each subagent as a leg of `r1` (`kind = 'subagent'`,
+its key inferred), and the restart's hook retires each leg left live as cut
+(`ended = 'cut'`, `noticed_by` the session-start hook, no `stopped_at`): the
+only kind of subagent a published build recorded as cut, a plain one getting
+`stopped_at` instead. The only edit to a payload is the replay's own:
+`cwd` and `transcript_path` name the scratch project. `strings` over it
+finds no home directory, user or host name (the scratch project's path
+under the system's temporary directory is in it). Read by the
+journal-workflows binding of D328's "never called cut" scenario, its
+"scout" being the first leg (D547).
+
 ## Schema 49 (commit 71e09c5, recorded 2026-11-23, Linux)
 
 `schema-49/open-clear-lines/treecontext.db`: a store written at schema 49

@@ -95,13 +95,6 @@ Feature: Workflow briefs — briefed subagents, briefs for catch-all types, and 
       | 1     | 3     | 4     | 4    | names the reviewer with checkpoint number 4             |
       | 2     | 3     | 4     | 5    | names each reviewer with the checkpoint number it wrote |
 
-  @D549
-  Scenario: many workflow reviewers sent back once each leave all their checkpoints in effect for the lookup
-    Given a workflow launch of 64 subagents of the type "reviewer" under the brief naming the reviewer as checkpointer of the key "login-form", with checkpoint number 3 in effect
-    When each of the 64 reviewers first stops with no checkpoint written, then writes a checkpoint and stops, and the harness looks up the key "login-form"
-    Then the subagent-stop hook's output blocks each of the 64 first stops once, naming the key "login-form"
-    And the harness receives 64 checkpoints in effect and a line saying 64 are in effect, with no one of them returned alone
-
   @D502
   Scenario: a brief addressed to the role "workflow-subagent" is refused with the reason and the way to brief a workflow
     Given a store holding no brief

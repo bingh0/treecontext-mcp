@@ -165,30 +165,30 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
     When the file is imported twice
     Then a reader of the store by plain SQL finds one row holding "no issues found"
 
-  # The journal has caught up when the result arrives
+  # The journal catches up at the next drain after the result, and loses nothing
 
-  @D513
+  @D513 @D1490
   Scenario: when the result of 1 subagent of 1 tool call arrives, its line counts the whole run
     Given a workflow of 1 default subagent, making 1 tool call and ending with a final message
     When the workflow's result arrives and the line beside it is put together
     Then the line the journal emits beside the workflow's result counts 1 subagent ended with a summary
-    And an agent that reads the run before the next hook event is delivered after the result's line was emitted sees 1 lane, holding 1 tool call row and its summary
-    And an agent that reads the lane of any one subagent before the next hook event is delivered after the result's line was emitted sees that lane holding its 1 tool call row and its summary
+    And an agent that reads the run after the next drain of a treecontext server open on the store sees 1 lane, holding 1 tool call row and its summary
+    And an agent that reads the lane of any one subagent after that drain sees that lane holding its 1 tool call row and its summary
 
-  @D513
-  Scenario: a headless session that exits as soon as its workflow finishes leaves nothing waiting outside the journal
-    Given a headless session that launches a workflow of 3 default subagents, each making 1 tool call and writing the note "no issues found"
+  @D513 @D1490
+  Scenario: a headless session that exits as soon as its workflow finishes loses nothing, its last tool calls becoming rows at the next drain of a server open on the store
+    Given a headless session that launches a workflow of 3 default subagents, each making 2 tool calls, the second writing the note "no issues found"
     And the workflow subagent "a1" that has just inserted its note
     When a reader of the store exports that note before its writer is confirmed
     And the workflow's result arrives and the session exits at once
     Then the reader sees the note, written in a call with no record of its caller, marked as provisionally attributed
-    And a reader of the store by plain SQL, before any later session starts, finds all 3 lanes, each holding its 1 tool call and its summary
+    And a reader of the store by plain SQL, after the next drain of a treecontext server open on the store, finds all 3 lanes, each holding its 2 tool calls, its note and its summary
 
-  @D514
-  Scenario: no row of a headless run appears only when a later session starts
-    Given a headless session that launched a workflow of 1 default subagent, making 1 tool call and ending with a final message, and exited as soon as it finished
-    When a later session starts in the same checkout
-    Then a reader of the store by plain SQL finds the run's 1 tool call row and 1 summary row, both stored before the later session's start
+  @D514 @D1490
+  Scenario: a headless run that exited with no server open on its store loses no row, its last tool calls becoming rows when the next server starts, each at its event's moment
+    Given a headless session that launched a workflow of 1 default subagent, making 1 tool call and ending with a final message, and exited as soon as it finished, no treecontext server being open on its store
+    When a later session starts in the same checkout and its server drains the store
+    Then a reader of the store by plain SQL finds the run's 1 tool call row and 1 summary row, each dated at the moment its hook received its event, before the later session's start
 
   # Two workflows at once, and a workflow inside a workflow
 
@@ -427,14 +427,17 @@ Feature: Workflows — a dynamic workflow journaled as one run, each subagent in
 
   # What a subagent is told at its start
 
-  @D485
-  Scenario: a briefed workflow subagent is asked at its start for a summary of its own and sent back once without it
-    Given a brief row for the builder role that names the run "r1" and the key "login-form", marked as the builder's own
-    When a workflow subagent of the builder role starts and later stops without having written a summary of its own
-    And the builder stops a second time, still without a summary of its own
-    Then the context the subagent-start hook emits for the builder asks it to end with a summary of its own
-    And the subagent-stop hook's output blocks the first stop, naming the missing summary
-    And the subagent-stop hook's output for the second stop does not block it
+  @D485 @D1492
+  Scenario: a briefed workflow subagent is told at its start who will checkpoint its key, and sent back once without the checkpoint once the key is its own
+    Given a brief row for the reviewer role that names the run "r1" and the key "login-form" and names the reviewer as the one who will checkpoint it
+    When a workflow launches 2 subagents of the reviewer role
+    And the first reviewer writes one row under the key "login-form", so the key is its own, and stops with no checkpoint written
+    And the first reviewer stops a second time, still with no checkpoint written
+    And the second reviewer stops having written nothing under any key
+    Then the context the subagent-start hook emits for each reviewer names the reviewer as the one who will checkpoint "login-form" at the end, and says its first write under a key of the run makes that key its own
+    And the subagent-stop hook's output blocks the first reviewer's first stop once, naming the key "login-form" and the missing checkpoint
+    And the subagent-stop hook's output for the first reviewer's second stop does not block it
+    And the subagent-stop hook's output does not block the second reviewer's stop, and the harness looking up the key "login-form" on the run "r1" counts the second reviewer as one keyless leg
 
   @D485
   Scenario: a workflow subagent with no brief is neither asked for a summary nor sent back, its final message its summary

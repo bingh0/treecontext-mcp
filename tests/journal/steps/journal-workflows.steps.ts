@@ -293,7 +293,7 @@ export const timeOfDay = (sec: number): string => new Date(sec * 1000).toISOStri
  *  PreToolUse, as the session's one server serves every agent of it, and
  *  the client's echo carries this build's reply (`insertReplies`, the
  *  standins header's table). Nothing else of the recording changes. */
-async function notesOpen(w: WorkflowsWorld): Promise<void> {
+export async function notesOpen(w: WorkflowsWorld): Promise<void> {
   w.wf = recordedWorkflow('workflow-identical-notes.ndjson', '2.1.328')
   const inserts = w.wf.events.flatMap((e, i) => (e['hook_event_name'] === 'PreToolUse' && e['tool_name'] === 'mcp__treecontext__treecontext_insert' ? [i] : []))
   expect(inserts).toHaveLength(3)
@@ -844,10 +844,8 @@ export const workflowsDefiner = (reg: Registry<WorkflowsWorld>): void => {
   })
 
   // D513 (row 1|1, its first Then): workflow-1-subagent-1-call (2.1.328).
-  // Its other Thens read the run "before the next hook event is delivered"
-  // and need the subagent's captured call in the journal by then, which
-  // this build does not do (the call waits in staging for the server's
-  // drain): they stay unbound, so the row stays held.
+  // Its other Thens read the run after the next drain (D1490), bound in
+  // journal-workflows-fx18.steps.ts.
   reg.define(/^a workflow of (1) default subagent, making (1) tool call and ending with a final message$/, async (w: WorkflowsWorld, n: unknown, c: unknown) => {
     w.wf = recordedOfSize(Number(n), Number(c))
     await openCaptureWorld(w)

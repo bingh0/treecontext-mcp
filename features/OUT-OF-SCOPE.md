@@ -259,6 +259,18 @@ re-decided, and the previous text is in git history.
   too many to name; each is dropped with its smaller row or its unit test
   staying. Reopens when someone runs at such a size and reports an issue.
   (D1330, D665, 2026-11-28)
+- **A briefed workflow subagent that wrote nothing sent back for its
+  checkpoint** — a workflow subagent under a brief whose key is only
+  inferred, and that stops having written nothing under any key of its
+  run, stops unasked, as D326 has a leg of an inferred key, and the run's
+  facts count it as keyless; one that wrote under its key, so that the
+  key is its own, is sent back once for its checkpoint. Sending back the
+  first would cost a turn for every briefed subagent that writes nothing,
+  every time a brief for its type is in effect. D549's scenario of 64
+  reviewers sent back once each is struck, an extreme size. The question
+  D810 left open until after `0.1.0-beta.5` is closed. Reopens when a
+  user reports briefed subagents that leave no checkpoint. (D810,
+  2026-11-21; D1333, D1491, D1493, 2026-11-28)
 - **Dense search, of any kind** — not planned: it never worked in testing,
   and whether a new idea could make it work is an open research question;
   its two scenarios left the feature file and the wip register. Reopens
@@ -427,15 +439,6 @@ re-decided, and the previous text is in git history.
   the strict lint does not exit clean, and the handoff says so with the
   count. Reopens when the scope of `0.1.0-beta.5` is signed. (D658,
   2026-11-18)
-- **A workflow reviewer of an inferred key sent back for its checkpoint**
-  — whether a workflow reviewer whose key is only inferred from its
-  brief, and that stops having written nothing under any key, is sent
-  back once for its checkpoint, as D549 says of its reviewers, or stops
-  unasked, as D326 has a leg of an inferred key. Until then the build
-  does as D326 has it, and D549's scenario of 64 reviewers each sent back
-  once stays held; the owner kept the scenario held on 2026-11-28 and
-  the register keeps its reason. Reopens after the release of
-  `0.1.0-beta.5`. (D810, 2026-11-21; D1333, 2026-11-28)
 - **Both the original and its branch live after a /resume** — after
   `/resume` on the original of a `/branch`, with both sessions then live
   and typed in, what each later does with the work the branch holds is
@@ -490,14 +493,21 @@ re-decided, and the previous text is in git history.
   rows stay in the journal. No recording shows the client allowing it.
   Reopens when one does. (D987, D1222, 2026-11-27)
 - **The journal has not caught up at a workflow's result, or at a session's
-  exit right after it** — what was captured in the last seconds (a server
-  drains every 5 seconds; a burst of many subagents takes longer) waits in
-  the store and becomes rows when the next server on that store starts.
-  The server's shutdown drains nothing. Nothing is lost, it is late: a
-  reader who looks at once by export, search or plain SQL may not find the
-  result's prompt or the last reply. D513's promise that no captured event
-  is left waiting after a headless session's exit is not built. Reopens
-  when a user reports it. (D1182, 2026-11-26)
+  exit right after it** — what was captured in the last seconds (a
+  workflow subagent's last tool calls, the result's prompt, the last reply)
+  waits in the store and becomes rows at the next drain of any treecontext
+  server open on that store, which drains every session's events (a
+  Claude Code session's server drains every 5 seconds; a burst of many
+  subagents takes longer), or, where none is open, when the next one
+  starts. The server's shutdown and the session-end hook drain nothing.
+  Nothing is lost, it is late, and each row keeps the moment its event was
+  captured: a reader who looks at once by export, search or plain SQL may
+  not find the last tool calls, the result's prompt or the last reply.
+  D513's promise that no captured event is left waiting after a headless
+  session's exit is not built; the line beside the result counts the
+  whole run at once, and a workflow subagent's summary is a row at its
+  stop. Reopens when a user reports it. (D1182, 2026-11-26; D1490,
+  2026-11-28)
 - **A /clear read as a /branch when the old session's end comes last**
   — when a workflow's subagents keep working across a /clear, the
   journal links the new session to the old one. If a subagent's event
