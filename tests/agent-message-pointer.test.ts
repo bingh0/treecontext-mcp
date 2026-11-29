@@ -14,8 +14,9 @@
  *  - r-legs again, then a prompt the developer types that begins with the
  *    reviewer's tag (R-2 of review6-return): no line, the client's whole
  *    envelope being the only `<agent-message>` hand-back.
- * The scenario (journal-workflow-reading, D369) holds the same reviewer half;
- * it is held on its builder half (the report before the stop).
+ * The scenario (journal-workflow-reading, D369) binds both halves from the
+ * same recording through the same assertions: the reviewer's line, and the
+ * builder's line and row at its stop (reworded under D1454 and D1456).
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'

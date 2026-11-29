@@ -834,7 +834,7 @@
 {"file":"features/journal-workflow-continuity.feature","title":"when a launch's result carries no run id, the doctor and the status say the assumption looks broken, from the moment the journal first saw it [2]","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"when a workflow's result carrying the replies of 3 subagents arrives with no subagent start or stop event, the doctor and the status say the assumption looks broken, from the moment the journal first saw it [1]","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"when no default subagent of a workflow reports the type \"workflow-subagent\", the doctor and the status say the assumption looks broken, from the moment the journal first saw it [3]","status":"passed"}
-{"file":"features/journal-workflow-reading.feature","title":"a briefed leg's pointer to its summary row comes beside its return, whether the return comes within the turn or later","status":"unbound"}
+{"file":"features/journal-workflow-reading.feature","title":"a briefed leg's pointer to its summary row comes beside its return, whether the return comes within the turn or later","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"a default handoff does not commit every workflow subagent's structured reply unwarned","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"a default handoff from 1 workflow runs of 1 subagents keeps the 0 briefed summaries and leaves 1 out [1]","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"a default handoff from 1 workflow runs of 2 subagents keeps the 2 briefed summaries and leaves 0 out [2]","status":"passed"}
@@ -863,7 +863,7 @@
 {"file":"features/journal-workflow-reading.feature","title":"every ordinary search reply ends with a count of 0 lanes with no summary, 0 not yet ended [1]","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"every ordinary search reply ends with a count of 3 lanes with no summary, 3 not yet ended [2]","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"no subagent's row reads as another's after a /clear","status":"passed"}
-{"file":"features/journal-workflow-reading.feature","title":"the breadcrumbs and the count line go to a session's own agent and to no subagent","status":"unbound"}
+{"file":"features/journal-workflow-reading.feature","title":"the breadcrumbs and the count line go to a session's own agent and to no subagent","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"the briefs give way first, to one line","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"the line beside a relaunch's result says how many subagents were replayed and how many ran, and names the earlier attempt that never stopped","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"the line beside a result names a subagent that stopped leaving no summary, and says a worker is still going","status":"passed"}

@@ -106,14 +106,17 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
     And the main agent receives beside the result of "r8" one line that says only that the journal is unavailable
     And the line beside the result of "r8" gives no counts
 
-  @D369 @D1361
+  @D369 @D1361 @D1363
   Scenario: a briefed leg's pointer to its summary row comes beside its return, whether the return comes within the turn or later
     Given a reviewer leg under the run "login-rework" and the key "review" that the Agent tool starts in the background and that returns within the turn
     And a builder leg under the run "login-rework" and the key "build" that the Agent tool starts in the background and that returns after the turn has ended
     When the reviewer leg finishes and its return reaches the main agent within the turn
     Then the main agent receives, beside the reviewer's return, one added line naming the summary row, its writer "reviewer", the run "login-rework" and the key "review"
-    When the builder leg's return arrives later in the conversation as a notification
-    Then the main agent receives, beside the builder's return when it arrives, the same one added line, naming the summary row, its writer "builder", the run "login-rework" and the key "build"
+    When the builder leg's return arrives later in the conversation, before the builder leg has stopped
+    Then the main agent receives, beside the builder's return when it arrives, one added line saying its summary row, the words it handed back, is not written yet and is written at its stop, under its writer "builder", the run "login-rework" and the key "build"
+    And the store holds no summary row of the builder's then
+    When the builder leg stops
+    Then the store holds its summary row, the words it handed back, under the writer "builder", the run "login-rework" and the key "build"
 
   @D491
   Scenario: the packet after a /clear carries a section on the runs still open after the chapter and the bookmark
@@ -345,16 +348,16 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
 
   @D590
   Scenario: the breadcrumbs and the count line go to a session's own agent and to no subagent
-    Given a session in the worktree "subproject" that launched the finished workflow run "r7", whose subagent "agent-a17" holds the only match for "CSRF token mismatch" in a tool call's output
-    And 349 subagent lanes of the worktree session's chain that have no summary
-    And the subagent "agent-a05" of the run "r7", and a tester subagent the Agent tool started
+    Given a session in the worktree "wt1" that launched the workflow run "r7", still going, whose subagent "agent-a17" echoed "CSRF token mismatch" in a tool call's output and stopped, the only subagent lane that holds a match for it
+    And 2 subagent lanes of the worktree session's chain that have no summary and are not yet ended: the subagent "agent-a05" of the run "r7" and a third subagent of it
+    And a tester subagent the Agent tool started
     When the worktree session's own agent searches "CSRF token mismatch" without asking for the whole store
     Then the worktree session's agent's search reply names "agent-a17" as a breadcrumb
-    And that reply ends with the line counting 349 subagent lanes of the worktree session's chain with no summary
-    When "agent-a05" searches "CSRF token mismatch" without asking for more
-    Then the reply "agent-a05" receives names no lane as a breadcrumb and carries no line counting lanes with no summary
+    And that reply ends with the line counting 2 subagent lanes of the worktree session's chain with no summary
     When the tester searches "CSRF token mismatch" without asking for more
     Then the reply the tester receives names no lane as a breadcrumb and carries no line counting lanes with no summary
+    When "agent-a05" reads the file "phrase.txt" and then searches "CSRF token mismatch" without asking for more
+    Then the reply "agent-a05" receives names no lane as a breadcrumb and carries no line counting lanes with no summary
 
   @D646
   Scenario: a search whose caller cannot be told is answered as the session's own agent's
