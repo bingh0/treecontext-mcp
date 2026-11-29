@@ -47,8 +47,8 @@
  {
   "name": "D1162: the newest update is not measured",
   "file": "src/persistence/migrations.ts",
-  "find": "      return JSON.stringify([row.n, row.r, row.u])",
-  "replace": "      return JSON.stringify([row.n, row.r])",
+  "find": "      return JSON.stringify([row.n, row.r, row.u, st.n, st.r])",
+  "replace": "      return JSON.stringify([row.n, row.r, st.n, st.r])",
   "test": "tests/persistence/migration-backup-earlier.test.ts",
   "filter": "a row edited since",
   "note": "fx6-backup second pass, D1162/D1164 (review R1, R2, N1), 2026-11-26"
@@ -56,8 +56,8 @@
  {
   "name": "D1162: the highest rowid is not measured",
   "file": "src/persistence/migrations.ts",
-  "find": "      return JSON.stringify([row.n, row.r, row.u])",
-  "replace": "      return JSON.stringify([row.n, row.u])",
+  "find": "      return JSON.stringify([row.n, row.r, row.u, st.n, st.r])",
+  "replace": "      return JSON.stringify([row.n, row.u, st.n, st.r])",
   "test": "tests/persistence/migration-backup-earlier.test.ts",
   "filter": "a row deleted and another written",
   "note": "fx6-backup second pass, D1162/D1164 (review R1, R2, N1), 2026-11-26"

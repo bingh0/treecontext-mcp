@@ -29,7 +29,7 @@
  {
   "name": "fx13-clear D789 [3]: no resume is read as a /restart",
   "file": "src/session-ends.ts",
-  "find": "  return row !== undefined && row.ended === null\n}",
+  "find": "  return row !== undefined && row.ended === null && row.started_schema !== null\n}",
   "replace": "  return false\n}",
   "test": "tests/hooks/session-start-restart.test.ts",
   "note": "fx13-clear, 2026-11-28"
@@ -37,8 +37,8 @@
  {
   "name": "fx13-clear D908 guard [1]: a resume after an exit is read as a /restart",
   "file": "src/session-ends.ts",
-  "find": "  return row !== undefined && row.ended === null\n}",
-  "replace": "  return row !== undefined\n}",
+  "find": "  return row !== undefined && row.ended === null && row.started_schema !== null\n}",
+  "replace": "  return row !== undefined && row.started_schema !== null\n}",
   "test": "tests/hooks/session-start-restart.test.ts",
   "filter": "D908 guard",
   "note": "fx13-clear, 2026-11-28"
@@ -46,8 +46,8 @@
  {
   "name": "fx13-clear D908 guard [2]: a resume of a session never registered is read as a /restart",
   "file": "src/session-ends.ts",
-  "find": "  return row !== undefined && row.ended === null\n}",
-  "replace": "  return row === undefined || row.ended === null\n}",
+  "find": "  return row !== undefined && row.ended === null && row.started_schema !== null\n}",
+  "replace": "  return row === undefined || (row.ended === null && row.started_schema !== null)\n}",
   "test": "tests/hooks/session-start-restart.test.ts",
   "filter": "never registered",
   "note": "fx13-clear, 2026-11-28"
