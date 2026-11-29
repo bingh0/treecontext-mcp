@@ -1,0 +1,65 @@
+[
+ {
+  "name": "fx18-fixture D528 [1]: a start judges a session of another machine by its process",
+  "file": "src/session-ends.ts",
+  "find": "  if (row.host === null || row.host !== probe.host()) return 'other-host'",
+  "replace": "  if (row.host === null) return 'other-host'",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "a session registered on another machine is left as it is and a reader is told it cannot be checked from here",
+  "note": "fx18-fixture, 2026-11-28; D528/D1480 first Then (the session and its run are left as they are)"
+ },
+ {
+  "name": "fx18-fixture D528 [2]: the read says the session was registered on this machine",
+  "file": "src/session-ends.ts",
+  "find": "'other-host': `it was registered on another machine (${JSON.stringify(row.host ?? 'unknown')})`,",
+  "replace": "'other-host': `it was registered on this machine (${JSON.stringify(row.host ?? 'unknown')})`,",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "a session registered on another machine is left as it is and a reader is told it cannot be checked from here",
+  "note": "fx18-fixture, 2026-11-28; D528/D1480 second Then (a reader is told it cannot be checked from here, and why)"
+ },
+ {
+  "name": "fx18-fixture D528 [3]: the read of a session of another machine, unit assertion",
+  "file": "src/session-ends.ts",
+  "find": "'other-host': `it was registered on another machine (${JSON.stringify(row.host ?? 'unknown')})`,",
+  "replace": "'other-host': `it was registered elsewhere (${JSON.stringify(row.host ?? 'unknown')})`,",
+  "test": "tests/session-ends.test.ts",
+  "filter": "a session registered on another machine reads",
+  "note": "fx18-fixture, 2026-11-28; the unit assertion on the other-host text"
+ },
+ {
+  "name": "fx18-fixture D652 [1]: the packet's runs still open include a workflow run an open row names, imported ones too",
+  "file": "src/packet-runs.ts",
+  "find": "  const runs = reading.open.map((run) => packetRunOf(readRunCensus(db as unknown as RegistryHandle, run, { treeId })))",
+  "replace": "  const runs = [...reading.open, ...(db.prepare(\"SELECT DISTINCT json_extract(metadata_json, '$.run') AS run FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'run-open' AND json_extract(metadata_json, '$.opened_via') = 'workflow-launch'\").all() as Array<{ run: string }>).map((r) => r.run).filter((r) => !reading.open.includes(r))].map((run) => { const c = readRunCensus(db as unknown as RegistryHandle, run, { treeId }); return c === null ? { run, label: null, total: 0, notYetEnded: [], noStop: 0, lastHeard: null, notYetKnown: 0 } : packetRunOf(c) })",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "an imported workflow run that was open when exported is left out of the lists of runs still open, and nothing here closes it",
+  "note": "fx18-fixture, 2026-11-28; D652/D1481 first Then (the packet names r2 and not r1)"
+ },
+ {
+  "name": "fx18-fixture D652 [2]: the doctor's runs open include a workflow run an open row names, imported ones too",
+  "file": "src/server/installer.ts",
+  "find": "      const row = workflowRunsRow(readWorkflowRuns(db as unknown as Parameters<typeof readWorkflowRuns>[0]))",
+  "replace": "      const reading = readWorkflowRuns(db as unknown as Parameters<typeof readWorkflowRuns>[0])\n      for (const x of db.prepare(\"SELECT DISTINCT json_extract(metadata_json, '$.run') AS run FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'run-open' AND json_extract(metadata_json, '$.opened_via') = 'workflow-launch'\").all() as Array<{ run: string }>) if (!reading.open.includes(x.run)) reading.open.push(x.run)\n      const row = workflowRunsRow(reading)",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "an imported workflow run that was open when exported is left out of the lists of runs still open, and nothing here closes it",
+  "note": "fx18-fixture, 2026-11-28; D652/D1481 second Then (the doctor names r2 and not r1)"
+ },
+ {
+  "name": "fx18-fixture D652 [3]: an imported open workflow run can be closed by hand in the importing store",
+  "file": "src/workflow-run-close.ts",
+  "find": "  if (importedRunOpenedViaOf(db as unknown as RunReadHandle, treeId, run) === OPENED_VIA_WORKFLOW) return true",
+  "replace": "  if (importedRunOpenedViaOf(db as unknown as RunReadHandle, treeId, run) === OPENED_VIA_WORKFLOW) return false",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "an imported workflow run that was open when exported is left out of the lists of runs still open, and nothing here closes it",
+  "note": "fx18-fixture, 2026-11-28; D652/D1481 third and fourth Thens (a harness's close is refused; no close is written here)"
+ },
+ {
+  "name": "fx18-fixture D652 [4]: an import files a launch for each workflow run it carries",
+  "file": "src/flat-store.ts",
+  "find": "      // An archive's held client events and workflow launches (T4): a",
+  "replace": "      for (const raw of importNodes) { const m = (raw as Record<string, unknown> | null)?.['metadata'] as Record<string, unknown> | null | undefined; if (m?.['kind'] === 'run-open' && m['opened_via'] === 'workflow-launch' && typeof m['run'] === 'string') this.db.prepare('INSERT OR IGNORE INTO workflow_launches (task_id, run, session_id, launched_at) VALUES (?, ?, ?, ?)').run(`imported-${m['run']}`, m['run'], 'imported', 1) }\n      // An archive's held client events and workflow launches (T4): a",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "an imported workflow run that was open when exported is left out of the lists of runs still open, and nothing here closes it",
+  "note": "fx18-fixture, 2026-11-28; D652/D1481 last Then (no launch of the imported run is filed here)"
+ }
+]

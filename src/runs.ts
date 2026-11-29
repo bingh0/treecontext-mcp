@@ -36,6 +36,7 @@ import type { LegRegistration } from './persistence/leg-registry.js'
 import {
   CHECKPOINT_KIND, BRIEF_KIND, RUN_OPEN_KIND, RUN_CLOSE_KIND, RUN_META_KEY, KEY_META_KEY,
   LEG_REGISTRATION_KIND, LEG_REGISTRATION_KEY, REGISTRATION_DIFFERS_KEY, HANDOFF_CLAIMS_KEY,
+  WORKFLOW_RUN_STATE_KIND, RUN_STATE_KEY,
 } from './run-kinds.js'
 
 export {
@@ -585,6 +586,23 @@ export function importedRunRowsOf(db: RunReadHandle, treeId: number | null, run:
   return runRowsOfKind(db, treeId, run, kind, true).map((r) => ({
     nodeId: r.nodeId, createdAt: r.createdAt, file: typeof r.metadata['_handoff_file'] === 'string' ? r.metadata['_handoff_file'] : null,
   }))
+}
+
+/** The accounts of a workflow run's state that arrived by import (D1482,
+ *  D1525: run-export.ts runStateNode), oldest first, each with the facts
+ *  its file claims (read at the first level of the claims, never down the
+ *  chain a forwarded row nests), the file it came from and when. */
+export function importedRunStatesOf(db: RunReadHandle, treeId: number | null, run: string): Array<{ nodeId: string; createdAt: number; facts: unknown; file: string | null; importedAt: number | null }> {
+  return runRowsOfKind(db, treeId, run, WORKFLOW_RUN_STATE_KIND, true).map((r) => {
+    const claims = r.metadata[HANDOFF_CLAIMS_KEY]
+    const facts = claims !== null && typeof claims === 'object' && !Array.isArray(claims) ? (claims as Record<string, unknown>)[RUN_STATE_KEY] : undefined
+    const at = r.metadata['_handoff_imported_at']
+    return {
+      nodeId: r.nodeId, createdAt: r.createdAt, facts,
+      file: typeof r.metadata['_handoff_file'] === 'string' ? r.metadata['_handoff_file'] : null,
+      importedAt: typeof at === 'number' ? at : null,
+    }
+  })
 }
 
 /** What an imported open row of a run says opened it (`opened_via`), or

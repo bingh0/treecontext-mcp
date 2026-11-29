@@ -18,6 +18,16 @@
  * remade at that merge and compared line by line with 71e09c5's: those
  * lines are the whole difference, so a remake in an extract of 71e09c5
  * needs them added.
+ *
+ * Since unit fx18-import (D1525) each export of the run also carries, as its
+ * last row, the run's state as this store's census read it at the export
+ * (`workflow-run-state`), and the head's `holds` says so; `node_count` and
+ * `total` count it. The files were remade then and compared with the ones
+ * before: with that row, its clause in `holds` and the counts taken out (and
+ * the `<id-n>` tokens renumbered), each of the four parts of both files is
+ * the same. An extract of 71e09c5 no longer makes these files: remake them
+ * with this build (WRITE_EXPECTED, WRITE_EXPECTED_CLEAR) and check the
+ * difference the same way.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { readFileSync, writeFileSync } from 'node:fs'

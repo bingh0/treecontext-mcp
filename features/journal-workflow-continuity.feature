@@ -171,14 +171,24 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
     Then an agent that reads the run "r1" sees the same 3 lanes and the counts 1 ended and 2 "not yet ended" as before the compaction
     And a reader of the store by plain SQL finds the summarizer's report marked as the client's internal summary and not among the 3 subagents of "r1"
 
-  @D652
-  Scenario: an imported workflow run that was open when exported is kept as left and left out of the lists of runs still open
+  @D652 @D1481
+  Scenario: an imported workflow run that was open when exported is left out of the lists of runs still open, and nothing here closes it
     Given a workflow's run "r1" that was open, with "s2" "not yet ended", when it was exported from another store
     And this store's own workflow run "r2" still open
     When it is imported into this store and the next session starts and the developer runs the doctor
-    Then an agent that reads the run "r1" sees it as the exporter left it, open with "s2" "not yet ended", marked as imported
-    And the packet handed to the new session's agent names "r2" and not "r1" among the runs still open
+    And an external harness asks through the library to close the run "r1"
+    Then the packet handed to the new session's agent names "r2" and not "r1" among the runs still open
     And the developer running the doctor sees "r2" and not "r1" among the runs still open
+    And an external harness receives a refusal saying that a workflow's run is never closed by hand, and ends when the workflow finishes, when it is stopped, or when its session ends
+    And a reader of the store by plain SQL finds no close of the run "r1" written in this store, and no launch of it
+
+  @D652 @D1482 @D1525
+  Scenario: an imported workflow run that was open when exported reads as in progress when exported, with the count the exporter held, and its subagents still working have no summary
+    Given a workflow's run "r1" that was open, with "s2" "not yet ended", when it was exported from another store
+    When it is imported into this store
+    Then an agent that reads the run "r1" sees that it was in progress when exported, marked as imported and as the exporter's account
+    And an agent that reads the run "r1" sees the count of its subagents as the exporter held it, with "s2" among those "not yet ended"
+    And an agent that reads the run "r1" sees that "s2" has no summary
 
   # ---- a stop in the client (D610 as amended by D615)
 

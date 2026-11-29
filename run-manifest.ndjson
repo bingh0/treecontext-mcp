@@ -773,7 +773,7 @@
 {"file":"features/journal-workflow-continuity.feature","title":"a run whose session is noticed gone without being identified reads \"never identified\", with why [2]","status":"unbound"}
 {"file":"features/journal-workflow-continuity.feature","title":"a run's opener and closer read \"not yet known\" until the journal learns which session it was","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a session ended by a /clear stops no workflow","status":"passed"}
-{"file":"features/journal-workflow-continuity.feature","title":"a session registered on another machine is left as it is and a reader is told it cannot be checked from here","status":"unbound"}
+{"file":"features/journal-workflow-continuity.feature","title":"a session registered on another machine is left as it is and a reader is told it cannot be checked from here","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a session still running in another terminal of the same checkout is left open with its workflow","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a session that ends with the reason \"logout\" while its workflow's run is open leaves the run open [2]","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a session that ends with the reason \"resume\" while its workflow's run is open leaves the run open [1]","status":"passed"}
@@ -805,7 +805,8 @@
 {"file":"features/journal-workflow-continuity.feature","title":"an exit does not leave the session unmarked, its subagents live for good, or the next session uninformed","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"an exit stops a workflow of 3 subagents with its session, settling each subagent at the session's end","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"an external harness asking through the library to close a workflow's run is refused with the same reply [1]","status":"passed"}
-{"file":"features/journal-workflow-continuity.feature","title":"an imported workflow run that was open when exported is kept as left and left out of the lists of runs still open","status":"unbound"}
+{"file":"features/journal-workflow-continuity.feature","title":"an imported workflow run that was open when exported is left out of the lists of runs still open, and nothing here closes it","status":"passed"}
+{"file":"features/journal-workflow-continuity.feature","title":"an imported workflow run that was open when exported reads as in progress when exported, with the count the exporter held, and its subagents still working have no summary","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"an outage during a workflow neither hides its loss nor sends a subagent back","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"at a /clear an Agent-tool subagent still working is left not yet ended and ends in its one lane in the new session","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"at a /clear the session's own registration has its end recorded with the reason \"clear\"","status":"passed"}
