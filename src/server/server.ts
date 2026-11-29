@@ -41,7 +41,7 @@ import { activeIndexCap, envIndexCapOverride, INDEX_CAP_ENV_FLOOR, STORE_BUDGET_
 import { readSessionBeacon, resolveCcSessionId, writeNamespaceAnnotation, type CcSessionResolution } from '../session-beacon.js'
 import { dbg, warn } from '../debug.js'
 import type { FlatStore } from '../flat-store.js'
-import { MAIN_WRITER, stampMetadata, WRITER_STAMP_KEYS, type WriterStamp, type CallCaller } from '../persistence/session-registry.js'
+import { MAIN_WRITER, stampMetadata, WRITER_STAMP_KEYS, STORE_ONLY_KINDS, type WriterStamp, type CallCaller } from '../persistence/session-registry.js'
 import { EXIT_BY_KEY } from './event-processing.js'
 import { DRAIN_CALL_KEYS, STORE_ONLY_SOURCES } from '../persistence/capture-marks.js'
 
@@ -770,6 +770,7 @@ export function createServer(
         // that would read as "imported from <file>" and place the row in a
         // handoff lane. They are dropped, never stored.
         let sourceIgnored: string | undefined
+        let kindIgnored: string | undefined
         if (metadataCopy) {
           for (const k of Object.keys(metadataCopy)) if (k.startsWith('_handoff_')) delete metadataCopy[k]
           // The writer stamp is the store's alone (D169, D190): a caller's
@@ -799,6 +800,17 @@ export function createServer(
           if (typeof metadataCopy['source'] === 'string' && STORE_ONLY_SOURCES.includes(metadataCopy['source'])) {
             sourceIgnored = metadataCopy['source']
             delete metadataCopy['source']
+          }
+          // D1619: the kinds only the store writes (STORE_ONLY_KINDS): the
+          // client's own rows (a side call, a compaction summary, the legacy
+          // internal summary), a subagent's summary (the stop hook's and the
+          // doors' word) and the client's envelope (D1570, the mark the hook
+          // sets). A caller's copy would forge the fence's mark or open a
+          // row's way into a lane's reports, so the label is dropped and
+          // said back, as a store-only source is.
+          if (typeof metadataCopy['kind'] === 'string' && STORE_ONLY_KINDS.includes(metadataCopy['kind'])) {
+            kindIgnored = metadataCopy['kind']
+            delete metadataCopy['kind']
           }
           // D400, D401, D404: a caller may label its row a capture (a client
           // with no hooks inserts its own), but what a client's own event
@@ -1069,6 +1081,10 @@ export function createServer(
             + 'this entry: it is stamped "writer unknown" (unregistered), in the lane of undetermined writers, never the main '
             + 'checkout\'s or any other lane\'s own, and a role named in its metadata is kept as a claim, not as its writer.'
         }
+        if (kindIgnored !== undefined) {
+          response.kind_ignored = kindIgnored
+          response.kind_note = `"${kindIgnored}" is a kind only the store writes (the client's own text, a subagent's summary or the client's envelope), so this insert's kind was dropped: the entry is an ordinary one.`
+        }
         if (sourceIgnored !== undefined) {
           response.source_ignored = sourceIgnored
           response.source_note = `"${sourceIgnored}" is a source only the store writes (a hole the drain found, or the recovery note it keeps across a compaction), so this insert's label was dropped: the entry is an ordinary one.`
@@ -1182,7 +1198,8 @@ export function createServer(
         'Number of results to return.',
       ),
       metadata_filter: z.record(z.string(), z.unknown()).optional().describe(
-        'Optional metadata filter dict. Only entries whose metadata contains all specified key-value pairs are returned (AND semantics).',
+        'Optional metadata filter dict. Only entries whose metadata contains all specified key-value pairs are returned (AND semantics). '
+        + 'What Claude Code wrote by itself (kind "client-side-call") is left out of every search, scope "all" too, unless this names that kind.',
       ),
       media_filter: z.object({
         filename: z.string().optional().describe('Substring match on filename'),

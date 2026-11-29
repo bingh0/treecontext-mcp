@@ -469,12 +469,12 @@ describe('a store that took the first migration 039 gets the launches table (V1)
     try {
       db.exec('DROP TABLE workflow_launches; PRAGMA user_version = 39')
       const report = runMigrations(openNodeSqlite(db), { migrate: true })
-      expect(report.applied.map((a) => [a.version, a.kind])).toEqual([[40, 'additive'], [41, 'additive'], [42, 'additive'], [43, 'additive'], [44, 'additive'], [45, 'additive'], [46, 'additive'], [47, 'additive'], [48, 'additive'], [49, 'additive'], [50, 'additive'], [51, 'additive'], [52, 'additive'], [53, 'additive']])
+      expect(report.applied.map((a) => [a.version, a.kind])).toEqual([[40, 'additive'], [41, 'additive'], [42, 'additive'], [43, 'additive'], [44, 'additive'], [45, 'additive'], [46, 'additive'], [47, 'additive'], [48, 'additive'], [49, 'additive'], [50, 'additive'], [51, 'additive'], [52, 'additive'], [53, 'additive'], [54, 'additive']])
       expect((db.prepare('PRAGMA table_info(workflow_launches)').all() as Array<{ name: string }>).map((c) => c.name))
         .toEqual(['task_id', 'run', 'session_id', 'launched_at', 'launch_tool_use_id', 'ended_at', 'client_status', 'unlisted_at', 'unlisted_by', 'carried_by', 'list_seen_at'])
       // A second run of 040 on a store that has it changes nothing.
       db.exec('PRAGMA user_version = 39')
-      expect(runMigrations(openNodeSqlite(db), { migrate: true }).applied.map((a) => a.version)).toEqual([40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53])
+      expect(runMigrations(openNodeSqlite(db), { migrate: true }).applied.map((a) => a.version)).toEqual([40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54])
     } finally { db.close() }
     const r = recorded('workflow-launch-and-result.ndjson')
     replayRecordedSession(w, r.events)

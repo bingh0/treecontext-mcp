@@ -96,7 +96,7 @@ import {
   CLOSED_BY_WORKFLOW_FINISHING, WRITER_RUN_KEY, type WorkflowLaunch,
   workflowLaneStateOf, markWaiting, placeFromRunFile, readRunFilesFor, waitingLanesOf, PLACED_BY_START, PLACED_BY_LAUNCH, runNamedAgainAt,
 } from './workflow-runs.js'
-import { registryChainOf, hasWorkflowPlacement, registryHasColumn } from './persistence/session-registry.js'
+import { registryChainOf, hasWorkflowPlacement, registryHasColumn, clientFenceSql, fenceOpenedBy, clientKindLine, isFencedKind, landsAsSideCall, asSideCall, CLIENT_WRITER } from './persistence/session-registry.js'
 import { countLineBoundsOf, withMovedHistory } from './fork-history-read.js'
 import { ownerOf, laneSpanWithMoved, movedFromOf, branchHeldMarksOf, withReturnedHistory, continuedSpan, takenBackCutSql, spanBeforeJson, plainSpan, type BranchHeld, type LaneRef } from './fork-owner.js'
 import { readRunCensus, runLabelsOf, namespaceOfRun, type RunCensus } from './workflow-run-census.js'
@@ -245,6 +245,10 @@ export interface ExportedNode {
    *  branchHeldMarksOf): the branch's session and the take-back. Read at
    *  the read, never stored. */
   heldByBranch?: BranchHeld
+  /** D1617: on a row of a client kind returned by id or on the client's
+   *  own trail, the line saying whose it is (clientKindLine). Read at the
+   *  read, never stored. */
+  whose?: string
 }
 
 /** D1101: a reply of a session's own agent (role `assistant`, no tool, in
@@ -287,6 +291,12 @@ function exportNode(r: Record<string, unknown>): ExportedNode {
     metadata,
     ...captureSeqField(r),
   }
+}
+
+/** D1617: an exported row of a client kind with its line saying whose it is. */
+function withWhose(n: ExportedNode): ExportedNode {
+  const whose = clientKindLine(n.metadata?.['kind'], n.createdAt)
+  return whose !== null ? { ...n, whose } : n
 }
 
 /** The exported row's place in its store's order of capture: its rowid,
@@ -344,6 +354,9 @@ function toWindowEntry(row: WindowRow, cap: number): WindowEntry {
   if (typeof role === 'string') entry.role = role
   const toolName = meta?.['tool_name']
   if (typeof toolName === 'string') entry.toolName = toolName
+  // D1617: a neighbour of a client kind says whose it is.
+  const whose = clientKindLine(meta?.['kind'], row.created_at)
+  if (whose !== null) entry.whose = whose
   return entry
 }
 
@@ -1050,7 +1063,10 @@ export class FlatStore implements MemoryStore {
     this.ensureOpen()
     const phrase = buildFtsMatch(this.pruneHighDfTokens(ftsTokens(text)))
     if (phrase === '') return { trails: [], anywhere: o.anywhere ? false : null }
-    const filters: string[] = []
+    // D1615: the fence first, for the trails and the "anywhere" probe alike:
+    // a side call is never a helper's match, and matches that are all
+    // fenced leave "nothing matched anywhere" true (attack F4).
+    const filters: string[] = [clientFenceSql('n.metadata_json', fenceOpenedBy(o.metadataFilter))]
     const filterParams: unknown[] = []
     if (o.timeRange?.after !== undefined) { filters.push('n.created_at >= ?'); filterParams.push(o.timeRange.after) }
     if (o.timeRange?.before !== undefined) { filters.push('n.created_at <= ?'); filterParams.push(o.timeRange.before) }
@@ -3387,7 +3403,12 @@ export class FlatStore implements MemoryStore {
     // weight, well before any SQL runs.
     const weights = roleWeightVector(opts?.roleWeights)
 
-    const where: string[] = ['n.tree_id = ?']
+    // D1615: THE FENCE, ANDed at the top of the WHERE outside every OR of
+    // the scope below, under every scope ("all" and `run` included): no
+    // row of a fenced kind unless the filter names that kind. The windows
+    // and the anchor take the same predicate, never null (attack F3).
+    const opened = fenceOpenedBy(opts?.metadataFilter)
+    const where: string[] = ['n.tree_id = ?', clientFenceSql('n.metadata_json', opened)]
     const params: unknown[] = [this.treeId]
     let fromClause = 'FROM nodes n'
     let scoreExpr = '0.0 AS score'
@@ -3582,6 +3603,8 @@ export class FlatStore implements MemoryStore {
           createdAt: h.createdAt,
           metadata: h.metadata,
           ancestorChain: [],
+          // D1617: a hit of a client kind says whose it is.
+          ...((): { whose?: string } => { const w = clientKindLine(h.metadata?.['kind'], h.createdAt); return w !== null ? { whose: w } : {} })(),
         })
         hitInfo.set(h.nodeId, { rowid: h.rowid, sessionKey: h.sessionKey })
       }
@@ -3601,7 +3624,7 @@ export class FlatStore implements MemoryStore {
     }
 
     const n = opts?.conversationWindow
-    if (n !== undefined && n > 0) this.attachWindows(results, n, hitInfo, this.scopeSql(opts, '', laneIds))
+    if (n !== undefined && n > 0) this.attachWindows(results, n, hitInfo, this.scopeSql(opts, '', laneIds), clientFenceSql('metadata_json', opened))
     return results
   }
 
@@ -3617,12 +3640,16 @@ export class FlatStore implements MemoryStore {
     n: number,
     hitInfo: Map<string, { rowid: number; sessionKey: string | null }>,
     scope: { sql: string; params: unknown[] } | null = null,
+    fence: string = clientFenceSql('metadata_json'),
   ): void {
     if (hits.length === 0) return
     // D150: a scoped search's windows stay inside the scope — a subagent
     // shares its orchestrator's session, so an unscoped neighbor would be
     // the orchestrator's own entry riding in beside the subagent's hit.
-    const inScope = scope ? ` AND ${scope.sql}` : ''
+    // D1615: the fence is ANDed whatever the scope, a scope of none ("all",
+    // an unplaced caller) included: a side call is the very next neighbour
+    // of the reply it followed.
+    const inScope = ` AND ${fence}${scope ? ` AND ${scope.sql}` : ''}`
     const sp = scope ? scope.params : []
     const claimed = new Set(hitInfo.keys())
     // Generous pool: bounds the number of already-claimed rows that can fall
@@ -3897,7 +3924,9 @@ export class FlatStore implements MemoryStore {
   previewsOf(ids: string[]): Map<string, string> {
     this.ensureOpen()
     const out = new Map<string, string>()
-    const sel = this.db.prepare('SELECT content FROM nodes WHERE node_id = ? AND tree_id = ?')
+    // D1615: a fenced row has no preview (an insert naming it in
+    // `supersedes` would read its text by id, attack F7).
+    const sel = this.db.prepare(`SELECT content FROM nodes WHERE node_id = ? AND tree_id = ? AND ${clientFenceSql('metadata_json')}`)
     for (const id of new Set(ids)) {
       const r = sel.get(id, this.treeId) as { content: unknown } | undefined
       if (r) out.set(id, decodeContent(r.content as string | Buffer | null).slice(0, 200))
@@ -3953,7 +3982,8 @@ export class FlatStore implements MemoryStore {
         createdAt: r.created_at,
         held: held.map((h) => ({
           nodeId: h.shown ? h.id : null,
-          preview: h.shown ? decodeContent(h.row.content as string | Buffer | null).slice(0, 200) : null,
+          // D1615: a fenced target is named by its id, never quoted.
+          preview: h.shown && !isFencedKind(parseMeta(h.row.metadata_json)?.['kind']) ? decodeContent(h.row.content as string | Buffer | null).slice(0, 200) : null,
           lane: laneLabelOf(h.laneKey), asked: h.asked,
         })),
       })
@@ -4259,7 +4289,9 @@ export class FlatStore implements MemoryStore {
     // the deliberate step that walks a reference chain one link further.
     // The whole-journal export is a portable backup and stays as stored.
     const by = opts?.nodeId ? referencedBy(this.db, opts.nodeId) : null
-    const nodes = rows.map((r) => ({ ...exportNode(r), ...(by ? { referencedBy: by } : {}) }))
+    // D1617: an entry fetched by its id that is of a client kind says whose
+    // it is; the whole-journal export is the backup and stays as stored.
+    const nodes = rows.map((r) => ({ ...(opts?.nodeId ? withWhose(exportNode(r)) : exportNode(r)), ...(by ? { referencedBy: by } : {}) }))
     // `exported_by`: the exporting machine's self-description, the first
     // piece of the file's own head (D172, D223) — a claim when imported.
     return JSON.stringify({
@@ -4304,17 +4336,21 @@ export class FlatStore implements MemoryStore {
     // too, whose rows a placed lane stamps "<role>@<agent id>"
     // (workflow-runs.ts restampPlacedLanes); matched by the prefix, never
     // by a LIKE pattern, so no character of a role is a wildcard.
-    const where = lane
+    let where = lane
       ? `tree_id = ? AND ${lane.sql}`
       : `tree_id = ? AND (${w} = ? OR json_extract(metadata_json, '$._writer_agent_id') = ?
           OR substr(${w}, 1, length(?)) = ?
           OR (${w} IS NULL AND json_extract(metadata_json, '$.agent_type') = ?))`
     const params = lane ? [this.treeId, ...lane.params] : [this.treeId, writer, writer, `${writer}@`, `${writer}@`, writer]
+    // D1615: a trail by a lane, a role or an agent id is fenced like a
+    // search; only the client's own trail (`claude-code`) opens it.
+    const opensFence = writer === CLIENT_WRITER
+    if (!opensFence) where = `${where} AND ${clientFenceSql('metadata_json')}`
     const total = Number((this.db.prepare(`SELECT COUNT(*) AS n FROM nodes WHERE ${where}`).get(...params) as { n: number }).n)
     const rows = (this.db.prepare(
       `${EXPORT_COLUMNS}, session_key AS _sk FROM nodes WHERE ${where} ORDER BY created_at DESC, rowid DESC LIMIT ?`,
     ).all(...params, limit) as Array<Record<string, unknown>>).reverse()
-    const nodes = rows.map((r) => exportNode(r))
+    const nodes = rows.map((r) => withWhose(exportNode(r)))
     // D1140: a row of a lane taken back from a /branch, written while the
     // branch held it, says so.
     const marks = branchHeldMarksOf(this.db, rows.map((r, i) => ({ sessionKey: r['_sk'] as string | null, agentId: nodes[i]!.metadata?.['_writer_agent_id'], createdAt: r['created_at'] })))
@@ -4333,6 +4369,8 @@ export class FlatStore implements MemoryStore {
         + `AND COALESCE(json_extract(metadata_json, '$.kind'), '') != '${BOOKMARK_KIND}') `
         + `OR json_extract(metadata_json, '$.kind') = '${SUBAGENT_SUMMARY_KIND}')`
         + ` AND NOT ${leftOutSummariesTerm(this.db)}`
+        // D1615: never a fenced row, whatever pointer flag it carries.
+        + ` AND ${clientFenceSql('metadata_json')}`
     const total = Number((this.db.prepare(`SELECT COUNT(*) AS n FROM nodes WHERE ${where}`).get(this.treeId) as { n: number }).n)
     const rows = limit === undefined
       ? this.db.prepare(`${EXPORT_COLUMNS} FROM nodes WHERE ${where} ORDER BY created_at ASC, rowid ASC`).all(this.treeId)
@@ -4697,9 +4735,15 @@ export class FlatStore implements MemoryStore {
         }
         // D261: an echo the file carries without its index boundary gets
         // it here, exactly as the drain would stamp it.
-        const meta = stampEchoBoundaries(content, handoff
+        const landed = handoff
           ? { ...handoffMetadata(claimed, handoff, importedAt), ...(registrationDiffers ? { [REGISTRATION_DIFFERS_KEY]: registrationDiffers } : {}) }
-          : claimed)
+          : claimed
+        // D1619: a row of a client kind, or an untyped subagent's summary,
+        // lands as the client's side call, fenced, its refs dropped: on a
+        // handoff and on a restore alike (a backup restored into a cleared
+        // store fences its compaction summaries: another store's word, or an
+        // earlier one, is not this store's PostCompact event).
+        const meta = stampEchoBoundaries(content, landsAsSideCall(landed) ? asSideCall(landed!) : landed)
         // On the handoff door the importer, not the file, sets the row's
         // own columns (D165): the source is derived from the entry's
         // descriptive metadata exactly as insert() derives it.
@@ -4973,7 +5017,9 @@ export class FlatStore implements MemoryStore {
       // provenance is filterable either way.
       // The tool schema says the label is recorded ON the merged entries,
       // not just echoed in the response (round-2 review, R3).
-      const metadata: Record<string, unknown> = { ...meta, _merge_label: opts.label }
+      // D1619: a merge lands a row of a client kind, or an untyped
+      // subagent's summary, as an import does: a side call, refs dropped.
+      const metadata: Record<string, unknown> = { ...(landsAsSideCall(meta) ? asSideCall(meta!) : meta), _merge_label: opts.label }
       if (metadata['_namespace'] === undefined) metadata['_namespace'] = opts.sourceNamespace
       if (opts.sourceStore !== undefined) metadata['_merge_source_store'] = opts.sourceStore
       // D144: the pointer back to the source entry — what makes the next

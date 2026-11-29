@@ -40,7 +40,7 @@ import {
   buildRecoveryContent, recoverySnapshotBoundaries, RECOVERY_SNAPSHOT_SOURCE, RECOVERY_QUERIES_KEY,
   RECOVERY_HITS_PER_QUERY, RECOVERY_SNAPSHOT_ID_KEY, RECOVERY_STAGING_ID_KEY, type RecoveryHit,
 } from '../persistence/recovery-snapshot.js'
-import { laneWriterOfAgent, INTERNAL_SUMMARY_KIND, CLIENT_WRITER } from '../persistence/session-registry.js'
+import { laneWriterOfAgent, isClientKind, CLIENT_WRITER } from '../persistence/session-registry.js'
 import { SUBAGENT_SUMMARY_KIND } from '../handoff.js'
 import { workerLaneOf, legWriterOf } from '../persistence/leg-registry.js'
 import { placedLaneOf } from '../persistence/lane-scope.js'
@@ -975,10 +975,12 @@ export class IngestionLoop {
           // agent_type (its role, the lane) and agent_id — is stamped by
           // the store, from the platform's payload, never claimed by the
           // writer. A row naming none is the main agent's (the main lane).
-          // D263: a report the SubagentStop hook staged as the client's own
-          // internal agent's (kind `internal-summary`) is the client's,
-          // `claude-code`, never the unregistered agent id's.
-          if (row.kind === INTERNAL_SUMMARY_KIND) {
+          // D263, D1613: a row of a client kind (CLIENT_KINDS: a side call
+          // the SubagentStop hook staged, a compaction summary the
+          // PostCompact hook staged with no agent id, the legacy
+          // `internal-summary`) is the client's, `claude-code`, never the
+          // unregistered agent id's nor a fork label's.
+          if (isClientKind(row.kind)) {
             meta._writer = CLIENT_WRITER
             if (row.agentId != null) meta._writer_agent_id = row.agentId
             meta._writer_src = 'hook'
@@ -1003,7 +1005,10 @@ export class IngestionLoop {
           // own session is the lane when the hook claimed the ticket, or is
           // linked to the lane the ticket door registered.
           let workerLane: string | null = null
-          if (row.agentId == null && row.agentType == null && row.kind !== INTERNAL_SUMMARY_KIND && row.sessionId) {
+          // D1613: never a row of a client kind, which names no agent (a
+          // compaction summary staged in a worker's session is the client's,
+          // not the worker's report).
+          if (row.agentId == null && row.agentType == null && !isClientKind(row.kind) && row.sessionId) {
             try {
               const worker = workerLaneOf(this.ctx.store.database, row.sessionId)
               if (worker) {
