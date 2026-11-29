@@ -5,7 +5,7 @@
   "find": "  const isOwned = (cmd: unknown): boolean => typeof cmd === 'string' && ownedPrefixes.some(p => cmd.includes(p))",
   "replace": "  const isOwned = (cmd: unknown): boolean => ownedPrefixes.some(p => (cmd as string).includes(p))",
   "test": "tests/server/install-beside-developer-hooks.test.ts",
-  "filter": "install (variable unset) wires Claude Code beside a prompt hook",
+  "filter": "wires Claude Code beside a prompt hook of the developer",
   "note": "fx19-install, 2026-11-29; C-2 install site (ensureHookEntries)"
  },
  {
@@ -14,7 +14,7 @@
   "find": "matcher.hooks = matcher.hooks.filter(h => !(typeof h?.command === 'string' && LEGACY_HOOK_PREFIXES.some(p => h.command.includes(p))))",
   "replace": "matcher.hooks = matcher.hooks.filter(h => !LEGACY_HOOK_PREFIXES.some(p => h.command.includes(p)))",
   "test": "tests/server/install-beside-developer-hooks.test.ts",
-  "filter": "install (variable unset) wires Claude Code beside a prompt hook",
+  "filter": "wires Claude Code beside a prompt hook of the developer",
   "note": "fx19-install, 2026-11-29; C-2 install site (legacy strip)"
  },
  {
