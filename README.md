@@ -449,8 +449,15 @@ out of every settings file install's record names (the files the tool
 approvals went into), but the record names neither the profile's
 `.claude.json` nor its skill, so it leaves that profile's MCP entry and
 skill, and says so, until `uninstall` is run again with the variable set.
-An install run with `--no-tool-approvals` records no settings file, so
-there an uninstall without the variable leaves the hooks too.
+The record names a settings file only where install wrote a tool approval
+into it. Where it wrote none, an uninstall without the variable says
+nothing of that profile: it leaves the profile's hooks too (an install run
+with `--no-tool-approvals`, or into a profile whose settings already
+approved the tools), or, where the profile's settings file is a link to
+one another profile's install approved, takes the hooks out with that file
+and leaves the MCP entry and the skill unsaid. The other way round, an
+uninstall with the variable set after an install without it leaves the MCP
+entry in `~/.claude.json`, and says so.
 
 **Idle compaction.** `treecontext install` turns Claude Code's idle
 compaction off, by writing `"idleCompaction": false` into

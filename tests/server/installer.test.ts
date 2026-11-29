@@ -1132,11 +1132,13 @@ describe('upsertClaudeSettingsHooks', () => {
     it('a re-install repairs the old command format rather than doubling it', () => {
       // The upgrade path for everyone already installed. Their settings
       // carry the pre-fix bare form; re-running install has to recognise it
-      // as ours and REPLACE it. Recognition is by substring, so a format
+      // as ours and REPLACE it. Recognition is by the script's path in the
+      // home's own hooks folder, backslashes or not (D1544), so a format
       // change is exactly where it could stop matching and silently leave
-      // the dead command in place beside a new one.
+      // the dead command in place beside a new one. The bare backslashed
+      // form, as a Windows install of 0.0.13 wrote it, under this home.
       const p = join(dir, 'settings.json')
-      const stale = 'C:\\Users\\user\\.claude\\hooks\\tc-stop.cmd'
+      const stale = join(dir, 'sandbox-home', '.claude', 'hooks', 'tc-stop.cmd').replace(/\//g, '\\')
       writeFileSync(p, JSON.stringify({
         hooks: {
           Stop: [{ hooks: [{ type: 'command', command: stale }] }],
@@ -1344,7 +1346,7 @@ describe('upsertClaudeSettingsHooks', () => {
             matcher: 'startup',
             hooks: [
               { type: 'command', command: '~/.claude/hooks/cbm-session-reminder' },
-              { type: 'command', command: '/old/path/tc-session-reminder' },
+              { type: 'command', command: join(homedir(), '.claude', 'hooks', 'tc-session-reminder') },
             ],
           },
         ],
@@ -1564,7 +1566,7 @@ describe('removeClaudeSettingsHooks', () => {
             matcher: 'startup',
             hooks: [
               { type: 'command', command: 'other-tool' },
-              { type: 'command', command: '/home/user/.claude/hooks/tc-session-reminder' },
+              { type: 'command', command: join(homedir(), '.claude', 'hooks', 'tc-session-reminder') },
             ],
           },
         ],
@@ -1584,7 +1586,7 @@ describe('removeClaudeSettingsHooks', () => {
     writeFileSync(p, JSON.stringify({
       hooks: {
         SessionStart: [
-          { matcher: 'startup', hooks: [{ type: 'command', command: '/path/tc-session-start' }] },
+          { matcher: 'startup', hooks: [{ type: 'command', command: join(homedir(), '.claude', 'hooks', 'tc-session-start') }] },
         ],
       },
     }))
@@ -1607,7 +1609,7 @@ describe('removeClaudeSettingsHooks', () => {
             hooks: [
               { type: 'command', command: 'other-tool' },
               { type: 'command', command: '~/.claude/hooks/cbm-session-reminder' },
-              { type: 'command', command: '/home/user/.claude/hooks/tc-session-reminder' },
+              { type: 'command', command: join(homedir(), '.claude', 'hooks', 'tc-session-reminder') },
             ],
           },
         ],
