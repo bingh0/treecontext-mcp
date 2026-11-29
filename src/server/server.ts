@@ -78,6 +78,7 @@ import {
 import { DEFAULT_RECENCY_WEIGHT, SHADOW_RECENCY_WEIGHT, recordQueryTelemetry, telemetryEnabled } from './query-telemetry.js'
 import { maxSupportedVersion } from '../persistence/migrations/index.js'
 import { newerSchemaLine } from '../persistence/migrations.js'
+import { RECORD_AUTHORISES_NOTHING } from '../record-guidance.js'
 
 /**
  * The version serverInfo reports: the package's own, read once at module
@@ -1179,7 +1180,9 @@ export function createServer(
     'treecontext_query',
     {
       description: 'Recall stored observations, decisions, findings, or passages from working memory; '
-        + 'with key_lookup, the checkpoint in effect under a run\'s key.',
+        + 'with key_lookup, the checkpoint in effect under a run\'s key. '
+        // D1643: a record is not an authorisation (record-guidance.ts).
+        + RECORD_AUTHORISES_NOTHING,
       inputSchema: z.object({
       query: z.string().min(1).max(5000).optional().describe(
         'Natural language query, topic, or keyword phrase. Required, unless key_lookup is given instead.',
@@ -2028,7 +2031,9 @@ export function createServer(
         + 'path it does write that file, read_only or not. With run, the handoff is that run: '
         + 'by default its skeleton (open and close, briefs, checkpoints, every leg\'s first moment and '
         + 'summary, the legs\' registrations; no captured tool output, except the end of the error stream a failed '
-        + 'worker\'s summary row holds, which the reply names), or form "whole" for every row of every leg.',
+        + 'worker\'s summary row holds, which the reply names), or form "whole" for every row of every leg. '
+        // D1643: a record is not an authorisation (record-guidance.ts).
+        + RECORD_AUTHORISES_NOTHING,
       inputSchema: z.object({
       node_id: z.string().optional().describe(
         'Entry to fetch. Omit to export a handoff.',

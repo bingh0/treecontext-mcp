@@ -2,6 +2,7 @@ import { basename, dirname } from 'node:path'
 import type { DatabaseSync as DatabaseType } from 'node:sqlite'
 import { isBusyError } from '../persistence/node-sqlite.js'
 import { parseHookInput, resolveDbPath, normalizeSource, buildRehydrationPayload, SOURCE_BUDGETS, openHookDb, isDirectInvocation, HOOK_STARTED_AT, hookDeadlineLeft } from './shared.js'
+import { PACKET_RECORD_LINE } from '../record-guidance.js'
 import { dbg } from '../debug.js'
 import { writeSessionBeacon } from '../session-beacon.js'
 import { readSessionBeacon } from '../session-beacon.js'
@@ -1069,6 +1070,13 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
         const room = packetRoom(SOURCE_BUDGETS[source]) - (payload.length - selfChars)
         payload = [payload, ...liveBriefLinesWithin(briefs, room)].filter((l) => l !== '').join('\n')
       }
+      // D1644: at startup and after /clear, one line says that a record
+      // authorises nothing new, worded so that it does not disown the
+      // chapter or bookmark the agent resumes from (record-guidance.ts).
+      // Last, after the briefs' room was measured; a /restart's agent keeps
+      // its conversation and is told nothing more. Claude Code's packet
+      // alone: Codex CLI's start is left as it was.
+      if ((source === 'startup' || source === 'clear') && !restart && !isCodexHook()) payload = [payload, PACKET_RECORD_LINE].filter((l) => l !== '').join('\n')
       // The upgrade's window, told once (door-wait.ts): how many events
       // waited and were replayed, how many could not be, and the gap rows.
       // A held start says why it waits instead, so the report stays for the

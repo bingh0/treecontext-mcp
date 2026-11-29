@@ -84,7 +84,7 @@ describe('PostCompact stages the compaction summary as one row (D1640)', () => {
     runHook(w, 'post-compact', { ...post, cwd: w.proj }, clockAt(1_011))
     runHook(w, 'post-compact', { ...post, cwd: w.proj, compact_summary: '' }, clockAt(1_012))
     runHook(w, 'post-compact', { ...post, cwd: w.proj, compact_summary: '  \n ' }, clockAt(1_013))
-    const missing = { ...post, cwd: w.proj }
+    const missing: Record<string, unknown> = { ...post, cwd: w.proj }
     delete missing['compact_summary']
     runHook(w, 'post-compact', missing, clockAt(1_014))
     // Staged: the two deliveries of the summary, nothing for the rest.
