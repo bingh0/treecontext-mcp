@@ -8574,3 +8574,123 @@ D1584 2026-11-29 [V] reverses D1464
   resp:  the gap `D1464` holds past `beta.5` ends with `D1580` and `D1581`: it is said as a limit of the build, a run opened in a session the journal never registered reading "not yet known" unless that session's end reaches the journal or this store's own records later name the opener or closer; the route of a later build, the server's notice of its own client gone reaching only rows it can prove were its own, stays as `D1581` names it, open for `beta.6` and not owed [V]
   touches: D1464 D1305 D1580 D1581
 # as `D1580` (the owner's words "it seems like a rather improbable circumstance and not easy to deal with - i think narroeing makes sense for now"); `D1464` was the builder's wording of round 8 for the same deferral, so its end is a row of its own, as `D1581` ends `D1305`'s
+
+D1585 2026-11-29 [V] ratifies D1337
+  resp:  the packet's give-way to one line for the runs stuck for days is held by the row of six stuck runs and one still going, the row of one stuck run dropped, as `D1337` has it [V]
+  touches: D1337
+# the owner's ruling of 2026-11-29, in his words, whole: "accept all"; "all" are the fifteen items put to him that day in plain words for his read after the second gate and round 9, each with the coordinator's recommendation: items 1 to 3 the rows `D1383`, `D1337` and `D1582`, where the record carried his acceptance for less than he had been asked; items 4 to 7 the rows of rounds 7 and 8 marked for his read and not put to him before, `D1400`, `D1420`, `D1440` with `D1441`, `D1463`, `D1492`, `D1510`, `D1511`, `D1520`; item 8 `D1464`, ended by `D1584`; items 9 to 15 round 9's rows `D1540` to `D1544`, `D1550`, `D1551`, `D1560`, `D1561`, `D1570`, `D1571` and `D1583`; this row is his ratification of one of them (item 2)
+
+D1586 2026-11-29 [V] ratifies D1383
+  resp:  the packet's section on the runs still open after a `/clear` is held by one run of three labeled subagents, the second run and the subagent "with no label known" dropped, as `D1383` has it [V]
+  touches: D1383
+# the owner's ruling of 2026-11-29, in his words, whole: "accept all"; "all" are the fifteen items put to him that day in plain words for his read after the second gate and round 9, each with the coordinator's recommendation: items 1 to 3 the rows `D1383`, `D1337` and `D1582`, where the record carried his acceptance for less than he had been asked; items 4 to 7 the rows of rounds 7 and 8 marked for his read and not put to him before, `D1400`, `D1420`, `D1440` with `D1441`, `D1463`, `D1492`, `D1510`, `D1511`, `D1520`; item 8 `D1464`, ended by `D1584`; items 9 to 15 round 9's rows `D1540` to `D1544`, `D1550`, `D1551`, `D1560`, `D1561`, `D1570`, `D1571` and `D1583`; this row is his ratification of one of them (item 1)
+
+D1587 2026-11-29 [V] ratifies D1582
+  resp:  the scenario of workflow subagents told to skip the orientation routine holds the recorded run of three subagents where it said a thousand, as `D1582` has it [V]
+  touches: D1582
+# the owner's ruling of 2026-11-29, in his words, whole: "accept all"; "all" are the fifteen items put to him that day in plain words for his read after the second gate and round 9, each with the coordinator's recommendation: items 1 to 3 the rows `D1383`, `D1337` and `D1582`, where the record carried his acceptance for less than he had been asked; items 4 to 7 the rows of rounds 7 and 8 marked for his read and not put to him before, `D1400`, `D1420`, `D1440` with `D1441`, `D1463`, `D1492`, `D1510`, `D1511`, `D1520`; item 8 `D1464`, ended by `D1584`; items 9 to 15 round 9's rows `D1540` to `D1544`, `D1550`, `D1551`, `D1560`, `D1561`, `D1570`, `D1571` and `D1583`; this row is his ratification of one of them (item 3)
+
+D1588 2026-11-29 [V] ratifies D1400
+  resp:  the lane of a subagent refused the command it was told to run holds one row, the refused command with the client's words, as `D1400` has it [V]
+  touches: D1400
+# the owner's ruling of 2026-11-29, in his words, whole: "accept all"; "all" are the fifteen items put to him that day in plain words for his read after the second gate and round 9, each with the coordinator's recommendation: items 1 to 3 the rows `D1383`, `D1337` and `D1582`, where the record carried his acceptance for less than he had been asked; items 4 to 7 the rows of rounds 7 and 8 marked for his read and not put to him before, `D1400`, `D1420`, `D1440` with `D1441`, `D1463`, `D1492`, `D1510`, `D1511`, `D1520`; item 8 `D1464`, ended by `D1584`; items 9 to 15 round 9's rows `D1540` to `D1544`, `D1550`, `D1551`, `D1560`, `D1561`, `D1570`, `D1571` and `D1583`; this row is his ratification of one of them (item 4)
+
+D1589 2026-11-29 [V] ratifies D1420
+  resp:  the check that a real agy run fires both the developer's hook and treecontext's is made from the scripted recording of agy `1.5.19`, as `D1420` has it [V]
+  touches: D1420
+# the owner's ruling of 2026-11-29, in his words, whole: "accept all"; "all" are the fifteen items put to him that day in plain words for his read after the second gate and round 9, each with the coordinator's recommendation: items 1 to 3 the rows `D1383`, `D1337` and `D1582`, where the record carried his acceptance for less than he had been asked; items 4 to 7 the rows of rounds 7 and 8 marked for his read and not put to him before, `D1400`, `D1420`, `D1440` with `D1441`, `D1463`, `D1492`, `D1510`, `D1511`, `D1520`; item 8 `D1464`, ended by `D1584`; items 9 to 15 round 9's rows `D1540` to `D1544`, `D1550`, `D1551`, `D1560`, `D1561`, `D1570`, `D1571` and `D1583`; this row is his ratification of one of them (item 5)
+
+D1590 2026-11-29 [V] ratifies D1440
+  resp:  Claude Code's user configuration is written and read in the one directory Claude Code reads it from, `CLAUDE_CONFIG_DIR` where that is set, as `D1440` has it [V]
+  touches: D1440
+# the owner's ruling of 2026-11-29, in his words, whole: "accept all"; "all" are the fifteen items put to him that day in plain words for his read after the second gate and round 9, each with the coordinator's recommendation: items 1 to 3 the rows `D1383`, `D1337` and `D1582`, where the record carried his acceptance for less than he had been asked; items 4 to 7 the rows of rounds 7 and 8 marked for his read and not put to him before, `D1400`, `D1420`, `D1440` with `D1441`, `D1463`, `D1492`, `D1510`, `D1511`, `D1520`; item 8 `D1464`, ended by `D1584`; items 9 to 15 round 9's rows `D1540` to `D1544`, `D1550`, `D1551`, `D1560`, `D1561`, `D1570`, `D1571` and `D1583`; this row is his ratification of one of them (item 6)
+
+D1591 2026-11-29 [V] ratifies D1441
+  resp:  `D1440` as `D1441` amends it: a linked settings file written where it points, the hooks block written to `~/.claude/settings.json` too where another program reads it, as `D1441` has it [V]
+  touches: D1441
+# the owner's ruling of 2026-11-29, in his words, whole: "accept all"; "all" are the fifteen items put to him that day in plain words for his read after the second gate and round 9, each with the coordinator's recommendation: items 1 to 3 the rows `D1383`, `D1337` and `D1582`, where the record carried his acceptance for less than he had been asked; items 4 to 7 the rows of rounds 7 and 8 marked for his read and not put to him before, `D1400`, `D1420`, `D1440` with `D1441`, `D1463`, `D1492`, `D1510`, `D1511`, `D1520`; item 8 `D1464`, ended by `D1584`; items 9 to 15 round 9's rows `D1540` to `D1544`, `D1550`, `D1551`, `D1560`, `D1561`, `D1570`, `D1571` and `D1583`; this row is his ratification of one of them (item 6)
+
+D1592 2026-11-29 [V] ratifies D1463
+  resp:  a workflow subagent's summary is written at its stop and is not among what waits for the drain, as `D1463` has it [V]
+  touches: D1463
+# the owner's ruling of 2026-11-29, in his words, whole: "accept all"; "all" are the fifteen items put to him that day in plain words for his read after the second gate and round 9, each with the coordinator's recommendation: items 1 to 3 the rows `D1383`, `D1337` and `D1582`, where the record carried his acceptance for less than he had been asked; items 4 to 7 the rows of rounds 7 and 8 marked for his read and not put to him before, `D1400`, `D1420`, `D1440` with `D1441`, `D1463`, `D1492`, `D1510`, `D1511`, `D1520`; item 8 `D1464`, ended by `D1584`; items 9 to 15 round 9's rows `D1540` to `D1544`, `D1550`, `D1551`, `D1560`, `D1561`, `D1570`, `D1571` and `D1583`; this row is his ratification of one of them (item 7)
+
+D1593 2026-11-29 [V] ratifies D1492
+  resp:  the ask at a briefed workflow subagent's start is the line naming who checkpoints its key, and no line asking for a summary of its own is added, as `D1492` has it [V]
+  touches: D1492
+# the owner's ruling of 2026-11-29, in his words, whole: "accept all"; "all" are the fifteen items put to him that day in plain words for his read after the second gate and round 9, each with the coordinator's recommendation: items 1 to 3 the rows `D1383`, `D1337` and `D1582`, where the record carried his acceptance for less than he had been asked; items 4 to 7 the rows of rounds 7 and 8 marked for his read and not put to him before, `D1400`, `D1420`, `D1440` with `D1441`, `D1463`, `D1492`, `D1510`, `D1511`, `D1520`; item 8 `D1464`, ended by `D1584`; items 9 to 15 round 9's rows `D1540` to `D1544`, `D1550`, `D1551`, `D1560`, `D1561`, `D1570`, `D1571` and `D1583`; this row is his ratification of one of them (item 7)
+
+D1594 2026-11-29 [V] ratifies D1510
+  resp:  the pointer to the builder leg's summary row says the row is not yet written where its report arrives before its stop, as `D1510` has it [V]
+  touches: D1510
+# the owner's ruling of 2026-11-29, in his words, whole: "accept all"; "all" are the fifteen items put to him that day in plain words for his read after the second gate and round 9, each with the coordinator's recommendation: items 1 to 3 the rows `D1383`, `D1337` and `D1582`, where the record carried his acceptance for less than he had been asked; items 4 to 7 the rows of rounds 7 and 8 marked for his read and not put to him before, `D1400`, `D1420`, `D1440` with `D1441`, `D1463`, `D1492`, `D1510`, `D1511`, `D1520`; item 8 `D1464`, ended by `D1584`; items 9 to 15 round 9's rows `D1540` to `D1544`, `D1550`, `D1551`, `D1560`, `D1561`, `D1570`, `D1571` and `D1583`; this row is his ratification of one of them (item 7)
+
+D1595 2026-11-29 [V] ratifies D1511
+  resp:  the breadcrumbs and the count line go to a session's own agent and to no subagent, held by a run still going at every search, as `D1511` has it [V]
+  touches: D1511
+# the owner's ruling of 2026-11-29, in his words, whole: "accept all"; "all" are the fifteen items put to him that day in plain words for his read after the second gate and round 9, each with the coordinator's recommendation: items 1 to 3 the rows `D1383`, `D1337` and `D1582`, where the record carried his acceptance for less than he had been asked; items 4 to 7 the rows of rounds 7 and 8 marked for his read and not put to him before, `D1400`, `D1420`, `D1440` with `D1441`, `D1463`, `D1492`, `D1510`, `D1511`, `D1520`; item 8 `D1464`, ended by `D1584`; items 9 to 15 round 9's rows `D1540` to `D1544`, `D1550`, `D1551`, `D1560`, `D1561`, `D1570`, `D1571` and `D1583`; this row is his ratification of one of them (item 7)
+
+D1596 2026-11-29 [V] ratifies D1520
+  resp:  a subagent of any kind but a worker registered under a session whose conversation moved on at a `/clear` is carried to the holder at its registration, as `D1520` has it [V]
+  touches: D1520
+# the owner's ruling of 2026-11-29, in his words, whole: "accept all"; "all" are the fifteen items put to him that day in plain words for his read after the second gate and round 9, each with the coordinator's recommendation: items 1 to 3 the rows `D1383`, `D1337` and `D1582`, where the record carried his acceptance for less than he had been asked; items 4 to 7 the rows of rounds 7 and 8 marked for his read and not put to him before, `D1400`, `D1420`, `D1440` with `D1441`, `D1463`, `D1492`, `D1510`, `D1511`, `D1520`; item 8 `D1464`, ended by `D1584`; items 9 to 15 round 9's rows `D1540` to `D1544`, `D1550`, `D1551`, `D1560`, `D1561`, `D1570`, `D1571` and `D1583`; this row is his ratification of one of them (item 7)
+
+D1597 2026-11-29 [V] ratifies D1540
+  resp:  a hook of the developer's that carries no command stops neither install nor uninstall and is kept, as `D1540` has it [V]
+  touches: D1540
+# the owner's ruling of 2026-11-29, in his words, whole: "accept all"; "all" are the fifteen items put to him that day in plain words for his read after the second gate and round 9, each with the coordinator's recommendation: items 1 to 3 the rows `D1383`, `D1337` and `D1582`, where the record carried his acceptance for less than he had been asked; items 4 to 7 the rows of rounds 7 and 8 marked for his read and not put to him before, `D1400`, `D1420`, `D1440` with `D1441`, `D1463`, `D1492`, `D1510`, `D1511`, `D1520`; item 8 `D1464`, ended by `D1584`; items 9 to 15 round 9's rows `D1540` to `D1544`, `D1550`, `D1551`, `D1560`, `D1561`, `D1570`, `D1571` and `D1583`; this row is his ratification of one of them (item 9)
+
+D1598 2026-11-29 [V] ratifies D1541
+  resp:  a failure writing the copy in `~/.claude/settings.json` alone ends install with a warning and exit code `0`, the profile Claude Code reads being wired, as `D1541` has it [V]
+  touches: D1541
+# the owner's ruling of 2026-11-29, in his words, whole: "accept all"; "all" are the fifteen items put to him that day in plain words for his read after the second gate and round 9, each with the coordinator's recommendation: items 1 to 3 the rows `D1383`, `D1337` and `D1582`, where the record carried his acceptance for less than he had been asked; items 4 to 7 the rows of rounds 7 and 8 marked for his read and not put to him before, `D1400`, `D1420`, `D1440` with `D1441`, `D1463`, `D1492`, `D1510`, `D1511`, `D1520`; item 8 `D1464`, ended by `D1584`; items 9 to 15 round 9's rows `D1540` to `D1544`, `D1550`, `D1551`, `D1560`, `D1561`, `D1570`, `D1571` and `D1583`; this row is his ratification of one of them (item 10)
+
+D1599 2026-11-29 [V] ratifies D1542
+  resp:  uninstall takes treecontext's hooks out of every settings file the install recorded, whether or not `CLAUDE_CONFIG_DIR` is set when it runs, as `D1542` has it [V]
+  touches: D1542
+# the owner's ruling of 2026-11-29, in his words, whole: "accept all"; "all" are the fifteen items put to him that day in plain words for his read after the second gate and round 9, each with the coordinator's recommendation: items 1 to 3 the rows `D1383`, `D1337` and `D1582`, where the record carried his acceptance for less than he had been asked; items 4 to 7 the rows of rounds 7 and 8 marked for his read and not put to him before, `D1400`, `D1420`, `D1440` with `D1441`, `D1463`, `D1492`, `D1510`, `D1511`, `D1520`; item 8 `D1464`, ended by `D1584`; items 9 to 15 round 9's rows `D1540` to `D1544`, `D1550`, `D1551`, `D1560`, `D1561`, `D1570`, `D1571` and `D1583`; this row is his ratification of one of them (item 11)
+
+D1600 2026-11-29 [V] ratifies D1543
+  resp:  the uninstall lines for the home file and for the MCP entry left in a profile are true both ways, as `D1543` has it [V]
+  touches: D1543
+# the owner's ruling of 2026-11-29, in his words, whole: "accept all"; "all" are the fifteen items put to him that day in plain words for his read after the second gate and round 9, each with the coordinator's recommendation: items 1 to 3 the rows `D1383`, `D1337` and `D1582`, where the record carried his acceptance for less than he had been asked; items 4 to 7 the rows of rounds 7 and 8 marked for his read and not put to him before, `D1400`, `D1420`, `D1440` with `D1441`, `D1463`, `D1492`, `D1510`, `D1511`, `D1520`; item 8 `D1464`, ended by `D1584`; items 9 to 15 round 9's rows `D1540` to `D1544`, `D1550`, `D1551`, `D1560`, `D1561`, `D1570`, `D1571` and `D1583`; this row is his ratification of one of them (item 11)
+
+D1601 2026-11-29 [V] ratifies D1544
+  resp:  a hook in Claude Code's settings is treecontext's only by the exact ownership test, never by a command that merely contains `tc-`, as `D1544` has it [V]
+  touches: D1544
+# the owner's ruling of 2026-11-29, in his words, whole: "accept all"; "all" are the fifteen items put to him that day in plain words for his read after the second gate and round 9, each with the coordinator's recommendation: items 1 to 3 the rows `D1383`, `D1337` and `D1582`, where the record carried his acceptance for less than he had been asked; items 4 to 7 the rows of rounds 7 and 8 marked for his read and not put to him before, `D1400`, `D1420`, `D1440` with `D1441`, `D1463`, `D1492`, `D1510`, `D1511`, `D1520`; item 8 `D1464`, ended by `D1584`; items 9 to 15 round 9's rows `D1540` to `D1544`, `D1550`, `D1551`, `D1560`, `D1561`, `D1570`, `D1571` and `D1583`; this row is his ratification of one of them (item 9)
+
+D1602 2026-11-29 [V] ratifies D1550
+  resp:  of the accounts one store exported of a run, the one exported last is read, and an export after the client named a dropped run again is a new account; accounts of different holders are ordered as before, as `D1550` has it [V]
+  touches: D1550
+# the owner's ruling of 2026-11-29, in his words, whole: "accept all"; "all" are the fifteen items put to him that day in plain words for his read after the second gate and round 9, each with the coordinator's recommendation: items 1 to 3 the rows `D1383`, `D1337` and `D1582`, where the record carried his acceptance for less than he had been asked; items 4 to 7 the rows of rounds 7 and 8 marked for his read and not put to him before, `D1400`, `D1420`, `D1440` with `D1441`, `D1463`, `D1492`, `D1510`, `D1511`, `D1520`; item 8 `D1464`, ended by `D1584`; items 9 to 15 round 9's rows `D1540` to `D1544`, `D1550`, `D1551`, `D1560`, `D1561`, `D1570`, `D1571` and `D1583`; this row is his ratification of one of them (item 12)
+
+D1603 2026-11-29 [V] ratifies D1551
+  resp:  the read of a run from a file without the state row says only what is true of every such file, as `D1551` has it [V]
+  touches: D1551
+# the owner's ruling of 2026-11-29, in his words, whole: "accept all"; "all" are the fifteen items put to him that day in plain words for his read after the second gate and round 9, each with the coordinator's recommendation: items 1 to 3 the rows `D1383`, `D1337` and `D1582`, where the record carried his acceptance for less than he had been asked; items 4 to 7 the rows of rounds 7 and 8 marked for his read and not put to him before, `D1400`, `D1420`, `D1440` with `D1441`, `D1463`, `D1492`, `D1510`, `D1511`, `D1520`; item 8 `D1464`, ended by `D1584`; items 9 to 15 round 9's rows `D1540` to `D1544`, `D1550`, `D1551`, `D1560`, `D1561`, `D1570`, `D1571` and `D1583`; this row is his ratification of one of them (item 12)
+
+D1604 2026-11-29 [V] ratifies D1560
+  resp:  a resume of a session started before a build that records ends is an ordinary resume and gets its lines; a real `/restart` of such a session gets them too, as `D1560` has it [V]
+  touches: D1560
+# the owner's ruling of 2026-11-29, in his words, whole: "accept all"; "all" are the fifteen items put to him that day in plain words for his read after the second gate and round 9, each with the coordinator's recommendation: items 1 to 3 the rows `D1383`, `D1337` and `D1582`, where the record carried his acceptance for less than he had been asked; items 4 to 7 the rows of rounds 7 and 8 marked for his read and not put to him before, `D1400`, `D1420`, `D1440` with `D1441`, `D1463`, `D1492`, `D1510`, `D1511`, `D1520`; item 8 `D1464`, ended by `D1584`; items 9 to 15 round 9's rows `D1540` to `D1544`, `D1550`, `D1551`, `D1560`, `D1561`, `D1570`, `D1571` and `D1583`; this row is his ratification of one of them (item 13)
+
+D1605 2026-11-29 [V] ratifies D1561
+  resp:  the earlier copy an upgrade keeps is measured for staged events too, as `D1561` has it [V]
+  touches: D1561
+# the owner's ruling of 2026-11-29, in his words, whole: "accept all"; "all" are the fifteen items put to him that day in plain words for his read after the second gate and round 9, each with the coordinator's recommendation: items 1 to 3 the rows `D1383`, `D1337` and `D1582`, where the record carried his acceptance for less than he had been asked; items 4 to 7 the rows of rounds 7 and 8 marked for his read and not put to him before, `D1400`, `D1420`, `D1440` with `D1441`, `D1463`, `D1492`, `D1510`, `D1511`, `D1520`; item 8 `D1464`, ended by `D1584`; items 9 to 15 round 9's rows `D1540` to `D1544`, `D1550`, `D1551`, `D1560`, `D1561`, `D1570`, `D1571` and `D1583`; this row is his ratification of one of them (item 13)
+
+D1606 2026-11-29 [V] ratifies D1570
+  resp:  a prompt that is wholly the client's envelope is no turn of the developer's in the packet or the bookmark ask, and stays a user row found by a search as before, as `D1570` has it [V]
+  touches: D1570
+# the owner's ruling of 2026-11-29, in his words, whole: "accept all"; "all" are the fifteen items put to him that day in plain words for his read after the second gate and round 9, each with the coordinator's recommendation: items 1 to 3 the rows `D1383`, `D1337` and `D1582`, where the record carried his acceptance for less than he had been asked; items 4 to 7 the rows of rounds 7 and 8 marked for his read and not put to him before, `D1400`, `D1420`, `D1440` with `D1441`, `D1463`, `D1492`, `D1510`, `D1511`, `D1520`; item 8 `D1464`, ended by `D1584`; items 9 to 15 round 9's rows `D1540` to `D1544`, `D1550`, `D1551`, `D1560`, `D1561`, `D1570`, `D1571` and `D1583`; this row is his ratification of one of them (item 14)
+
+D1607 2026-11-29 [V] ratifies D1571
+  resp:  the "Recent user messages" a session start adds leave out the client's envelopes `D1570` marks, as `D1571` has it [V]
+  touches: D1571
+# the owner's ruling of 2026-11-29, in his words, whole: "accept all"; "all" are the fifteen items put to him that day in plain words for his read after the second gate and round 9, each with the coordinator's recommendation: items 1 to 3 the rows `D1383`, `D1337` and `D1582`, where the record carried his acceptance for less than he had been asked; items 4 to 7 the rows of rounds 7 and 8 marked for his read and not put to him before, `D1400`, `D1420`, `D1440` with `D1441`, `D1463`, `D1492`, `D1510`, `D1511`, `D1520`; item 8 `D1464`, ended by `D1584`; items 9 to 15 round 9's rows `D1540` to `D1544`, `D1550`, `D1551`, `D1560`, `D1561`, `D1570`, `D1571` and `D1583`; this row is his ratification of one of them (item 14)
+
+D1608 2026-11-29 [V] ratifies D1583
+  resp:  a briefed leg the client sends back keeps its first stop's text as its summary in this build, said as a limit, the fix open for `beta.6` from one driven recording, as `D1583` has it [V]
+  touches: D1583
+# the owner's ruling of 2026-11-29, in his words, whole: "accept all"; "all" are the fifteen items put to him that day in plain words for his read after the second gate and round 9, each with the coordinator's recommendation: items 1 to 3 the rows `D1383`, `D1337` and `D1582`, where the record carried his acceptance for less than he had been asked; items 4 to 7 the rows of rounds 7 and 8 marked for his read and not put to him before, `D1400`, `D1420`, `D1440` with `D1441`, `D1463`, `D1492`, `D1510`, `D1511`, `D1520`; item 8 `D1464`, ended by `D1584`; items 9 to 15 round 9's rows `D1540` to `D1544`, `D1550`, `D1551`, `D1560`, `D1561`, `D1570`, `D1571` and `D1583`; this row is his ratification of one of them (item 15)
