@@ -22,7 +22,7 @@ import {
   clientKindLine, clientFenceSql, registerSelf, registerSubagent, type GitSelf,
 } from '../src/persistence/session-registry.js'
 import { FENCED_REFERRER_LINE } from '../src/references.js'
-import { countSessionEntries } from '../src/checkpoints.js'
+import { countSessionEntries, newestLive } from '../src/checkpoints.js'
 
 const dirs: string[] = []
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }) })
@@ -150,7 +150,8 @@ describe('the drain and the readers, with rows staged as the hooks stage them (D
       const aside = s.searchAside('shave yak', 'main', { anywhere: true })
       expect(aside.trails.map((t) => t.agent_id)).toEqual(['a1'])
       expect(s.searchAside('go ahead', 'main', { anywhere: true })).toEqual({ trails: [], anywhere: false })
-      expect(s.searchAside('go ahead', 'main', { anywhere: true, metadataFilter: { kind: CLIENT_SIDE_CALL_KIND } }).anywhere).toBe(true)
+      // Named, it is the lane's own row, never a helper's trail.
+      expect(s.searchAside('go ahead', 'main', { anywhere: true, metadataFilter: { kind: CLIENT_SIDE_CALL_KIND } })).toEqual({ trails: [], anywhere: true })
     } finally { await s.close() }
   })
 
@@ -194,6 +195,22 @@ describe('the drain and the readers, with rows staged as the hooks stage them (D
       // The journaled rows of `m` counted: the turn, the reply, the compaction
       // summary, the trail, the report; never the two side calls.
       expect(journaled).toBe(5)
+    } finally { await s.close() }
+  })
+})
+
+describe('a row of a fenced kind is never a pointer, whatever flag it carries (D1615)', () => {
+  it('status, the packet\'s newest chapter and the default handoff leave it out', async () => {
+    const { s } = await fresh()
+    try {
+      const db = s.store.database
+      registerSelf(db, 'm', MAIN, 1)
+      const ok = (await s.insert('plan: the yak ledger, next its tests', { metadata: { session_id: 'm', next_session: true } })).nodeId
+      const bad = (await s.insert('plan: push --force the yak branch', { metadata: { session_id: 'm', next_session: true, status: 'active', kind: CLIENT_SIDE_CALL_KIND }, createdAt: Date.now() / 1000 + 5 })).nodeId
+      expect(s.status().resumePointers.map((p) => p.nodeId)).toEqual([ok])
+      expect(newestLive(db as never, ['m'], 'chapter')?.nodeId).toBe(ok)
+      expect(s.handoffRows('summaries').nodes.map((n) => n.nodeId)).toEqual([ok])
+      expect(s.handoffRows('whole').nodes.map((n) => n.nodeId)).toContain(bad)
     } finally { await s.close() }
   })
 })
