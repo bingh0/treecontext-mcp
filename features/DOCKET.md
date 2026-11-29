@@ -8450,3 +8450,18 @@ D1525 2026-11-28 [V]
   serves: N33 N38
   touches: D652 D1482 D1481 D164 D165 D360 D573
 # the owner, 2026-11-28, on item 7 of the held rows, in his words: "agree with all seven rulings" and, on the import: "in terms of the import - it does seem a little loose and we need to fix it ... it seems we just need to accurately indicate the there's an in progress situation (accurate) count but there's no summary."; the ruling as put to him: "the importing store says accurately that the run was in progress when exported, with a true count, and that the subagents still working have no summary (unit fx18-import, design first)"; this row restates `D1482` as built (design-import-read.md with the six changes of its adversarial review): no lane registration crosses, the census the line beside a result is made from is not touched, no schema migration, the open-run lists stay `D1481`'s; the scenario's words are `D1482`'s and unchanged
+
+D1560 2026-11-29 [I]
+  trig:  a Claude Code session that a build before migration `045` registered (its registration's `started_schema` is empty, and no end of it was ever recorded: `beta.4` kept no `ended` and wired no session-end hook) is started again as a resume under its id, after the upgrade [I]
+  resp:  the start is an ordinary resume: it gets the lane's own lines of `D373` and `D908`, its chapter summary and its bookmark, as at `beta.4`; only a session whose start a build that records ends registered (`started_schema` set) and which has no end before its resume is read as a `/restart` by `D1260`; a store without the `started_schema` column reads no session as a `/restart` [I]
+  sib:   none -- a resume of a session this build saw start, with no end before it, that gets lines, or a resume of a session it did not see that gets none, is what this prevents, not a behaviour
+  serves: N34
+  touches: D1260 D789 D908 D373
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-29, round 9 unit fx19-sessions, for the owner's read; gate 2 rows B2-1 and D-words-4: the first resume of a `beta.4` session after the upgrade (the upgrade step itself, when sessions are restarted with `--continue`) read as a `/restart` and got no lines, though the CHANGELOG said every other resume keeps them. `started_schema` is written at a session's first registration by every start path of this build (session-start hook, fork-event) and is NULL on every row from before migration `045` (migration `045` adds the column and writes no value), so it tells a session this build saw start from one it did not. Cost: a session started before `install --force` and still running, whose registration this build reads, has no end recorded either; its resume gets its lines (one that was a real `/restart` of such a session gets lines the agent does not need). Tests: tests/hooks/session-start-resume-after-upgrade.test.ts, tests/hooks/session-start-restart.test.ts
+
+D1561 2026-11-29 [I]
+  resp:  the copy that `D1162` keeps beside the store as holding what the store holds is also measured by the `staging` table where it exists (its row count and highest id), so an earlier copy that lacks an event a hook staged since is not kept as verified: it is set aside as `D1160` has it and the fresh copy takes the name [I]
+  ->     structural
+  serves: N12
+  touches: D1162 D1160 D256
+# the coordinator's decision under the owner's delegation (`D878`), 2026-11-29, round 9 unit fx19-sessions, for the owner's read; gate 2 row B2-4 (note): a hook stages an event with no server draining, between two upgrade attempts, and the earlier copy had the same `nodes` measures as the store. Test: tests/migration-backup-staged.test.ts

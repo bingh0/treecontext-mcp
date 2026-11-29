@@ -582,14 +582,22 @@ export function markStartedAgain(db: RegistryHandle, sessionId: string, at: numb
  *  start resumes is still open (`ended` empty). An exit, a /clear or a
  *  session found gone records an end, so a resume after any of them is an
  *  ordinary resume (D373, D908). A crash followed by `--resume` reads as a
- *  restart too; that agent also has its conversation back. Read BEFORE the
+ *  restart too; that agent also has its conversation back. A session whose
+ *  start a build before migration 045 recorded (`started_schema` empty) is
+ *  never read as one: no end was ever recorded for it. Read BEFORE the
  *  start's own writes: recordSessionProcess reopens an ended registration.
  *  Claude Code only: Codex sends no session-end event, so the caller asks
  *  this for a Claude Code start alone. */
 export function isRestartStart(db: RegistryHandle, sessionId: string, source: string): boolean {
   if (source !== 'resume' || !hasRegistry(db) || !registryHasColumn(db, 'ended')) return false
-  const row = db.prepare("SELECT ended FROM session_registry WHERE session_id = ? AND agent_id = ''").get(sessionId) as { ended: string | null } | undefined
-  return row !== undefined && row.ended === null
+  // A session registered before migration 045 has no `started_schema`: a
+  // build that recorded ends never saw its start, so no end was ever
+  // recorded for it and its empty `ended` says nothing (it exited under a
+  // build with no session-end hook). Its first resume is an ordinary one,
+  // as at main. A store without the column is such a store.
+  if (!registryHasColumn(db, 'started_schema')) return false
+  const row = db.prepare("SELECT ended, started_schema FROM session_registry WHERE session_id = ? AND agent_id = ''").get(sessionId) as { ended: string | null; started_schema: number | null } | undefined
+  return row !== undefined && row.ended === null && row.started_schema !== null
 }
 
 // ── A later start finds a session gone (D528) ──────────────────────

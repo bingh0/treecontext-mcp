@@ -1,0 +1,26 @@
+[
+ {
+  "name": "isRestartStart ignores started_schema",
+  "file": "src/session-ends.ts",
+  "find": "return row !== undefined && row.ended === null && row.started_schema !== null",
+  "replace": "return row !== undefined && row.ended === null",
+  "test": "tests/hooks/session-start-resume-after-upgrade.test.ts",
+  "note": "fx19-sessions (D1560): a beta.4 session's first resume after the upgrade is read as a /restart"
+ },
+ {
+  "name": "isRestartStart reads a store without started_schema as a restart",
+  "file": "src/session-ends.ts",
+  "find": "if (!registryHasColumn(db, 'started_schema')) return false\n",
+  "replace": "",
+  "test": "tests/hooks/session-start-resume-after-upgrade.test.ts",
+  "note": "fx19-sessions (D1560): a store without the column is not read as a restart"
+ },
+ {
+  "name": "measureCopy leaves out the staging table",
+  "file": "src/persistence/migrations.ts",
+  "find": "      if (!hasStaging) return JSON.stringify([row.n, row.r, row.u])",
+  "replace": "      if (!hasStaging || true) return JSON.stringify([row.n, row.r, row.u])",
+  "test": "tests/migration-backup-staged.test.ts",
+  "note": "fx19-sessions (D1561): a copy lacking a staged event is kept as verified"
+ }
+]
