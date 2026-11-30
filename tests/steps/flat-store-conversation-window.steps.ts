@@ -192,7 +192,7 @@ export const flatStoreConversationWindowDefiner = (reg: Registry<World>): void =
     await insertAt(w, 'needleDeep buried hit', { createdAt: 10, sessionId: 's1', role: 'assistant' })
   })
 
-  reg.define(/^a session whose nearest preceding user message is longer than the anchor bound$/, async (w) => {
+  reg.define(/^a session whose nearest preceding turn the developer typed is longer than the anchor bound$/, async (w) => {
     await freshStore(w)
     // The anchor must sit OUTSIDE the neighbor range — otherwise it is
     // claimed as a neighbor first and returned as a {ref}, which is the
@@ -213,14 +213,14 @@ export const flatStoreConversationWindowDefiner = (reg: Registry<World>): void =
     w.queryTerm = 'needleUserHit'
   })
 
-  reg.define(/^a hit whose nearest preceding user message already appears in its own before-window$/, async (w) => {
+  reg.define(/^a hit whose nearest preceding turn the developer typed already appears in its own before-window$/, async (w) => {
     await freshStore(w)
     w.directiveId = await insertAt(w, 'directive ref content', { createdAt: 1, sessionId: 's1', role: 'user' })
     await insertAt(w, 'needleRef hit right after directive', { createdAt: 2, sessionId: 's1', role: 'assistant' })
     w.queryTerm = 'needleRef'
   })
 
-  reg.define(/^a hit whose session has no preceding user message, but an earlier different session does$/, async (w) => {
+  reg.define(/^a hit whose session has no preceding turn the developer typed, but an earlier different session does$/, async (w) => {
     await freshStore(w)
     await insertAt(w, 'other session directive', { createdAt: 1, sessionId: 'other', role: 'user' })
     await insertAt(w, 'needleCrossSession hit with no in-session directive', {
@@ -392,7 +392,7 @@ export const flatStoreConversationWindowDefiner = (reg: Registry<World>): void =
     for (const r of [...w.withZero!, ...w.withoutOpt!]) expect(r.window).toBeUndefined()
   })
 
-  reg.define(/^the hit's anchor is the nearest preceding user message in its session$/, (w) => {
+  reg.define(/^the hit's anchor is the nearest preceding turn the developer typed in its session$/, (w) => {
     const anchor = w.results![0]!.window!.anchor
     expect(anchor).not.toBeNull()
     expect((anchor as WindowEntry).nodeId).toBe(w.directiveId)

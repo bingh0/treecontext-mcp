@@ -3,7 +3,7 @@ Feature: conversation_window — read-time neighbor expansion around lexical hit
   W1-W9: a window is a read-time expansion, never a ranking change.
   Each hit optionally carries up to
   `n` same-session neighbors before/after (chronological, W3) plus the
-  W9 anchor (nearest preceding user message in-session). Session is the
+  W9 anchor (nearest preceding turn the developer typed, in-session). Session is the
   page boundary (W2); overlap is deduplicated per reply, hits win, and a
   contested neighbor goes to whichever hit comes FIRST IN THE RETURNED
   ORDERING (W7) — under the default relevance sort that IS the
@@ -83,13 +83,13 @@ Feature: conversation_window — read-time neighbor expansion around lexical hit
     When queried once with conversation_window 0 and once with conversation_window omitted
     Then both results are byte-identical and neither carries a window field
 
-  Scenario: the anchor recovers the nearest preceding user message
+  Scenario: the anchor recovers the nearest preceding turn the developer typed
     Given a session with a user directive followed by a deep burst of non-user entries
     When a hit deep in the burst is queried with conversation_window 1
-    Then the hit's anchor is the nearest preceding user message in its session
+    Then the hit's anchor is the nearest preceding turn the developer typed in its session
 
   Scenario: an oversized anchor is truncated at its own larger bound
-    Given a session whose nearest preceding user message is longer than the anchor bound
+    Given a session whose nearest preceding turn the developer typed is longer than the anchor bound
     When a later entry is queried with a conversation window
     Then the anchor is truncated at the anchor bound, not the neighbor bound
     # W5/W9 use DIFFERENT bounds (700 neighbors, 2000 anchor) and only the
@@ -102,12 +102,12 @@ Feature: conversation_window — read-time neighbor expansion around lexical hit
     Then the hit's anchor is null
 
   Scenario: an anchor already present in the reply is referenced, not duplicated
-    Given a hit whose nearest preceding user message already appears in its own before-window
+    Given a hit whose nearest preceding turn the developer typed already appears in its own before-window
     When queried with conversation_window 5
     Then the anchor is a ref to that nodeId instead of a duplicated entry
 
   Scenario: the anchor is drawn only from the hit's own session
-    Given a hit whose session has no preceding user message, but an earlier different session does
+    Given a hit whose session has no preceding turn the developer typed, but an earlier different session does
     When queried with conversation_window 2
     Then the hit's anchor is null
 
