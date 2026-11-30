@@ -147,20 +147,43 @@ export function quotedEntryIdsOf(content: string): string[] {
  * of its own by holding such a line. Every entry header is read again,
  * nested or not, so a quoted recovery row's own quotes are judged one by
  * one.
+ *
+ * Review 12-2 N13: a held section's text cannot open a shown section by
+ * holding a header line either. `held` maps each quoted entry the store
+ * still holds, fenced, to its stored text: while a section is held, a
+ * header line (an entry's or a recovery's) that is a line of a held
+ * entry's own text is that text, still held. When a held entry is one the
+ * store no longer holds, its text is unknown: everything is held up to the
+ * next recovery header (later quotes of that one query are lost, fail
+ * closed).
  */
-export function recoveryReadView(content: string, shown: ReadonlySet<string>): string {
+export function recoveryReadView(content: string, shown: ReadonlySet<string>, held: ReadonlyMap<string, string> = new Map()): string {
   const out: string[] = []
   let state: 'outside' | 'shown' | 'held' = 'outside'
+  // The lines of the held entries' own text since the section was held;
+  // null when one of them is not known.
+  let heldLines: Set<string> | null = null
+  const hold = (id: string | null): void => {
+    const text = id === null ? undefined : held.get(id)
+    if (text === undefined) { heldLines = null; return }
+    if (state !== 'held') heldLines = new Set()
+    if (heldLines !== null) for (const l of text.split('\n')) heldLines.add(l)
+  }
   for (const line of content.split('\n')) {
     const entry = ENTRY_HEADER_RE.exec(line)
+    const recovery = RECOVERY_HEADER_RE.test(line)
+    if (state === 'held' && (entry || recovery)) {
+      const lines = heldLines as Set<string> | null
+      if (lines === null ? !recovery : lines.has(line)) continue
+    }
     if (entry || UNNAMED_HEADER_RE.test(line)) {
       out.push(line)
       if (entry && shown.has(entry[1]!)) state = 'shown'
-      else { state = 'held'; out.push(RECOVERY_QUOTE_STAND_IN, '') }
+      else { hold(entry ? entry[1]! : null); state = 'held'; out.push(RECOVERY_QUOTE_STAND_IN, '') }
       continue
     }
     if (state === 'shown') { out.push(line); continue }
-    if (RECOVERY_HEADER_RE.test(line)) { state = 'outside'; out.push(line); continue }
+    if (recovery) { state = 'outside'; out.push(line); continue }
     if (state === 'outside' && (line === '' || line === NOTHING_TO_QUOTE)) out.push(line)
   }
   return out.join('\n')

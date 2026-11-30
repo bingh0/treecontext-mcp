@@ -789,6 +789,7 @@ function newestBrief(db: DatabaseType, addressee: string): CheckpointRow | null 
     `SELECT node_id, created_at, metadata_json, content FROM nodes
       WHERE ${IN_TREES} AND COALESCE(source_label, '') != 'auto-capture'
         AND json_extract(metadata_json, '$.${BRIEF_FOR_KEY}') = ?
+        AND ${clientFenceSql('metadata_json')}
       ORDER BY created_at DESC, rowid DESC LIMIT 1`,
   ).get(addressee) as RawRow | undefined
   return r ? toCheckpoint(r) : null

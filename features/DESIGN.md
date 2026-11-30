@@ -536,6 +536,17 @@ ratification. [ruled: D253] The constraints the build must not cross:
   build writes quotes through the fence, says so in its metadata, is shown
   as stored, and quotes a compaction summary under the line saying whose
   it is. [ruled: D1621]
+  Amended 2026-11-30 (after review 12-2): the echo of an agent's search,
+  export or status call journaled before the fence repeats the reply of
+  its day, side calls included. Its bytes stay as stored; every reader
+  that shows it shows its tool line and Input, and one stand-in line in
+  its Output's place. A read echo this build drains says in its metadata
+  that its reply came through the fence and is shown as stored. A row an
+  import or a merge lands keeps neither stamp, so a recovery row or an
+  echo a file or another namespace carried in is judged against the
+  receiving store's fence; a recovery row's quotes are judged against
+  this store's own entries, and a held quote's own text cannot open a
+  shown section. [ruled: D1622]
   Amended 2026-11-28: on Claude Code a treecontext call's agent is read
   from the call's own record before any time rule. Install wires
   PreToolUse for treecontext's own tools to a hook that writes one file

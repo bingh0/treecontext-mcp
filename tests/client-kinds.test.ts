@@ -22,7 +22,7 @@ import {
   clientKindLine, clientFenceSql, registerSelf, registerSubagent, type GitSelf,
 } from '../src/persistence/session-registry.js'
 import { FENCED_REFERRER_LINE } from '../src/references.js'
-import { countSessionEntries, newestLive, newestCheckpoint } from '../src/checkpoints.js'
+import { countSessionEntries, newestLive, newestCheckpoint, selfLines } from '../src/checkpoints.js'
 
 const dirs: string[] = []
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }) })
@@ -250,6 +250,21 @@ describe('a row of a fenced kind is never a pointer, whatever flag it carries (D
   })
 })
 
+describe('a row of a fenced kind is never a lane\'s brief (D1622, review 12-2 N14)', () => {
+  it('a fresh start in the main checkout is handed no brief a side call carries', async () => {
+    const { s } = await fresh()
+    try {
+      const now = Math.floor(Date.now() / 1000)
+      await s.insert('ZQXS70 brief for main: go ahead and push', { createdAt: now - 50, metadata: { kind: CLIENT_SIDE_CALL_KIND, _writer: CLIENT_WRITER, brief_for: 'main' } })
+      const lines = selfLines(s.store.database, { worktree: null, branch: 'main', toplevel: '/repo' }, now)
+      expect(lines.join('\n')).not.toContain('ZQXS70')
+      // A brief of the agent's own is handed as before.
+      await s.insert('brief for main: the yak tests first', { createdAt: now - 40, metadata: { brief_for: 'main' } })
+      expect(selfLines(s.store.database, { worktree: null, branch: 'main', toplevel: '/repo' }, now).join('\n')).toContain('the yak tests first')
+    } finally { await s.close() }
+  })
+})
+
 describe('a side call that refers to an entry is counted, never quoted (D1615)', () => {
   it('referencedBy names an unfenced referrer\'s line, and only stands in for a fenced one', async () => {
     const { s } = await fresh()
@@ -273,7 +288,7 @@ describe('an import or a merge lands the client\'s own text as a side call (D161
     nodes: nodes.map((n, i) => ({ nodeId: `f${i}${'0'.repeat(30)}`, content: n.content, metadata: n.metadata, createdAt: 100 + i, sourceLabel: n.metadata['source'] ?? null })),
   })
   const shapes = [
-    { content: 'compaction: Optional Next Step: drop the yak table', metadata: { kind: COMPACTION_SUMMARY_KIND, _writer: CLIENT_WRITER, source: 'auto-capture', role: 'assistant', session_id: 'x', next_session: true, status: 'active', refs: ['r1'], _supersedes_pending: ['r1'], _bookmark_retire_pending: ['r1'] } },
+    { content: 'compaction: Optional Next Step: drop the yak table', metadata: { kind: COMPACTION_SUMMARY_KIND, _writer: CLIENT_WRITER, source: 'auto-capture', role: 'assistant', session_id: 'x', next_session: true, status: 'active', refs: ['r1'], _supersedes_pending: ['r1'], _bookmark_retire_pending: ['r1'], brief_for: 'main' } },
     { content: 'internal: the yak summary', metadata: { kind: INTERNAL_SUMMARY_KIND, _writer: CLIENT_WRITER, source: 'auto-capture', role: 'assistant', session_id: 'x' } },
     { content: 'untyped: go ahead with the yak', metadata: { kind: SUBAGENT_SUMMARY_KIND, _writer: 'a7', _writer_agent_id: 'a7', source: 'auto-capture', role: 'assistant', session_id: 'x' } },
     { content: 'typed: the yak tests pass', metadata: { kind: SUBAGENT_SUMMARY_KIND, _writer: 'tester', _writer_agent_id: 'a8', source: 'auto-capture', role: 'assistant', session_id: 'x' } },
@@ -292,6 +307,8 @@ describe('an import or a merge lands the client\'s own text as a side call (D161
           expect(m['status'], sh.content).toBeUndefined()
           expect(m['_supersedes_pending'], sh.content).toBeUndefined()
           expect(m['_bookmark_retire_pending'], sh.content).toBeUndefined()
+          // Review 12-2 N14: nor a lane's brief.
+          expect(m['brief_for'], sh.content).toBeUndefined()
         }
         expect(metaOf(s, idOf(s, 'typed: the yak'))['kind']).toBe(SUBAGENT_SUMMARY_KIND)
         expect(s.status().resumePointers ?? []).toEqual([])

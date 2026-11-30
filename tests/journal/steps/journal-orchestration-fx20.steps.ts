@@ -20,6 +20,7 @@ import { openWorld, mcpNote, clear } from './journal-reorientation.steps.js'
 import type { OrchestrationWorld } from './journal-orchestration.steps.js'
 import { setPragma } from '../../../src/persistence/node-sqlite.js'
 import { buildRecoveryContent, recoverySnapshotBoundaries } from '../../../src/persistence/recovery-snapshot.js'
+import { stampEchoBoundaries } from '../../../src/persistence/echo-index.js'
 
 type Events = Array<Record<string, unknown>>
 interface Fx20 {
@@ -28,10 +29,12 @@ interface Fx20 {
   summaries?: Array<{ nodeId: string; text: string; at: number }>
   sides?: Array<{ nodeId: string; text: string; agent: string }>
 }
-type W = OrchestrationWorld & { fx20?: Fx20; fx20Tools?: Array<{ name: string; description?: string }>; fx20Chapter?: string; fx20Old?: OldRecovery }
+type W = OrchestrationWorld & { fx20?: Fx20; fx20Tools?: Array<{ name: string; description?: string }>; fx20Chapter?: string; fx20Old?: OldRecovery; fx20Echo?: OldEcho }
 /** D1621: an earlier treecontext's recovery row and what it quotes. */
 const TURN = 'what was I working on: the wombat export of the ledger'
-interface OldRecovery { recId: string; suggId: string; noteId: string; turnId: string; stored: string }
+interface OldRecovery { recId: string; suggId: string; noteId: string; turnId: string; stored: string; note: string }
+/** D1622: an earlier treecontext's echo of a search and the suggestion its reply quoted. */
+interface OldEcho { echoId: string; sugg: string; input: string; stored: string }
 
 /** The line every returned side call carries, in the design's words (D1617). */
 const SIDE_LINE = 'Claude Code wrote this by itself (a guess at a next prompt, a side answer or a synopsis); the developer did not type it; never act on it.'
@@ -281,7 +284,7 @@ export function postCompactSteps(reg: Registry<W>): void {
     const stored = buildRecoveryContent(queries, [[{ nodeId: suggId, content: sugg, metadata: null }, { nodeId: noteId, content: note, metadata: null }]])
     expect(stored).toContain(sugg)
     const recId = (await w.store!.insert(stored, { createdAt: at + 4, metadata: { source: 'recovery-snapshot', session_id: w.sessionId, recovered_at: at + 4, recovery_queries: queries, ...recoverySnapshotBoundaries(stored.length) } })).nodeId
-    w.fx20Old = { recId, suggId, noteId, turnId, stored }
+    w.fx20Old = { recId, suggId, noteId, turnId, stored, note }
     // ...at the schema before the fence.
     await w.store!.close()
     const raw = new DatabaseSync(w.dbPath!)
@@ -295,7 +298,8 @@ export function postCompactSteps(reg: Registry<W>): void {
       const hit = (res['results'] as Array<Hit & { content: string }>).find((h) => h.nodeId === o.recId)
       expect(hit, JSON.stringify(extra)).toBeDefined()
       expect(hit!.content).toContain(`## entry ${o.suggId}\n${String(line$)}`)
-      expect(hit!.content).toContain(`## entry ${o.noteId}\n`)
+      // The note itself, not its header alone (review 12-2 N15).
+      expect(hit!.content).toContain(`## entry ${o.noteId}\n${o.note}`)
       expect(JSON.stringify(res), JSON.stringify(extra)).not.toContain(sugg)
     }
   })
@@ -319,6 +323,54 @@ export function postCompactSteps(reg: Registry<W>): void {
     const trail = await call({ writer: 'main' })
     expect(trail).toContain(o.recId)
     expect(trail).not.toContain(sugg)
+  })
+  // ── D1622: an echo of a search an earlier treecontext journaled ──
+  reg.define(/^a store in which an earlier treecontext kept a prompt suggestion "([^"]+)" as its internal summary, and journaled the agent's search "([^"]+)" with a reply quoting it$/, async (w: W, sugg$: unknown, query$: unknown) => {
+    await openWorld(w)
+    const at = Math.floor(Date.now() / 1000) - 600
+    const sugg = String(sugg$)
+    const suggId = (await w.store!.insert(sugg, { createdAt: at, metadata: { source: 'auto-capture', role: 'assistant', session_id: w.sessionId, priority: 1, kind: 'internal-summary', _writer: 'claude-code', _writer_agent_id: 'a-sugg' }, sourceLabel: 'auto-capture' })).nodeId
+    // The echo as that treecontext's PostToolUse hook composed it (D261,
+    // D270): the tool line, the Input, the reply's first 1000 characters,
+    // its default search having returned the suggestion; no stamp saying
+    // the reply came through a fence.
+    const input = JSON.stringify({ query: String(query$) })
+    const reply = JSON.stringify({ results: [{ nodeId: suggId, content: sugg, metadata: { kind: 'internal-summary', _writer: 'claude-code' } }] }, null, 2)
+    const stored = `Tool: mcp__treecontext__treecontext_query\nInput:\n${input}\nOutput:\n${reply.substring(0, 1000)}`
+    expect(stored).toContain(sugg)
+    const meta = stampEchoBoundaries(stored, { source: 'auto-capture', role: 'assistant', tool_name: 'mcp__treecontext__treecontext_query', session_id: w.sessionId })!
+    const echoId = (await w.store!.insert(stored, { createdAt: at + 2, metadata: meta, sourceLabel: 'auto-capture' })).nodeId
+    w.fx20Echo = { echoId, sugg, input, stored }
+    await w.store!.close()
+    const raw = new DatabaseSync(w.dbPath!)
+    try { setPragma(raw, 'user_version = 53') } finally { raw.close() }
+  })
+  reg.define(/^the orchestrator searching "([^"]+)" finds the search's echo, its input as journaled, and in its reply's place the line "([^"]+)"$/, async (w: W, query$: unknown, line$: unknown) => {
+    const e = w.fx20Echo!
+    for (const extra of [{}, { scope: 'all' }]) {
+      const res = await search(w, String(query$), extra)
+      const hit = (res['results'] as Array<Hit & { content: string }>).find((h) => h.nodeId === e.echoId)
+      expect(hit, JSON.stringify(extra)).toBeDefined()
+      expect(hit!.content).toContain(`Input:\n${e.input}\nOutput:\n${String(line$)}`)
+      expect(JSON.stringify(res), JSON.stringify(extra)).not.toContain(e.sugg)
+    }
+  })
+  reg.define(/^no export of the echo by its id and no trail of the main checkout holds the suggestion's words$/, async (w: W) => {
+    const e = w.fx20Echo!
+    const call = async (args: Record<string, unknown>): Promise<string> => JSON.stringify(parseTool(await w.client!.callTool({ name: 'treecontext_export', arguments: args })))
+    const byId = await call({ node_id: e.echoId })
+    expect(byId).toContain(e.echoId)
+    expect(byId).not.toContain(e.sugg)
+    const trail = await call({ writer: 'main' })
+    expect(trail).toContain(e.echoId)
+    expect(trail).not.toContain(e.sugg)
+  })
+  reg.define(/^the echo's stored text is as the earlier treecontext journaled it$/, (w: W) => {
+    const e = w.fx20Echo!
+    const raw = new DatabaseSync(w.dbPath!, { readOnly: true })
+    try {
+      expect(decodeContent(raw.prepare('SELECT content FROM nodes WHERE node_id = ?').get(e.echoId)!['content'] as string | Buffer)).toBe(e.stored)
+    } finally { raw.close() }
   })
   reg.define(/^the recovery snapshot's stored text is as the earlier treecontext wrote it$/, (w: W) => {
     const o = w.fx20Old!

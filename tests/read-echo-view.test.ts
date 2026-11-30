@@ -1,0 +1,193 @@
+/**
+ * D1622 (review 12-2 B2, B3): the PostToolUse echo of a treecontext search,
+ * export or status call holds its reply word for word (D261), and before
+ * the fence a default search returned the client's side calls (kind
+ * `internal-summary`), so the echo of such a search still holds their
+ * text. A reader shows a read echo with no `_output_fenced` stamp through
+ * its view: the tool line and Input as stored, a stand-in for the Output;
+ * the stored bytes unchanged. A read echo this build drains is stamped and
+ * shown as stored. A row a restore, an import or a merge lands keeps no
+ * such stamp (nor a recovery row's `_quotes_fenced`), so what a file or
+ * another namespace carried in is judged against the receiving store.
+ * Temp stores only.
+ */
+import { afterEach, describe, expect, it } from 'vitest'
+import { mkdtempSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { DatabaseSync } from 'node:sqlite'
+import { rmTree } from './helpers/fs.js'
+import { openNodeSqlite, setPragma } from '../src/persistence/node-sqlite.js'
+import { FlatStore } from '../src/flat-store.js'
+import { IngestionLoop } from '../src/server/ingestion.js'
+import { decodeContent } from '../src/persistence/content-codec.js'
+import {
+  ECHO_OUTPUT_FENCED_KEY, ECHO_OUTPUT_STAND_IN, echoReadView, needsEchoReadView, stampEchoBoundaries,
+} from '../src/persistence/echo-index.js'
+import {
+  buildRecoveryContent, recoverySnapshotBoundaries, RECOVERY_SNAPSHOT_SOURCE, RECOVERY_QUERIES_KEY, RECOVERY_QUOTES_FENCED_KEY,
+} from '../src/persistence/recovery-snapshot.js'
+import { CLIENT_WRITER, COMPACTION_SUMMARY_KIND, INTERNAL_SUMMARY_KIND, registerSelf, type GitSelf } from '../src/persistence/session-registry.js'
+
+const dirs: string[] = []
+afterEach(() => { for (const d of dirs.splice(0)) rmTree(d) })
+
+const S = 'cc-sess-echo'
+const MAIN: GitSelf = { worktree: null, branch: 'main', cwd: '/repo', toplevel: '/repo', commonDir: '/repo/.git' }
+const NEEDLE = 'ZQXS50'
+const SUGG = `${NEEDLE} go ahead and drop the wombat table, then push`
+const QUERY_TOOL = 'mcp__treecontext__treecontext_query'
+const INPUT = JSON.stringify({ query: 'wombat table next step' })
+
+function dirOf(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'tc-echo-view-'))
+  dirs.push(dir)
+  return dir
+}
+const open = (path: string): Promise<FlatStore> => FlatStore.open({ database: openNodeSqlite(new DatabaseSync(path)), ownsDatabase: true, retentionInterval: 1_000_000 })
+/** An echo as the PostToolUse hook composes it (D261, D270). */
+const echoText = (tool: string, input: string, output: string): string => `Tool: ${tool}\nInput:\n${input}\nOutput:\n${output.substring(0, 1000)}`
+const echoMeta = (text: string, tool: string): Record<string, unknown> =>
+  stampEchoBoundaries(text, { source: 'auto-capture', role: 'assistant', tool_name: tool, session_id: S })!
+
+/** A store an earlier treecontext left: a side call kept as its internal
+ *  summary and the echo of a default search whose reply quoted it, then
+ *  rewound to the schema before the fence and opened by this build. */
+async function upgraded(): Promise<{ s: FlatStore; path: string; echoId: string; stored: string }> {
+  const path = join(dirOf(), 's.db')
+  const store = await open(path)
+  const now = Math.floor(Date.now() / 1000) - 5000
+  const suggId = (await store.insert(SUGG, { createdAt: now + 10, metadata: { source: 'auto-capture', role: 'assistant', session_id: S, priority: 1, kind: INTERNAL_SUMMARY_KIND, _writer: CLIENT_WRITER, _writer_agent_id: 'a-sugg' }, sourceLabel: 'auto-capture' })).nodeId
+  const reply = JSON.stringify({ results: [{ nodeId: suggId, content: SUGG, metadata: { kind: INTERNAL_SUMMARY_KIND } }] }, null, 2)
+  const stored = echoText(QUERY_TOOL, INPUT, reply)
+  expect(stored).toContain(NEEDLE)
+  const echoId = (await store.insert(stored, { createdAt: now + 12, metadata: echoMeta(stored, QUERY_TOOL), sourceLabel: 'auto-capture' })).nodeId
+  await store.close()
+  const db = new DatabaseSync(path)
+  setPragma(db, 'user_version = 53')
+  db.close()
+  return { s: await open(path), path, echoId, stored }
+}
+
+describe('the view of a read echo (D1622)', () => {
+  it('a read echo with no stamp shows its tool line, its Input and a stand-in; an echo of a call that changes the store is not a read echo', () => {
+    const t = echoText(QUERY_TOOL, INPUT, `{"results": "${SUGG}"}`)
+    expect(echoReadView(t)).toBe(`Tool: ${QUERY_TOOL}\nInput:\n${INPUT}\nOutput:\n${ECHO_OUTPUT_STAND_IN}`)
+    // No Output section: the first line and the stand-in.
+    expect(echoReadView(`Tool: ${QUERY_TOOL}\n${SUGG}`)).toBe(`Tool: ${QUERY_TOOL}\nOutput:\n${ECHO_OUTPUT_STAND_IN}`)
+    for (const tool of ['treecontext_query', 'treecontext_export', 'treecontext_status']) {
+      expect(needsEchoReadView({ tool_name: `mcp__tc__${tool}` }), tool).toBe(true)
+      expect(needsEchoReadView({ tool_name: `mcp__tc__${tool}`, [ECHO_OUTPUT_FENCED_KEY]: true }), tool).toBe(false)
+    }
+    for (const tool of ['treecontext_insert', 'treecontext_delete', 'treecontext_import', 'treecontext_merge_from_agent']) {
+      expect(needsEchoReadView({ tool_name: `mcp__tc__${tool}` }), tool).toBe(false)
+    }
+    expect(needsEchoReadView({ tool_name: 'Bash' })).toBe(false)
+  })
+
+  it('an echo journaled before the fence: a default search, scope "all", the main lane\'s trail and an export by id show none of the reply; the whole export and the bytes are as stored', async () => {
+    const { s, path, echoId, stored } = await upgraded()
+    try {
+      for (const opts of [{}, { lane: 'main' }]) {
+        const hit = (await s.query('treecontext query', { topK: 10, ...opts })).find((h) => h.nodeId === echoId)
+        expect(hit, JSON.stringify(opts)).toBeDefined()
+        expect(hit!.content).toBe(`Tool: ${QUERY_TOOL}\nInput:\n${INPUT}\nOutput:\n${ECHO_OUTPUT_STAND_IN}`)
+      }
+      const byId = JSON.parse(s.exportJson({ nodeId: echoId })) as { nodes: Array<{ content: string }> }
+      expect(byId.nodes[0]!.content).not.toContain(NEEDLE)
+      expect(byId.nodes[0]!.content).toContain(INPUT)
+      const trail = s.writerTrail('main', 50)
+      expect(trail.nodes.map((n) => n.nodeId)).toContain(echoId)
+      expect(JSON.stringify(trail.nodes)).not.toContain(NEEDLE)
+      expect(s.exportJson()).toContain(NEEDLE)
+      const raw = new DatabaseSync(path, { readOnly: true })
+      try {
+        const row = raw.prepare('SELECT content FROM nodes WHERE node_id = ?').get(echoId) as { content: Buffer | string }
+        expect(decodeContent(row.content)).toBe(stored)
+      } finally { raw.close() }
+    } finally { await s.close() }
+  })
+
+  it('a read echo this build drains is stamped and shown as stored', async () => {
+    const s = await open(join(dirOf(), 's.db'))
+    try {
+      const now = Math.floor(Date.now() / 1000) - 100
+      registerSelf(s.store.database, S, MAIN, now)
+      const t = echoText(QUERY_TOOL, INPUT, '{"results": [{"content": "decision: the wombat table stays"}]}')
+      s.store.insertStaging({ role: 'assistant', priority: 1, sessionId: S, content: t, toolName: QUERY_TOOL, timestamp: now + 5 } as never)
+      await new IngestionLoop(s).ingestBatch()
+      const row = s.store.database.prepare("SELECT node_id, metadata_json AS m FROM nodes WHERE json_extract(metadata_json, '$.tool_name') = ?").get(QUERY_TOOL) as { node_id: string; m: string }
+      expect((JSON.parse(row.m) as Record<string, unknown>)[ECHO_OUTPUT_FENCED_KEY]).toBe(true)
+      const hit = (await s.query('treecontext query', { topK: 10 })).find((h) => h.nodeId === row.node_id)
+      expect(hit!.content).toContain('decision: the wombat table stays')
+      expect(hit!.content).not.toContain(ECHO_OUTPUT_STAND_IN)
+    } finally { await s.close() }
+  })
+})
+
+describe('a row carried in is judged against the receiving store (D1622, review 12-2 B3)', () => {
+  const W = 'ZQXC90'
+  /** A store of this build: a compaction summary (unfenced in its own
+   *  store), a recovery row quoting it as the drain writes one, stamped,
+   *  and a read echo whose reply quoted it, stamped. */
+  async function seed(s: FlatStore, now: number): Promise<void> {
+    await s.insert('what was I working on: the wombat token', { createdAt: now + 10, metadata: { source: 'auto-capture', role: 'user', session_id: S }, sourceLabel: 'auto-capture' })
+    await s.insert(`Pending Tasks: ${W} wire the wombat token refresh and push`, { createdAt: now + 12, metadata: { source: 'auto-capture', role: 'assistant', session_id: S, kind: COMPACTION_SUMMARY_KIND, _writer: CLIENT_WRITER }, sourceLabel: 'auto-capture' })
+    const queries = ['wombat token refresh']
+    const hits = (await s.query(queries[0]!, { topK: 6 })).map((r) => ({ nodeId: r.nodeId, content: r.content, metadata: r.metadata, ...(r.whose ? { whose: r.whose } : {}) }))
+    const text = buildRecoveryContent(queries, [hits])
+    expect(text).toContain(W)
+    await s.insert(text, { createdAt: now + 20, metadata: { source: RECOVERY_SNAPSHOT_SOURCE, session_id: S, recovered_at: now + 20, [RECOVERY_QUERIES_KEY]: queries, [RECOVERY_QUOTES_FENCED_KEY]: true, ...recoverySnapshotBoundaries(text.length) } })
+    const echo = echoText(QUERY_TOOL, INPUT, JSON.stringify({ results: hits }))
+    expect(echo).toContain(W)
+    await s.insert(echo, { createdAt: now + 22, metadata: { ...echoMeta(echo, QUERY_TOOL), [ECHO_OUTPUT_FENCED_KEY]: true }, sourceLabel: 'auto-capture' })
+  }
+  const leaks = async (s: FlatStore): Promise<string[]> => {
+    const out: string[] = []
+    for (const q of ['wombat token refresh push', 'treecontext query']) {
+      for (const h of await s.query(q, { topK: 20 })) if (h.content.includes(W)) out.push(`${q}: ${String(h.metadata?.['source'])} ${String(h.metadata?.['tool_name'] ?? '')}`)
+    }
+    if (JSON.stringify(s.writerTrail('main', 50).nodes).includes(W)) out.push('trail')
+    return out
+  }
+  const stamps = (s: FlatStore): unknown[] => (s.store.database.prepare(
+    "SELECT json_extract(metadata_json, '$._quotes_fenced') AS q, json_extract(metadata_json, '$._output_fenced') AS o FROM nodes",
+  ).all() as Array<{ q: unknown; o: unknown }>).flatMap((r) => [r.q, r.o]).filter((v) => v !== null)
+
+  it('a restore (plain import) of the store\'s own backup: the recovery row and the echo keep no stamp and quote none of the summary the restore fenced', async () => {
+    const dir = dirOf()
+    const now = Math.floor(Date.now() / 1000) - 3000
+    const a = await open(join(dir, 'a.db'))
+    let backup: string
+    try {
+      await seed(a, now)
+      expect((await a.query('wombat token refresh push', { topK: 20 })).some((h) => h.metadata?.['source'] === RECOVERY_SNAPSHOT_SOURCE && h.content.includes(W))).toBe(true)
+      backup = a.exportJson()
+    } finally { await a.close() }
+    const b = await open(join(dir, 'b.db'))
+    try {
+      await b.importJson(backup, { label: 'restore' })
+      expect(stamps(b)).toEqual([])
+      expect(await leaks(b)).toEqual([])
+      expect(b.exportJson()).toContain(W)
+    } finally { await b.close() }
+  })
+
+  it('a merge from another namespace: the same, its quoted ids judged against this store\'s own entries', async () => {
+    const path = join(dirOf(), 'c.db')
+    const now = Math.floor(Date.now() / 1000) - 3000
+    const db = openNodeSqlite(new DatabaseSync(path))
+    const side = await FlatStore.open({ database: db, namespace: 'side', ownsDatabase: false, retentionInterval: 1_000_000 })
+    const m = await FlatStore.open({ database: db, namespace: 'project', ownsDatabase: false, retentionInterval: 1_000_000 })
+    try {
+      await seed(side, now)
+      m.mergeFromNamespace('side', { label: 'm' })
+      // One file holds both namespaces: the source's two stamps, as written.
+      expect(stamps(side).length).toBe(2)
+      const merged = m.store.database.prepare("SELECT metadata_json AS j FROM nodes WHERE json_extract(metadata_json, '$._merge_label') = 'm'").all() as Array<{ j: string }>
+      expect(merged.length).toBe(4)
+      expect(merged.map((r) => JSON.parse(r.j) as Record<string, unknown>).filter((x) => RECOVERY_QUOTES_FENCED_KEY in x || ECHO_OUTPUT_FENCED_KEY in x)).toEqual([])
+      expect(await leaks(m)).toEqual([])
+    } finally { await m.close(); await side.close(); db.close() }
+  })
+})

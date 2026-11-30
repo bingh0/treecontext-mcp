@@ -199,7 +199,8 @@ export function landsAsSideCall(meta: Record<string, unknown> | null): boolean {
  *  kind `client-side-call`, its `refs` dropped (a fenced row's first line
  *  never rides on another row's hits, attack F7), never a resume pointer
  *  (`next_session`, `status`) and never an entry holding a supersession
- *  (`_supersedes_pending`, `_bookmark_retire_pending`). Every other key, a handoff's claims
+ *  (`_supersedes_pending`, `_bookmark_retire_pending`), never a brief
+ *  (`brief_for`). Every other key, a handoff's claims
  *  included, and the content, as it came. */
 export function asSideCall(meta: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = { ...meta, kind: CLIENT_SIDE_CALL_KIND }
@@ -209,6 +210,8 @@ export function asSideCall(meta: Record<string, unknown>): Record<string, unknow
   // Review 12-1 N2: nor an entry status lists as holding a supersession.
   delete out['_supersedes_pending']
   delete out['_bookmark_retire_pending']
+  // Review 12-2 N14: nor a lane's brief at a fresh start.
+  delete out['brief_for']
   return out
 }
 

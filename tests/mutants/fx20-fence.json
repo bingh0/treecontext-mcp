@@ -574,5 +574,122 @@
   "test": "tests/recovery-old-quotes.test.ts",
   "filter": "from before its quotes were named",
   "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1622: an unstamped read echo is shown through its view (scenario)",
+  "file": "src/flat-store.ts",
+  "find": "    if (needsEchoReadView(meta)) {\n      // D1622 (review 12-2 B2): an old read echo, its Output held back.",
+  "replace": "    if (false) {\n      // D1622 (review 12-2 B2): an old read echo, its Output held back.",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "echo of a search shows none",
+  "note": "fx20-fence fix round 2, 2026-11-30"
+ },
+ {
+  "name": "D1622: an export by id views an unstamped read echo",
+  "file": "src/flat-store.ts",
+  "find": "return needsRecoveryReadView(n.metadata) || needsEchoReadView(n.metadata) ?",
+  "replace": "return needsRecoveryReadView(n.metadata) ?",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "an echo journaled before the fence",
+  "note": "fx20-fence fix round 2, 2026-11-30"
+ },
+ {
+  "name": "D1622: the view holds the Output back",
+  "file": "src/persistence/echo-index.ts",
+  "find": "return at === -1 ? `${head}\\n${OUTPUT_SECTION_LABEL}\\n${ECHO_OUTPUT_STAND_IN}` : `${head}\\n${ECHO_OUTPUT_STAND_IN}`",
+  "replace": "return at === -1 ? `${head}\\n${OUTPUT_SECTION_LABEL}\\n${ECHO_OUTPUT_STAND_IN}` : content",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "view of a read echo",
+  "note": "fx20-fence fix round 2, 2026-11-30"
+ },
+ {
+  "name": "D1622: export and status echoes are read echoes too",
+  "file": "src/persistence/echo-index.ts",
+  "find": "const READ_TOOLS = new Set(['treecontext_query', 'treecontext_export', 'treecontext_status'])",
+  "replace": "const READ_TOOLS = new Set(['treecontext_query'])",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "a read echo with no stamp",
+  "note": "fx20-fence fix round 2, 2026-11-30"
+ },
+ {
+  "name": "D1622: the drain stamps the read echoes it drains",
+  "file": "src/server/ingestion.ts",
+  "find": "if (isReadEcho(meta['tool_name'])) meta[ECHO_OUTPUT_FENCED_KEY] = true",
+  "replace": "if (isReadEcho(meta['tool_name'])) meta[ECHO_OUTPUT_FENCED_KEY] = false",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "this build drains is stamped",
+  "note": "fx20-fence fix round 2, 2026-11-30"
+ },
+ {
+  "name": "D1622: an import drops the fence stamps (B3, restore)",
+  "file": "src/flat-store.ts",
+  "find": "const meta = stampEchoBoundaries(content, carriedIn(landsAsSideCall(landed) ? asSideCall(landed!) : landed))",
+  "replace": "const meta = stampEchoBoundaries(content, landsAsSideCall(landed) ? asSideCall(landed!) : landed)",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "of the store.s own backup",
+  "note": "fx20-fence fix round 2, 2026-11-30"
+ },
+ {
+  "name": "D1622: a merge drops the fence stamps (B3, merge)",
+  "file": "src/flat-store.ts",
+  "find": "{ ...carriedIn(landsAsSideCall(meta) ? asSideCall(meta!) : meta), _merge_label: opts.label }",
+  "replace": "{ ...(landsAsSideCall(meta) ? asSideCall(meta!) : meta), _merge_label: opts.label }",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "a merge from another namespace",
+  "note": "fx20-fence fix round 2, 2026-11-30"
+ },
+ {
+  "name": "D1622: carriedIn drops the recovery stamp",
+  "file": "src/flat-store.ts",
+  "find": "  delete out[RECOVERY_QUOTES_FENCED_KEY]\n  delete out[ECHO_OUTPUT_FENCED_KEY]",
+  "replace": "  delete out[ECHO_OUTPUT_FENCED_KEY]",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "of the store.s own backup",
+  "note": "fx20-fence fix round 2, 2026-11-30"
+ },
+ {
+  "name": "D1622: a recovery row's quoted ids are judged in this store's own tree",
+  "file": "src/flat-store.ts",
+  "find": "FROM nodes WHERE tree_id = ? AND node_id IN (${ids.map(() => '?').join(', ')})`,\n      ).all(this.treeId, ...ids)",
+  "replace": "FROM nodes WHERE node_id IN (${ids.map(() => '?').join(', ')})`,\n      ).all(...ids)",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "a merge from another namespace",
+  "note": "fx20-fence fix round 2, 2026-11-30"
+ },
+ {
+  "name": "D1622: a header line of a held entry's own text stays held (N13)",
+  "file": "src/persistence/recovery-snapshot.ts",
+  "find": "if (lines === null ? !recovery : lines.has(line)) continue",
+  "replace": "if (lines === null ? !recovery : false) continue",
+  "test": "tests/recovery-old-quotes.test.ts",
+  "filter": "held quote's own text",
+  "note": "fx20-fence fix round 2, 2026-11-30"
+ },
+ {
+  "name": "D1622: an unknown held entry holds up to the next recovery header (N13)",
+  "file": "src/persistence/recovery-snapshot.ts",
+  "find": "if (lines === null ? !recovery : lines.has(line)) continue",
+  "replace": "if (lines === null ? false : lines.has(line)) continue",
+  "test": "tests/recovery-old-quotes.test.ts",
+  "filter": "held quote's own text",
+  "note": "fx20-fence fix round 2, 2026-11-30"
+ },
+ {
+  "name": "D1622: the fresh start's brief carries the fence (N14)",
+  "file": "src/checkpoints.ts",
+  "find": "        AND json_extract(metadata_json, '$.${BRIEF_FOR_KEY}') = ?\n        AND ${clientFenceSql('metadata_json')}",
+  "replace": "        AND json_extract(metadata_json, '$.${BRIEF_FOR_KEY}') = ?",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "never a lane's brief",
+  "note": "fx20-fence fix round 2, 2026-11-30"
+ },
+ {
+  "name": "D1622: a landed side call drops brief_for (N14)",
+  "file": "src/persistence/session-registry.ts",
+  "find": "  delete out['brief_for']\n",
+  "replace": "  out['brief_for'] = out['brief_for']\n",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "refs and pointer flags dropped",
+  "note": "fx20-fence fix round 2, 2026-11-30"
  }
 ]

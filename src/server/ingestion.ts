@@ -4,7 +4,7 @@ import { CLIENTS_REGISTERING_NO_SELF } from '../hooks/hook-client.js'
 import { UNREGISTERED_SRC } from '../references.js'
 import { AGY_CALL_MARK } from '../persistence/capture-marks.js'
 import { PRE_TOOL_USE_MARK, NO_RESULT_MARK, NO_TURN_END_MARK, TURN_INTERRUPTED_KIND, GAP_TOOL_USE_ID_KEY, ownLaneRowSql } from '../persistence/capture-marks.js'
-import { stampEchoBoundaries } from '../persistence/echo-index.js'
+import { stampEchoBoundaries, isReadEcho, ECHO_OUTPUT_FENCED_KEY } from '../persistence/echo-index.js'
 import type { MemoryStore } from '../memory-store.js'
 import type { Persistence } from '../persistence/store.js'
 import {
@@ -976,6 +976,11 @@ export class IngestionLoop {
           // alone and is displayed whole, whatever hook copy staged it.
           const echoMeta = stampEchoBoundaries(row.content, meta)
           if (echoMeta !== meta && echoMeta) Object.assign(meta, echoMeta)
+          // D1622 (review 12-2 B2): a read echo this build drains is the
+          // reply of a server that answers through the fence (D1615), so a
+          // reader shows it as stored; one without the stamp is shown with
+          // its Output held back.
+          if (isReadEcho(meta['tool_name'])) meta[ECHO_OUTPUT_FENCED_KEY] = true
 
           // D190: the writer the hook payload named — a subagent's
           // agent_type (its role, the lane) and agent_id — is stamped by

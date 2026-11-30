@@ -44,14 +44,14 @@ import { foldIsUnsettled, tagsAsked } from './persistence/fold-memory.js'
 import { ECHO_HEAL_WINDOW_SECS } from './persistence/capture-constants.js'
 import { LeaseClient, SWEEP_LEASE_TTL_SECS } from './persistence/leases.js'
 import { MERGE_SRC_ALIAS, attachedNamespaces } from './persistence/merge-source.js'
-import { RECOVERY_SNAPSHOT_SOURCE, recoveryIdentityOf, needsRecoveryReadView, quotedEntryIdsOf, recoveryReadView, recoverySnapshotBoundaries } from './persistence/recovery-snapshot.js'
+import { RECOVERY_SNAPSHOT_SOURCE, RECOVERY_QUOTES_FENCED_KEY, recoveryIdentityOf, needsRecoveryReadView, quotedEntryIdsOf, recoveryReadView, recoverySnapshotBoundaries } from './persistence/recovery-snapshot.js'
 import type { MergeCounts, NamespaceCounts } from './persistence/merge-source.js'
 import { hostname } from 'node:os'
 import { NodeNotFoundError } from './errors/index.js'
 import { computeAdaptiveCount } from './adaptive-count.js'
 import { decodeContent, encodeContent } from './persistence/content-codec.js'
 import { demotionTextFor, applyLiftedBoundaries, EXPLICIT_INDEX_LEN_KEY, EXPLICIT_PREVIEW_LEN_KEY } from './persistence/index-text.js'
-import { stampEchoBoundaries } from './persistence/echo-index.js'
+import { stampEchoBoundaries, needsEchoReadView, echoReadView, ECHO_OUTPUT_FENCED_KEY } from './persistence/echo-index.js'
 import { roleWeightVector } from './persistence/fts.js'
 import { BOOKMARK_KIND, checkpointKindOf, placeChaptersAboveBookmarks, searchCheckpointKindOf, sessionChainWith } from './checkpoints.js'
 import { metadataFilterSql, residueNecessarySql, mediaNecessarySql } from './persistence/metadata-filter.js'
@@ -344,6 +344,23 @@ function truncateWindowContent(content: string, cap: number): { content: string;
 
 /** D1621: a row's text as a reader shows it, with the boundaries its view
  *  is cut at (an old recovery row's view is not its stored length). */
+/**
+ * D1622 (review 12-2 B3): a row an import or a merge lands keeps no stamp
+ * that says its text came through this store's fence: a recovery row's
+ * `_quotes_fenced` (D1621) and a read echo's `_output_fenced` (D1622) are
+ * another store's word, or an earlier one's, and the fence a restore or a
+ * merge sets (D1619: its compaction summaries fenced) is not the one they
+ * were written under. The row is then shown through its view, judged
+ * against the receiving store. Every other key as it came.
+ */
+function carriedIn(meta: Record<string, unknown> | null): Record<string, unknown> | null {
+  if (!meta || (!(RECOVERY_QUOTES_FENCED_KEY in meta) && !(ECHO_OUTPUT_FENCED_KEY in meta))) return meta
+  const out = { ...meta }
+  delete out[RECOVERY_QUOTES_FENCED_KEY]
+  delete out[ECHO_OUTPUT_FENCED_KEY]
+  return out
+}
+
 type ReadView = (decoded: string, meta: Record<string, unknown> | null) => [string, Record<string, unknown> | null]
 
 function toWindowEntry(row: WindowRow, cap: number, view: ReadView): WindowEntry {
@@ -913,7 +930,8 @@ export class FlatStore implements MemoryStore {
     const briefs = this.db.prepare(
       `SELECT node_id, metadata_json FROM nodes WHERE tree_id = ?
          AND COALESCE(source_label, '') != 'auto-capture'
-         AND instr(metadata_json, '"brief_for"') > 0 AND json_extract(metadata_json, '$.brief_for') = ?`,
+         AND instr(metadata_json, '"brief_for"') > 0 AND json_extract(metadata_json, '$.brief_for') = ?
+         AND ${clientFenceSql('metadata_json')}`,
     ).all(this.treeId, briefName) as Array<{ node_id: string; metadata_json: string | null }>
     const ids = new Set<string>()
     const ownChapters = new Set<string>()
@@ -3937,23 +3955,38 @@ export class FlatStore implements MemoryStore {
    * window builder can carry it.
    */
   private readonly readView: ReadView = (decoded, meta) => {
+    if (needsEchoReadView(meta)) {
+      // D1622 (review 12-2 B2): an old read echo, its Output held back.
+      const text = echoReadView(decoded)
+      const cut = (k: string): Record<string, number> => {
+        const v = meta![k]
+        return typeof v === 'number' && v > text.length ? { [k]: text.length } : {}
+      }
+      return [text, { ...meta, ...cut(EXPLICIT_INDEX_LEN_KEY), ...cut(EXPLICIT_PREVIEW_LEN_KEY) }]
+    }
     if (!needsRecoveryReadView(meta)) return [decoded, meta]
+    // Judged against this store's own entries (review 12-2 B3): a merged
+    // row names its source namespace's ids, which this store does not hold.
     const ids = quotedEntryIdsOf(decoded)
     const shown = new Set<string>()
+    const heldText = new Map<string, string>()
     if (ids.length > 0) {
       const rows = this.db.prepare(
-        `SELECT node_id FROM nodes WHERE node_id IN (${ids.map(() => '?').join(', ')}) AND ${clientFenceSql('metadata_json')}`,
-      ).all(...ids) as Array<{ node_id: string }>
-      for (const r of rows) shown.add(r.node_id)
+        `SELECT node_id, content, ${clientFenceSql('metadata_json')} AS unfenced FROM nodes WHERE tree_id = ? AND node_id IN (${ids.map(() => '?').join(', ')})`,
+      ).all(this.treeId, ...ids) as Array<{ node_id: string; content: string | Buffer | null; unfenced: number }>
+      for (const r of rows) {
+        if (r.unfenced === 1) shown.add(r.node_id)
+        else heldText.set(r.node_id, decodeContent(r.content))
+      }
     }
-    const text = recoveryReadView(decoded, shown)
+    const text = recoveryReadView(decoded, shown, heldText)
     // Cut as a recovery row is (D286), at the view's own length.
     return [text, { ...meta, ...recoverySnapshotBoundaries(text.length) }]
   }
 
-  /** An exported row through readView (D1621). */
+  /** An exported row through readView (D1621, D1622). */
   private viewed(n: ExportedNode): ExportedNode {
-    return needsRecoveryReadView(n.metadata) ? { ...n, content: this.readView(n.content, n.metadata)[0] } : n
+    return needsRecoveryReadView(n.metadata) || needsEchoReadView(n.metadata) ? { ...n, content: this.readView(n.content, n.metadata)[0] } : n
   }
 
   /** One-line previews (200 characters) of the rows named, by id. */
@@ -4783,7 +4816,7 @@ export class FlatStore implements MemoryStore {
         // handoff and on a restore alike (a backup restored into a cleared
         // store fences its compaction summaries: another store's word, or an
         // earlier one, is not this store's PostCompact event).
-        const meta = stampEchoBoundaries(content, landsAsSideCall(landed) ? asSideCall(landed!) : landed)
+        const meta = stampEchoBoundaries(content, carriedIn(landsAsSideCall(landed) ? asSideCall(landed!) : landed))
         // On the handoff door the importer, not the file, sets the row's
         // own columns (D165): the source is derived from the entry's
         // descriptive metadata exactly as insert() derives it.
@@ -5059,7 +5092,7 @@ export class FlatStore implements MemoryStore {
       // not just echoed in the response (round-2 review, R3).
       // D1619: a merge lands a row of a client kind, or an untyped
       // subagent's summary, as an import does: a side call, refs dropped.
-      const metadata: Record<string, unknown> = { ...(landsAsSideCall(meta) ? asSideCall(meta!) : meta), _merge_label: opts.label }
+      const metadata: Record<string, unknown> = { ...carriedIn(landsAsSideCall(meta) ? asSideCall(meta!) : meta), _merge_label: opts.label }
       if (metadata['_namespace'] === undefined) metadata['_namespace'] = opts.sourceNamespace
       if (opts.sourceStore !== undefined) metadata['_merge_source_store'] = opts.sourceStore
       // D144: the pointer back to the source entry — what makes the next

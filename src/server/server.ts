@@ -18,7 +18,8 @@ import type { TicketClaim } from '../ticket.js'
 import { readFileSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { takeCallRecord, unconsumedRecordsOf, settingsWireCallRecord, type CallRecord } from '../hooks/call-record.js'
-import { echoToolOf } from '../persistence/echo-index.js'
+import { echoToolOf, ECHO_OUTPUT_FENCED_KEY } from '../persistence/echo-index.js'
+import { RECOVERY_QUOTES_FENCED_KEY } from '../persistence/recovery-snapshot.js'
 import { claudeSettingsPath } from './agents.js'
 import { McpServer } from '@modelcontextprotocol/server'
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio'
@@ -822,6 +823,11 @@ export function createServer(
           if (metadataCopy['source'] === 'auto-capture') {
             for (const k of CAPTURE_MARK_KEYS) delete metadataCopy[k]
           }
+          // D1622: the stamps saying a row's text came through the fence
+          // are the drain's to write, never a caller's (a forged one would
+          // show an old reply's Output as stored).
+          delete metadataCopy[ECHO_OUTPUT_FENCED_KEY]
+          delete metadataCopy[RECOVERY_QUOTES_FENCED_KEY]
         }
         if (supersedesList.length > 0) opts.supersedes = supersedesList
         // Merge namespace/session tags onto user-provided metadata.

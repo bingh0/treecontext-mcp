@@ -51,6 +51,48 @@ export function echoToolOf(toolName: unknown): string | null {
   return ECHO_TOOL_RE.test(tool) ? tool : null
 }
 
+/** The tools whose reply quotes the store's own rows: a query's hits, an
+ *  export's entries, status's previews (review 12-2 B2). */
+const READ_TOOLS = new Set(['treecontext_query', 'treecontext_export', 'treecontext_status'])
+
+/** `metadata._output_fenced`: stamped by the drain of a build whose server
+ *  answers through the fence (D1615, D1622), so a read echo it drains is
+ *  shown as stored. A read echo without it was journaled before (its Output
+ *  may quote the client's own text, which a default search returned then)
+ *  or carried in by a file, and is shown through echoReadView. */
+export const ECHO_OUTPUT_FENCED_KEY = '_output_fenced'
+
+/** What an unstamped read echo shows in its Output's place (D1622). */
+export const ECHO_OUTPUT_STAND_IN =
+  '(not shown: a reply from before treecontext held back the text Claude Code writes by itself, or one carried in by a file; it may quote such text. The whole export keeps it as stored.)'
+
+/** Whether `toolName` names the echo of a read: query, export or status. */
+export function isReadEcho(toolName: unknown): boolean {
+  const tool = echoToolOf(toolName)
+  return tool !== null && READ_TOOLS.has(tool)
+}
+
+/** Whether a reader must show this row through echoReadView: a read echo
+ *  no drain of this build stamped (D1622). */
+export function needsEchoReadView(meta: Record<string, unknown> | null | undefined): boolean {
+  return !!meta && isReadEcho(meta['tool_name']) && meta[ECHO_OUTPUT_FENCED_KEY] !== true
+}
+
+/**
+ * D1622 (review 12-2 B2): an unstamped read echo as a reader shows it. The
+ * tool line, any Label line and the Input (the agent's own arguments) as
+ * stored; the Output, and the full tail after it, one stand-in line. An
+ * echo with no Output section shows its first line and the stand-in. Fail
+ * closed: nothing of a reply is judged, all of it is held. The stored bytes
+ * never change (D1618): the whole export, the echo heals and the writer
+ * heal read the row itself.
+ */
+export function echoReadView(content: string): string {
+  const at = content.indexOf(`\n${OUTPUT_SECTION_LABEL}`)
+  const head = at === -1 ? content.slice(0, firstLineEnd(content)) : content.slice(0, at + 1 + OUTPUT_SECTION_LABEL.length)
+  return at === -1 ? `${head}\n${OUTPUT_SECTION_LABEL}\n${ECHO_OUTPUT_STAND_IN}` : `${head}\n${ECHO_OUTPUT_STAND_IN}`
+}
+
 /** True when `toolName` names a treecontext tool call's echo. */
 export function isTreecontextEcho(toolName: unknown): toolName is string {
   return echoToolOf(toolName) !== null
