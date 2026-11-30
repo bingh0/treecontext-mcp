@@ -18,7 +18,7 @@ import type { TicketClaim } from '../ticket.js'
 import { readFileSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { takeCallRecord, unconsumedRecordsOf, settingsWireCallRecord, type CallRecord } from '../hooks/call-record.js'
-import { echoToolOf, ECHO_OUTPUT_FENCED_KEY } from '../persistence/echo-index.js'
+import { echoToolOf, ECHO_OUTPUT_FENCED_KEY, REPLY_FENCE_KEY, withReplyFence } from '../persistence/echo-index.js'
 import { RECOVERY_QUOTES_FENCED_KEY } from '../persistence/recovery-snapshot.js'
 import { claudeSettingsPath } from './agents.js'
 import { McpServer } from '@modelcontextprotocol/server'
@@ -42,7 +42,7 @@ import { activeIndexCap, envIndexCapOverride, INDEX_CAP_ENV_FLOOR, STORE_BUDGET_
 import { readSessionBeacon, resolveCcSessionId, writeNamespaceAnnotation, type CcSessionResolution } from '../session-beacon.js'
 import { dbg, warn } from '../debug.js'
 import type { FlatStore } from '../flat-store.js'
-import { MAIN_WRITER, stampMetadata, WRITER_STAMP_KEYS, STORE_ONLY_KINDS, type WriterStamp, type CallCaller } from '../persistence/session-registry.js'
+import { MAIN_WRITER, CLIENT_WRITER, fenceOpenedBy, isFencedKind, stampMetadata, WRITER_STAMP_KEYS, STORE_ONLY_KINDS, type WriterStamp, type CallCaller } from '../persistence/session-registry.js'
 import { EXIT_BY_KEY } from './event-processing.js'
 import { DRAIN_CALL_KEYS, STORE_ONLY_SOURCES } from '../persistence/capture-marks.js'
 
@@ -1647,7 +1647,10 @@ export function createServer(
           dbg('server', 'query-telemetry', { q: query.slice(0, 40), rw: recency_weight ?? 0, shadow: 'shadow' in line })
         }
 
-        const response: Record<string, unknown> = { results }
+        // D1623: the reply's own word on the fence, read by the drain from
+        // the echo of this call: "opened" only when metadata_filter named a
+        // fenced kind (D1615), the one way a search opens it.
+        const response: Record<string, unknown> = { [REPLY_FENCE_KEY]: fenceOpenedBy(queryOpts.metadataFilter) !== null ? 'opened' : 'closed', results }
         if (adaptiveMeta) response._adaptive = adaptiveMeta
         if (scopeNote) response.scope = scopeNote
         const asideSession = cc.ccSessionId !== null && !cc.ambiguous ? cc.ccSessionId : null
@@ -1957,7 +1960,8 @@ export function createServer(
         dbg('server', 'the field check\'s findings could not be read for status', { error: err instanceof Error ? err.message : String(err) })
       }
 
-      return { content: [{ type: 'text' as const, text: JSON.stringify(response, null, 2) }] }
+      // D1623: status's previews go through the fence and name no kind.
+      return { content: [{ type: 'text' as const, text: withReplyFence(JSON.stringify(response, null, 2), 'closed') }] }
     },
   )
 
@@ -2104,7 +2108,11 @@ export function createServer(
             // were mutating the shared store's eviction ordering).
             recordReliance: policy === 'full',
           }
-          const json = resolve().exportJson(exportOpts)
+          const exported = resolve().exportJson(exportOpts)
+          // D1623: an entry fetched by its id opens the fence when it is of
+          // a fenced kind; any other is shown through its view (D1621, D1622).
+          const fetched = (JSON.parse(exported) as { nodes?: Array<{ metadata?: Record<string, unknown> | null }> }).nodes ?? []
+          const json = withReplyFence(exported, fetched.some((n) => isFencedKind(n.metadata?.['kind'])) ? 'opened' : 'closed')
           // D287: export promises the whole entry, so one that cannot cross
           // the wire whole is refused with its size, never cut.
           if (exceedsCeiling(json)) {
@@ -2138,7 +2146,8 @@ export function createServer(
           const trail = trailing.writerTrail(writer, max_export_nodes)
           stats.recordExport(trail.nodes.length)
           const omitted = trail.total - trail.nodes.length
-          const body: Record<string, unknown> = { writer, node_count: trail.nodes.length, ...(omitted > 0 ? {
+          // D1623: only the client's own trail opens the fence (D1615).
+          const body: Record<string, unknown> = { [REPLY_FENCE_KEY]: writer === CLIENT_WRITER ? 'opened' : 'closed', writer, node_count: trail.nodes.length, ...(omitted > 0 ? {
             omitted,
             omitted_note: `The trail holds ${trail.total} entries; the newest ${trail.nodes.length} are shown, oldest first. `
               + 'Narrow it with treecontext_query and its time_range, or export the whole journal to a file.',
@@ -2221,7 +2230,9 @@ export function createServer(
         }
         const built = buildHandoff(store, { form: chosen, project: projectName, path: null, inlineLimit: max_export_nodes })
         stats.recordExport(built.entries)
-        return maybeShield('treecontext_export', { content: [{ type: 'text' as const, text: built.text }] })
+        // D1623: the whole journal opens the fence; the summaries hold none
+        // of the client's own text (D1615).
+        return maybeShield('treecontext_export', { content: [{ type: 'text' as const, text: withReplyFence(built.text, chosen === 'whole' ? 'opened' : 'closed') }] })
       } catch (err) {
         return toolError(err)
       }

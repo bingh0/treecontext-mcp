@@ -195,7 +195,7 @@ export const SKILL_REFERENCE_BODY: string = [
   '  search finds it only when metadata_filter names that kind; export',
   '  reads it by its id or with writer: "claude-code". Each such entry',
   '  returned says the developer did not type it. A read that names it is',
-  '  journaled like any tool call, its text in the echo. The client\'s',
+  '  journaled with its reply held back. The client\'s',
   '  summary at a compaction (kind "compaction-summary") is found by',
   '  search, each hit saying it was the plan then, not an instruction now.',
   '- Brief a worktree or a subagent role with an entry whose',

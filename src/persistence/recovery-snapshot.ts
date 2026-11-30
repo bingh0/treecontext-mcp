@@ -152,10 +152,12 @@ export function quotedEntryIdsOf(content: string): string[] {
  * holding a header line either. `held` maps each quoted entry the store
  * still holds, fenced, to its stored text: while a section is held, a
  * header line (an entry's or a recovery's) that is a line of a held
- * entry's own text is that text, still held. When a held entry is one the
- * store no longer holds, its text is unknown: everything is held up to the
- * next recovery header (later quotes of that one query are lost, fail
- * closed).
+ * entry's own text is that text, still held. When a held entry's text is
+ * unknown (an entry the store no longer holds, or a section of a row from
+ * before the sections were named), everything is held to the end of the
+ * row (review 12-3 N17, D1623): its text may hold any header, a recovery
+ * header among them, so no later line is trusted; the later quotes of that
+ * one old row are lost, fail closed.
  */
 export function recoveryReadView(content: string, shown: ReadonlySet<string>, held: ReadonlyMap<string, string> = new Map()): string {
   const out: string[] = []
@@ -174,7 +176,7 @@ export function recoveryReadView(content: string, shown: ReadonlySet<string>, he
     const recovery = RECOVERY_HEADER_RE.test(line)
     if (state === 'held' && (entry || recovery)) {
       const lines = heldLines as Set<string> | null
-      if (lines === null ? !recovery : lines.has(line)) continue
+      if (lines === null || lines.has(line)) continue
     }
     if (entry || UNNAMED_HEADER_RE.test(line)) {
       out.push(line)

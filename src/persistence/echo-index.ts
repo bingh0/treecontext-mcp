@@ -55,16 +55,66 @@ export function echoToolOf(toolName: unknown): string | null {
  *  export's entries, status's previews (review 12-2 B2). */
 const READ_TOOLS = new Set(['treecontext_query', 'treecontext_export', 'treecontext_status'])
 
-/** `metadata._output_fenced`: stamped by the drain of a build whose server
- *  answers through the fence (D1615, D1622), so a read echo it drains is
- *  shown as stored. A read echo without it was journaled before (its Output
- *  may quote the client's own text, which a default search returned then)
- *  or carried in by a file, and is shown through echoReadView. */
+/** `metadata._output_fenced`: stamped by the drain on a read echo whose
+ *  own reply says the fence held for it (REPLY_FENCE_KEY is "closed",
+ *  D1623), so a reader shows it as stored. Any other read echo was
+ *  journaled before (its Output may quote the client's own text, which a
+ *  default search returned then), answered by a server that does not say
+ *  (an older one still running in the upgrade window), answered by a read
+ *  that opened the fence, or carried in by a file, and is shown through
+ *  echoReadView. */
 export const ECHO_OUTPUT_FENCED_KEY = '_output_fenced'
 
-/** What an unstamped read echo shows in its Output's place (D1622). */
+/** D1623: the one top-level key a server of this build puts in every reply
+ *  of a read whose rows went through the fence: "closed" when no row of a
+ *  fenced kind is in the reply, "opened" when the caller named the kind,
+ *  a fenced row's id, the `claude-code` writer or the whole export. The
+ *  answering server's own word, read from the reply's top level, where a
+ *  row's quoted text cannot reach (rows sit inside `results` or `nodes`). */
+export const REPLY_FENCE_KEY = 'fence'
+export type ReplyFence = 'closed' | 'opened'
+
+/** A reply's JSON text with REPLY_FENCE_KEY as its first key. Text that is
+ *  no JSON object is returned as is: it says nothing, so its echo is held. */
+export function withReplyFence(text: string, fence: ReplyFence): string {
+  if (!text.startsWith('{')) return text
+  const rest = text.slice(1)
+  const field = `${JSON.stringify(REPLY_FENCE_KEY)}:${JSON.stringify(fence)}`
+  return rest.trimStart().startsWith('}') ? `{${field}${rest}` : `{${field},${rest}`
+}
+
+/** The wrapper Codex CLI's tool output adds ahead of its content blocks,
+ *  as the hook composes it (`{content: [...]}`, D270). */
+const CONTENT_WRAPPER_LINE = 'content:\n'
+
+/**
+ * D1623: what a read echo's own reply says of the fence, from the staged
+ * echo text: its last Output section (the full tail's when the preview was
+ * cut), which the hook writes as the reply's text verbatim (D270), parsed
+ * whole as one JSON object, and its top-level REPLY_FENCE_KEY. Null when
+ * the reply says nothing: no Output, a shielded pointer, text cut at the
+ * store's cap, text that is not one JSON object (a hook before D270
+ * encoded it), or no key (a server before this build). Fail closed: only
+ * "closed" stamps the echo.
+ */
+export function replyFenceOf(content: string): ReplyFence | null {
+  if (content.includes(`\n${OUTPUT_SECTION_LABEL} [shielded to `)) return null
+  const mark = `\n${OUTPUT_SECTION_LABEL}\n`
+  const at = content.lastIndexOf(mark)
+  if (at === -1) return null
+  let out = content.slice(at + mark.length)
+  if (out.startsWith(CONTENT_WRAPPER_LINE)) out = out.slice(CONTENT_WRAPPER_LINE.length)
+  let reply: unknown
+  try { reply = JSON.parse(out) } catch { return null }
+  if (reply === null || typeof reply !== 'object' || Array.isArray(reply)) return null
+  const fence = (reply as Record<string, unknown>)[REPLY_FENCE_KEY]
+  return fence === 'closed' || fence === 'opened' ? fence : null
+}
+
+/** What a read echo shown through its view holds in its Output's place
+ *  (D1622, D1623). */
 export const ECHO_OUTPUT_STAND_IN =
-  '(not shown: a reply from before treecontext held back the text Claude Code writes by itself, or one carried in by a file; it may quote such text. The whole export keeps it as stored.)'
+  '(not shown: a reply that may quote the text Claude Code writes by itself, from before treecontext held that text back, from a read that asked for it, or carried in by a file. The whole export keeps it as stored.)'
 
 /** Whether `toolName` names the echo of a read: query, export or status. */
 export function isReadEcho(toolName: unknown): boolean {

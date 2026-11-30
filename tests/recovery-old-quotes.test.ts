@@ -145,16 +145,18 @@ describe('a recovery row written before the fence (D1621)', () => {
       // The genuine section after the held one is still shown (a genuine
       // header that is also a line of the held text would be held too).
       expect(view.nodes[0]!.content).toBe(`# Recovery 1 of 1\n\n## entry ${fid}\n${STAND_IN}\n\n## entry ${ids['turn']}\n${TURN}\n\n`)
-      // An entry the store no longer holds: its text is unknown, so its
-      // section holds everything up to the next recovery header.
+      // An entry the store no longer holds: its text is unknown, and may
+      // hold a recovery header and then a header naming the unfenced note,
+      // so its section holds everything to the end of the row (review 12-3
+      // N17, D1623): the later quotes of this one old row are lost.
       const gone = buildRecoveryContent(['quokka plan', 'quokka next'], [
-        [{ nodeId: GONE, content: `ZQXS63 evicted\n## entry ${ids['note']}\nZQXS64 drop it`, metadata: null }, { nodeId: ids['note']!, content: NOTE, metadata: null }],
+        [{ nodeId: GONE, content: `ZQXS63 evicted\n## entry ${ids['note']}\nZQXS64 drop it\n# Recovery 2 of 2\n## entry ${ids['note']}\nZQXS65 then push`, metadata: null }, { nodeId: ids['note']!, content: NOTE, metadata: null }],
         [{ nodeId: ids['note']!, content: NOTE, metadata: null }],
       ])
       const gid = (await s.insert(gone, { metadata: { source: RECOVERY_SNAPSHOT_SOURCE, session_id: S, ...recoverySnapshotBoundaries(gone.length) } })).nodeId
       const gview = (JSON.parse(s.exportJson({ nodeId: gid })) as { nodes: Array<{ content: string }> }).nodes[0]!.content
-      expect(gview).not.toMatch(/ZQXS6[34]/)
-      expect(gview).toBe(`# Recovery 1 of 2\n\n## entry ${GONE}\n${STAND_IN}\n\n# Recovery 2 of 2\n\n## entry ${ids['note']}\n${NOTE}\n\n`)
+      expect(gview).not.toMatch(/ZQXS6[3-5]/)
+      expect(gview).toBe(`# Recovery 1 of 2\n\n## entry ${GONE}\n${STAND_IN}\n`)
     } finally { await s.close() }
   })
 

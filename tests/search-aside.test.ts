@@ -215,7 +215,7 @@ describe('a default subagent\'s search (D545, D590), from workflow-subagent-in-w
     expect(got.filter((h) => h.metadata['_writer_agent_id'] !== undefined && h.metadata['_writer_agent_id'] !== B)).toEqual([])
     expect(got.filter((h) => h.metadata['_writer_run'] === earlier)).toEqual([])
     // D590: no breadcrumbs, no count line, nothing of other lanes.
-    expect(Object.keys(r).sort()).toEqual(['results', 'scope'])
+    expect(Object.keys(r).sort()).toEqual(['fence', 'results', 'scope'])
     expect(JSON.stringify(r)).not.toContain(A)
   }, 240_000)
 
@@ -276,7 +276,7 @@ describe('a subagent of the Agent tool (D590), from agent-tool-resumed-after-sum
     expect(w.store!.writerStampFor(session)).toMatchObject({ src: 'provisional', writer: 'general-purpose' })
     const r = await search(w, session, { query: 'visible' })
     expect(r['scope']).toMatchObject({ writer: 'general-purpose', searched: "the general-purpose role's trail and the plan it was spawned under" })
-    expect(Object.keys(r).sort()).toEqual(['results', 'scope'])
+    expect(Object.keys(r).sort()).toEqual(['fence', 'results', 'scope'])
   }, 240_000)
 })
 
@@ -299,7 +299,7 @@ describe('the session\'s own agent (D553, D636, D556)', () => {
     expect(found['nothing_matched']).toBeUndefined()
     const none = await search(w, session, { query: 'CSRF token mismatch' })
     expect(none['nothing_matched']).toBe(NOTHING_ANYWHERE)
-    expect(Object.keys(none)).toEqual(['results', 'scope', 'nothing_matched', 'lanes_with_no_summary'])
+    expect(Object.keys(none)).toEqual(['fence', 'results', 'scope', 'nothing_matched', 'lanes_with_no_summary'])
     // A miss in this lane that another lane's rows hold is not "nothing".
     const elsewhere = await search(w, session, { query: 'visible', time_range: { after: 0 } })
     expect(elsewhere['nothing_matched']).toBeUndefined()
@@ -498,7 +498,7 @@ describe('a named type in a workflow searches its role\'s trail (D545, D150), fr
     // The other reviewer's lane writes as reviewer@<its id>: only the role reaches it.
     expect(hits(r).some((h) => h.metadata['_writer'] === `reviewer@${other}` && /echo r2/.test(h.content))).toBe(true)
     expect(hits(r).some((h) => h.metadata['_writer'] === `reviewer@${first}` && /echo r1/.test(h.content))).toBe(true)
-    expect(Object.keys(r).sort()).toEqual(['results', 'scope'])
+    expect(Object.keys(r).sort()).toEqual(['fence', 'results', 'scope'])
     // Inside its workflow (the first replay's own session, where the run is
     // placed): the scope a reviewer@<id> lane is given reaches the other
     // reviewer's lane by the role too. The stamp is the one line 12 of the
@@ -544,7 +544,7 @@ describe('a caller that cannot be told, with no workflow lane live (D240 stands;
         // no call record told the caller.
         expect(r['scope']).toEqual({ searched: 'the whole store', why: WHOLE[stamp.src], caller_record: CALL_RECORD_WHY.noId })
         expect(hits(r).map((h) => h.nodeId).sort()).toEqual(hits(all).map((h) => h.nodeId).sort())
-        expect(Object.keys(r).sort()).toEqual(['results', 'scope'])
+        expect(Object.keys(r).sort()).toEqual(['fence', 'results', 'scope'])
         counts.push(hits(r).length)
       }
       expect(counts.length).toBeGreaterThan(0)

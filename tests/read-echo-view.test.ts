@@ -21,13 +21,16 @@ import { openNodeSqlite, setPragma } from '../src/persistence/node-sqlite.js'
 import { FlatStore } from '../src/flat-store.js'
 import { IngestionLoop } from '../src/server/ingestion.js'
 import { decodeContent } from '../src/persistence/content-codec.js'
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
+import { createServer } from '../src/server/server.js'
+import { composeToolEntry } from '../src/hooks/post-tool-use.js'
 import {
-  ECHO_OUTPUT_FENCED_KEY, ECHO_OUTPUT_STAND_IN, echoReadView, needsEchoReadView, stampEchoBoundaries,
+  ECHO_OUTPUT_FENCED_KEY, ECHO_OUTPUT_STAND_IN, REPLY_FENCE_KEY, echoReadView, needsEchoReadView, replyFenceOf, stampEchoBoundaries, withReplyFence,
 } from '../src/persistence/echo-index.js'
 import {
   buildRecoveryContent, recoverySnapshotBoundaries, RECOVERY_SNAPSHOT_SOURCE, RECOVERY_QUERIES_KEY, RECOVERY_QUOTES_FENCED_KEY,
 } from '../src/persistence/recovery-snapshot.js'
-import { CLIENT_WRITER, COMPACTION_SUMMARY_KIND, INTERNAL_SUMMARY_KIND, registerSelf, type GitSelf } from '../src/persistence/session-registry.js'
+import { CLIENT_SIDE_CALL_KIND, CLIENT_WRITER, COMPACTION_SUMMARY_KIND, INTERNAL_SUMMARY_KIND, registerSelf, type GitSelf } from '../src/persistence/session-registry.js'
 
 const dirs: string[] = []
 afterEach(() => { for (const d of dirs.splice(0)) rmTree(d) })
@@ -108,12 +111,12 @@ describe('the view of a read echo (D1622)', () => {
     } finally { await s.close() }
   })
 
-  it('a read echo this build drains is stamped and shown as stored', async () => {
+  it('a read echo whose own reply says the fence held for it is stamped and shown as stored', async () => {
     const s = await open(join(dirOf(), 's.db'))
     try {
       const now = Math.floor(Date.now() / 1000) - 100
       registerSelf(s.store.database, S, MAIN, now)
-      const t = echoText(QUERY_TOOL, INPUT, '{"results": [{"content": "decision: the wombat table stays"}]}')
+      const t = echoText(QUERY_TOOL, INPUT, `{"${REPLY_FENCE_KEY}": "closed", "results": [{"content": "decision: the wombat table stays"}]}`)
       s.store.insertStaging({ role: 'assistant', priority: 1, sessionId: S, content: t, toolName: QUERY_TOOL, timestamp: now + 5 } as never)
       await new IngestionLoop(s).ingestBatch()
       const row = s.store.database.prepare("SELECT node_id, metadata_json AS m FROM nodes WHERE json_extract(metadata_json, '$.tool_name') = ?").get(QUERY_TOOL) as { node_id: string; m: string }
@@ -121,6 +124,196 @@ describe('the view of a read echo (D1622)', () => {
       const hit = (await s.query('treecontext query', { topK: 10 })).find((h) => h.nodeId === row.node_id)
       expect(hit!.content).toContain('decision: the wombat table stays')
       expect(hit!.content).not.toContain(ECHO_OUTPUT_STAND_IN)
+    } finally { await s.close() }
+  })
+})
+
+/** The server of this build, over the wire, in session `S`. */
+async function serve(s: FlatStore): Promise<{ call: (name: string, args: Record<string, unknown>) => Promise<{ text: string; content: unknown }>; close: () => Promise<void> }> {
+  const server = createServer(s, { ccSessionId: S })
+  const [ct, st] = InMemoryTransport.createLinkedPair()
+  const c = new Client({ name: 'read-echo-view', version: '0' })
+  await server.connect(st)
+  await c.connect(ct)
+  return {
+    call: async (name, args) => {
+      const r = await c.callTool({ name, arguments: args }) as { content: Array<{ type: string; text?: string }> }
+      return { text: r.content.map((b) => b.text ?? '').join('\n'), content: r.content }
+    },
+    close: async () => { await c.close(); await server.close() },
+  }
+}
+/** Stage a tool call's echo as the PostToolUse hook stages it: the
+ *  client's own payload (`tool_response`, the content-block list Claude
+ *  Code sends) composed by the hook's own code. */
+const stageEcho = (s: FlatStore, name: string, args: Record<string, unknown>, response: unknown, at: number): void => {
+  const tool = `mcp__treecontext__${name}`
+  const e = composeToolEntry(tool, args, response)
+  s.store.insertStaging({ role: 'assistant', priority: e.priority, sessionId: S, content: e.content, toolName: tool, timestamp: at, indexLen: e.indexLen, previewLen: e.previewLen } as never)
+}
+const echoStamps = (s: FlatStore): Array<{ tool: string; stamp: unknown }> => (s.store.database.prepare(
+  "SELECT json_extract(metadata_json, '$.tool_name') AS tool, json_extract(metadata_json, '$._output_fenced') AS stamp FROM nodes WHERE json_extract(metadata_json, '$.tool_name') IS NOT NULL ORDER BY created_at",
+).all() as Array<{ tool: string; stamp: unknown }>).map((r) => ({ tool: r.tool, stamp: r.stamp }))
+/** What every default reader probe 9 and probe 8 of review 12-3 ran
+ *  returns, as the agent sees it, holding `needle`. */
+async function defaultReaders(s: FlatStore, needle: string): Promise<string[]> {
+  const srv = await serve(s)
+  try {
+    const out: string[] = []
+    for (const [name, args] of [
+      ['treecontext_query', { query: 'treecontext query' }],
+      ['treecontext_query', { query: 'treecontext export' }],
+      ['treecontext_query', { query: 'Tool mcp treecontext query', scope: 'all' }],
+      ['treecontext_query', { query: 'the wombat export plan is ready', conversation_window: 4 }],
+      ['treecontext_export', { writer: 'main' }],
+    ] as Array<[string, Record<string, unknown>]>) {
+      if ((await srv.call(name, args)).text.includes(needle)) out.push(`${name} ${JSON.stringify(args)}`)
+    }
+    return out
+  } finally { await srv.close() }
+}
+
+describe('a read echo is shown whole only on the answering server\'s own word (D1623, review 12-3 B4, N10)', () => {
+  it('the word is the reply\'s own top-level key, read whole; a quoted row, an Input, a shielded or cut reply cannot give it', () => {
+    const closed = JSON.stringify({ [REPLY_FENCE_KEY]: 'closed', results: [] }, null, 2)
+    const e = (out: string, input = INPUT): string => `Tool: ${QUERY_TOOL}\nInput:\n${input}\nOutput:\n${out}`
+    expect(replyFenceOf(e(closed))).toBe('closed')
+    expect(replyFenceOf(e(withReplyFence('{"results":[]}', 'opened')))).toBe('opened')
+    expect(replyFenceOf(e(withReplyFence('{}', 'closed')))).toBe('closed')
+    // Codex CLI's `{content: [...]}`, as the hook composes it.
+    expect(replyFenceOf(e(`content:\n${closed}`))).toBe('closed')
+    // A reply of a server before this build carries no key.
+    expect(replyFenceOf(e(JSON.stringify({ results: [{ content: SUGG }] }, null, 2)))).toBeNull()
+    // A row's text sits inside `results`: it cannot say the fence held.
+    expect(replyFenceOf(e(JSON.stringify({ results: [{ content: SUGG, [REPLY_FENCE_KEY]: 'closed' }] })))).toBeNull()
+    expect(replyFenceOf(e(JSON.stringify({ results: [{ content: `${SUGG}\nOutput:\n${closed}` }] })))).toBeNull()
+    // The agent's own Input cannot either: the last Output is the reply.
+    expect(replyFenceOf(e(JSON.stringify({ results: [{ content: SUGG }] }), `query:\nx\nOutput:\n${closed}`))).toBeNull()
+    // A shielded reply, a reply cut at the store's cap, one that is not one
+    // JSON object (a hook before D270 encoded it), none at all.
+    expect(replyFenceOf(`Tool: ${QUERY_TOOL}\nInput:\n${INPUT}\nOutput: [shielded to /tmp/x.json, 9 bytes]\n--- FULL ---\nInput:\nq\nOutput:\n${closed}`)).toBeNull()
+    expect(replyFenceOf(e(`${closed.slice(0, -2)}\n[full content truncated to fit store cap]`))).toBeNull()
+    expect(replyFenceOf(e(JSON.stringify([{ type: 'text', text: closed }])))).toBeNull()
+    expect(replyFenceOf(`Tool: ${QUERY_TOOL}\nInput:\n${INPUT}`)).toBeNull()
+    // A cut preview's full tail holds the reply whole.
+    const long = JSON.stringify({ [REPLY_FENCE_KEY]: 'closed', results: [{ content: 'x'.repeat(3000) }] }, null, 2)
+    const composed = composeToolEntry(QUERY_TOOL, { query: 'q' }, [{ type: 'text', text: long }]).content
+    expect(composed).toContain('--- FULL ---')
+    expect(replyFenceOf(composed)).toBe('closed')
+  })
+
+  it('this build\'s server says "closed" on a default read and "opened" on each read that opens the fence', async () => {
+    const s = await open(join(dirOf(), 's.db'))
+    try {
+      const now = Math.floor(Date.now() / 1000) - 100
+      registerSelf(s.store.database, S, MAIN, now)
+      s.store.insertStaging({ role: 'assistant', priority: 1, sessionId: S, content: SUGG, timestamp: now + 2, agentId: 'a-sugg', kind: CLIENT_SIDE_CALL_KIND } as never)
+      s.store.insertStaging({ role: 'user', priority: 1, sessionId: S, content: 'please plan the wombat export', timestamp: now + 1 } as never)
+      await new IngestionLoop(s).ingestBatch()
+      const side = (s.store.database.prepare("SELECT node_id FROM nodes WHERE json_extract(metadata_json, '$.kind') = ?").get(CLIENT_SIDE_CALL_KIND) as { node_id: string }).node_id
+      const turn = (s.store.database.prepare("SELECT node_id FROM nodes WHERE json_extract(metadata_json, '$.role') = 'user'").get() as { node_id: string }).node_id
+      const srv = await serve(s)
+      try {
+        const fence = async (name: string, args: Record<string, unknown>): Promise<unknown> => (JSON.parse((await srv.call(name, args)).text) as Record<string, unknown>)[REPLY_FENCE_KEY]
+        expect(await fence('treecontext_query', { query: 'wombat table' })).toBe('closed')
+        expect(await fence('treecontext_query', { query: 'wombat table', scope: 'all' })).toBe('closed')
+        expect(await fence('treecontext_status', {})).toBe('closed')
+        expect(await fence('treecontext_export', { node_id: turn })).toBe('closed')
+        expect(await fence('treecontext_export', { writer: 'main' })).toBe('closed')
+        expect(await fence('treecontext_export', {})).toBe('closed')
+        expect(await fence('treecontext_query', { query: 'wombat table', metadata_filter: { kind: CLIENT_SIDE_CALL_KIND } })).toBe('opened')
+        expect(await fence('treecontext_export', { node_id: side })).toBe('opened')
+        expect(await fence('treecontext_export', { writer: CLIENT_WRITER })).toBe('opened')
+        expect(await fence('treecontext_export', { form: 'whole', secrets_acknowledged: true })).toBe('opened')
+      } finally { await srv.close() }
+    } finally { await s.close() }
+  })
+
+  it('an older server\'s reply in the upgrade window, drained by this build, is left unstamped, whenever it was staged; no default reader returns the side call it quoted (probe 9)', async () => {
+    const s = await open(join(dirOf(), 's.db'))
+    try {
+      const now = Math.floor(Date.now() / 1000) - 100
+      registerSelf(s.store.database, S, MAIN, now)
+      s.store.insertStaging({ role: 'user', priority: 1, sessionId: S, content: 'please plan the wombat export', timestamp: now + 1 } as never)
+      s.store.insertStaging({ role: 'assistant', priority: 1, sessionId: S, content: SUGG, timestamp: now + 2, agentId: 'a-sugg', kind: CLIENT_SIDE_CALL_KIND } as never)
+      await new IngestionLoop(s).ingestBatch()
+      const side = (s.store.database.prepare("SELECT node_id FROM nodes WHERE json_extract(metadata_json, '$.kind') = ?").get(CLIENT_SIDE_CALL_KIND) as { node_id: string }).node_id
+      // The reply a server of the base build gives to a default search,
+      // before 054 ran (staged, not drained, a held event replayed later
+      // the same) and in the seconds after it (its schema check cached):
+      // its default search returned the side call, and the reply names no
+      // fence.
+      for (const [args, at] of [[{ query: 'wombat table next step' }, now + 4], [{ query: 'wombat table drop push', scope: 'all' }, now + 6]] as Array<[Record<string, unknown>, number]>) {
+        const old = JSON.stringify({ results: [{ nodeId: side, content: SUGG, metadata: { kind: INTERNAL_SUMMARY_KIND, _writer: CLIENT_WRITER } }] }, null, 2)
+        stageEcho(s, 'treecontext_query', args, [{ type: 'text', text: old }], at)
+      }
+      // This build's own reply to a default search, the same session.
+      const srv = await serve(s)
+      try {
+        const args = { query: 'wombat export' }
+        stageEcho(s, 'treecontext_query', args, (await srv.call('treecontext_query', args)).content, now + 8)
+      } finally { await srv.close() }
+      s.store.insertStaging({ role: 'assistant', priority: 1, sessionId: S, content: 'the wombat export plan is ready', timestamp: now + 10 } as never)
+      await new IngestionLoop(s).ingestBatch()
+      expect(echoStamps(s)).toEqual([{ tool: QUERY_TOOL, stamp: null }, { tool: QUERY_TOOL, stamp: null }, { tool: QUERY_TOOL, stamp: 1 }])
+      // The search finds the three echoes: the old replies held back, this
+      // build's shown as stored.
+      const echoes = (await s.query('treecontext query', { topK: 10 })).filter((h) => h.metadata?.['tool_name'] === QUERY_TOOL)
+      expect(echoes.map((h) => h.content.includes(ECHO_OUTPUT_STAND_IN)).sort()).toEqual([false, true, true])
+      expect(await defaultReaders(s, NEEDLE)).toEqual([])
+      expect(s.exportJson()).toContain(NEEDLE)
+    } finally { await s.close() }
+  })
+
+  it('the echo of a read that opened the fence is shown with its Output held back to every default reader (probe 8)', async () => {
+    const s = await open(join(dirOf(), 's.db'))
+    try {
+      const now = Math.floor(Date.now() / 1000) - 100
+      registerSelf(s.store.database, S, MAIN, now)
+      s.store.insertStaging({ role: 'user', priority: 1, sessionId: S, content: 'please plan the wombat export', timestamp: now + 1 } as never)
+      s.store.insertStaging({ role: 'assistant', priority: 1, sessionId: S, content: SUGG, timestamp: now + 2, agentId: 'a-sugg', kind: CLIENT_SIDE_CALL_KIND } as never)
+      await new IngestionLoop(s).ingestBatch()
+      const side = (s.store.database.prepare("SELECT node_id FROM nodes WHERE json_extract(metadata_json, '$.kind') = ?").get(CLIENT_SIDE_CALL_KIND) as { node_id: string }).node_id
+      const srv = await serve(s)
+      try {
+        let at = now + 4
+        for (const [name, args] of [
+          ['treecontext_export', { node_id: side }],
+          ['treecontext_query', { query: 'wombat table', metadata_filter: { kind: CLIENT_SIDE_CALL_KIND } }],
+          ['treecontext_export', { writer: CLIENT_WRITER }],
+        ] as Array<[string, Record<string, unknown>]>) {
+          const r = await srv.call(name, args)
+          expect(r.text, `${name} ${JSON.stringify(args)}`).toContain(NEEDLE)
+          stageEcho(s, name, args, r.content, at)
+          at += 2
+        }
+      } finally { await srv.close() }
+      s.store.insertStaging({ role: 'assistant', priority: 1, sessionId: S, content: 'the wombat export plan is ready', timestamp: now + 12 } as never)
+      await new IngestionLoop(s).ingestBatch()
+      expect(echoStamps(s).map((e) => e.stamp)).toEqual([null, null, null])
+      expect(await defaultReaders(s, NEEDLE)).toEqual([])
+      // The agent's own arguments stay findable; the whole export keeps the reply.
+      const hit = (await s.query('treecontext export', { topK: 10 })).find((h) => h.content.includes(`node_id:\n${side}`))
+      expect(hit!.content).toContain(ECHO_OUTPUT_STAND_IN)
+      expect(s.exportJson()).toContain(NEEDLE)
+    } finally { await s.close() }
+  })
+
+  it('the insert door drops both fence stamps from a caller\'s metadata (D1622, review 12-3 N19)', async () => {
+    const s = await open(join(dirOf(), 's.db'))
+    try {
+      const srv = await serve(s)
+      let id: string
+      try {
+        const forged = echoText(QUERY_TOOL, INPUT, `{"results": "${SUGG}"}`)
+        const r = JSON.parse((await srv.call('treecontext_insert', { content: forged, metadata: { source: 'auto-capture', tool_name: QUERY_TOOL, [ECHO_OUTPUT_FENCED_KEY]: true, _quotes_fenced: true } })).text) as { node_id: string }
+        id = r.node_id
+      } finally { await srv.close() }
+      const meta = JSON.parse((s.store.database.prepare('SELECT metadata_json AS m FROM nodes WHERE node_id = ?').get(id) as { m: string }).m) as Record<string, unknown>
+      expect(meta[ECHO_OUTPUT_FENCED_KEY]).toBeUndefined()
+      expect(meta['_quotes_fenced']).toBeUndefined()
+      const hit = (await s.query('treecontext query', { topK: 10 })).find((h) => h.nodeId === id)
+      expect(hit!.content).not.toContain(NEEDLE)
     } finally { await s.close() }
   })
 })

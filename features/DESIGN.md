@@ -547,6 +547,16 @@ ratification. [ruled: D253] The constraints the build must not cross:
   receiving store's fence; a recovery row's quotes are judged against
   this store's own entries, and a held quote's own text cannot open a
   shown section. [ruled: D1622]
+  Amended 2026-11-30 (after review 12-3): a read echo is shown as stored
+  only on the word of the server that answered: every reply of a search,
+  an export or a status call carries one top-level fact, the fence closed
+  (no row of a fenced kind in it) or opened (the call named the kind, a
+  fenced entry's id, the client's writer or the whole export), and the
+  drain stamps the echo only when its reply, read whole, says closed. An
+  older server's reply says nothing, so its echo is held whenever it is
+  drained; so is the echo of a read that opened the fence. No clock and
+  no stored time. A held quote whose text is unknown holds the rest of
+  its recovery row. [ruled: D1623]
   Amended 2026-11-28: on Claude Code a treecontext call's agent is read
   from the call's own record before any time rule. Install wires
   PreToolUse for treecontext's own tools to a hook that writes one file
