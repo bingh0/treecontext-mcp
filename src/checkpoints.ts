@@ -22,7 +22,7 @@ import { MAIN_WRITER, sessionChainWith, clientFenceSql, FENCED_KINDS } from './p
 import { packetRoom } from './packet-limit.js'
 import { placementsOf } from './persistence/lane-scope.js'
 import { replaying } from './hooks/replay-context.js'
-import { PRE_TOOL_USE_MARK, AGY_CALL_MARK, UNRESOLVED_CALL_MARKS, CLIENT_ENVELOPE_KIND, resolvedCallEntrySql } from './persistence/capture-marks.js'
+import { PRE_TOOL_USE_MARK, AGY_CALL_MARK, UNRESOLVED_CALL_MARKS, CLIENT_ENVELOPE_KIND, resolvedCallEntrySql, developerTurnSql } from './persistence/capture-marks.js'
 
 export { ageText, plural }
 
@@ -331,9 +331,12 @@ export function countSessionEntries(db: DatabaseType, chain: string[], after: nu
 
 // D1570: a prompt that is wholly the client's envelope (a subagent's
 // `<agent-message>` report, a task notification) is a row of the journal
-// but no turn of the developer's: its staged kind leaves it out.
-const USER_TURN = `COALESCE(source_label, '') = 'auto-capture' AND json_extract(metadata_json, '$.role') = 'user'
-  AND COALESCE(json_extract(metadata_json, '$.kind'), '') != '${CLIENT_ENVELOPE_KIND}'`
+// but no turn of the developer's: its staged kind leaves it out. D1661: a
+// turn is a row the hooks captured in this store (capture-marks.ts
+// developerTurnSql): never a row the insert tool wrote, whatever label it
+// claims, nor an imported row or a namespace merge's copy (which listed
+// each merged turn twice, attack2 F5), nor a door's row in a leg's lane.
+const USER_TURN = developerTurnSql()
 const STAGED_USER_TURN = `role = 'user' AND COALESCE(kind, '') != '${CLIENT_ENVELOPE_KIND}'`
 
 /** A staged read of the developer's turns, on a staging table too old to

@@ -37,12 +37,12 @@
  },
  {
   "name": "fx19-packet D1570 [5]: the journal's envelope rows are developer turns again",
-  "file": "src/checkpoints.ts",
-  "find": "\n  AND COALESCE(json_extract(metadata_json, '$.kind'), '') != '${CLIENT_ENVELOPE_KIND}'`",
-  "replace": "`",
+  "file": "src/persistence/capture-marks.ts",
+  "find": "export const NOT_DEVELOPER_TURN_KINDS: readonly string[] = [CLIENT_ENVELOPE_KIND, FIRST_MOMENT_KIND, SEND_BACK_KIND]",
+  "replace": "export const NOT_DEVELOPER_TURN_KINDS: readonly string[] = [FIRST_MOMENT_KIND, SEND_BACK_KIND]",
   "test": "tests/packet-client-envelope-turns.test.ts",
   "filter": "drained into the journal",
-  "note": "fx19-packet, 2026-11-29; A2-3: USER_TURN leaves marked rows out"
+  "note": "fx19-packet, 2026-11-29; A2-3: USER_TURN leaves marked rows out; re-aimed by fx21-turns 2026-11-30: the journal's turn is capture-marks.ts developerTurnSql (D1661)"
  },
  {
   "name": "fx19-packet D1570 [6]: staged envelope rows are developer turns again",

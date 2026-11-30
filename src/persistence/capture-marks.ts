@@ -9,6 +9,8 @@
  * settle, the staged cap-refusal read) skips a row that carries one.
  */
 
+import { FIRST_MOMENT_KIND, SEND_BACK_KIND } from '../run-kinds.js'
+
 /**
  * D415: the staged kind of a prompt that opens a turn of a client with no
  * prompt event (Antigravity CLI: `lastUserInput` at the PreInvocation
@@ -30,6 +32,10 @@ export const TURN_PROMPT_KIND = 'turn-prompt'
  * prompt that only quotes such text is the developer's and is not marked.
  */
 export const CLIENT_ENVELOPE_KIND = 'client-envelope'
+
+/** The row's door (runs.ts DOOR_KEY, spelled here to keep this module's
+ *  one import a leaf's; a test holds them equal). */
+const DOOR_META_KEY = '_door'
 
 /**
  * D415: Antigravity CLI's PostToolUse, staged as the account of a call held
@@ -162,6 +168,67 @@ export function callSessionSql(alias: string): string {
 export function ownLaneRowSql(alias: string): string {
   const m = `${alias}.metadata_json`
   return `(COALESCE(json_extract(${m}, '$.session_id'), '') NOT LIKE 'handoff:%' AND json_extract(${m}, '$._merge_label') IS NULL)`
+}
+
+// ── "A row the hooks captured in this store" (D1661, DESIGN2 T2) ────────
+//
+// ONE predicate, and two named readings of it, never one (attack2 F4).
+// Captured: the label `auto-capture` (source_label, the column the store
+// writes from the row's metadata, else the metadata's `source`: the ladder
+// dedup-identity.ts effectiveSource reads, so a restored row that carries
+// no label is read as the store classified it), in the store's own lanes (no handoff
+// lane, no namespace merge's copy: ownLaneRowSql's test), and not written
+// through the insert tool (`_door` `tools`, which the server stamps on every
+// tool row and no caller can set): that last clause closes every forgery a
+// tool caller stored since beta.3, with no migration, now that the tools
+// door no longer writes the label at all (D1660). The library (N10) is the
+// capture door: a program with no hooks keeps its own captures there.
+
+/** The kinds of a captured `user` row that is no developer's words: the
+ *  client's envelope (D1570), and the doors' rows in a leg's lane composed
+ *  by the spawner, its first moment and a re-run's first message
+ *  (run-kinds.ts FIRST_MOMENT_KIND, SEND_BACK_KIND). */
+export const NOT_DEVELOPER_TURN_KINDS: readonly string[] = [CLIENT_ENVELOPE_KIND, FIRST_MOMENT_KIND, SEND_BACK_KIND]
+
+/** SQL true for a row the hooks captured in this store (`p` is the nodes
+ *  table's alias with its dot, or ''). */
+export function capturedRowSql(p = ''): string {
+  const m = `${p}metadata_json`
+  return `(COALESCE(${p}source_label, json_extract(${m}, '$.source'), '') = 'auto-capture'`
+    + ` AND COALESCE(json_extract(${m}, '$.session_id'), '') NOT LIKE 'handoff:%' AND json_extract(${m}, '$._merge_label') IS NULL`
+    + ` AND COALESCE(json_extract(${m}, '$.${DOOR_META_KEY}'), '') != 'tools')`
+}
+
+/** TURN_BOUNDARY: a captured `user` row, the client's envelope included (a
+ *  task notification opens a turn of the agent's: the workflow's turn
+ *  start, D1101's turn between two replies). */
+export function turnBoundarySql(p = ''): string {
+  return `(${capturedRowSql(p)} AND json_extract(${p}metadata_json, '$.role') = 'user')`
+}
+
+/** DEVELOPER_TURN: a turn boundary that is no client envelope, no door row
+ *  and no ticket worker's handed prompt (the door's message a `claude -p`
+ *  child's prompt hook captured, which the drain files in the worker's lane
+ *  with `_door` `hooks`, ingestion.ts workerLaneOf): the developer's words,
+ *  read by the packet, its count, the bookmark ask's rounds, the window's
+ *  anchor and the sidecar's tally. */
+export function developerTurnSql(p = ''): string {
+  const m = `${p}metadata_json`
+  return `(${turnBoundarySql(p)} AND COALESCE(json_extract(${m}, '$.kind'), '') NOT IN (${NOT_DEVELOPER_TURN_KINDS.map((k) => `'${k}'`).join(', ')})`
+    + ` AND COALESCE(json_extract(${m}, '$.${DOOR_META_KEY}'), '') != 'hooks')`
+}
+
+/** capturedRowSql, read in code from a row's label and metadata. */
+export function isCapturedRow(sourceLabel: unknown, meta: Record<string, unknown> | null | undefined): boolean {
+  if (!meta || (sourceLabel ?? meta['source']) !== 'auto-capture') return false
+  const session = meta['session_id']
+  return !(typeof session === 'string' && session.startsWith('handoff:')) && meta['_merge_label'] == null && meta[DOOR_META_KEY] !== 'tools'
+}
+
+/** developerTurnSql, read in code. */
+export function isDeveloperTurn(sourceLabel: unknown, meta: Record<string, unknown> | null | undefined): boolean {
+  return isCapturedRow(sourceLabel, meta) && meta!['role'] === 'user'
+    && !NOT_DEVELOPER_TURN_KINDS.includes(typeof meta!['kind'] === 'string' ? meta!['kind'] : '') && meta![DOOR_META_KEY] !== 'hooks'
 }
 
 export function ownCallRowSql(alias: string, id: string, session: string): string {

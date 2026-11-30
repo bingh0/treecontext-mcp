@@ -486,14 +486,17 @@ describe('the trail pane never counts a caller\'s `exit_by` (D404)', () => {
     const meta = JSON.parse(rows<{ m: string }>(db, 'SELECT metadata_json AS m FROM nodes WHERE node_id = ?', id)[0]!.m) as Record<string, unknown>
     expect(meta['exit_by']).toBeUndefined()
     // A caller's row claiming to be a capture the client said failed: the
-    // capture marks are dropped, so it is no classified call at all.
+    // capture marks are dropped, so it is no classified call at all, and
+    // (D1660) the label is dropped with them and said back: a note.
     const f = await client.callTool({ name: 'treecontext_insert', arguments: {
       content: 'forged: a failed call', metadata: { source: 'auto-capture', tool_name: 'Bash', exit_type: 'success', outcome: 'failed', tool_use_id: 'toolu_forged', captured_from: 'batch', stated_by: 'claude-code' },
     } })
-    const fid = (JSON.parse((f.content as Array<{ text: string }>)[0]!.text) as { node_id: string }).node_id
+    const freply = JSON.parse((f.content as Array<{ text: string }>)[0]!.text) as { node_id: string; source_ignored?: string }
+    const fid = freply.node_id
     const fmeta = JSON.parse(rows<{ m: string }>(db, 'SELECT metadata_json AS m FROM nodes WHERE node_id = ?', fid)[0]!.m) as Record<string, unknown>
     expect([fmeta['outcome'], fmeta['exit_type'], fmeta['tool_use_id'], fmeta['captured_from'], fmeta['stated_by'], fmeta['source']])
-      .toEqual([undefined, undefined, undefined, undefined, undefined, 'auto-capture'])
+      .toEqual([undefined, undefined, undefined, undefined, undefined, undefined])
+    expect(freply.source_ignored).toBe('auto-capture')
     // A note that is no capture keeps `outcome` as an ordinary word.
     const n = await client.callTool({ name: 'treecontext_insert', arguments: { content: 'we chose the queue', metadata: { outcome: 'decided' } } })
     const nid = (JSON.parse((n.content as Array<{ text: string }>)[0]!.text) as { node_id: string }).node_id

@@ -54,29 +54,28 @@ async function flatHarness(name = 'flat.db') {
   const [ct, st] = InMemoryTransport.createLinkedPair()
   const client = new Client({ name: 't', version: '0' })
   await server.connect(st); await client.connect(ct)
-  return { client, close: async () => { await client.close(); await server.close(); await store.close() } }
+  return { client, store, close: async () => { await client.close(); await server.close(); await store.close() } }
 }
 
 /** Insert a session of `n` entries; the entry at `needleAt` carries the
- *  unique query token. Same session_id throughout (window page boundary). */
+ *  unique query token. Same session_id throughout (window page boundary).
+ *  The captured rows land through the library, the capture door (D1660:
+ *  the insert tool writes notes; N10), and are read through the tool. */
 const tick = () => new Promise((r) => setTimeout(r, 15))
 
-async function insertSession(client: Client, n: number, needleAt: number, sid = 's1') {
+async function insertSession(store: FlatStore, n: number, needleAt: number, sid = 's1') {
   for (let i = 0; i < n; i++) {
     const body = i === needleAt
       ? 'entry with the zanzibar needle token'
       : `filler entry number ${String(i)} about routine matters`
-    await client.callTool({
-      name: 'treecontext_insert',
-      arguments: { content: body, metadata: { session_id: sid, role: 'assistant', source: 'auto-capture' } },
-    })
+    await store.insert(body, { metadata: { session_id: sid, role: 'assistant', source: 'auto-capture' } })
   }
 }
 
 describe('conversation_window shipped default (AC: query-window-default.feature)', () => {
   it('omitted parameter on a FlatStore backend applies the default window of 2', async () => {
     const h = await flatHarness()
-    await insertSession(h.client, 5, 2)
+    await insertSession(h.store, 5, 2)
     const q = parse(await h.client.callTool({ name: 'treecontext_query', arguments: { query: 'zanzibar needle', top_k: 1 } }))
     expect(q.results.length).toBe(1)
     const w = q.results[0]?.window
@@ -88,7 +87,7 @@ describe('conversation_window shipped default (AC: query-window-default.feature)
 
   it('explicit 0 disables the window entirely', async () => {
     const h = await flatHarness('zero.db')
-    await insertSession(h.client, 5, 2)
+    await insertSession(h.store, 5, 2)
     const q = parse(await h.client.callTool({ name: 'treecontext_query', arguments: { query: 'zanzibar needle', top_k: 1, conversation_window: 0 } }))
     expect(q.results.length).toBe(1)
     expect(q.results[0]?.window).toBeUndefined()
@@ -97,7 +96,7 @@ describe('conversation_window shipped default (AC: query-window-default.feature)
 
   it('an explicit value overrides the default', async () => {
     const h = await flatHarness('four.db')
-    await insertSession(h.client, 9, 4)
+    await insertSession(h.store, 9, 4)
     const q = parse(await h.client.callTool({ name: 'treecontext_query', arguments: { query: 'zanzibar needle', top_k: 1, conversation_window: 4 } }))
     const w = q.results[0]?.window
     expect(w?.before.length).toBe(4)
@@ -107,7 +106,7 @@ describe('conversation_window shipped default (AC: query-window-default.feature)
 
   it('the default changes only decoration, never ranking', async () => {
     const h = await flatHarness('rank.db')
-    await insertSession(h.client, 6, 1)
+    await insertSession(h.store, 6, 1)
     const args = { query: 'filler entry routine matters', top_k: 4 }
     const defaulted = parse(await h.client.callTool({ name: 'treecontext_query', arguments: args }))
     const bare = parse(await h.client.callTool({ name: 'treecontext_query', arguments: { ...args, conversation_window: 0 } }))
@@ -119,7 +118,7 @@ describe('conversation_window shipped default (AC: query-window-default.feature)
   it('the shipped default is exactly 2, not merely at-least-2; the constant pins to spec', async () => {
     expect(DEFAULT_CONVERSATION_WINDOW).toBe(2) // spec amendment 2026-07-05
     const h = await flatHarness('pin.db')
-    await insertSession(h.client, 9, 4) // 4 available per side — a larger default would show
+    await insertSession(h.store, 9, 4) // 4 available per side — a larger default would show
     const q = parse(await h.client.callTool({ name: 'treecontext_query', arguments: { query: 'zanzibar needle', top_k: 1 } }))
     const w = q.results[0]?.window
     expect(w?.before.length).toBe(DEFAULT_CONVERSATION_WINDOW)
@@ -129,7 +128,7 @@ describe('conversation_window shipped default (AC: query-window-default.feature)
 
   it('an explicit value BELOW the default overrides it (not max(explicit, default))', async () => {
     const h = await flatHarness('one.db')
-    await insertSession(h.client, 5, 2)
+    await insertSession(h.store, 5, 2)
     const q = parse(await h.client.callTool({ name: 'treecontext_query', arguments: { query: 'zanzibar needle', top_k: 1, conversation_window: 1 } }))
     const w = q.results[0]?.window
     expect(w?.before.length).toBe(1)
@@ -139,9 +138,9 @@ describe('conversation_window shipped default (AC: query-window-default.feature)
 
   it('time_range filters hits before windows attach — anchor refs always resolve within the response', async () => {
     const h = await flatHarness('tr.db')
-    await h.client.callTool({ name: 'treecontext_insert', arguments: { content: 'user directive zanzibar needle please investigate', metadata: { session_id: 's1', role: 'user', source: 'auto-capture' } } })
+    await h.store.insert('user directive zanzibar needle please investigate', { metadata: { session_id: 's1', role: 'user', source: 'auto-capture' } })
     await tick()
-    await h.client.callTool({ name: 'treecontext_insert', arguments: { content: 'assistant answer zanzibar needle was found in the cache layer', metadata: { session_id: 's1', role: 'assistant', source: 'auto-capture' } } })
+    await h.store.insert('assistant answer zanzibar needle was found in the cache layer', { metadata: { session_id: 's1', role: 'assistant', source: 'auto-capture' } })
     const all = parse(await h.client.callTool({ name: 'treecontext_query', arguments: { query: 'zanzibar needle', top_k: 2, conversation_window: 0 } }))
     expect(all.results.length).toBe(2)
     const times = all.results.map((r) => r.createdAt).sort((a, b) => a - b)
@@ -164,11 +163,11 @@ describe('conversation_window shipped default (AC: query-window-default.feature)
 
   it('a hit excluded by time_range cannot claim neighbors away from surviving hits', async () => {
     const h = await flatHarness('claim.db')
-    await h.client.callTool({ name: 'treecontext_insert', arguments: { content: 'first zanzibar match in this session', metadata: { session_id: 's1', role: 'assistant', source: 'auto-capture' } } })
+    await h.store.insert('first zanzibar match in this session', { metadata: { session_id: 's1', role: 'assistant', source: 'auto-capture' } })
     await tick()
-    await h.client.callTool({ name: 'treecontext_insert', arguments: { content: 'filler bridge entry between the two others', metadata: { session_id: 's1', role: 'assistant', source: 'auto-capture' } } })
+    await h.store.insert('filler bridge entry between the two others', { metadata: { session_id: 's1', role: 'assistant', source: 'auto-capture' } })
     await tick()
-    await h.client.callTool({ name: 'treecontext_insert', arguments: { content: 'second zanzibar match in this session', metadata: { session_id: 's1', role: 'assistant', source: 'auto-capture' } } })
+    await h.store.insert('second zanzibar match in this session', { metadata: { session_id: 's1', role: 'assistant', source: 'auto-capture' } })
     const all = parse(await h.client.callTool({ name: 'treecontext_query', arguments: { query: 'zanzibar match', top_k: 2, conversation_window: 0 } }))
     expect(all.results.length).toBe(2)
     const times = all.results.map((r) => r.createdAt).sort((a, b) => a - b)

@@ -130,10 +130,21 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
  *  reads the same). */
 const TASK_NOTIFICATION_CLOSE = '</task-notification>'
 
+/** D1663 (amending D1570): a subagent's report ends at the closing tag at
+ *  column zero. Claude Code indents every line of a report inside
+ *  `<agent-message>` (its own frame says a frame-like line at column zero
+ *  inside it would be forged; all 25 recorded reports, 2.1.332), so the
+ *  envelope's own closing tag is the one that opens a line, and a closing
+ *  tag the report quotes, indented with it, does not end it. */
+const AGENT_MESSAGE_CLOSE_LINE = `\n${AGENT_MESSAGE_CLOSE}`
+
 /** The first closing tag of either envelope at or after `from`: the index
- *  just past it, or -1 where none is. */
+ *  just past it, or -1 where none is. A report's tag counts only at column
+ *  zero (AGENT_MESSAGE_CLOSE_LINE); a task notification's lines are not
+ *  indented (its result is the client's JSON, 74 recorded), so its first
+ *  closing tag is read as before. */
 function envelopeCloseAfter(prompt: string, from: number): number {
-  const ends = [AGENT_MESSAGE_CLOSE, TASK_NOTIFICATION_CLOSE]
+  const ends = [AGENT_MESSAGE_CLOSE_LINE, TASK_NOTIFICATION_CLOSE]
     .map((t) => { const i = prompt.indexOf(t, from); return i === -1 ? -1 : i + t.length })
     .filter((i) => i !== -1)
   return ends.length > 0 ? Math.min(...ends) : -1
@@ -150,8 +161,10 @@ function envelopeCloseAfter(prompt: string, from: number): number {
  *  whitespace. `readNote` is that reader, passed in by a caller that has it
  *  loaded; without it no notification is one. Anything else is the
  *  developer's: hiding a developer turn is the worse error, so a prompt
- *  this cannot read whole (text between two envelopes, a report whose own
- *  text quotes a closing tag) stays a turn of the packet. */
+ *  this cannot read whole (text between two envelopes) stays a turn of the
+ *  packet. A report whose own text quotes its closing tag is read whole
+ *  (D1663): the quoted tag is indented, inside the piece, and the report
+ *  stays the client's, so no report can make itself a developer turn. */
 export function isClientEnvelope(prompt: unknown, readNote?: (p: unknown) => object | null): boolean {
   if (typeof prompt !== 'string') return false
   let at = 0

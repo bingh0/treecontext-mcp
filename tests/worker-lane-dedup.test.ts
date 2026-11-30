@@ -170,11 +170,14 @@ describe('the tools door: a worker\'s session is its lane, and the notes say who
     // Its own repeat naming main's session again finds its own row.
     const again = await wTools.insert(text, { session_id: 'cc-main' })
     expect([again['deduplicated'], again['node_id'], again['lane'], again['session_id_ignored']]).toEqual([true, r['node_id'], 'builder', 'cc-main'])
-    // Another caller's session_id is its own business, as before.
+    // D1664: another caller whose session the server resolved names a
+    // session as a claim too: kept as claimed_session_id, the row keyed to
+    // the resolved session, said back.
     const other = await mainTools.insert('a main note naming a session', { session_id: 'cc-elsewhere' })
-    expect(other['session_id_ignored']).toBeUndefined()
-    expect(metaOf(other['node_id'] as string)['session_id']).toBe('cc-elsewhere')
-    expect(raw<{ k: string }>('SELECT session_key AS k FROM nodes WHERE node_id = ?', other['node_id'])[0]!.k).toBe('cc-elsewhere')
+    expect(other['session_id_ignored']).toBe('cc-elsewhere')
+    expect(metaOf(other['node_id'] as string)['session_id']).toBe('cc-main')
+    expect(metaOf(other['node_id'] as string)['claimed_session_id']).toBe('cc-elsewhere')
+    expect(raw<{ k: string }>('SELECT session_key AS k FROM nodes WHERE node_id = ?', other['node_id'])[0]!.k).toBe('cc-main')
     await wTools.close(); await mainTools.close(); await s.close()
   })
 

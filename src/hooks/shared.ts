@@ -835,10 +835,13 @@ export function getRecentStaging(
   // "Recent user messages" leaves it out as the packet does. A store below
   // 027 has no kind and is read as before.
   const envelope = cols.has('kind') ? `AND COALESCE(kind, '') <> '${CLIENT_ENVELOPE_KIND}'` : ''
+  // D1661 (attack2 F8): the session's own rows only. A staged row with no
+  // session (a hook that could not read its payload's session) is no
+  // message of this session's, and was listed in every session's start.
   return db.prepare(
     `SELECT role, content, tool_name as toolName, timestamp
      FROM staging
-     WHERE (session_id = ? OR session_id IS NULL) ${held} ${envelope}
+     WHERE session_id = ? ${held} ${envelope}
      ORDER BY timestamp DESC, id DESC
      LIMIT ?`
   ).all(sessionId, limit) as Array<{ role: string; content: string; toolName: string | null; timestamp: number }>
