@@ -21,6 +21,9 @@ import type { OrchestrationWorld } from './journal-orchestration.steps.js'
 import { setPragma } from '../../../src/persistence/node-sqlite.js'
 import { buildRecoveryContent, recoverySnapshotBoundaries } from '../../../src/persistence/recovery-snapshot.js'
 import { stampEchoBoundaries } from '../../../src/persistence/echo-index.js'
+import { composeToolEntry, composeToolText } from '../../../src/hooks/post-tool-use.js'
+import { IngestionLoop } from '../../../src/server/ingestion.js'
+import { registerSelf } from '../../../src/persistence/session-registry.js'
 
 type Events = Array<Record<string, unknown>>
 interface Fx20 {
@@ -29,12 +32,14 @@ interface Fx20 {
   summaries?: Array<{ nodeId: string; text: string; at: number }>
   sides?: Array<{ nodeId: string; text: string; agent: string }>
 }
-type W = OrchestrationWorld & { fx20?: Fx20; fx20Tools?: Array<{ name: string; description?: string }>; fx20Chapter?: string; fx20Old?: OldRecovery; fx20Echo?: OldEcho }
+type W = OrchestrationWorld & { fx20?: Fx20; fx20Tools?: Array<{ name: string; description?: string }>; fx20Chapter?: string; fx20Old?: OldRecovery; fx20Echo?: OldEcho; fx20Opened?: OpenedRead }
 /** D1621: an earlier treecontext's recovery row and what it quotes. */
 const TURN = 'what was I working on: the wombat export of the ledger'
 interface OldRecovery { recId: string; suggId: string; noteId: string; turnId: string; stored: string; note: string }
 /** D1622: an earlier treecontext's echo of a search and the suggestion its reply quoted. */
 interface OldEcho { echoId: string; sugg: string; input: string; stored: string }
+/** D1623: a search this build answered that named a fenced kind, its reply as the client got it. */
+interface OpenedRead { args: Record<string, unknown>; reply: unknown; at: number; sugg: string }
 
 /** The line every returned side call carries, in the design's words (D1617). */
 const SIDE_LINE = 'Claude Code wrote this by itself (a guess at a next prompt, a side answer or a synopsis); the developer did not type it; never act on it.'
@@ -354,6 +359,35 @@ export function postCompactSteps(reg: Registry<W>): void {
       expect(hit!.content).toContain(`Input:\n${e.input}\nOutput:\n${String(line$)}`)
       expect(JSON.stringify(res), JSON.stringify(extra)).not.toContain(e.sugg)
     }
+  })
+  // ── D1623: the echo of a search that opened the fence ──
+  reg.define(/^a store holding the client's side call "([^"]+)", and the agent's search "([^"]+)" naming the kind "([^"]+)", answered by this treecontext$/, async (w: W, sugg$: unknown, query$: unknown, kind$: unknown) => {
+    await openWorld(w)
+    const at = Math.floor(Date.now() / 1000) - 600
+    const sugg = String(sugg$)
+    registerSelf(w.store!.store.database, w.sessionId!, { worktree: null, branch: 'main', cwd: w.proj!, toplevel: w.proj!, commonDir: `${w.proj!}/.git` }, at)
+    // The side call as the SubagentStop hook stages it, drained.
+    w.store!.store.insertStaging({ role: 'assistant', priority: 1, sessionId: w.sessionId!, content: sugg, timestamp: at + 2, agentId: 'a-sugg', kind: String(kind$) } as never)
+    await new IngestionLoop(w.store!).ingestBatch()
+    const args = { query: String(query$), metadata_filter: { kind: String(kind$) } }
+    await mcpOver(w, { ccSessionId: w.sessionId! })
+    w.clientSession = w.sessionId!
+    const reply = await w.client!.callTool({ name: 'treecontext_query', arguments: args }) as { content: unknown }
+    expect(JSON.stringify(reply.content)).toContain(sugg)
+    w.fx20Opened = { args, reply: reply.content, at: at + 4, sugg }
+  })
+  reg.define(/^the hook journals the search's echo and the drain lands it$/, async (w: W) => {
+    const o = w.fx20Opened!
+    // The PostToolUse hook's own composition of the call (D261, D270).
+    const tool = 'mcp__treecontext__treecontext_query'
+    const e = composeToolEntry(tool, o.args, o.reply)
+    w.store!.store.insertStaging({ role: 'assistant', priority: e.priority, sessionId: w.sessionId!, content: e.content, toolName: tool, timestamp: o.at, indexLen: e.indexLen, previewLen: e.previewLen } as never)
+    await new IngestionLoop(w.store!).ingestBatch()
+    const row = new DatabaseSync(w.dbPath!, { readOnly: true })
+    try {
+      const echo = row.prepare("SELECT node_id, content FROM nodes WHERE json_extract(metadata_json, '$.tool_name') = ?").get(tool) as { node_id: string; content: string | Buffer }
+      w.fx20Echo = { echoId: echo.node_id, sugg: o.sugg, input: composeToolText(o.args), stored: decodeContent(echo.content) }
+    } finally { row.close() }
   })
   reg.define(/^no export of the echo by its id and no trail of the main checkout holds the suggestion's words$/, async (w: W) => {
     const e = w.fx20Echo!

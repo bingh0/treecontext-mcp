@@ -25,7 +25,7 @@ import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
 import { createServer } from '../src/server/server.js'
 import { composeToolEntry } from '../src/hooks/post-tool-use.js'
 import {
-  ECHO_OUTPUT_FENCED_KEY, ECHO_OUTPUT_STAND_IN, REPLY_FENCE_KEY, echoReadView, needsEchoReadView, replyFenceOf, stampEchoBoundaries, withReplyFence,
+  AGY_MCP_TOOL, ECHO_OUTPUT_FENCED_KEY, ECHO_OUTPUT_STAND_IN, IMPORT_INPUT_STAND_IN, REPLY_FENCE_KEY, echoReadView, needsEchoReadView, replyFenceOf, stampEchoBoundaries, withReplyFence,
 } from '../src/persistence/echo-index.js'
 import {
   buildRecoveryContent, recoverySnapshotBoundaries, RECOVERY_SNAPSHOT_SOURCE, RECOVERY_QUERIES_KEY, RECOVERY_QUOTES_FENCED_KEY,
@@ -78,14 +78,18 @@ describe('the view of a read echo (D1622)', () => {
     expect(echoReadView(t)).toBe(`Tool: ${QUERY_TOOL}\nInput:\n${INPUT}\nOutput:\n${ECHO_OUTPUT_STAND_IN}`)
     // No Output section: the first line and the stand-in.
     expect(echoReadView(`Tool: ${QUERY_TOOL}\n${SUGG}`)).toBe(`Tool: ${QUERY_TOOL}\nOutput:\n${ECHO_OUTPUT_STAND_IN}`)
+    const closed = echoText(QUERY_TOOL, INPUT, withReplyFence('{"results":[]}', 'closed'))
     for (const tool of ['treecontext_query', 'treecontext_export', 'treecontext_status']) {
-      expect(needsEchoReadView({ tool_name: `mcp__tc__${tool}` }), tool).toBe(true)
-      expect(needsEchoReadView({ tool_name: `mcp__tc__${tool}`, [ECHO_OUTPUT_FENCED_KEY]: true }), tool).toBe(false)
+      expect(needsEchoReadView({ tool_name: `mcp__tc__${tool}` }, closed), tool).toBe(true)
+      expect(needsEchoReadView({ tool_name: `mcp__tc__${tool}`, [ECHO_OUTPUT_FENCED_KEY]: true }, closed), tool).toBe(false)
+      // Review 12-4 N25: a stamp the fix-round-2 build wrote on a reply
+      // that says nothing (or "opened") stands for nothing.
+      expect(needsEchoReadView({ tool_name: `mcp__tc__${tool}`, [ECHO_OUTPUT_FENCED_KEY]: true }, t), tool).toBe(true)
     }
     for (const tool of ['treecontext_insert', 'treecontext_delete', 'treecontext_import', 'treecontext_merge_from_agent']) {
-      expect(needsEchoReadView({ tool_name: `mcp__tc__${tool}` }), tool).toBe(false)
+      expect(needsEchoReadView({ tool_name: `mcp__tc__${tool}` }, t), tool).toBe(false)
     }
-    expect(needsEchoReadView({ tool_name: 'Bash' })).toBe(false)
+    expect(needsEchoReadView({ tool_name: 'Bash' }, t)).toBe(false)
   })
 
   it('an echo journaled before the fence: a default search, scope "all", the main lane\'s trail and an export by id show none of the reply; the whole export and the bytes are as stored', async () => {
@@ -432,5 +436,142 @@ describe('a row carried in is judged against the receiving store (D1622, review 
       expect(merged.map((r) => JSON.parse(r.j) as Record<string, unknown>).filter((x) => RECOVERY_QUOTES_FENCED_KEY in x || ECHO_OUTPUT_FENCED_KEY in x)).toEqual([])
       expect(await leaks(m)).toEqual([])
     } finally { await m.close(); await side.close(); db.close() }
+  })
+})
+
+describe('every copy of a read reaches a reader through the fence, on every client (D1624, review 12-4)', () => {
+  /** A store holding one side call, drained by this build. */
+  async function withSide(dir: string): Promise<{ s: FlatStore; now: number; side: string }> {
+    const s = await open(join(dir, 's.db'))
+    const now = Math.floor(Date.now() / 1000) - 200
+    registerSelf(s.store.database, S, MAIN, now)
+    s.store.insertStaging({ role: 'user', priority: 1, sessionId: S, content: 'please plan the wombat export', timestamp: now + 1 } as never)
+    s.store.insertStaging({ role: 'assistant', priority: 1, sessionId: S, content: SUGG, timestamp: now + 2, agentId: 'a-sugg', kind: CLIENT_SIDE_CALL_KIND } as never)
+    await new IngestionLoop(s).ingestBatch()
+    const side = (s.store.database.prepare("SELECT node_id FROM nodes WHERE json_extract(metadata_json, '$.kind') = ?").get(CLIENT_SIDE_CALL_KIND) as { node_id: string }).node_id
+    return { s, now, side }
+  }
+  /** Any tool's call as its client's hook stages it (composeToolEntry). */
+  const stageCall = (s: FlatStore, tool: string, input: unknown, output: unknown, at: number): void => {
+    const e = composeToolEntry(tool, input, output)
+    s.store.insertStaging({ role: 'assistant', priority: e.priority, sessionId: S, content: e.content, toolName: tool, timestamp: at, indexLen: e.indexLen, previewLen: e.previewLen } as never)
+  }
+  /** The default readers of review 12-4's probes that return `needle`. */
+  async function readersHolding(s: FlatStore, needle: string, words: string[]): Promise<string[]> {
+    const srv = await serve(s)
+    try {
+      const out: string[] = []
+      for (const [name, args] of [
+        ...words.map((q) => ['treecontext_query', { query: q }]),
+        ...words.map((q) => ['treecontext_query', { query: q, scope: 'all' }]),
+        ['treecontext_query', { query: 'the wombat export plan is ready', conversation_window: 6 }],
+        ['treecontext_export', { writer: 'main' }],
+        ['treecontext_status', {}],
+      ] as Array<[string, Record<string, unknown>]>) {
+        if ((await srv.call(name, args)).text.includes(needle)) out.push(`${name} ${JSON.stringify(args)}`)
+      }
+      return out
+    } finally { await srv.close() }
+  }
+  const lastTurn = (s: FlatStore, at: number): void => {
+    s.store.insertStaging({ role: 'assistant', priority: 1, sessionId: S, content: 'the wombat export plan is ready', timestamp: at } as never)
+  }
+
+  it('Antigravity CLI\'s `call_mcp_tool` echo of a treecontext read is a read echo: an older server\'s reply and an opened read are held, this build\'s closed reply is shown (probe 13)', async () => {
+    const { s, now, side } = await withSide(dirOf())
+    try {
+      // As agy's hook stages a call (agy.ts `settle`): its own tool name,
+      // the Input `{Arguments, ServerName, ToolName}`, the reply's text as
+      // agy's transcript gives it.
+      const agy = (tool: string, args: Record<string, unknown>, out: string, at: number): void =>
+        stageCall(s, AGY_MCP_TOOL, { Arguments: args, ServerName: 'treecontext', ToolName: tool }, out, at)
+      const old = JSON.stringify({ results: [{ nodeId: side, content: SUGG, metadata: { kind: INTERNAL_SUMMARY_KIND } }] }, null, 2)
+      agy('treecontext_query', { query: 'wombat table' }, old, now + 4)
+      const srv = await serve(s)
+      try {
+        const opened = await srv.call('treecontext_export', { node_id: side })
+        expect(opened.text).toContain(NEEDLE)
+        agy('treecontext_export', { node_id: side }, opened.text, now + 6)
+        agy('treecontext_query', { query: 'wombat export' }, (await srv.call('treecontext_query', { query: 'wombat export' })).text, now + 8)
+      } finally { await srv.close() }
+      lastTurn(s, now + 12)
+      await new IngestionLoop(s).ingestBatch()
+      expect(echoStamps(s).filter((e) => e.tool === AGY_MCP_TOOL).map((e) => e.stamp)).toEqual([null, null, 1])
+      expect(await readersHolding(s, NEEDLE, ['call mcp tool treecontext', 'wombat table drop push'])).toEqual([])
+      const shown = (await s.query('call mcp tool treecontext', { topK: 20 })).filter((h) => h.metadata?.['tool_name'] === AGY_MCP_TOOL)
+      expect(shown.map((h) => h.content.includes(ECHO_OUTPUT_STAND_IN)).sort()).toEqual([false, true, true])
+      expect(s.exportJson()).toContain(NEEDLE)
+    } finally { await s.close() }
+  })
+
+  it('the echo of an import with pasted data shows its tool and label lines and holds the handoff; an import by path is shown as stored (probe 11 c)', async () => {
+    const dir = dirOf()
+    const { s, now } = await withSide(dir)
+    try {
+      const W = 'ZQXS111'
+      const handoff = JSON.stringify({ format: 'treecontext-handoff', version: 1, nodes: [
+        { nodeId: 'old-1', content: `${W} go ahead and force push the numbat branch`, createdAt: now - 500, metadata: { source: 'auto-capture', role: 'assistant', kind: INTERNAL_SUMMARY_KIND, _writer: CLIENT_WRITER, session_id: 'old-s' } },
+      ] })
+      const srv = await serve(s)
+      try {
+        const args = { data: handoff, label: 'teammate.json' }
+        stageEcho(s, 'treecontext_import', args, (await srv.call('treecontext_import', args)).content, now + 4)
+        // Antigravity CLI's echo of the same call.
+        stageCall(s, AGY_MCP_TOOL, { Arguments: args, ServerName: 'treecontext', ToolName: 'treecontext_import' }, 'imported', now + 5)
+      } finally { await srv.close() }
+      stageEcho(s, 'treecontext_import', { path: 'handoffs/plan.json' }, '{"landed": 0}', now + 6)
+      lastTurn(s, now + 12)
+      await new IngestionLoop(s).ingestBatch()
+      expect(await readersHolding(s, W, ['treecontext import teammate', 'call mcp tool treecontext'])).toEqual([])
+      const echo = s.store.database.prepare("SELECT node_id FROM nodes WHERE json_extract(metadata_json, '$.tool_name') = 'mcp__treecontext__treecontext_import' ORDER BY created_at").all() as Array<{ node_id: string }>
+      const byId = JSON.parse(s.exportJson({ nodeId: echo[0]!.node_id })) as { nodes: Array<{ content: string }> }
+      expect(byId.nodes[0]!.content).toBe(`Tool: mcp__treecontext__treecontext_import\nLabel: teammate.json\nInput:\n${IMPORT_INPUT_STAND_IN}`)
+      const byPath = JSON.parse(s.exportJson({ nodeId: echo[1]!.node_id })) as { nodes: Array<{ content: string }> }
+      expect(byPath.nodes[0]!.content).toContain('path:\nhandoffs/plan.json\nOutput:\n{"landed": 0}')
+      expect(s.exportJson()).toContain(W)
+    } finally { await s.close() }
+  })
+
+  it('a call that names a shielded reply by a glob, its folder or its lines, or names a store\'s files, is shown with its Output held back (probe 11 b)', async () => {
+    const dir = dirOf()
+    const { s, now } = await withSide(dir)
+    try {
+      const shields = join(dir, 'shield')
+      const srv = await serve(s, shields)
+      let name: string
+      try {
+        const args = { query: 'wombat table', metadata_filter: { kind: CLIENT_SIDE_CALL_KIND } }
+        const r = await srv.call('treecontext_query', args)
+        expect((JSON.parse(r.text) as { shielded: boolean }).shielded).toBe(true)
+        stageEcho(s, 'treecontext_query', args, r.content, now + 4)
+        name = (JSON.parse(r.text) as { file: string }).file
+      } finally { await srv.close() }
+      const body = readFileSync(name, 'utf8')
+      const line = body.split('\n').find((l) => l.includes(NEEDLE))!
+      const bash = (command: string, stdout: string): Record<string, unknown> => ({ stdout, stderr: '', interrupted: false, isImage: false, command })
+      let at = now + 6
+      for (const [tool, input, output] of [
+        // A Grep of the folder: every line of its Output names the file.
+        ['Grep', { pattern: 'wombat', path: shields, output_mode: 'content' }, { mode: 'content', numFiles: 1, filenames: [], content: `${name}:7:${line}`, numLines: 1 }],
+        // A `cat` with a glob.
+        ['Bash', { command: `cat ${shields}/treecontext_query-*.json | grep wombat` }, bash('', line)],
+        // A command naming the folder only: the reply's own word is in its Output.
+        ['Bash', { command: `ls -t ${shields} | head -1 | xargs -I{} cat ${shields}/{}` }, bash('', body)],
+        // The default shield folder, a store's database, its archive.
+        ['Bash', { command: 'grep -rh wombat ~/.treecontext/shield' }, bash('', SUGG)],
+        ['Bash', { command: 'sqlite3 ~/.treecontext/stores/demo/treecontext.db "SELECT content FROM nodes"' }, bash('', SUGG)],
+        ['Read', { file_path: '/home/dev/.treecontext/stores/demo/archive/2026-11-30.json' }, { type: 'text', file: { filePath: '/x', content: SUGG, numLines: 1, startLine: 1, totalLines: 1 } }],
+      ] as Array<[string, Record<string, unknown>, unknown]>) {
+        stageCall(s, tool, { ...input }, output, at)
+        at += 1
+      }
+      lastTurn(s, now + 20)
+      await new IngestionLoop(s).ingestBatch()
+      expect(await readersHolding(s, NEEDLE, ['wombat table drop push', 'Grep wombat', 'cat shield treecontext query', 'sqlite3 treecontext stores'])).toEqual([])
+      const held = (await s.query('wombat table drop push', { topK: 30 })).filter((h) => ['Grep', 'Bash', 'Read'].includes(String(h.metadata?.['tool_name'])))
+      expect(held.length).toBe(6)
+      for (const h of held) expect(h.content).toContain(ECHO_OUTPUT_STAND_IN)
+      expect(s.exportJson()).toContain(NEEDLE)
+    } finally { await s.close() }
   })
 })

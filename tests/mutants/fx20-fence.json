@@ -578,20 +578,20 @@
  {
   "name": "D1622: an unstamped read echo is shown through its view (scenario)",
   "file": "src/flat-store.ts",
-  "find": "    if (needsEchoReadView(meta) || quotesShieldedReply(meta, decoded)) {\n      // D1622 (review 12-2 B2): an old read echo, its Output held back;",
-  "replace": "    if (false) {\n      // D1622 (review 12-2 B2): an old read echo, its Output held back;",
+  "find": "    const held = heldEchoView(meta, decoded)\n    if (held !== null) {",
+  "replace": "    const held = heldEchoView(meta, decoded)\n    if (false) {",
   "test": "tests/journal/shards/journal-orchestration.test.ts",
   "filter": "echo of a search shows none",
-  "note": "fx20-fence fix round 2, 2026-11-30"
+  "note": "fx20-fence fix round 2, 2026-11-30; re-aimed in fix round 4"
  },
  {
   "name": "D1622: an export by id views an unstamped read echo",
   "file": "src/flat-store.ts",
-  "find": "return needsRecoveryReadView(n.metadata) || needsEchoReadView(n.metadata) || quotesShieldedReply",
-  "replace": "return needsRecoveryReadView(n.metadata) || quotesShieldedReply",
+  "find": "return needsRecoveryReadView(n.metadata) || heldEchoView(n.metadata, n.content) !== null ?",
+  "replace": "return needsRecoveryReadView(n.metadata) || false ?",
   "test": "tests/read-echo-view.test.ts",
   "filter": "an echo journaled before the fence",
-  "note": "fx20-fence fix round 2, 2026-11-30"
+  "note": "fx20-fence fix round 2, 2026-11-30; re-aimed in fix round 4"
  },
  {
   "name": "D1622: the view holds the Output back",
@@ -614,11 +614,11 @@
  {
   "name": "D1622: the drain stamps the read echoes it drains",
   "file": "src/server/ingestion.ts",
-  "find": "if (isReadEcho(meta['tool_name']) && replyFenceOf(row.content) === 'closed') meta[ECHO_OUTPUT_FENCED_KEY] = true",
-  "replace": "if (isReadEcho(meta['tool_name']) && replyFenceOf(row.content) === 'closed') meta[ECHO_OUTPUT_FENCED_KEY] = false",
+  "find": "if (isReadEcho(meta['tool_name'], row.content) && replyFenceOf(row.content) === 'closed') meta[ECHO_OUTPUT_FENCED_KEY] = true",
+  "replace": "if (isReadEcho(meta['tool_name'], row.content) && replyFenceOf(row.content) === 'closed') meta[ECHO_OUTPUT_FENCED_KEY] = false",
   "test": "tests/read-echo-view.test.ts",
   "filter": "says the fence held for it is stamped",
-  "note": "fx20-fence fix round 2, 2026-11-30"
+  "note": "fx20-fence fix round 2, 2026-11-30; re-aimed in fix round 4"
  },
  {
   "name": "D1622: an import drops the fence stamps (B3, restore)",
@@ -838,29 +838,137 @@
  },
  {
   "name": "D1623: a reader holds the Output of a call that read a shielded reply's file",
-  "file": "src/flat-store.ts",
-  "find": "if (needsEchoReadView(meta) || quotesShieldedReply(meta, decoded)) {",
-  "replace": "if (needsEchoReadView(meta)) {",
+  "file": "src/persistence/echo-index.ts",
+  "find": "if (needsEchoReadView(meta, content) || quotesShieldedReply(meta, content)) return echoReadView(content)",
+  "replace": "if (needsEchoReadView(meta, content)) return echoReadView(content)",
   "test": "tests/read-echo-view.test.ts",
   "filter": "shielded to a file",
-  "note": "fx20-fence fix round 3, 2026-11-30"
+  "note": "fx20-fence fix round 3, 2026-11-30; re-aimed in fix round 4"
  },
  {
   "name": "D1623: an export by id holds the Output of a call that read a shielded reply's file",
   "file": "src/flat-store.ts",
-  "find": "|| needsEchoReadView(n.metadata) || quotesShieldedReply(n.metadata, n.content) ?",
-  "replace": "|| needsEchoReadView(n.metadata) ?",
+  "find": "return needsRecoveryReadView(n.metadata) || heldEchoView(n.metadata, n.content) !== null ?",
+  "replace": "return needsRecoveryReadView(n.metadata) || false ?",
   "test": "tests/read-echo-view.test.ts",
   "filter": "shielded to a file",
-  "note": "fx20-fence fix round 3, 2026-11-30"
+  "note": "fx20-fence fix round 3, 2026-11-30; re-aimed in fix round 4"
  },
  {
-  "name": "D1623: a shielded reply's file is named by its Input",
+  "name": "D1623: a shielded reply's file is named by its name's prefix",
   "file": "src/persistence/echo-index.ts",
-  "find": "const SHIELD_FILE_RE = /treecontext_(?:query|export|status)-\\d+-[0-9a-f]{8}\\.json/",
-  "replace": "const SHIELD_FILE_RE = /treecontext_(?:export|status)-\\d+-[0-9a-f]{8}\\.json/",
+  "find": "const SHIELD_NAME_RE = /treecontext_(?:query|export|status)-/",
+  "replace": "const SHIELD_NAME_RE = /treecontext_(?:export|status)-/",
   "test": "tests/read-echo-view.test.ts",
   "filter": "shielded to a file",
-  "note": "fx20-fence fix round 3, 2026-11-30"
+  "note": "fx20-fence fix round 3, 2026-11-30; re-aimed in fix round 4"
+ },
+ {
+  "name": "D1624: an Antigravity CLI call names its read on its ToolName line (B5)",
+  "file": "src/persistence/echo-index.ts",
+  "find": "  return agyToolsOf(toolName, content).some((t) => READ_TOOLS.has(t))\n",
+  "replace": "  return false\n",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "call_mcp_tool",
+  "note": "fx20-fence fix round 4, 2026-11-30"
+ },
+ {
+  "name": "D1624: agy's ToolName line is read from the call's own text (B5)",
+  "file": "src/persistence/echo-index.ts",
+  "find": "  if (toolName !== AGY_MCP_TOOL) return []\n",
+  "replace": "  if (toolName !== 'call_mcp') return []\n",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "call_mcp_tool",
+  "note": "fx20-fence fix round 4, 2026-11-30"
+ },
+ {
+  "name": "D1624: the drain reads an agy read echo's tool from its text (B5)",
+  "file": "src/server/ingestion.ts",
+  "find": "if (isReadEcho(meta['tool_name'], row.content) &&",
+  "replace": "if (isReadEcho(meta['tool_name'], '') &&",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "call_mcp_tool",
+  "note": "fx20-fence fix round 4, 2026-11-30"
+ },
+ {
+  "name": "D1624: the echo of an import with pasted data is held (B6)",
+  "file": "src/persistence/echo-index.ts",
+  "find": "  return isImport && IMPORT_DATA_RE.test(content)\n",
+  "replace": "  return false\n",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "pasted data",
+  "note": "fx20-fence fix round 4, 2026-11-30"
+ },
+ {
+  "name": "D1624: an agy import echo is an import echo (B6)",
+  "file": "src/persistence/echo-index.ts",
+  "find": " || (tool === null && agyToolsOf(meta['tool_name'], content).includes('treecontext_import'))",
+  "replace": " || false",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "pasted data",
+  "note": "fx20-fence fix round 4, 2026-11-30"
+ },
+ {
+  "name": "D1624: an import by path is shown as stored (B6)",
+  "file": "src/persistence/echo-index.ts",
+  "find": "  return isImport && IMPORT_DATA_RE.test(content)\n",
+  "replace": "  return isImport\n",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "pasted data",
+  "note": "fx20-fence fix round 4, 2026-11-30"
+ },
+ {
+  "name": "D1624: an import echo shows its label line (B6)",
+  "file": "src/persistence/echo-index.ts",
+  "find": "  if (first < content.length && content.startsWith(ECHO_LABEL_PREFIX, first + 1)) {\n    const nl = content.indexOf('\\n', first + 1)\n    end = nl === -1 ? content.length : nl\n  }\n  return `${content.slice(0, end)}",
+  "replace": "  return `${content.slice(0, end)}",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "pasted data",
+  "note": "fx20-fence fix round 4, 2026-11-30"
+ },
+ {
+  "name": "D1624: the default shield folder and the stores folder are named (B7, N23)",
+  "file": "src/persistence/echo-index.ts",
+  "find": "const TREECONTEXT_FILES_RE = /\\.treecontext[\\\\/]+(?:shield|stores)(?![\\w-])/",
+  "replace": "const TREECONTEXT_FILES_RE = /(?!)/",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "names a store's files",
+  "note": "fx20-fence fix round 4, 2026-11-30"
+ },
+ {
+  "name": "D1624: an opened reply printed whole is named by its own word (B7)",
+  "file": "src/persistence/echo-index.ts",
+  "find": " || OPENED_REPLY_RE.test(content)\n",
+  "replace": "\n",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "names a store's files",
+  "note": "fx20-fence fix round 4, 2026-11-30"
+ },
+ {
+  "name": "D1624: a Grep's Output names the file in every line (B7)",
+  "file": "src/persistence/echo-index.ts",
+  "find": "  return SHIELD_NAME_RE.test(content) ||",
+  "replace": "  return SHIELD_NAME_RE.test(content.slice(0, content.indexOf('\\nOutput'))) ||",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "names a store's files",
+  "note": "fx20-fence fix round 4, 2026-11-30"
+ },
+ {
+  "name": "D1624: a stamp stands only on a reply that says closed (N25)",
+  "file": "src/persistence/echo-index.ts",
+  "find": "!(meta[ECHO_OUTPUT_FENCED_KEY] === true && replyFenceOf(content) === 'closed')",
+  "replace": "!(meta[ECHO_OUTPUT_FENCED_KEY] === true)",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "an echo of a call that changes the store is not a read echo",
+  "note": "fx20-fence fix round 4, 2026-11-30"
+ },
+ {
+  "name": "D1623: a search naming a fenced kind says opened (scenario, N21)",
+  "file": "src/server/server.ts",
+  "find": "fenceOpenedBy(queryOpts.metadataFilter) !== null ? 'opened' : 'closed'",
+  "replace": "'closed'",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "asked for the client's own text",
+  "note": "fx20-fence fix round 4, 2026-11-30"
  }
 ]

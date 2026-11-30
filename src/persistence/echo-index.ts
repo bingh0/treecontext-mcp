@@ -116,16 +116,74 @@ export function replyFenceOf(content: string): ReplyFence | null {
 export const ECHO_OUTPUT_STAND_IN =
   '(not shown: a reply that may quote the text Claude Code writes by itself, from before treecontext held that text back, from a read that asked for it, or carried in by a file. The whole export keeps it as stored.)'
 
-/** Whether `toolName` names the echo of a read: query, export or status. */
-export function isReadEcho(toolName: unknown): boolean {
+/** Antigravity CLI journals every MCP call under its own tool,
+ *  `call_mcp_tool`, its arguments `{Arguments, ServerName, ToolName}`
+ *  composed as text (agy.ts, D270): the server's tool on a line of its
+ *  own after `ToolName:` (review 12-4 B5, D1624). */
+export const AGY_MCP_TOOL = 'call_mcp_tool'
+const AGY_TOOL_LINE_RE = /(?:^|\n)ToolName:\n(treecontext_[a-z]+(?:_[a-z]+)*)(?=\n|$)/g
+
+/** The treecontext tools an Antigravity CLI call's text names, on every
+ *  `ToolName:` line of it: fail closed, a line the agent's own Arguments
+ *  hold counts too, so a forged line can only hold its own echo back. */
+function agyToolsOf(toolName: unknown, content: string): string[] {
+  if (toolName !== AGY_MCP_TOOL) return []
+  return [...content.matchAll(AGY_TOOL_LINE_RE)].map((m) => m[1]!)
+}
+
+/** Whether this row is the echo of a read: query, export or status, by
+ *  its tool name (`mcp__<key>__treecontext_query`), or on Antigravity CLI
+ *  by the tool its `call_mcp_tool` names (D1624). */
+export function isReadEcho(toolName: unknown, content: string): boolean {
   const tool = echoToolOf(toolName)
-  return tool !== null && READ_TOOLS.has(tool)
+  if (tool !== null) return READ_TOOLS.has(tool)
+  return agyToolsOf(toolName, content).some((t) => READ_TOOLS.has(t))
 }
 
 /** Whether a reader must show this row through echoReadView: a read echo
- *  no drain of this build stamped (D1622). */
-export function needsEchoReadView(meta: Record<string, unknown> | null | undefined): boolean {
-  return !!meta && isReadEcho(meta['tool_name']) && meta[ECHO_OUTPUT_FENCED_KEY] !== true
+ *  shown as stored only when a drain of this build stamped it AND its
+ *  stored reply, read again, says "closed" (D1622, D1623). The second
+ *  test is review 12-4 N25: a stamp the fix-round-2 build wrote on every
+ *  read echo it drained, an opened read's included, stands for nothing. */
+export function needsEchoReadView(meta: Record<string, unknown> | null | undefined, content: string): boolean {
+  return !!meta && isReadEcho(meta['tool_name'], content) && !(meta[ECHO_OUTPUT_FENCED_KEY] === true && replyFenceOf(content) === 'closed')
+}
+
+/** An import echo's Input names a handoff pasted inline: a line `data:`
+ *  (Claude Code, Codex CLI) or `Arguments.data:` (Antigravity CLI) as the
+ *  hook composes it since D270, or a `"data":` key in the JSON a hook
+ *  before D270 wrote. */
+const IMPORT_DATA_RE = /(?:^|\n)(?:Arguments\.)?data:\n|"data"\s*:/
+
+/** What an import echo with pasted data holds in its Input's place (D1624). */
+export const IMPORT_INPUT_STAND_IN =
+  '(not shown: a handoff pasted as data, which may hold the text Claude Code writes by itself. The whole export keeps it as stored.)'
+
+/**
+ * D1624 (review 12-4 B6): the echo of `treecontext_import` called with
+ * `data` holds the pasted handoff as its Input, the very rows of a fenced
+ * kind the import just fenced among them. Every reader but the whole
+ * export shows it through importEchoView, whenever it was journaled. An
+ * import by `path` names only the file, and is shown as stored.
+ */
+export function importEchoHolds(meta: Record<string, unknown> | null | undefined, content: string): boolean {
+  if (!meta) return false
+  const tool = echoToolOf(meta['tool_name'])
+  const isImport = tool === 'treecontext_import' || (tool === null && agyToolsOf(meta['tool_name'], content).includes('treecontext_import'))
+  return isImport && IMPORT_DATA_RE.test(content)
+}
+
+/** An import echo as a reader shows it: its tool line and its Label line
+ *  (D261's index boundary), then the Input's stand-in; the Input and the
+ *  Output are held (the reply's counts with them: fail closed). */
+export function importEchoView(content: string): string {
+  const first = firstLineEnd(content)
+  let end = first
+  if (first < content.length && content.startsWith(ECHO_LABEL_PREFIX, first + 1)) {
+    const nl = content.indexOf('\n', first + 1)
+    end = nl === -1 ? content.length : nl
+  }
+  return `${content.slice(0, end)}\nInput:\n${IMPORT_INPUT_STAND_IN}`
 }
 
 /**
@@ -143,24 +201,50 @@ export function echoReadView(content: string): string {
   return at === -1 ? `${head}\n${OUTPUT_SECTION_LABEL}\n${ECHO_OUTPUT_STAND_IN}` : `${head}\n${ECHO_OUTPUT_STAND_IN}`
 }
 
-/** The name the server gives a reply it shields to a file
- *  (shielding.ts `shieldResponse`: `<tool>-<ms>-<8 hex>.json`), for the
- *  three tools whose reply quotes rows. */
-const SHIELD_FILE_RE = /treecontext_(?:query|export|status)-\d+-[0-9a-f]{8}\.json/
+/** What names a reply the server shielded to a file, or a file that
+ *  holds the store's rows as stored (D1624, review 12-4 B7):
+ *  - the bare prefix of the name shielding.ts `shieldResponse` gives a
+ *    reply of the three tools whose reply quotes rows
+ *    (`<tool>-<ms>-<8 hex>.json`): a Read of the file, a `cat` with a
+ *    glob, every line of a Grep's Output;
+ *  - the default shield folder `~/.treecontext/shield` and the stores
+ *    folder `~/.treecontext/stores` (a store's database, its held events,
+ *    its retention archive, review 12-4 N23): a Grep or an `ls` of the
+ *    folder, a `sqlite3` of the store;
+ *  - this build's word that a reply opened the fence, `"fence": "opened"`:
+ *    the shielded reply itself, printed by a call that named only its
+ *    folder. */
+const SHIELD_NAME_RE = /treecontext_(?:query|export|status)-/
+const TREECONTEXT_FILES_RE = /\.treecontext[\\/]+(?:shield|stores)(?![\w-])/
+const OPENED_REPLY_RE = new RegExp(`"${REPLY_FENCE_KEY}"\\s*:\\s*"opened"`)
 
 /**
- * D1623 (round 10 fix round 3, the Read of a shielded reply): the echo of
- * any other tool call whose Input names a reply the server shielded to a
- * file (a Read of it, a `cat` of it) holds that reply's text in its
- * Output, and no reply's own word can be read from a preview. It is shown
+ * D1623, D1624 (the Read of a shielded reply; review 12-4 B7): the echo of
+ * any other tool call whose text, its Input or its Output, names a reply
+ * the server shielded to a file or the files of a store (SHIELD_NAME_RE,
+ * TREECONTEXT_FILES_RE, OPENED_REPLY_RE) may hold that text in its
+ * Output, and no reply's own word can be read from it. It is shown
  * through echoReadView, whenever it was journaled. Fail closed: a call
  * that only names such a file loses its Output from every reader but the
- * whole export.
+ * whole export. A shield folder set by `shield_dir` is named by the files
+ * in it only.
  */
 export function quotesShieldedReply(meta: Record<string, unknown> | null | undefined, content: string): boolean {
   if (!meta || meta['source'] !== 'auto-capture' || typeof meta['tool_name'] !== 'string' || isTreecontextEcho(meta['tool_name'])) return false
-  const at = content.indexOf(`\n${OUTPUT_SECTION_LABEL}`)
-  return at !== -1 && SHIELD_FILE_RE.test(content.slice(0, at))
+  return SHIELD_NAME_RE.test(content) || TREECONTEXT_FILES_RE.test(content) || OPENED_REPLY_RE.test(content)
+}
+
+/**
+ * The one view a reader applies to an echo (D1622, D1623, D1624), or
+ * null when the row is shown as stored: a read echo no reply's own word
+ * let through, and the echo of a call that read a shielded reply's file,
+ * through echoReadView; an import echo with pasted data through
+ * importEchoView.
+ */
+export function heldEchoView(meta: Record<string, unknown> | null | undefined, content: string): string | null {
+  if (importEchoHolds(meta, content)) return importEchoView(content)
+  if (needsEchoReadView(meta, content) || quotesShieldedReply(meta, content)) return echoReadView(content)
+  return null
 }
 
 /** True when `toolName` names a treecontext tool call's echo. */

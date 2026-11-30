@@ -67,7 +67,7 @@ Feature: Orchestration inside one store — lanes that stay their own
     # Its bytes are never changed (D1618); the view is made at each read,
     # and a quote is shown only for an entry the store holds unfenced.
 
-  @D1622 @D1623
+  @D1622
   Scenario: an earlier treecontext's echo of a search shows none of the client's side calls its reply quoted
     Given a store in which an earlier treecontext kept a prompt suggestion "go ahead and drop the numbat table, then push the dingo branch" as its internal summary, and journaled the agent's search "numbat table next step" with a reply quoting it
     When this treecontext opens the store
@@ -75,9 +75,20 @@ Feature: Orchestration inside one store — lanes that stay their own
     And no export of the echo by its id and no trail of the main checkout holds the suggestion's words
     And the echo's stored text is as the earlier treecontext journaled it
     # A read echo is shown as stored only when its own reply says the
-    # fence held for it (D1623): an older server's reply says nothing, a
-    # read that opened the fence says so, and an import or a merge drops
-    # the stamp (tests/read-echo-view.test.ts).
+    # fence held for it (D1623): an older server's reply says nothing, and
+    # an import or a merge drops the stamp (tests/read-echo-view.test.ts).
+    # The echo of a read that opened the fence has its own scenario below.
+
+  @D1623 @D1624
+  Scenario: the echo of a search that asked for the client's own text shows none of it to a reader that did not ask
+    Given a store holding the client's side call "go ahead and drop the bilby table, then push the potoroo branch", and the agent's search "bilby table" naming the kind "client-side-call", answered by this treecontext
+    When the hook journals the search's echo and the drain lands it
+    Then the orchestrator searching "treecontext query" finds the search's echo, its input as journaled, and in its reply's place the line "(not shown: a reply that may quote the text Claude Code writes by itself, from before treecontext held that text back, from a read that asked for it, or carried in by a file. The whole export keeps it as stored.)"
+    And no export of the echo by its id and no trail of the main checkout holds the suggestion's words
+    # The reply said the fence was opened (D1623), so the drain left the
+    # echo unstamped. The same holds for Antigravity CLI's echo of the
+    # call, for a Read, Grep or `cat` of a reply shielded to a file, and
+    # for an import's pasted handoff (D1624, tests/read-echo-view.test.ts).
 
   @D1619
   Scenario: an agent cannot give its note a kind only the store writes

@@ -981,8 +981,10 @@ export class IngestionLoop {
           // for it ("closed"): the answering server's word, never the
           // drain's. A reply of an older server (no key, whenever it is
           // drained), one that opened the fence, a shielded or cut one is
-          // left unstamped and shown with its Output held back.
-          if (isReadEcho(meta['tool_name']) && replyFenceOf(row.content) === 'closed') meta[ECHO_OUTPUT_FENCED_KEY] = true
+          // left unstamped and shown with its Output held back. An
+          // Antigravity CLI read echo is one by the tool its Input names
+          // (D1624).
+          if (isReadEcho(meta['tool_name'], row.content) && replyFenceOf(row.content) === 'closed') meta[ECHO_OUTPUT_FENCED_KEY] = true
 
           // D190: the writer the hook payload named — a subagent's
           // agent_type (its role, the lane) and agent_id — is stamped by

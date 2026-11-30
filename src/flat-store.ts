@@ -51,7 +51,7 @@ import { NodeNotFoundError } from './errors/index.js'
 import { computeAdaptiveCount } from './adaptive-count.js'
 import { decodeContent, encodeContent } from './persistence/content-codec.js'
 import { demotionTextFor, applyLiftedBoundaries, EXPLICIT_INDEX_LEN_KEY, EXPLICIT_PREVIEW_LEN_KEY } from './persistence/index-text.js'
-import { stampEchoBoundaries, needsEchoReadView, echoReadView, quotesShieldedReply, ECHO_OUTPUT_FENCED_KEY } from './persistence/echo-index.js'
+import { stampEchoBoundaries, heldEchoView, ECHO_OUTPUT_FENCED_KEY } from './persistence/echo-index.js'
 import { roleWeightVector } from './persistence/fts.js'
 import { BOOKMARK_KIND, checkpointKindOf, placeChaptersAboveBookmarks, searchCheckpointKindOf, sessionChainWith } from './checkpoints.js'
 import { metadataFilterSql, residueNecessarySql, mediaNecessarySql } from './persistence/metadata-filter.js'
@@ -3955,11 +3955,14 @@ export class FlatStore implements MemoryStore {
    * window builder can carry it.
    */
   private readonly readView: ReadView = (decoded, meta) => {
-    if (needsEchoReadView(meta) || quotesShieldedReply(meta, decoded)) {
+    const held = heldEchoView(meta, decoded)
+    if (held !== null) {
       // D1622 (review 12-2 B2): an old read echo, its Output held back;
       // D1623: so is a read echo no reply's own word let through, and the
-      // echo of a call that read a shielded reply's file.
-      const text = echoReadView(decoded)
+      // echo of a call that read a shielded reply's file; D1624: so is an
+      // Antigravity CLI read echo, a call that named a store's files, and
+      // an import echo's pasted handoff.
+      const text = held
       const cut = (k: string): Record<string, number> => {
         const v = meta![k]
         return typeof v === 'number' && v > text.length ? { [k]: text.length } : {}
@@ -3988,7 +3991,7 @@ export class FlatStore implements MemoryStore {
 
   /** An exported row through readView (D1621, D1622). */
   private viewed(n: ExportedNode): ExportedNode {
-    return needsRecoveryReadView(n.metadata) || needsEchoReadView(n.metadata) || quotesShieldedReply(n.metadata, n.content) ? { ...n, content: this.readView(n.content, n.metadata)[0] } : n
+    return needsRecoveryReadView(n.metadata) || heldEchoView(n.metadata, n.content) !== null ? { ...n, content: this.readView(n.content, n.metadata)[0] } : n
   }
 
   /** One-line previews (200 characters) of the rows named, by id. */
