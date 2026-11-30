@@ -173,11 +173,11 @@
  {
   "name": "D1663: a report is cut at its first closing tag again",
   "file": "src/hooks/user-prompt-submit.ts",
-  "find": "    const i = prompt.indexOf(AGENT_MESSAGE_CLOSE_LINE, start)",
-  "replace": "    const i = prompt.indexOf(AGENT_MESSAGE_CLOSE, start)",
+  "find": "      const i = next(AGENT_MESSAGE_CLOSE_LINE, start)",
+  "replace": "      const i = next(AGENT_MESSAGE_CLOSE, start)",
   "test": "tests/packet-client-envelope-turns.test.ts",
   "filter": "quotes the closing tag is still the client",
-  "note": "fx21-turns, 2026-11-30; re-aimed at D1669's close by the opening, fix round 1"
+  "note": "fx21-turns, 2026-11-30; re-aimed at D1669's close by the opening, fix round 1; re-aimed, fix round 3, 2026-11-30 (one pass, review 13-3)"
  },
  {
   "name": "D1663: an indented closing tag ends a report",
@@ -191,29 +191,29 @@
  {
   "name": "D1669: a report is cut at a task notification's closing tag too",
   "file": "src/hooks/user-prompt-submit.ts",
-  "find": "    const i = prompt.indexOf(AGENT_MESSAGE_CLOSE_LINE, start)\n    const end = i === -1 ? -1 : i + AGENT_MESSAGE_CLOSE_LINE.length\n",
-  "replace": "    const i = prompt.indexOf(AGENT_MESSAGE_CLOSE_LINE, start), j = prompt.indexOf(TASK_NOTIFICATION_CLOSE, start)\n    const end = j !== -1 && (i === -1 || j < i) ? j + TASK_NOTIFICATION_CLOSE.length : i === -1 ? -1 : i + AGENT_MESSAGE_CLOSE_LINE.length\n",
+  "find": "      const i = next(AGENT_MESSAGE_CLOSE_LINE, start)\n      const end = i === -1 ? -1 : i + AGENT_MESSAGE_CLOSE_LINE.length\n",
+  "replace": "      const i = next(AGENT_MESSAGE_CLOSE_LINE, start), j = next(TASK_NOTIFICATION_CLOSE, start)\n      const end = j !== -1 && (i === -1 || j < i) ? j + TASK_NOTIFICATION_CLOSE.length : i === -1 ? -1 : i + AGENT_MESSAGE_CLOSE_LINE.length\n",
   "test": "tests/packet-client-envelope-turns.test.ts",
   "filter": "quotes a task notification's closing tag",
-  "note": "fx21-turns fix round 1, 2026-11-30 (review 13-1 B1)"
+  "note": "fx21-turns fix round 1, 2026-11-30 (review 13-1 B1); re-aimed, fix round 3, 2026-11-30 (one pass, review 13-3)"
  },
  {
   "name": "D1669: a notification is cut at its first closing tag again",
   "file": "src/hooks/user-prompt-submit.ts",
-  "find": "      if (envelopesFrom(prompt, end, readNote, memo) && readNote(prompt.slice(at, end)) !== null) { whole = true; break }",
-  "replace": "      whole = envelopesFrom(prompt, end, readNote, memo) && readNote(prompt.slice(at, end)) !== null; break",
+  "find": "reach = Math.max(reach, notificationBoundOf(prompt, first, next))",
+  "replace": "reach = Math.max(reach, first + TASK_NOTIFICATION_CLOSE.length)",
   "test": "tests/packet-client-envelope-turns.test.ts",
   "filter": "result quotes its closing tag",
-  "note": "fx21-turns fix round 1, 2026-11-30 (review 13-1 B2); re-aimed, fix round 2 (the rest is read first, review 13-2 N2)"
+  "note": "fx21-turns fix round 1, 2026-11-30 (review 13-1 B2); re-aimed, fix round 2 (the rest is read first, review 13-2 N2); re-aimed, fix round 3, 2026-11-30 (one pass, review 13-3)"
  },
  {
   "name": "D1669: a notification reaches past the next one's opening",
   "file": "src/hooks/user-prompt-submit.ts",
-  "find": "    const limit = notificationBoundOf(prompt, start)",
-  "replace": "    const limit = prompt.length",
+  "find": "reach = Math.max(reach, notificationBoundOf(prompt, first, next))",
+  "replace": "reach = prompt.length",
   "test": "tests/packet-client-envelope-turns.test.ts",
   "filter": "result quotes its closing tag",
-  "note": "fx21-turns fix round 1, 2026-11-30 (review 13-1 B2: the developer's text between two notifications); re-aimed, fix round 2 (notificationBoundOf, review 13-2 B1)"
+  "note": "fx21-turns fix round 1, 2026-11-30 (review 13-1 B2: the developer's text between two notifications); re-aimed, fix round 2 (notificationBoundOf, review 13-2 B1); re-aimed, fix round 3, 2026-11-30 (one pass, review 13-3)"
  },
  {
   "name": "D1664: a resolved caller's session_id keys the row",
@@ -289,29 +289,65 @@
  },
  {
   "name": "D1669: a notification is bounded by any next opening at column zero again",
-  "find": "    const limit = notificationBoundOf(prompt, start)",
-  "replace": "    const limit = prompt.indexOf(TASK_NOTIFICATION_OPEN_LINE, start) === -1 ? prompt.length : prompt.indexOf(TASK_NOTIFICATION_OPEN_LINE, start)",
+  "find": "reach = Math.max(reach, notificationBoundOf(prompt, first, next))",
+  "replace": "reach = Math.max(reach, next(TASK_NOTIFICATION_OPEN_LINE, start) === -1 ? prompt.length : next(TASK_NOTIFICATION_OPEN_LINE, start))",
   "filter": "raw result or summary opens a line",
   "file": "src/hooks/user-prompt-submit.ts",
   "test": "tests/packet-client-envelope-turns.test.ts",
-  "note": "fx21-turns fix round 2, 2026-11-30 (review 13-2 B1)"
+  "note": "fx21-turns fix round 2, 2026-11-30 (review 13-2 B1); re-aimed, fix round 3, 2026-11-30 (one pass, review 13-3)"
  },
  {
   "name": "D1669: a closing tag then an opening bounds a notification with no text between",
-  "find": "  const text = textAt(prompt, close + TASK_NOTIFICATION_CLOSE.length)",
-  "replace": "  const text = close + TASK_NOTIFICATION_CLOSE.length",
+  "find": "  const text = textAt(prompt, first + TASK_NOTIFICATION_CLOSE.length)",
+  "replace": "  const text = first + TASK_NOTIFICATION_CLOSE.length",
   "filter": "raw result or summary opens a line",
   "file": "src/hooks/user-prompt-submit.ts",
   "test": "tests/packet-client-envelope-turns.test.ts",
-  "note": "fx21-turns fix round 2, 2026-11-30 (review 13-2 B1)"
+  "note": "fx21-turns fix round 2, 2026-11-30 (review 13-2 B1); re-aimed, fix round 3, 2026-11-30 (one pass, review 13-3)"
  },
  {
-  "name": "D1669: a prompt of more envelopes than the stack holds throws in the prompt hook",
-  "find": "    if (error instanceof RangeError) return false",
-  "replace": "    if (error instanceof SyntaxError) return false",
-  "filter": "more envelopes than the reader can follow",
+  "name": "D1671: the reader gives up past a depth and reads the prompt as the developer's",
+  "find": "    if (start === prompt.length) return true\n",
+  "replace": "    if (start === prompt.length) return true\n    if (start > 200_000) return false\n",
+  "filter": "quotes the closing and opening tags thousands of times",
   "file": "src/hooks/user-prompt-submit.ts",
   "test": "tests/packet-client-envelope-turns.test.ts",
-  "note": "fx21-turns fix round 2, 2026-11-30 (the stack depth of the reader)"
+  "note": "fx21-turns fix round 3, 2026-11-30 (one pass, review 13-3): B1, the depth catch of fix round 2 read 6,000 quoted pairs as the developer's"
+ },
+ {
+  "name": "D1671: a prompt of many whole envelopes is read only so far",
+  "find": "    if (start === prompt.length) return true\n",
+  "replace": "    if (start === prompt.length) return true\n    if (start > 200_000) return false\n",
+  "filter": "tens of thousands of whole envelopes",
+  "file": "src/hooks/user-prompt-submit.ts",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "note": "fx21-turns fix round 3, 2026-11-30 (one pass, review 13-3): B1, 50,000 joined notifications"
+ },
+ {
+  "name": "D1671: each search crosses the prompt again from where it is asked",
+  "find": "    if (k !== undefined && k.from <= from && (k.at === -1 || k.at >= from)) return k.at\n",
+  "replace": "    // no answer kept\n",
+  "filter": "read in one pass, well inside",
+  "file": "src/hooks/user-prompt-submit.ts",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "note": "fx21-turns fix round 3, 2026-11-30 (one pass, review 13-3): N2, the time grows with the prompt's length"
+ },
+ {
+  "name": "D1671: a notification is opened without its head read",
+  "find": "readNote(prompt.slice(start, first + TASK_NOTIFICATION_CLOSE.length)) !== null",
+  "replace": "true",
+  "filter": "no task id before its first closing tag",
+  "file": "src/hooks/user-prompt-submit.ts",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "note": "fx21-turns fix round 3, 2026-11-30 (one pass, review 13-3): each notification's own head, read once"
+ },
+ {
+  "name": "D1669: the residual's bound is gone, so a raw result's quoted pairs read as the client's",
+  "find": "reach = Math.max(reach, notificationBoundOf(prompt, first, next))",
+  "replace": "reach = prompt.length",
+  "filter": "named residual, open for the owner",
+  "file": "src/hooks/user-prompt-submit.ts",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "note": "fx21-turns fix round 3, 2026-11-30 (one pass, review 13-3): N1, D1669's named residual held as ruled until the owner rules on the narrower bound"
  }
 ]

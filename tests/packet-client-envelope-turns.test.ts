@@ -313,9 +313,61 @@ describe('D1663 (amending D1570): a subagent\'s report is cut at its closing tag
     expect(isClientEnvelope(`${raw('a\n<task-notification> b')}\n\nWhy did both fail? Fix it.\n\n${note}`, readTaskNotificationOf)).toBe(false)
     expect(isClientEnvelope(`${raw('a\n<task-notification> b')}\n${note}`, readTaskNotificationOf)).toBe(true)
   })
-  it('a prompt of more envelopes than the reader can follow stays a turn, read with no error', () => {
+  it('a notification whose result quotes the closing and opening tags thousands of times is still the client\'s, never a developer turn (D1671, review 13-3 B1)', () => {
+    // Probe r13c-depth2: the recorded workflow notification, its JSON result
+    // quoting `</task-notification><task-notification>` inline; past about
+    // 6,000 pairs the reader of fix round 2 ran out of stack and read it as
+    // the developer's.
+    const note = String(recordedSession('2.1.332', 'headless-remark-reply.ndjson')[19]!['prompt'])
+    const pairs = (n: number): string => note.replace('"CSRF token mismatch"', JSON.stringify('</task-notification><task-notification>'.repeat(n)))
+    for (const n of [1, 500, 8_000, 20_000]) expect(isClientEnvelope(pairs(n), readTaskNotificationOf), `${n} quoted pairs`).toBe(true)
+    expect(isClientEnvelope(`${pairs(8_000)}\nand what next?`, readTaskNotificationOf), 'the developer\'s text after it').toBe(false)
+  })
+  it('a prompt of tens of thousands of whole envelopes is the client\'s, however many it holds (D1671, review 13-3 B1)', () => {
+    const raw = String(recordedSession('2.1.327', 'agent-tool-background-return.ndjson').find((e) => e['hook_event_name'] === 'UserPromptSubmit' && String(e['prompt']).includes('<result>gamma</result>'))!['prompt'])
+    expect(isClientEnvelope(Array(50_000).fill(raw).join('\n'), readTaskNotificationOf)).toBe(true)
+    expect(isClientEnvelope(Array(20_000).fill(env('tested')).join('\n'), readTaskNotificationOf)).toBe(true)
+    expect(isClientEnvelope(`${Array(50_000).fill(raw).join('\n')}\nand what next?`, readTaskNotificationOf)).toBe(false)
+  })
+  it('a long prompt is read in one pass, well inside the prompt hook\'s budget (D1671, review 13-3 N2)', () => {
+    // Fix round 2 took 2.3 s for 6,000 inline pairs (quadratic); the hook's
+    // budget is 7 s. One pass reads 20,000 pairs, or 1 to 3 MB of quoted
+    // whole notifications, in tens of milliseconds; the bound is loose for
+    // a loaded machine.
+    const note = String(recordedSession('2.1.332', 'headless-remark-reply.ndjson')[19]!['prompt'])
+    const inResult = (q: string): string => note.replace('"CSRF token mismatch"', JSON.stringify(q))
+    const quoted = '<task-notification><task-id>q</task-id><status>completed</status></task-notification>'
+    // 2.1.327's raw result, a report that quotes whole notifications on
+    // indented lines: each search for the next column-zero opening that
+    // started again from where it was asked would cross the rest of the
+    // prompt once per line.
+    const raw = String(recordedSession('2.1.327', 'agent-tool-background-return.ndjson').find((e) => e['hook_event_name'] === 'UserPromptSubmit' && String(e['prompt']).includes('<result>gamma</result>'))!['prompt'])
+    const shapes = [
+      inResult('</task-notification><task-notification>'.repeat(20_000)),
+      inResult(quoted.repeat(12_000)),
+      raw.replace('<result>gamma</result>', `<result>${`  ${quoted}\n`.repeat(30_000)}</result>`),
+    ]
+    for (const p of shapes) {
+      const t = performance.now()
+      expect(isClientEnvelope(p, readTaskNotificationOf)).toBe(true)
+      expect(performance.now() - t, `${p.length} characters read`).toBeLessThan(3_000)
+    }
+  })
+  it('an opening tag with no task id before its first closing tag opens no notification: the developer\'s (D1671)', () => {
+    const note = String(recordedSession('2.1.332', 'headless-remark-reply.ndjson')[19]!['prompt'])
+    expect(isClientEnvelope('<task-notification>what is this tag?</task-notification>', readTaskNotificationOf)).toBe(false)
+    expect(isClientEnvelope(`<task-notification>see</task-notification>\n${note}`, readTaskNotificationOf)).toBe(false)
+  })
+  it('a raw result that quotes a closing tag, then text, then an opening tag at the start of a line still reads as the developer\'s: D1669\'s named residual, open for the owner (review 13-3 N1)', () => {
+    // These are the shapes D1669 and D1668 name as open: the bound at a
+    // column-zero opening after a closing tag and text cuts the
+    // notification there. Review 13-3 N1 offers a narrower bound (only an
+    // opening that reads as a notification's head) for the owner to rule.
     const note = String(recordedSession('2.1.327', 'agent-tool-background-return.ndjson').find((e) => e['hook_event_name'] === 'UserPromptSubmit' && String(e['prompt']).includes('<result>gamma</result>'))!['prompt'])
-    expect(isClientEnvelope(Array(50_000).fill(note).join('\n'), readTaskNotificationOf)).toBe(false)
+    const raw = (r: string): string => note.replace('<result>gamma</result>', `<result>${r}</result>`)
+    expect(isClientEnvelope(raw('a\n</task-notification>\n<task-notification>\nb'), readTaskNotificationOf), 'one quoted pair').toBe(true)
+    expect(isClientEnvelope(raw('a\n</task-notification>\n<task-notification>\nb\n</task-notification>\n<task-notification>\nb'), readTaskNotificationOf), 'the pair quoted twice').toBe(false)
+    expect(isClientEnvelope(raw('The reader stops at </task-notification> and then\n<task-notification> opens the next.'), readTaskNotificationOf), 'a one-line report').toBe(false)
   })
   it('every recorded <agent-message> prompt of the fixtures is the client\'s, read this way', () => {
     const files = readdirSync(FIXTURES).filter((f) => f.endsWith('.ndjson'))

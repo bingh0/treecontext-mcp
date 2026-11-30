@@ -20,20 +20,20 @@
  {
   "name": "fx19-packet D1570 [3]: an agent-message report is not read as the client's",
   "file": "src/hooks/user-prompt-submit.ts",
-  "find": "agentMessageFromOf(prompt.slice(at, end)) !== null",
-  "replace": "agentMessageFromOf(prompt.slice(at, end)) === '\\u0000'",
+  "find": "agentMessageFromOf(prompt.slice(start, end)) !== null",
+  "replace": "agentMessageFromOf(prompt.slice(start, end)) === '\\u0000'",
   "test": "tests/packet-client-envelope-turns.test.ts",
   "filter": "the recorded envelopes are the client",
-  "note": "fx19-packet, 2026-11-29; the agent-message parser decides; re-aimed at D1669's reading (fx21-turns fix round 1)"
+  "note": "fx19-packet, 2026-11-29; the agent-message parser decides; re-aimed at D1669's reading (fx21-turns fix round 1); re-aimed at the one pass (fx21-turns fix round 3)"
  },
  {
   "name": "fx19-packet D1570 [4]: a notification with the developer's text after it is read as the client's",
   "file": "src/hooks/user-prompt-submit.ts",
-  "find": "  if (start === prompt.length) whole = true\n",
-  "replace": "  if (start === prompt.length || (at > 0 && !prompt.startsWith('<', start))) whole = true\n",
+  "find": "    if (start === prompt.length) return true\n",
+  "replace": "    if (start === prompt.length || (at > 0 && !prompt.startsWith('<', start))) return true\n",
   "test": "tests/packet-client-envelope-turns.test.ts",
   "filter": "text before or after an envelope",
-  "note": "fx19-packet, 2026-11-29; the parsers match the whole prompt; re-aimed at D1669's reading (fx21-turns fix round 1)"
+  "note": "fx19-packet, 2026-11-29; the parsers match the whole prompt; re-aimed at D1669's reading (fx21-turns fix round 1); re-aimed at the one pass (fx21-turns fix round 3)"
  },
  {
   "name": "fx19-packet D1570 [5]: the journal's envelope rows are developer turns again",
@@ -74,29 +74,29 @@
  {
   "name": "fx19-packet D1570 [9]: only the first piece is read whole: the developer's words between two envelopes are hidden",
   "file": "src/hooks/user-prompt-submit.ts",
-  "find": "  memo.set(at, whole)\n",
-  "replace": "  if (at > 0 && start < prompt.length) whole = true\n  memo.set(at, whole)\n",
+  "find": "    if (noteEnd === -1 && reportEnd === -1) return false\n",
+  "replace": "    if (noteEnd === -1 && reportEnd === -1) return at > 0\n",
   "test": "tests/packet-client-envelope-turns.test.ts",
   "filter": "the developer's words, then another",
-  "note": "fx19-packet fix round 1, 2026-11-29; review 11 R-1, through the real prompt hook; re-aimed at D1669's reading (fx21-turns fix round 1)"
+  "note": "fx19-packet fix round 1, 2026-11-29; review 11 R-1, through the real prompt hook; re-aimed at D1669's reading (fx21-turns fix round 1); re-aimed at the one pass (fx21-turns fix round 3)"
  },
  {
   "name": "fx19-packet D1570 [10]: only the first piece is read whole (the reader itself)",
   "file": "src/hooks/user-prompt-submit.ts",
-  "find": "  memo.set(at, whole)\n",
-  "replace": "  if (at > 0 && start < prompt.length) whole = true\n  memo.set(at, whole)\n",
+  "find": "    if (noteEnd === -1 && reportEnd === -1) return false\n",
+  "replace": "    if (noteEnd === -1 && reportEnd === -1) return at > 0\n",
   "test": "tests/packet-client-envelope-turns.test.ts",
   "filter": "between two envelopes makes it",
-  "note": "fx19-packet fix round 1, 2026-11-29; review 11 R-1; re-aimed at D1669's reading (fx21-turns fix round 1)"
+  "note": "fx19-packet fix round 1, 2026-11-29; review 11 R-1; re-aimed at D1669's reading (fx21-turns fix round 1); re-aimed at the one pass (fx21-turns fix round 3)"
  },
  {
   "name": "fx19-packet D1570 [11]: whitespace after the last closing tag makes it the developer's",
   "file": "src/hooks/user-prompt-submit.ts",
-  "find": "  if (start === prompt.length) whole = true\n",
-  "replace": "  if (at === prompt.length) whole = true\n",
+  "find": "    if (start === prompt.length) return true\n",
+  "replace": "    if (at === prompt.length) return true\n",
   "test": "tests/packet-client-envelope-turns.test.ts",
   "filter": "whitespace after the closing tag",
-  "note": "fx19-packet fix round 1, 2026-11-29; review 11 R-3; re-aimed at D1669's reading (fx21-turns fix round 1)"
+  "note": "fx19-packet fix round 1, 2026-11-29; review 11 R-3; re-aimed at D1669's reading (fx21-turns fix round 1); re-aimed at the one pass (fx21-turns fix round 3)"
  },
  {
   "name": "fx19-packet D1570 [12]: a prompt of whitespace alone is read as the client's",
@@ -110,20 +110,20 @@
  {
   "name": "fx19-packet D1570 [13]: a notification closed by the report's tag is read whole",
   "file": "src/hooks/user-prompt-submit.ts",
-  "find": "    for (let i = prompt.indexOf(TASK_NOTIFICATION_CLOSE, start); i !== -1 && i + TASK_NOTIFICATION_CLOSE.length <= limit; i = prompt.indexOf(TASK_NOTIFICATION_CLOSE, i + 1)) {\n      const end = i + TASK_NOTIFICATION_CLOSE.length\n",
-  "replace": "    for (let i = prompt.indexOf('</', start); i !== -1 && i <= limit; i = prompt.indexOf('</', i + 1)) {\n      const end = prompt.startsWith(TASK_NOTIFICATION_CLOSE, i) ? i + TASK_NOTIFICATION_CLOSE.length : prompt.startsWith(AGENT_MESSAGE_CLOSE, i) ? i + AGENT_MESSAGE_CLOSE.length : -1\n      if (end === -1) continue\n",
+  "find": "    const noteEnd = close !== -1 && close + TASK_NOTIFICATION_CLOSE.length <= reach ? close + TASK_NOTIFICATION_CLOSE.length : -1\n",
+  "replace": "    const other = prompt.indexOf(AGENT_MESSAGE_CLOSE, at)\n    if (other !== -1 && other + AGENT_MESSAGE_CLOSE.length <= reach && (close === -1 || other < close)) { at = other + AGENT_MESSAGE_CLOSE.length; continue }\n    const noteEnd = close !== -1 && close + TASK_NOTIFICATION_CLOSE.length <= reach ? close + TASK_NOTIFICATION_CLOSE.length : -1\n",
   "test": "tests/packet-client-envelope-turns.test.ts",
   "filter": "closed by the other envelope",
-  "note": "fx19-packet fix round 1, 2026-11-29; each piece ends with its own closing tag; re-aimed at D1669's reading (fx21-turns fix round 1)"
+  "note": "fx19-packet fix round 1, 2026-11-29; each piece ends with its own closing tag; re-aimed at D1669's reading (fx21-turns fix round 1); re-aimed at the one pass (fx21-turns fix round 3)"
  },
  {
   "name": "fx19-packet D1570 [14]: one envelope only: two back to back are the developer's",
   "file": "src/hooks/user-prompt-submit.ts",
-  "find": "if (envelopesFrom(prompt, end, readNote, memo) && readNote",
-  "replace": "if (prompt.slice(end).trim() === '' && readNote",
+  "find": "    if (start === prompt.length) return true\n",
+  "replace": "    if (start === prompt.length) return true\n    if (at > 0) return false\n",
   "test": "tests/packet-client-envelope-turns.test.ts",
   "filter": "only whitespace between them",
-  "note": "fx19-packet fix round 1, 2026-11-29; D726: one message can hold two results; re-aimed at D1669's reading (fx21-turns fix round 1); re-aimed by fx21-turns fix round 2 (the rest is read first)"
+  "note": "fx19-packet fix round 1, 2026-11-29; D726: one message can hold two results; re-aimed at D1669's reading (fx21-turns fix round 1); re-aimed by fx21-turns fix round 2 (the rest is read first); re-aimed at the one pass (fx21-turns fix round 3)"
  },
  {
   "name": "fx19-packet D1570 [15]: the text after a compaction lists the client's envelopes again",
