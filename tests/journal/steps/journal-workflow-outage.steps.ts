@@ -28,7 +28,7 @@
  */
 import { chmodSync, existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { spawn, type ChildProcess } from 'node:child_process'
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { DatabaseSync } from 'node:sqlite'
 import { expect } from 'vitest'
 import type { Client } from '@modelcontextprotocol/client'
@@ -169,17 +169,29 @@ export function blockWaitingLedger(w: WorkflowOutageWorld, block: boolean): void
   for (const p of ledgerPaths(w.dbPath!, HELD_PENDING_DIR)) {
     if (block) {
       if (isDir(p)) {
-        for (const s of readdirSync(p)) { try { chmodSync(join(p, s), 0o500) } catch { /* gone */ } }
-        chmodSync(p, 0o500)
+        for (const s of readdirSync(p)) { try { readOnlyDir(join(p, s), true) } catch { /* gone */ } }
+        readOnlyDir(p, true)
       } else writeFileSync(p, '')
     } else if (isDir(p)) {
-      chmodSync(p, 0o700)
-      for (const s of readdirSync(p)) { try { chmodSync(join(p, s), 0o700) } catch { /* gone */ } }
+      readOnlyDir(p, false)
+      for (const s of readdirSync(p)) { try { readOnlyDir(join(p, s), false) } catch { /* gone */ } }
     } else if (existsSync(p)) rmSync(p, { force: true })
   }
   if (block) w.defer(() => { for (const p of ledgerPaths(w.dbPath!, HELD_PENDING_DIR)) { try { if (isDir(p)) blockWaitingLedger(w, false); else rmSync(p, { force: true }) } catch { /* gone */ } } })
 }
 const isDir = (p: string): boolean => { try { return statSync(p).isDirectory() } catch { return false } }
+
+/** A directory in which nothing new can be made, its files kept as they
+ *  are, or let go. POSIX: mode 0500 and back to 0700. Windows: chmod sets
+ *  only the read-only attribute, which never stops a file being made in a
+ *  directory, so a deny entry for writing (W: add a file, add a directory)
+ *  is put in the directory's ACL for everyone, inherited by the
+ *  directories under it and not by files (as the mode leaves a file's own
+ *  writes alone), and taken out again; icacls ships with Windows. */
+function readOnlyDir(dir: string, readOnly: boolean): void {
+  if (process.platform !== 'win32') { chmodSync(dir, readOnly ? 0o500 : 0o700); return }
+  execFileSync('icacls', readOnly ? [dir, '/deny', '*S-1-1-0:(CI)(W)'] : [dir, '/remove:d', '*S-1-1-0'], { stdio: ['ignore', 'pipe', 'pipe'] })
+}
 
 /** Another process holds the store's write lock: nothing can write it, and
  *  readers read on (the lock proved by the helper itself). */
