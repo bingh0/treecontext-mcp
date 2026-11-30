@@ -2256,7 +2256,7 @@ export function createServer(
         + 'Give path to have the server read the file itself from inside the project directory '
         + '(no size cap, nothing of it enters the conversation), or data with a label for pasted content. '
         + 'Everything new lands; anything already in the store is left alone, and the reply '
-        + 'counts both; an import by path also says from_file: true. Any other argument is refused. Every imported entry is marked as imported from that file by you; the '
+        + 'counts both; an import whose path is the file\'s own name (no ./ or ..), relative to the project or absolute, also says from_file: true. Any other argument is refused. Every imported entry is marked as imported from that file by you; the '
         + "file's own claims about who wrote an entry are kept on it as data, not trusted. "
         + 'A handoff imports read-only by default, from a file or pasted (read_only true): '
         + 'its entries cannot be modified, only queried, exported or deleted, and retention never evicts or shrinks them.',
@@ -2285,6 +2285,9 @@ export function createServer(
         await ensureReady()
         let json: string
         let file: string
+        // D1629: the server's word is given only when `path` is the file's
+        // own name, so the echo's Input names that file and nothing more.
+        let fileNamed = false
         if (path !== undefined) {
           if (data !== undefined || label !== undefined) {
             throw new Error('path names the file the server reads; data and label are for pasted content — pass one or the other')
@@ -2298,6 +2301,7 @@ export function createServer(
           }
           json = readFileSync(where.abs, 'utf8')
           file = where.rel
+          fileNamed = path === where.rel || path === where.abs
         } else {
           if (data === undefined) throw new Error('import needs path (a handoff file in the project) or data (pasted export JSON)')
           if (label === undefined) throw new Error("data needs a label: the handoff file's name, recorded on every imported entry")
@@ -2327,9 +2331,10 @@ export function createServer(
           content: [{
             type: 'text' as const,
             text: JSON.stringify({
-              // D1628: the server's own word that it read the file at
-              // `path`; the echo of this call alone is shown as stored.
-              ...(path !== undefined ? { [REPLY_FROM_FILE_KEY]: true } : {}),
+              // D1628, D1629: the server's own word that it read the file
+              // `path` names by its own name; the echo of this call alone is
+              // shown as stored.
+              ...(fileNamed ? { [REPLY_FROM_FILE_KEY]: true } : {}),
               imported_count: landed,
               landed,
               already_present: result.alreadyPresent,

@@ -1028,20 +1028,20 @@
  {
   "name": "D1628: the server says it read the handoff from a file (N34)",
   "file": "src/server/server.ts",
-  "find": "...(path !== undefined ? { [REPLY_FROM_FILE_KEY]: true } : {}),",
+  "find": "...(fileNamed ? { [REPLY_FROM_FILE_KEY]: true } : {}),",
   "replace": "...({}),",
   "test": "tests/read-echo-view.test.ts",
   "filter": "says the server read the handoff from a file",
-  "note": "fx20-fence fix round 7, 2026-11-30"
+  "note": "fx20-fence fix round 7, 2026-11-30; re-aimed fix round 8 (D1629)"
  },
  {
   "name": "D1628: only an import by path gives the word",
   "file": "src/server/server.ts",
-  "find": "...(path !== undefined ? { [REPLY_FROM_FILE_KEY]: true } : {}),",
+  "find": "...(fileNamed ? { [REPLY_FROM_FILE_KEY]: true } : {}),",
   "replace": "...(true ? { [REPLY_FROM_FILE_KEY]: true } : {}),",
   "test": "tests/read-echo-view.test.ts",
   "filter": "says the server read the handoff from a file",
-  "note": "fx20-fence fix round 7, 2026-11-30"
+  "note": "fx20-fence fix round 7, 2026-11-30; re-aimed fix round 8 (D1629)"
  },
  {
   "name": "D1628: the import's arguments are strict, so no argument beside path rides on the word (B13 c2)",
@@ -1051,5 +1051,23 @@
   "test": "tests/read-echo-view.test.ts",
   "filter": "says the server read the handoff from a file",
   "note": "fx20-fence fix round 7, 2026-11-30"
+ },
+ {
+  "name": "D1629: the word is given only when path is the file's own name, so a pasted handoff ahead of .. segments gives none (B15, probes 18 a, b, e, g)",
+  "file": "src/server/server.ts",
+  "find": "fileNamed = path === where.rel || path === where.abs",
+  "replace": "fileNamed = true",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "says the server read the handoff from a file",
+  "note": "fx20-fence fix round 8, 2026-11-30"
+ },
+ {
+  "name": "D1629: the file's absolute path is its own name too (the control)",
+  "file": "src/server/server.ts",
+  "find": "fileNamed = path === where.rel || path === where.abs",
+  "replace": "fileNamed = path === where.rel",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "says the server read the handoff from a file",
+  "note": "fx20-fence fix round 8, 2026-11-30"
  }
 ]
