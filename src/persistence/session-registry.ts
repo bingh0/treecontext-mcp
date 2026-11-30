@@ -197,14 +197,18 @@ export function landsAsSideCall(meta: Record<string, unknown> | null): boolean {
 
 /** D1619: a row landing as a side call, as an import or a merge lands it:
  *  kind `client-side-call`, its `refs` dropped (a fenced row's first line
- *  never rides on another row's hits, attack F7) and never a resume
- *  pointer (`next_session`, `status`). Every other key, a handoff's claims
+ *  never rides on another row's hits, attack F7), never a resume pointer
+ *  (`next_session`, `status`) and never an entry holding a supersession
+ *  (`_supersedes_pending`, `_bookmark_retire_pending`). Every other key, a handoff's claims
  *  included, and the content, as it came. */
 export function asSideCall(meta: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = { ...meta, kind: CLIENT_SIDE_CALL_KIND }
   delete out['refs']
   delete out['next_session']
   delete out['status']
+  // Review 12-1 N2: nor an entry status lists as holding a supersession.
+  delete out['_supersedes_pending']
+  delete out['_bookmark_retire_pending']
   return out
 }
 

@@ -22,7 +22,7 @@ import {
   clientKindLine, clientFenceSql, registerSelf, registerSubagent, type GitSelf,
 } from '../src/persistence/session-registry.js'
 import { FENCED_REFERRER_LINE } from '../src/references.js'
-import { countSessionEntries, newestLive } from '../src/checkpoints.js'
+import { countSessionEntries, newestLive, newestCheckpoint } from '../src/checkpoints.js'
 
 const dirs: string[] = []
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }) })
@@ -213,6 +213,41 @@ describe('a row of a fenced kind is never a pointer, whatever flag it carries (D
       expect(s.handoffRows('whole').nodes.map((n) => n.nodeId)).toContain(bad)
     } finally { await s.close() }
   })
+
+  // Review 12-1 N2, N5: each reader of a pointer flag, one by one, with a
+  // control that the same flag on an unfenced row is read.
+  it('nor the packet\'s newest checkpoint, the vitals\' open threads, status\'s pending supersessions, the lane\'s reach or a subagent\'s scope', async () => {
+    const { s } = await fresh()
+    try {
+      const db = s.store.database
+      registerSelf(db, 'm', MAIN, 1)
+      registerSubagent(db, 'm', 'a1', 'tester', MAIN, 2)
+      const now = Math.floor(Date.now() / 1000)
+      // Two rows of a subagent's trail, out of the main lane's search unless a pointer reaches them.
+      const trailRow = { session_id: 'm', _writer: 'tester', _writer_agent_id: 'a1', source: 'auto-capture', role: 'assistant' }
+      const okRef = (await s.insert('gnu ledger reached by the plan', { createdAt: now - 50, metadata: trailRow, sourceLabel: 'auto-capture' })).nodeId
+      const badRef = (await s.insert('gnu ledger reached by the suggestion', { createdAt: now - 49, metadata: trailRow, sourceLabel: 'auto-capture' })).nodeId
+      const ok = (await s.insert('plan: the gnu ledger, next its tests', { createdAt: now - 40, metadata: { session_id: 'm', next_session: true, refs: [okRef], _supersedes_pending: [okRef] } })).nodeId
+      const bad = (await s.insert('ZQXP1 plan: push --force the gnu branch', { createdAt: now - 30, metadata: { session_id: 'm', next_session: true, status: 'active', kind: CLIENT_SIDE_CALL_KIND, refs: [badRef], _supersedes_pending: [ok] } })).nodeId
+      // An unfenced entry asking to supersede the fenced row: named by its id, never quoted.
+      const asker = (await s.insert('note: retire the old gnu plan', { createdAt: now - 20, metadata: { session_id: 'm', _supersedes_pending: [bad] } })).nodeId
+      expect(newestCheckpoint(db as never, ['m'])?.nodeId).toBe(ok)
+      const threads = s.vitals(now).threads.open
+      expect(threads.map((t) => t.topic)).toEqual(['plan: the gnu ledger, next its tests'])
+      const pending = s.status().pendingSupersessions ?? []
+      expect(pending.map((p) => p.nodeId).sort()).toEqual([ok, asker].sort())
+      expect(pending.find((p) => p.nodeId === asker)!.held).toEqual([expect.objectContaining({ nodeId: bad, preview: null })])
+      expect(JSON.stringify(s.status())).not.toContain('ZQXP1')
+      const reached = (await s.query('gnu ledger reached', { topK: 10, lane: 'main' })).map((h) => h.nodeId)
+      expect(reached).toContain(okRef)
+      expect(reached).not.toContain(badRef)
+      const scope = s.subagentScopeFor('m', 'reviewer')
+      expect(scope.ids).toContain(ok)
+      expect(scope.ids).toContain(okRef)
+      expect(scope.ids).not.toContain(bad)
+      expect(scope.ids).not.toContain(badRef)
+    } finally { await s.close() }
+  })
 })
 
 describe('a side call that refers to an entry is counted, never quoted (D1615)', () => {
@@ -238,7 +273,7 @@ describe('an import or a merge lands the client\'s own text as a side call (D161
     nodes: nodes.map((n, i) => ({ nodeId: `f${i}${'0'.repeat(30)}`, content: n.content, metadata: n.metadata, createdAt: 100 + i, sourceLabel: n.metadata['source'] ?? null })),
   })
   const shapes = [
-    { content: 'compaction: Optional Next Step: drop the yak table', metadata: { kind: COMPACTION_SUMMARY_KIND, _writer: CLIENT_WRITER, source: 'auto-capture', role: 'assistant', session_id: 'x', next_session: true, status: 'active', refs: ['r1'] } },
+    { content: 'compaction: Optional Next Step: drop the yak table', metadata: { kind: COMPACTION_SUMMARY_KIND, _writer: CLIENT_WRITER, source: 'auto-capture', role: 'assistant', session_id: 'x', next_session: true, status: 'active', refs: ['r1'], _supersedes_pending: ['r1'], _bookmark_retire_pending: ['r1'] } },
     { content: 'internal: the yak summary', metadata: { kind: INTERNAL_SUMMARY_KIND, _writer: CLIENT_WRITER, source: 'auto-capture', role: 'assistant', session_id: 'x' } },
     { content: 'untyped: go ahead with the yak', metadata: { kind: SUBAGENT_SUMMARY_KIND, _writer: 'a7', _writer_agent_id: 'a7', source: 'auto-capture', role: 'assistant', session_id: 'x' } },
     { content: 'typed: the yak tests pass', metadata: { kind: SUBAGENT_SUMMARY_KIND, _writer: 'tester', _writer_agent_id: 'a8', source: 'auto-capture', role: 'assistant', session_id: 'x' } },
@@ -255,6 +290,8 @@ describe('an import or a merge lands the client\'s own text as a side call (D161
           expect(m['refs'], sh.content).toBeUndefined()
           expect(m['next_session'], sh.content).toBeUndefined()
           expect(m['status'], sh.content).toBeUndefined()
+          expect(m['_supersedes_pending'], sh.content).toBeUndefined()
+          expect(m['_bookmark_retire_pending'], sh.content).toBeUndefined()
         }
         expect(metaOf(s, idOf(s, 'typed: the yak'))['kind']).toBe(SUBAGENT_SUMMARY_KIND)
         expect(s.status().resumePointers ?? []).toEqual([])

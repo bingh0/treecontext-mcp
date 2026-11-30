@@ -376,5 +376,203 @@
   "test": "tests/client-kinds.test.ts",
   "filter": "a handoff: every client kind",
   "note": "fx20-fence, 2026-11-29"
+ },
+ {
+  "name": "D1621: an old recovery row's section is shown only for an entry held unfenced (scenario)",
+  "file": "src/persistence/recovery-snapshot.ts",
+  "find": "if (entry && shown.has(entry[1]!)) state = 'shown'",
+  "replace": "if (true) state = 'shown'",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "a recovery snapshot an earlier treecontext wrote shows none",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1621: an old recovery row's section is shown only for an entry held unfenced",
+  "file": "src/persistence/recovery-snapshot.ts",
+  "find": "if (entry && shown.has(entry[1]!)) state = 'shown'",
+  "replace": "if (true) state = 'shown'",
+  "test": "tests/recovery-old-quotes.test.ts",
+  "filter": "a default search, its window, an export by id",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1621: text outside an old recovery row's sections is not shown",
+  "file": "src/persistence/recovery-snapshot.ts",
+  "find": "if (state === 'outside' && (line === '' || line === NOTHING_TO_QUOTE)) out.push(line)",
+  "replace": "out.push(line)",
+  "test": "tests/recovery-old-quotes.test.ts",
+  "filter": "a default search, its window, an export by id",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1621: a recovery row this build wrote is shown as stored",
+  "file": "src/persistence/recovery-snapshot.ts",
+  "find": "return isRecoverySnapshot(meta) && meta![RECOVERY_QUOTES_FENCED_KEY] !== true",
+  "replace": "return isRecoverySnapshot(meta)",
+  "test": "tests/recovery-old-quotes.test.ts",
+  "filter": "this build wrote",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1621: a search hit is shown through the view",
+  "file": "src/flat-store.ts",
+  "find": "content: presentContent(...this.readView(decodeContent(row.content as string | Buffer | null), h.metadata)),",
+  "replace": "content: presentContent(decodeContent(row.content as string | Buffer | null), h.metadata),",
+  "test": "tests/recovery-old-quotes.test.ts",
+  "filter": "a default search, its window, an export by id",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1621: a hit's view is cut at the view's own length",
+  "file": "src/flat-store.ts",
+  "find": "return [text, { ...meta, ...recoverySnapshotBoundaries(text.length) }]",
+  "replace": "return [text, meta]",
+  "test": "tests/recovery-old-quotes.test.ts",
+  "filter": "a default search, its window, an export by id",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1621: a window entry is shown through the view (scenario)",
+  "file": "src/flat-store.ts",
+  "find": "const [viewedText, viewedMeta] = view(decodeContent(row.content as string | Buffer | null), meta)",
+  "replace": "const [viewedText, viewedMeta] = [decodeContent(row.content as string | Buffer | null), meta]",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "a recovery snapshot an earlier treecontext wrote shows none",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1621: an export by id is shown through the view (scenario)",
+  "file": "src/flat-store.ts",
+  "find": "...(opts?.nodeId ? this.viewed(withWhose(exportNode(r))) : exportNode(r))",
+  "replace": "...(opts?.nodeId ? withWhose(exportNode(r)) : exportNode(r))",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "a recovery snapshot an earlier treecontext wrote shows none",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1621: a writer's trail is shown through the view",
+  "file": "src/flat-store.ts",
+  "find": "const nodes = rows.map((r) => this.viewed(withWhose(exportNode(r))))",
+  "replace": "const nodes = rows.map((r) => withWhose(exportNode(r)))",
+  "test": "tests/recovery-old-quotes.test.ts",
+  "filter": "a default search, its window, an export by id",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1621: the drain stamps its recovery row as quoted through the fence",
+  "file": "src/server/ingestion.ts",
+  "find": "[RECOVERY_QUOTES_FENCED_KEY]: true,",
+  "replace": "",
+  "test": "tests/client-text-recovery.test.ts",
+  "filter": "no fenced row reaches the recovery snapshot",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1617 (review 12-1 N1): the drain carries a hit's whose line into the recovery row",
+  "file": "src/server/ingestion.ts",
+  "find": "...(r.whose ? { whose: r.whose } : {})",
+  "replace": "",
+  "test": "tests/client-text-recovery.test.ts",
+  "filter": "no fenced row reaches the recovery snapshot",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1617 (review 12-1 N1): a quoted hit prints its whose line",
+  "file": "src/persistence/recovery-snapshot.ts",
+  "find": "const whose = hit.whose ? `(${hit.whose})\\n` : ''",
+  "replace": "const whose = ''",
+  "test": "tests/recovery-old-quotes.test.ts",
+  "filter": "keeps the line saying whose",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1615 (review 12-1 N2): status lists no fenced entry holding a supersession",
+  "file": "src/flat-store.ts",
+  "find": "              OR json_extract(metadata_json, '$._bookmark_retire_pending') IS NOT NULL)\n         AND ${clientFenceSql('metadata_json')}",
+  "replace": "              OR json_extract(metadata_json, '$._bookmark_retire_pending') IS NOT NULL)",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "nor the packet's newest checkpoint",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1619 (review 12-1 N2): an imported side call loses its pending supersession",
+  "file": "src/persistence/session-registry.ts",
+  "find": "  delete out['_supersedes_pending']\n",
+  "replace": "",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "a restore .plain import.",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1615 (review 12-1 N5): status quotes no fenced held target",
+  "file": "src/flat-store.ts",
+  "find": "preview: h.shown && !isFencedKind(parseMeta(h.row.metadata_json)?.['kind']) ?",
+  "replace": "preview: h.shown ?",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "nor the packet's newest checkpoint",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1615 (review 12-1 N5): the vitals' open threads hold no fenced pointer",
+  "file": "src/flat-store.ts",
+  "find": "`SELECT content, created_at, metadata_json FROM nodes\n         WHERE tree_id = ?\n           AND (json_extract(metadata_json, '$.next_session') = 1\n                OR json_extract(metadata_json, '$.status') = 'active')\n           AND ${clientFenceSql('metadata_json')}\n",
+  "replace": "`SELECT content, created_at, metadata_json FROM nodes\n         WHERE tree_id = ?\n           AND (json_extract(metadata_json, '$.next_session') = 1\n                OR json_extract(metadata_json, '$.status') = 'active')\n",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "nor the packet's newest checkpoint",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1615 (review 12-1 N5): the lane's reach follows no fenced pointer",
+  "file": "src/flat-store.ts",
+  "find": "         AND ${clientFenceSql('metadata_json')}\n         AND ${own.sql}",
+  "replace": "         AND ${own.sql}",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "nor the packet's newest checkpoint",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1615 (review 12-1 N5): a subagent's scope takes no fenced pointer",
+  "file": "src/flat-store.ts",
+  "find": "OR json_extract(metadata_json, '$.brief_for') = ?) AND ${clientFenceSql('metadata_json')}`",
+  "replace": "OR json_extract(metadata_json, '$.brief_for') = ?)`",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "nor the packet's newest checkpoint",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1615 (review 12-1 N5): the packet's newest checkpoint is no fenced row",
+  "file": "src/checkpoints.ts",
+  "find": "OR json_extract(metadata_json, '$.status') IN ('active', 'superseded')) AND ${clientFenceSql('metadata_json')}`",
+  "replace": "OR json_extract(metadata_json, '$.status') IN ('active', 'superseded'))`",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "nor the packet's newest checkpoint",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1615 (review 12-1 N6): the windows of a /btw session's search hold no side call (scenario)",
+  "file": "src/flat-store.ts",
+  "find": "this.attachWindows(results, n, hitInfo, this.scopeSql(opts, '', laneIds), clientFenceSql('metadata_json', opened))",
+  "replace": "this.attachWindows(results, n, hitInfo, this.scopeSql(opts, '', laneIds), '1')",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "answer to /btw and its /recap synopsis",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1614 (review 12-1 N4): the fork-label finding says its tool calls stay unfenced",
+  "file": "src/field-check.ts",
+  "find": ", but the tool calls it made, if any, are kept unfenced as that type's trail`",
+  "replace": "`",
+  "test": "tests/internal-summary-hook.test.ts",
+  "filter": "fork labels is fenced and raises",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1621: a quote of a row from before the quotes were named is stood in for",
+  "file": "src/persistence/recovery-snapshot.ts",
+  "find": "if (entry || UNNAMED_HEADER_RE.test(line)) {",
+  "replace": "if (entry) {",
+  "test": "tests/recovery-old-quotes.test.ts",
+  "filter": "from before its quotes were named",
+  "note": "fx20-fence fix round 1, 2026-11-30"
  }
 ]

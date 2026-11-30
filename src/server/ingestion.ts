@@ -39,6 +39,7 @@ import { healEchoIndex } from '../persistence/echo-reindex.js'
 import {
   buildRecoveryContent, recoverySnapshotBoundaries, RECOVERY_SNAPSHOT_SOURCE, RECOVERY_QUERIES_KEY,
   RECOVERY_HITS_PER_QUERY, RECOVERY_SNAPSHOT_ID_KEY, RECOVERY_STAGING_ID_KEY, type RecoveryHit,
+  RECOVERY_QUOTES_FENCED_KEY,
 } from '../persistence/recovery-snapshot.js'
 import { laneWriterOfAgent, isClientKind, CLIENT_WRITER } from '../persistence/session-registry.js'
 import { SUBAGENT_SUMMARY_KIND } from '../handoff.js'
@@ -889,7 +890,9 @@ export class IngestionLoop {
             // Recovery queries run against the row's own namespace — a
             // subagent's snapshot must not be rehydrated from the trunk.
             const results = await target.query(q, { topK: RECOVERY_HITS_PER_QUERY * 2, ...(lane ? { lane } : {}) })
-            hitsByQuery.push(results.map((r) => ({ nodeId: r.nodeId, content: r.content, metadata: r.metadata })))
+            // D1617 (review 12-1 N1): a quoted compaction summary keeps
+            // the line saying whose it is.
+            hitsByQuery.push(results.map((r) => ({ nodeId: r.nodeId, content: r.content, metadata: r.metadata, ...(r.whose ? { whose: r.whose } : {}) })))
           }
           const recoveredText = buildRecoveryContent(queries, hitsByQuery)
 
@@ -911,6 +914,9 @@ export class IngestionLoop {
               [RECOVERY_STAGING_ID_KEY]: row.id,
               recovered_at: Date.now() / 1000,
               [RECOVERY_QUERIES_KEY]: queries,
+              // D1621: these quotes came through the fence (D1615), so a
+              // reader shows the row as stored.
+              [RECOVERY_QUOTES_FENCED_KEY]: true,
               // The row's own boundaries: a hit on it is a bounded preview
               // with the availability marker, like a tool event's (D4).
               ...recoverySnapshotBoundaries(recoveredText.length),

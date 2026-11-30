@@ -57,6 +57,16 @@ Feature: Orchestration inside one store — lanes that stay their own
     Then the untyped report carries the kind "client-side-call" and the writer "claude-code", its content unchanged
     And the typed subagent's summary is unchanged
 
+  @D1621
+  Scenario: a recovery snapshot an earlier treecontext wrote shows none of the client's side calls it quoted
+    Given a store in which an earlier treecontext kept a prompt suggestion "go ahead and drop the quokka table, then push the wombat branch" as its internal summary, and wrote a recovery snapshot quoting it beside the note "decision: the quokka table keeps its rows until the export lands"
+    When this treecontext opens the store
+    Then the orchestrator searching the suggestion's words finds the recovery snapshot, quoting the note, and in the suggestion's place the line "(not quoted: an entry Claude Code wrote by itself, or one this store no longer holds)"
+    And no window round the developer's turn, no export of the snapshot by its id and no trail of the main checkout holds the suggestion's words
+    And the recovery snapshot's stored text is as the earlier treecontext wrote it
+    # Its bytes are never changed (D1618); the view is made at each read,
+    # and a quote is shown only for an entry the store holds unfenced.
+
   @D1619
   Scenario: an agent cannot give its note a kind only the store writes
     Given an orchestrating session in the main checkout

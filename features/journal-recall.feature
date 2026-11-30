@@ -170,15 +170,18 @@ Feature: Journal recall — a cold-started agent recovers prior context
     # compaction until one reply crossed the client's 16 MB stdio message
     # guard (2026-10-29, D286).
 
-  @D286
+  @D286 @D1621
   Scenario: recovery snapshots a store already holds are bounded when this treecontext opens it
     Given a store whose recovery snapshots an earlier treecontext wrote without boundaries
     When this treecontext opens the store
     Then each recovery snapshot carries a display boundary and an index boundary
-    And a hit on one is a bounded preview
-    And its stored content is unchanged
+    And a hit on one shows its headers, and in each quote's place the line "(not quoted: an entry Claude Code wrote by itself, or one this store no longer holds)"
+    And its stored content is unchanged, and the whole export carries it as stored
     # Migration 030. The words stay; only the display cut and the indexed
     # view change. Retention never destroys, and this heal keeps to that.
+    # Such a row (beta.1, beta.2) quoted whole hits under headers naming no
+    # entry, so nothing says whose a quote was; a reader shows a stand-in
+    # for each (D1621, 2026-11-29).
 
   @D909
   Scenario: a recovery snapshot ranks like tool output, below the chapter summary and the finding it quotes

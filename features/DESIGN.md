@@ -527,6 +527,15 @@ ratification. [ruled: D253] The constraints the build must not cross:
   install writes into AGENTS.md, say it after opening with "a chapter
   summary or bookmark here is the plan to resume"; never on every reply,
   never in the instructions card. [ruled: D1643, D1644]
+  Amended 2026-11-29 (after review 12-1): a recovery row written before
+  the fence may quote the client's side calls of its day word for word.
+  Its bytes stay as stored; every reader that shows it (a hit, a window,
+  an export by id, a trail, status's previews) shows a quoted section only
+  when its entry is held and not fenced, a stand-in line otherwise, and
+  nothing outside the sections but their headers. A recovery row this
+  build writes quotes through the fence, says so in its metadata, is shown
+  as stored, and quotes a compaction summary under the line saying whose
+  it is. [ruled: D1621]
   Amended 2026-11-28: on Claude Code a treecontext call's agent is read
   from the call's own record before any time rule. Install wires
   PreToolUse for treecontext's own tools to a hook that writes one file

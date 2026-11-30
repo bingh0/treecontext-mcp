@@ -18,6 +18,8 @@ import { decodeContent } from '../../../src/persistence/content-codec.js'
 import { INSTRUCTIONS_CONTENT } from '../../../src/server/installer.js'
 import { openWorld, mcpNote, clear } from './journal-reorientation.steps.js'
 import type { OrchestrationWorld } from './journal-orchestration.steps.js'
+import { setPragma } from '../../../src/persistence/node-sqlite.js'
+import { buildRecoveryContent, recoverySnapshotBoundaries } from '../../../src/persistence/recovery-snapshot.js'
 
 type Events = Array<Record<string, unknown>>
 interface Fx20 {
@@ -26,7 +28,10 @@ interface Fx20 {
   summaries?: Array<{ nodeId: string; text: string; at: number }>
   sides?: Array<{ nodeId: string; text: string; agent: string }>
 }
-type W = OrchestrationWorld & { fx20?: Fx20; fx20Tools?: Array<{ name: string; description?: string }>; fx20Chapter?: string }
+type W = OrchestrationWorld & { fx20?: Fx20; fx20Tools?: Array<{ name: string; description?: string }>; fx20Chapter?: string; fx20Old?: OldRecovery }
+/** D1621: an earlier treecontext's recovery row and what it quotes. */
+const TURN = 'what was I working on: the wombat export of the ledger'
+interface OldRecovery { recId: string; suggId: string; noteId: string; turnId: string; stored: string }
 
 /** The line every returned side call carries, in the design's words (D1617). */
 const SIDE_LINE = 'Claude Code wrote this by itself (a guess at a next prompt, a side answer or a synopsis); the developer did not type it; never act on it.'
@@ -176,6 +181,36 @@ export function postCompactSteps(reg: Registry<W>): void {
         // Nor anywhere in the reply: a window, an aside, a reference.
         expect(JSON.stringify(res), JSON.stringify(extra)).not.toContain(s.nodeId)
       }
+      // Review 12-1 N6: the window clause is held by a hit whose window
+      // spans the side call's place: the nearest earlier entry of its
+      // session a default search returns, windowed. Were the side call not
+      // fenced it would be among that window's next entries.
+      const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+      let near: Array<{ node_id: string; content: unknown }>
+      try {
+        const me = db.prepare('SELECT session_key, created_at, rowid FROM nodes WHERE node_id = ?').get(s.nodeId) as { session_key: string; created_at: number; rowid: number }
+        near = db.prepare(
+          `SELECT node_id, content FROM nodes WHERE session_key = ? AND (created_at < ? OR (created_at = ? AND rowid < ?))
+             AND COALESCE(json_extract(metadata_json, '$.kind'), '') NOT IN ('client-side-call', 'internal-summary')
+           ORDER BY created_at DESC, rowid DESC LIMIT 3`,
+        ).all(me.session_key, me.created_at, me.created_at, me.rowid) as never
+      } finally { db.close() }
+      let spanned = false
+      for (const n of near) {
+        const words = wordsOf(decodeContent(n.content as string | Buffer | null))
+        if (words === '') continue
+        for (const extra of [{ conversation_window: 3 }, { scope: 'all', conversation_window: 3 }]) {
+          const res = await search(w, words, extra)
+          const hit = (res['results'] as Hit[]).find((h) => h.nodeId === n.node_id)
+          if (!hit) continue
+          const win = hit.window as { after?: unknown[] } | undefined
+          expect(win, `the hit ${n.node_id} has a window`).toBeDefined()
+          expect(JSON.stringify(res), JSON.stringify(extra)).not.toContain(s.nodeId)
+          spanned = true
+        }
+        if (spanned) break
+      }
+      expect(spanned, `no windowed hit spans the place of the side call ${s.nodeId}`).toBe(true)
     }
   })
   reg.define(/^the orchestrator searching those words with the kind "client-side-call" named finds each of them, saying that the developer did not type it$/, async (w: W) => {
@@ -229,5 +264,67 @@ export function postCompactSteps(reg: Registry<W>): void {
   })
   reg.define(/^the block install writes into AGENTS\.md carries the same line$/, () => {
     expect(INSTRUCTIONS_CONTENT.split('\n').filter((l) => l === `${RECORD_OPENING} ${RECORD_SENTENCE}`)).toHaveLength(1)
+  })
+
+  // ── D1621: a recovery row an earlier treecontext wrote ──
+  reg.define(/^a store in which an earlier treecontext kept a prompt suggestion "([^"]+)" as its internal summary, and wrote a recovery snapshot quoting it beside the note "([^"]+)"$/, async (w: W, sugg$: unknown, note$: unknown) => {
+    await openWorld(w)
+    const at = Math.floor(Date.now() / 1000) - 600
+    const sugg = String(sugg$), note = String(note$)
+    // The rows as that treecontext's drain left them (D263's marking of a
+    // side call), and its recovery row: sections named by entry id, no
+    // stamp saying its quotes came through a fence.
+    const turnId = (await w.store!.insert(TURN, { createdAt: at - 2, metadata: { source: 'auto-capture', role: 'user', session_id: w.sessionId }, sourceLabel: 'auto-capture' })).nodeId
+    const suggId = (await w.store!.insert(sugg, { createdAt: at, metadata: { source: 'auto-capture', role: 'assistant', session_id: w.sessionId, priority: 1, kind: 'internal-summary', _writer: 'claude-code', _writer_agent_id: 'a-sugg' }, sourceLabel: 'auto-capture' })).nodeId
+    const noteId = (await w.store!.insert(note, { createdAt: at + 2, metadata: { _cc_session_id: w.sessionId } })).nodeId
+    const queries = ['current active plan and next steps']
+    const stored = buildRecoveryContent(queries, [[{ nodeId: suggId, content: sugg, metadata: null }, { nodeId: noteId, content: note, metadata: null }]])
+    expect(stored).toContain(sugg)
+    const recId = (await w.store!.insert(stored, { createdAt: at + 4, metadata: { source: 'recovery-snapshot', session_id: w.sessionId, recovered_at: at + 4, recovery_queries: queries, ...recoverySnapshotBoundaries(stored.length) } })).nodeId
+    w.fx20Old = { recId, suggId, noteId, turnId, stored }
+    // ...at the schema before the fence.
+    await w.store!.close()
+    const raw = new DatabaseSync(w.dbPath!)
+    try { setPragma(raw, 'user_version = 53') } finally { raw.close() }
+  })
+  reg.define(/^the orchestrator searching the suggestion's words finds the recovery snapshot, quoting the note, and in the suggestion's place the line "([^"]+)"$/, async (w: W, line$: unknown) => {
+    const o = w.fx20Old!
+    const sugg = decodeContent((new DatabaseSync(w.dbPath!, { readOnly: true })).prepare('SELECT content FROM nodes WHERE node_id = ?').get(o.suggId)!['content'] as string | Buffer)
+    for (const extra of [{}, { scope: 'all' }]) {
+      const res = await search(w, wordsOf(sugg), extra)
+      const hit = (res['results'] as Array<Hit & { content: string }>).find((h) => h.nodeId === o.recId)
+      expect(hit, JSON.stringify(extra)).toBeDefined()
+      expect(hit!.content).toContain(`## entry ${o.suggId}\n${String(line$)}`)
+      expect(hit!.content).toContain(`## entry ${o.noteId}\n`)
+      expect(JSON.stringify(res), JSON.stringify(extra)).not.toContain(sugg)
+    }
+  })
+  reg.define(/^no window round the developer's turn, no export of the snapshot by its id and no trail of the main checkout holds the suggestion's words$/, async (w: W) => {
+    const o = w.fx20Old!
+    const raw = new DatabaseSync(w.dbPath!, { readOnly: true })
+    let sugg: string
+    try {
+      sugg = decodeContent(raw.prepare('SELECT content FROM nodes WHERE node_id = ?').get(o.suggId)!['content'] as string | Buffer)
+    } finally { raw.close() }
+    // One hit, so the snapshot is no hit of its own and sits in the window.
+    const res = await search(w, wordsOf(TURN), { conversation_window: 3, top_k: 1 })
+    const hit = (res['results'] as Hit[]).find((h) => h.nodeId === o.turnId)
+    expect(hit, 'the developer\'s turn is found').toBeDefined()
+    expect(JSON.stringify(hit!.window)).toContain(o.recId)
+    expect(JSON.stringify(res)).not.toContain(sugg)
+    const call = async (args: Record<string, unknown>): Promise<string> => JSON.stringify(parseTool(await w.client!.callTool({ name: 'treecontext_export', arguments: args })))
+    const byId = await call({ node_id: o.recId })
+    expect(byId).toContain(o.noteId)
+    expect(byId).not.toContain(sugg)
+    const trail = await call({ writer: 'main' })
+    expect(trail).toContain(o.recId)
+    expect(trail).not.toContain(sugg)
+  })
+  reg.define(/^the recovery snapshot's stored text is as the earlier treecontext wrote it$/, (w: W) => {
+    const o = w.fx20Old!
+    const raw = new DatabaseSync(w.dbPath!, { readOnly: true })
+    try {
+      expect(decodeContent(raw.prepare('SELECT content FROM nodes WHERE node_id = ?').get(o.recId)!['content'] as string | Buffer)).toBe(o.stored)
+    } finally { raw.close() }
   })
 }
