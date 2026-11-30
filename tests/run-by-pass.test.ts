@@ -23,6 +23,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { spawn } from 'node:child_process'
 import { spawnNodeTs, spawnNodeTsAsync } from './helpers/cli-spawn.js'
+import { KILLED_STATUS, OPENER_KILL_MARK } from './helpers/opener-killed.js'
 import { lockStore, killAndReap } from './journal/run-world.js'
 import { readPendingLines } from '../src/persistence/held-events.js'
 import { composeUnnamedStore } from './helpers/compose-unnamed-store.js'
@@ -81,7 +82,8 @@ describe('the upgrade\'s pass over runs recorded "unnamed" (D541, D548)', () => 
     const before = rows(db)
     expect(before.filter((r) => r.by === 'unnamed')).toHaveLength(14)
     const killed = spawnNodeTs(OPENER, [db, '--die-in-run-by-pass'], { home })
-    expect(killed.status, killed.stderr).toBeNull()
+    expect(killed.stderr).toContain(OPENER_KILL_MARK)
+    expect(killed.status, killed.stderr).toBe(KILLED_STATUS)
     const backup = `${db}.pre-migration-v37.bak`
     expect(existsSync(backup)).toBe(true)
     expect(rows(backup)).toEqual(before)

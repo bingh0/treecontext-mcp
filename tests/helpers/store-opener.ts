@@ -12,8 +12,13 @@
  *  --die-in-capture-seq: the same for migration 45, killed after it has
  *  numbered every row, before the ladder's transaction commits.
  */
+import { writeSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { migrations } from '../../src/persistence/migrations/index.js'
+import { OPENER_KILL_MARK } from './opener-killed.js'
+
+/** Die as a machine losing power would, saying so first (opener-killed.ts). */
+const die = (): void => { writeSync(2, `${OPENER_KILL_MARK}\n`); process.kill(process.pid, 'SIGKILL') }
 
 const [dbPath, flag] = process.argv.slice(2)
 if (!dbPath) throw new Error('usage: store-opener <db> [--die-in-run-by-pass]')
@@ -29,7 +34,7 @@ if (flag === '--die-in-run-by-pass') {
       ;(db as { prepare: typeof db.prepare }).prepare = ((sql: string) => {
         const st = prepare(sql)
         if (!sql.startsWith('UPDATE nodes SET metadata_json')) return st
-        return new Proxy(st, { get: (t, k) => (k === 'run' ? (...a: unknown[]) => { const r = (t.run as (...x: unknown[]) => unknown)(...a); if (++settled === 1) process.kill(process.pid, 'SIGKILL'); return r } : Reflect.get(t, k)) })
+        return new Proxy(st, { get: (t, k) => (k === 'run' ? (...a: unknown[]) => { const r = (t.run as (...x: unknown[]) => unknown)(...a); if (++settled === 1) die(); return r } : Reflect.get(t, k)) })
       }) as typeof db.prepare
       m.up(db)
     },
@@ -40,7 +45,7 @@ if (flag === '--die-in-capture-seq') {
   // the ladder's transaction commits, as a machine losing power would.
   const i = migrations.findIndex((m) => m.version === 45)
   const m = migrations[i]!
-  migrations[i] = { ...m, up(db) { m.up(db); process.kill(process.pid, 'SIGKILL') } }
+  migrations[i] = { ...m, up(db) { m.up(db); die() } }
 }
 const { FlatStore } = await import('../../src/flat-store.js')
 const { openNodeSqlite } = await import('../../src/persistence/node-sqlite.js')

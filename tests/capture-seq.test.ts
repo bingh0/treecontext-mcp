@@ -25,6 +25,7 @@ import { importOrder } from '../src/persistence/capture-seq.js'
 import { registerSelf } from '../src/persistence/session-registry.js'
 import { unwatchedSessions } from '../src/session-ends.js'
 import { spawnNodeTs, spawnNodeTsAsync } from './helpers/cli-spawn.js'
+import { KILLED_STATUS, OPENER_KILL_MARK } from './helpers/opener-killed.js'
 import { WORKER_AGENT_ID } from '../src/persistence/leg-registry.js'
 import { TS_ROOT } from './journal/proc.js'
 import { climbTo44, write44, type Row44 } from './helpers/store-at-44.js'
@@ -117,7 +118,8 @@ describe('migration 45 on a store at 44 (ruling 15)', () => {
     const { path } = store44(dir)
     const before = read(path, 'SELECT node_id, insert_generation FROM nodes ORDER BY rowid')
     const killed = spawnNodeTs(OPENER, [path, '--die-in-capture-seq'], { home: dir })
-    expect(killed.status, killed.stderr).toBeNull()
+    expect(killed.stderr).toContain(OPENER_KILL_MARK)
+    expect(killed.status, killed.stderr).toBe(KILLED_STATUS)
     expect(version(path)).toBe(44)
     expect(read(path, 'SELECT node_id, insert_generation FROM nodes ORDER BY rowid')).toEqual(before)
     expect(read(path, "SELECT name FROM sqlite_master WHERE name = 'idx_nodes_capture_seq'")).toEqual([])
