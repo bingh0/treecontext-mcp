@@ -149,22 +149,71 @@ export function needsEchoReadView(meta: Record<string, unknown> | null | undefin
   return !!meta && isReadEcho(meta['tool_name'], content) && !(meta[ECHO_OUTPUT_FENCED_KEY] === true && replyFenceOf(content) === 'closed')
 }
 
-/** An import echo's Input names a handoff pasted inline: a line `data:`
- *  (Claude Code, Codex CLI) or `Arguments.data:` (Antigravity CLI) as the
- *  hook composes a string since D270, the dotted fields it writes for an
- *  object or a list (`data.nodes[0].content:`, review 12-5 B11), or a
- *  `"data":` key in the JSON a hook before D270 wrote. */
-const IMPORT_DATA_RE = /(?:^|\n)(?:Arguments\.)?data(?::\n|[.[])|"data"\s*:/
+/** The fields an import echo's Input may hold to be shown as stored
+ *  (D1627, review 12-6 B13): an import by `path` alone, with its label.
+ *  Claude Code and Codex CLI compose them as `path:` and `label:`;
+ *  Antigravity CLI as `Arguments.path:`, `Arguments.label:`, then its
+ *  own `ServerName:` and `ToolName:`. */
+const IMPORT_BY_PATH_FIELDS = new Set(['path', 'label'])
+const AGY_IMPORT_BY_PATH_FIELDS = new Set(['Arguments.path', 'Arguments.label', 'ServerName', 'ToolName'])
+const INPUT_LINE = 'Input:'
+const FIELD_LINE_RE = /^([A-Za-z][\w.]*):$/
 
-/** An import echo's Input names a file: a `path` field as the hook
- *  composes it (`path:` and the path on the next line, `Arguments.path:`
- *  on Antigravity CLI), or a `"path":` key in a hook's JSON before D270. */
-const IMPORT_PATH_RE = /(?:^|\n)(?:Arguments\.)?path:[\n ]|"path"\s*:/
-
-/** An echo's Input section: everything before its first Output section. */
-function inputSectionOf(content: string): string {
-  const at = content.indexOf(`\n${OUTPUT_SECTION_LABEL}\n`)
-  return at === -1 ? content : content.slice(0, at)
+/**
+ * D1627 (review 12-6 B13): whether an import echo is the echo of an
+ * import by `path` alone, the one shape shown as stored. An allow-list,
+ * read from the stored text only: after the tool line and any Label line,
+ * the Input is field after field, each a line `name:` and its value on
+ * the ONE line after it, every name an allowed one and none twice, `path`
+ * among them; then the Output line, and no other Output line before the
+ * full tail. Fail closed, everything else is held: a field of any other
+ * name, a value of more than one line, a field inside a pasted handoff
+ * (it never stands at the Input's top level here), an Input the preview
+ * cut (the full tail holds an `Input:` then, and so does an echo cut at
+ * the store's cap).
+ * A label must be the one D261's Label line was made from (a label of more
+ * lines than one shows as one there); on Antigravity CLI the call's own
+ * `ToolName:` must name the import. An echo a hook before D270 wrote holds
+ * its Input as one line of JSON: an object of `path` and an optional
+ * `label`, strings, and nothing else (JSON escapes a line break, so no
+ * value can stand for a field there).
+ */
+function importByPathAlone(agy: boolean, content: string): boolean {
+  if (content.includes(`\n${FULL_TAIL_SEPARATOR}\n${INPUT_LINE}\n`)) return false
+  const tail = content.indexOf(`\n${FULL_TAIL_SEPARATOR}\n`)
+  const lines = (tail === -1 ? content : content.slice(0, tail)).split('\n')
+  let i = 1
+  let labelLine: string | null = null
+  if (lines[i]?.startsWith(ECHO_LABEL_PREFIX)) labelLine = lines[i++]!.slice(ECHO_LABEL_PREFIX.length)
+  if (lines[i++] !== INPUT_LINE) return false
+  const fields = new Map<string, string>()
+  const json = i < lines.length && lines[i]!.startsWith('{')
+  if (json) {
+    if (agy) return false
+    let input: unknown
+    try { input = JSON.parse(lines[i++]!) } catch { return false }
+    if (input === null || typeof input !== 'object' || Array.isArray(input)) return false
+    for (const [k, v] of Object.entries(input as Record<string, unknown>)) {
+      if (!IMPORT_BY_PATH_FIELDS.has(k) || typeof v !== 'string') return false
+      fields.set(k, v.replace(/[\r\n]+/g, ' '))
+    }
+  } else {
+    const allowed = agy ? AGY_IMPORT_BY_PATH_FIELDS : IMPORT_BY_PATH_FIELDS
+    while (i < lines.length && !lines[i]!.startsWith(OUTPUT_SECTION_LABEL)) {
+      const name = FIELD_LINE_RE.exec(lines[i]!)?.[1]
+      if (name === undefined || !allowed.has(name) || fields.has(name) || i + 1 >= lines.length) return false
+      fields.set(name, lines[i + 1]!)
+      i += 2
+    }
+  }
+  if (i >= lines.length || lines.slice(i + 1).some((l) => l.startsWith(OUTPUT_SECTION_LABEL))) return false
+  const path = fields.get(agy ? 'Arguments.path' : 'path')
+  if (path === undefined) return false
+  if (agy) return fields.get('ToolName') === 'treecontext_import'
+  if (json) return true
+  const label = fields.get('label')
+  if (label === undefined) return labelLine === null
+  return label.trim() === '' ? labelLine === null : labelLine === label.trim()
 }
 
 /** What an import echo with pasted data holds in its Input's place (D1624). */
@@ -178,16 +227,19 @@ const AGY_ANY_TOOL_LINE_RE = /(?:^|\n)ToolName:\n/
 const AGY_ARGUMENTS_DATA_RE = /(?:^|\n)Arguments\.data(?::\n|[.[])/
 
 /**
- * D1625 (review 12-5 B9): an Antigravity CLI call whose text names no
- * `ToolName:` line cannot be told to be treecontext's or another
- * server's. agy writes its arguments in its own key order, `Arguments`
- * ahead of `ToolName`, so a pasted handoff past STORE_SAFETY_CAP cuts the
- * line away. Fail closed: such a call that carries the cap's notice or an
- * `Arguments.data` field is held as an import echo is.
+ * D1626 (review 12-5 B9): an Antigravity CLI call whose own `ToolName:`
+ * line is gone cannot be told to be treecontext's or another server's.
+ * agy writes its arguments in its own key order, `Arguments` ahead of
+ * `ToolName`, so a pasted handoff past STORE_SAFETY_CAP cuts the line
+ * away. Fail closed: every such call that carries the cap's notice is
+ * held as an import echo is, whatever `ToolName:` lines are left, since
+ * a line left in a cut call is one the pasted text holds (D1627, review
+ * 12-6 B12); so is a call that names no tool and carries an
+ * `Arguments.data` field.
  */
 function agyNamelessEchoHolds(toolName: unknown, content: string): boolean {
-  return toolName === AGY_MCP_TOOL && !AGY_ANY_TOOL_LINE_RE.test(content)
-    && (content.includes(STORE_CAP_NOTICE) || AGY_ARGUMENTS_DATA_RE.test(content))
+  return toolName === AGY_MCP_TOOL
+    && (content.includes(STORE_CAP_NOTICE) || (!AGY_ANY_TOOL_LINE_RE.test(content) && AGY_ARGUMENTS_DATA_RE.test(content)))
 }
 
 /**
@@ -195,18 +247,20 @@ function agyNamelessEchoHolds(toolName: unknown, content: string): boolean {
  * `data` holds the pasted handoff as its Input, the very rows of a fenced
  * kind the import just fenced among them. Every reader but the whole
  * export shows it through importEchoView, whenever it was journaled.
- * D1625 (review 12-5 B11): fail closed, an import echo whose Input names
- * no `path` is held too, whatever shape its data took; an import by
- * `path` alone names only the file, and is shown as stored. An
- * Antigravity CLI call that names no tool is held the same way
- * (agyNamelessEchoHolds, review 12-5 B9).
+ * D1626, D1627 (review 12-5 B11, review 12-6 B13): fail closed, every
+ * import echo is held but the echo of an import by `path` alone
+ * (importByPathAlone), whatever shape its data took and whatever other
+ * argument the agent sent. An Antigravity CLI call cut at the cap, or
+ * naming no tool, is held the same way (agyNamelessEchoHolds, review
+ * 12-5 B9, review 12-6 B12), ahead of any tool its text names.
  */
 export function importEchoHolds(meta: Record<string, unknown> | null | undefined, content: string): boolean {
   if (!meta) return false
   const tool = echoToolOf(meta['tool_name'])
-  const isImport = tool === 'treecontext_import' || (tool === null && agyToolsOf(meta['tool_name'], content).includes('treecontext_import'))
-  if (isImport) return IMPORT_DATA_RE.test(content) || !IMPORT_PATH_RE.test(inputSectionOf(content))
-  return tool === null && agyNamelessEchoHolds(meta['tool_name'], content)
+  if (tool === null && agyNamelessEchoHolds(meta['tool_name'], content)) return true
+  const agy = tool === null && agyToolsOf(meta['tool_name'], content).includes('treecontext_import')
+  if (tool === 'treecontext_import' || agy) return !importByPathAlone(agy, content)
+  return false
 }
 
 /** An import echo as a reader shows it: its tool line and its Label line

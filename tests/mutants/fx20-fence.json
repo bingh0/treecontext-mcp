@@ -972,49 +972,112 @@
   "note": "fx20-fence fix round 4, 2026-11-30"
  },
  {
-  "name": "D1625: an agy call that names no tool is held (B9)",
+  "name": "D1626: an agy call that names no tool is held (B9)",
   "file": "src/persistence/echo-index.ts",
-  "find": "return toolName === AGY_MCP_TOOL && !AGY_ANY_TOOL_LINE_RE.test(content)",
-  "replace": "return false && toolName === AGY_MCP_TOOL && !AGY_ANY_TOOL_LINE_RE.test(content)",
+  "find": "  return toolName === AGY_MCP_TOOL\n    && (",
+  "replace": "  return false && toolName === AGY_MCP_TOOL\n    && (",
   "test": "tests/read-echo-view.test.ts",
-  "filter": "cut at the store",
-  "note": "fx20-fence fix round 5, 2026-11-30"
+  "filter": "its `ToolName:` line cut away",
+  "note": "fx20-fence fix round 6, 2026-11-30"
  },
  {
-  "name": "D1625: an agy call cut at the cap is held, data or not (B9)",
+  "name": "D1626: an agy call cut at the cap is held, data or not (B9)",
   "file": "src/persistence/echo-index.ts",
-  "find": "(content.includes(STORE_CAP_NOTICE) || AGY_ARGUMENTS_DATA_RE.test(content))",
-  "replace": "(AGY_ARGUMENTS_DATA_RE.test(content))",
+  "find": "(content.includes(STORE_CAP_NOTICE) || (!AGY_ANY_TOOL_LINE_RE.test(content) && AGY_ARGUMENTS_DATA_RE.test(content)))",
+  "replace": "((!AGY_ANY_TOOL_LINE_RE.test(content) && AGY_ARGUMENTS_DATA_RE.test(content)))",
   "test": "tests/read-echo-view.test.ts",
-  "filter": "cut at the store",
-  "note": "fx20-fence fix round 5, 2026-11-30"
+  "filter": "its `ToolName:` line cut away",
+  "note": "fx20-fence fix round 6, 2026-11-30"
  },
  {
-  "name": "D1625: an agy call that names no tool and pastes data is held (B9)",
+  "name": "D1626: an agy call that names no tool and pastes data is held (B9)",
   "file": "src/persistence/echo-index.ts",
-  "find": "(content.includes(STORE_CAP_NOTICE) || AGY_ARGUMENTS_DATA_RE.test(content))",
+  "find": "(content.includes(STORE_CAP_NOTICE) || (!AGY_ANY_TOOL_LINE_RE.test(content) && AGY_ARGUMENTS_DATA_RE.test(content)))",
   "replace": "(content.includes(STORE_CAP_NOTICE))",
   "test": "tests/read-echo-view.test.ts",
-  "filter": "cut at the store",
-  "note": "fx20-fence fix round 5, 2026-11-30"
+  "filter": "its `ToolName:` line cut away",
+  "note": "fx20-fence fix round 6, 2026-11-30"
  },
  {
-  "name": "D1625: an import echo naming no path is held (B11)",
+  "name": "D1627: an agy call cut at the cap is held whatever ToolName lines are left (B12)",
   "file": "src/persistence/echo-index.ts",
-  "find": "return IMPORT_DATA_RE.test(content) || !IMPORT_PATH_RE.test(inputSectionOf(content))",
-  "replace": "return IMPORT_DATA_RE.test(content)",
+  "find": "(content.includes(STORE_CAP_NOTICE) || (!AGY_ANY_TOOL_LINE_RE.test(content) && AGY_ARGUMENTS_DATA_RE.test(content)))",
+  "replace": "(!AGY_ANY_TOOL_LINE_RE.test(content) && (content.includes(STORE_CAP_NOTICE) || AGY_ARGUMENTS_DATA_RE.test(content)))",
   "test": "tests/read-echo-view.test.ts",
-  "filter": "names no `path`",
-  "note": "fx20-fence fix round 5, 2026-11-30"
+  "filter": "whatever `ToolName:` lines",
+  "note": "fx20-fence fix round 6, 2026-11-30"
  },
  {
-  "name": "D1625: an import echo's object data is pasted data (B11)",
+  "name": "D1626: an import echo naming no path is held (B11)",
   "file": "src/persistence/echo-index.ts",
-  "find": "const IMPORT_DATA_RE = /(?:^|\\n)(?:Arguments\\.)?data(?::\\n|[.[])",
-  "replace": "const IMPORT_DATA_RE = /(?:^|\\n)(?:Arguments\\.)?data(?::\\n)",
+  "find": "  if (path === undefined) return false\n",
+  "replace": "\n",
   "test": "tests/read-echo-view.test.ts",
-  "filter": "names no `path`",
-  "note": "fx20-fence fix round 5, 2026-11-30"
+  "filter": "by `path` alone",
+  "note": "fx20-fence fix round 6, 2026-11-30"
+ },
+ {
+  "name": "D1627: an import echo's Input field must be an allowed one (B13, B11)",
+  "file": "src/persistence/echo-index.ts",
+  "find": "if (name === undefined || !allowed.has(name) || fields.has(name)",
+  "replace": "if (name === undefined || fields.has(name)",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "by `path` alone",
+  "note": "fx20-fence fix round 6, 2026-11-30"
+ },
+ {
+  "name": "D1627: an import echo's field is named once (B13)",
+  "file": "src/persistence/echo-index.ts",
+  "find": " || !allowed.has(name) || fields.has(name) ||",
+  "replace": " || !allowed.has(name) ||",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "by `path` alone",
+  "note": "fx20-fence fix round 6, 2026-11-30"
+ },
+ {
+  "name": "D1627: an import echo's value is one line, no second Output (B13)",
+  "file": "src/persistence/echo-index.ts",
+  "find": "if (i >= lines.length || lines.slice(i + 1).some((l) => l.startsWith(OUTPUT_SECTION_LABEL))) return false",
+  "replace": "if (i >= lines.length) return false",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "by `path` alone",
+  "note": "fx20-fence fix round 6, 2026-11-30"
+ },
+ {
+  "name": "D1627: an import echo's label is its Label line's (B13)",
+  "file": "src/persistence/echo-index.ts",
+  "find": "  return label.trim() === '' ? labelLine === null : labelLine === label.trim()",
+  "replace": "  return true",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "by `path` alone",
+  "note": "fx20-fence fix round 6, 2026-11-30"
+ },
+ {
+  "name": "D1627: an import echo the preview cut is held (B13)",
+  "file": "src/persistence/echo-index.ts",
+  "find": "  if (content.includes(`\\n${FULL_TAIL_SEPARATOR}\\n${INPUT_LINE}\\n`)) return false\n",
+  "replace": "\n",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "by `path` alone",
+  "note": "fx20-fence fix round 6, 2026-11-30"
+ },
+ {
+  "name": "D1627: an old JSON Input holds only path and label (B13)",
+  "file": "src/persistence/echo-index.ts",
+  "find": "      if (!IMPORT_BY_PATH_FIELDS.has(k) || typeof v !== 'string') return false",
+  "replace": "      if (typeof v !== 'string') return false",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "by `path` alone",
+  "note": "fx20-fence fix round 6, 2026-11-30"
+ },
+ {
+  "name": "D1627: an agy import by path names the import as its own tool (B13)",
+  "file": "src/persistence/echo-index.ts",
+  "find": "  if (agy) return fields.get('ToolName') === 'treecontext_import'",
+  "replace": "  if (agy) return true",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "by `path` alone",
+  "note": "fx20-fence fix round 6, 2026-11-30"
  },
  {
   "name": "D1624: an import echo with pasted data is shown through its view (scenario, N21b)",

@@ -90,7 +90,7 @@ export const STORE_SAFETY_CAP = 262_144
 
 /** The line a staged event's composed text ends with when STORE_SAFETY_CAP
  *  cut it (post-tool-use.ts): whatever came after the cut is gone, an
- *  Antigravity CLI call's `ToolName:` line among it (D1625). */
+ *  Antigravity CLI call's `ToolName:` line among it (D1626, D1627). */
 export const STORE_CAP_NOTICE = '[full content truncated to fit store cap]'
 
 /** Below this utf8 byte length, content is stored as plain TEXT — small-row

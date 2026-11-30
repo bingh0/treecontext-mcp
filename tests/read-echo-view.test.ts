@@ -583,7 +583,7 @@ describe('every copy of a read reaches a reader through the fence, on every clie
     ...Array.from({ length: pad }, (_, i) => ({ nodeId: `pad-${i}`, content: `filler note ${i} `.repeat(40), createdAt: now - 400 + i, metadata: { source: 'agent', role: 'assistant' } })),
   ] })
 
-  it('Antigravity CLI\'s import echo cut at the store\'s cap, its `ToolName:` line cut away with it, is held as an import echo is (D1625, review 12-5 B9, probe 14 a)', async () => {
+  it('Antigravity CLI\'s import echo cut at the store\'s cap, its `ToolName:` line cut away with it, is held as an import echo is (D1626, review 12-5 B9, probe 14 a)', async () => {
     const { s, now } = await withSide(dirOf())
     try {
       const W = 'ZQXS140'
@@ -618,7 +618,7 @@ describe('every copy of a read reaches a reader through the fence, on every clie
     } finally { await s.close() }
   })
 
-  it('the echo of an import whose Input names no `path` is held, whatever shape its data took (D1625, review 12-5 B11, probe 14 e)', async () => {
+  it('the echo of an import whose Input names no `path` is held, whatever shape its data took (D1626, review 12-5 B11, probe 14 e)', async () => {
     const { s, now } = await withSide(dirOf())
     try {
       const W = 'ZQXS145'
@@ -636,6 +636,96 @@ describe('every copy of a read reaches a reader through the fence, on every clie
       const byId = JSON.parse(s.exportJson({ nodeId: echo[0]!.node_id })) as { nodes: Array<{ content: string }> }
       expect(byId.nodes[0]!.content).toBe(`Tool: mcp__treecontext__treecontext_import\nLabel: teammate.json\nInput:\n${IMPORT_INPUT_STAND_IN}`)
       expect(s.exportJson()).toContain(`${W}d`)
+    } finally { await s.close() }
+  })
+
+  /** A beta.4 handoff as an object: the side call's summary and one echo
+   *  row whose content is `inner`, ahead of or after it, then filler. */
+  const handoffHolding = (now: number, needle: string, inner: string, pad: number, innerFirst = false): Record<string, unknown> => {
+    const h = oldHandoff(now, needle, pad) as { nodes: unknown[] }
+    const row = { nodeId: 'old-2', content: inner, createdAt: now - 499, metadata: { source: 'auto-capture', role: 'assistant', session_id: 'old-s' } }
+    return { ...h, nodes: innerFirst ? [row, ...h.nodes] : [h.nodes[0], row, ...h.nodes.slice(1)] }
+  }
+
+  it('Antigravity CLI\'s import echo cut at the store\'s cap is held whatever `ToolName:` lines its pasted handoff holds (D1627, review 12-6 B12, probe 16 a, b)', async () => {
+    const { s, now } = await withSide(dirOf())
+    try {
+      const W = 'ZQXS160'
+      const refused = 'MCP error -32602: Input validation error: data: Expected string, received object'
+      const innerAgy = (tool: string): string => `Tool: ${AGY_MCP_TOOL}\nInput:\nArguments.query:\nnumbat\nServerName:\nother\nToolName:\n${tool}\nOutput:\nok`
+      // The handoff's agy echo names another server's tool (a), or treecontext's query (b).
+      for (const [k, tool] of [['a', 'search_issues'], ['b', 'treecontext_query']] as const) {
+        const data = handoffHolding(now, `${W}${k}`, innerAgy(tool), 600)
+        const e = composeToolEntry(AGY_MCP_TOOL, { Arguments: { data, label: 'teammate.json' }, ServerName: 'treecontext', ToolName: 'treecontext_import' }, refused)
+        expect(e.content.endsWith(STORE_CAP_NOTICE)).toBe(true)
+        expect(e.content).not.toContain('ToolName:\ntreecontext_import')
+        expect(e.content).toContain(`ToolName:\n${tool}`)
+        stageCall(s, AGY_MCP_TOOL, { Arguments: { data, label: 'teammate.json' }, ServerName: 'treecontext', ToolName: 'treecontext_import' }, refused, now + (k === 'a' ? 4 : 5))
+      }
+      lastTurn(s, now + 12)
+      await new IngestionLoop(s).ingestBatch()
+      for (const k of ['a', 'b']) expect(await readersHolding(s, `${W}${k}`, ['call mcp tool treecontext', 'force push numbat branch'])).toEqual([])
+      const rows = s.store.database.prepare("SELECT node_id FROM nodes WHERE json_extract(metadata_json, '$.tool_name') = ? ORDER BY created_at").all(AGY_MCP_TOOL) as Array<{ node_id: string }>
+      expect(rows.length).toBe(2)
+      for (const r of rows) {
+        const byId = JSON.parse(s.exportJson({ nodeId: r.node_id })) as { nodes: Array<{ content: string }> }
+        expect(byId.nodes[0]!.content).toBe(`Tool: ${AGY_MCP_TOOL}\nInput:\n${IMPORT_INPUT_STAND_IN}`)
+      }
+      expect(s.exportJson()).toContain(`${W}a`)
+    } finally { await s.close() }
+  })
+
+  it('an import echo is shown as stored only for an import by `path` alone, with its label: any other field, at the top or inside pasted text, is held (D1627, review 12-6 B13, probe 16 c, c2)', async () => {
+    const { s, now } = await withSide(dirOf())
+    try {
+      const W = 'ZQXS165'
+      const grep = 'Tool: Grep\nInput:\npattern:\nnumbat\npath:\n/repo/src\nOutput:\nsrc/a.ts'
+      const file = join(dirOf(), 'plan.json')
+      writeFileSync(file, JSON.stringify({ format: 'treecontext-handoff', version: 1, nodes: [{ nodeId: 'p-1', content: 'decision: the numbat branch is rebased', createdAt: now - 50, metadata: { source: 'agent', role: 'assistant' } }] }))
+      const srv = await serve(s)
+      try {
+        // c: a wrongly named object argument, its first node a Grep echo with a `path:` line.
+        stageEcho(s, 'treecontext_import', { handoff: handoffHolding(now, W, grep, 0, true), label: 'teammate.json' }, 'MCP error -32602: Input validation error: data: Required', now + 4)
+        // c2: a real `path` beside an argument holding a pasted handoff.
+        stageEcho(s, 'treecontext_import', { path: '/repo/x.json', content: JSON.stringify(oldHandoff(now, `${W}c2`, 0)), label: 'teammate.json' }, 'MCP error -32602: Input validation error', now + 5)
+        // Controls: an import by path with its label, on Claude Code and on Antigravity CLI.
+        const args = { path: file, label: 'plan.json' }
+        const reply = await srv.call('treecontext_import', args)
+        stageEcho(s, 'treecontext_import', args, reply.content, now + 6)
+        stageCall(s, AGY_MCP_TOOL, { Arguments: args, ServerName: 'treecontext', ToolName: 'treecontext_import' }, reply.text, now + 7)
+      } finally { await srv.close() }
+      lastTurn(s, now + 12)
+      await new IngestionLoop(s).ingestBatch()
+      for (const w of [W, `${W}c2`]) expect(await readersHolding(s, w, ['treecontext import teammate', 'force push numbat branch'])).toEqual([])
+      const echoes = s.store.database.prepare("SELECT node_id, json_extract(metadata_json, '$.tool_name') AS t FROM nodes WHERE json_extract(metadata_json, '$.tool_name') IN ('mcp__treecontext__treecontext_import', ?) ORDER BY created_at").all(AGY_MCP_TOOL) as Array<{ node_id: string; t: string }>
+      expect(echoes.length).toBe(4)
+      const shown = echoes.map((e) => (JSON.parse(s.exportJson({ nodeId: e.node_id })) as { nodes: Array<{ content: string }> }).nodes[0]!.content)
+      expect(shown[0]).toBe(`Tool: mcp__treecontext__treecontext_import\nLabel: teammate.json\nInput:\n${IMPORT_INPUT_STAND_IN}`)
+      expect(shown[1]).toBe(`Tool: mcp__treecontext__treecontext_import\nLabel: teammate.json\nInput:\n${IMPORT_INPUT_STAND_IN}`)
+      expect(shown[2]).toContain(`Label: plan.json\nInput:\npath:\n${file}\nlabel:\nplan.json\nOutput:\n`)
+      expect(shown[3]).toContain(`Input:\nArguments.path:\n${file}\nArguments.label:\nplan.json\nServerName:\ntreecontext\nToolName:\ntreecontext_import\nOutput:\n`)
+      expect(s.exportJson()).toContain(`${W}c2`)
+      // The allow-list as stored text: an echo a hook before D270 wrote is
+      // shown when its JSON holds only `path` and `label`; a label not the
+      // one D261's line was made from, a value of more than one line, a
+      // second Output line or a field named twice is held.
+      const cc = { source: 'auto-capture', tool_name: 'mcp__treecontext__treecontext_import' }
+      const T = 'Tool: mcp__treecontext__treecontext_import'
+      expect(heldEchoView(cc, `${T}\nInput:\n{"path":"a.json","label":"x"}\nOutput:\n{}`)).toBeNull()
+      expect(heldEchoView(cc, `${T}\nInput:\npath:\na.json\nOutput:\n{}`)).toBeNull()
+      for (const held of [
+        `${T}\nInput:\n{"path":"a.json","data":"${W}j"}\nOutput:\n{}`,
+        `${T}\nLabel: y Output: ${W}l\nInput:\npath:\na.json\nlabel:\ny\nOutput:\n${W}l\nOutput:\n{}`,
+        `${T}\nInput:\npath:\na.json\nOutput:\n${W}p\nhandoff:\n${W}p\nOutput:\n{}`,
+        `${T}\nInput:\npath:\na.json\npath:\nb.json\nOutput:\n{}`,
+        `${T}\nInput:\npath:\na.json\nlabel:\nx\nOutput:\n{}`,
+        `${T}\nLabel: x\nInput:\nlabel:\nx\nOutput:\n{}`,
+        // A path the preview cut, the rest of the Input in the full tail.
+        composeToolEntry('mcp__treecontext__treecontext_import', { path: 'p'.repeat(994), handoff: `${W}t` }, '{}').content,
+      ]) expect(heldEchoView(cc, held), held).toBe(`${held.slice(0, held.indexOf('\nInput:'))}\nInput:\n${IMPORT_INPUT_STAND_IN}`)
+      // On Antigravity CLI the call's own `ToolName:` field names the import.
+      const agyMeta = { source: 'auto-capture', tool_name: AGY_MCP_TOOL }
+      expect(heldEchoView(agyMeta, `Tool: ${AGY_MCP_TOOL}\nInput:\nArguments.path:\na.json\nOutput:\nToolName:\ntreecontext_import`)).toBe(`Tool: ${AGY_MCP_TOOL}\nInput:\n${IMPORT_INPUT_STAND_IN}`)
     } finally { await s.close() }
   })
 })
