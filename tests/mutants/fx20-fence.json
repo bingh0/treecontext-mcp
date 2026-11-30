@@ -326,29 +326,29 @@
  {
   "name": "D1619: an import lands the client's own text as a side call",
   "file": "src/flat-store.ts",
-  "find": "const meta = stampEchoBoundaries(content, landsAsSideCall(landed) ? asSideCall(landed!) : landed)",
-  "replace": "const meta = stampEchoBoundaries(content, landed)",
+  "find": "const meta = stampEchoBoundaries(content, carriedIn(landsAsSideCall(landed) ? asSideCall(landed!) : landed))",
+  "replace": "const meta = stampEchoBoundaries(content, carriedIn(landed))",
   "test": "tests/journal/shards/journal-handoff.test.ts",
   "filter": "land fenced, whatever they claim",
-  "note": "fx20-fence, 2026-11-29"
+  "note": "fx20-fence, 2026-11-29; re-aimed in fix round 2 (carriedIn wraps the landing)"
  },
  {
   "name": "D1619: a restore lands the client's own text as a side call",
   "file": "src/flat-store.ts",
-  "find": "const meta = stampEchoBoundaries(content, landsAsSideCall(landed) ? asSideCall(landed!) : landed)",
-  "replace": "const meta = stampEchoBoundaries(content, handoff && landsAsSideCall(landed) ? asSideCall(landed!) : landed)",
+  "find": "const meta = stampEchoBoundaries(content, carriedIn(landsAsSideCall(landed) ? asSideCall(landed!) : landed))",
+  "replace": "const meta = stampEchoBoundaries(content, carriedIn(handoff && landsAsSideCall(landed) ? asSideCall(landed!) : landed))",
   "test": "tests/client-kinds.test.ts",
   "filter": "a restore",
-  "note": "fx20-fence, 2026-11-29"
+  "note": "fx20-fence, 2026-11-29; re-aimed in fix round 2 (carriedIn wraps the landing)"
  },
  {
   "name": "D1619: a merge lands the client's own text as a side call",
   "file": "src/flat-store.ts",
-  "find": "const metadata: Record<string, unknown> = { ...(landsAsSideCall(meta) ? asSideCall(meta!) : meta), _merge_label: opts.label }",
-  "replace": "const metadata: Record<string, unknown> = { ...meta, _merge_label: opts.label }",
+  "find": "const metadata: Record<string, unknown> = { ...carriedIn(landsAsSideCall(meta) ? asSideCall(meta!) : meta), _merge_label: opts.label }",
+  "replace": "const metadata: Record<string, unknown> = { ...carriedIn(meta), _merge_label: opts.label }",
   "test": "tests/client-kinds.test.ts",
   "filter": "a merge from another namespace",
-  "note": "fx20-fence, 2026-11-29"
+  "note": "fx20-fence, 2026-11-29; re-aimed in fix round 2 (carriedIn wraps the landing)"
  },
  {
   "name": "D1619: an imported side call keeps no refs",
@@ -690,6 +690,24 @@
   "replace": "  out['brief_for'] = out['brief_for']\n",
   "test": "tests/client-kinds.test.ts",
   "filter": "refs and pointer flags dropped",
+  "note": "fx20-fence fix round 2, 2026-11-30"
+ },
+ {
+  "name": "D1622: an old row's view is cut at the view's own length (N16)",
+  "file": "src/flat-store.ts",
+  "find": "    return [text, { ...meta, ...recoverySnapshotBoundaries(text.length) }]",
+  "replace": "    return [text, meta]",
+  "test": "tests/recovery-old-quotes.test.ts",
+  "filter": "longer than a recovery row",
+  "note": "fx20-fence fix round 2, 2026-11-30"
+ },
+ {
+  "name": "D1621: a shown section's text is quoted, not its header alone (N15, scenario)",
+  "file": "src/persistence/recovery-snapshot.ts",
+  "find": "    if (state === 'shown') { out.push(line); continue }",
+  "replace": "    if (state === 'shown') { continue }",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "recovery snapshot an earlier treecontext wrote",
   "note": "fx20-fence fix round 2, 2026-11-30"
  }
 ]
