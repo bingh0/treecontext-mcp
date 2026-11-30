@@ -1227,7 +1227,8 @@ export const MAIN_LANE_WRITER = MAIN_WRITER
  *  directory for that session), every directory between them a real
  *  directory and never a symlink (a symlinked parent never leads the read
  *  out of it); opened without blocking (a FIFO or a device never stalls the
- *  reader) and without following a final symlink; checked on its own
+ *  reader) and without following a final symlink (O_NOFOLLOW, or where the
+ *  host has none, lstat: readClientFileWith); checked on its own
  *  descriptor to be a regular file of at most `maxBytes`; then read whole.
  *  Null otherwise (outside the root, no root, any error): the read is then
  *  "unknown". */
@@ -1250,16 +1251,33 @@ export function confinedUnder(path: string, root: string): boolean {
   return true
 }
 
+/** This host's O_NOFOLLOW; 0 where it has none (Windows). */
+const CLIENT_FILE_NOFOLLOW = typeof fsConstants.O_NOFOLLOW === 'number' ? fsConstants.O_NOFOLLOW : 0
+
 /** `window`: read only the first (`head`) or the last (`tail`) `maxBytes`
  *  of a file larger than that, instead of refusing it (a transcript grows
  *  without bound; its ends are what a reader wants). A tail read drops the
  *  line it begins in the middle of. Everything else is the same read. */
 export function readClientFile(path: string, maxBytes: number, root: string | null, window?: 'head' | 'tail'): string | null {
+  return readClientFileWith(CLIENT_FILE_NOFOLLOW, path, maxBytes, root, window)
+}
+
+/** readClientFile with `nofollow` standing for the host's O_NOFOLLOW.
+ *  Where it is 0 (Windows), the open would follow a final symlink (or a
+ *  junction), so the path is lstat'ed first: anything but a regular file
+ *  there is refused, and the file opened must be the one lstat saw (its
+ *  device and inode), or a link swapped in between is refused too
+ *  (server/bindings.ts reads its files the same way). Exported so a test on
+ *  a host that has O_NOFOLLOW runs the other path. */
+export function readClientFileWith(nofollow: number, path: string, maxBytes: number, root: string | null, window?: 'head' | 'tail'): string | null {
   if (root === null || !confinedUnder(path, root)) return null
   let fd: number | null = null
   try {
-    fd = openSync(path, fsConstants.O_RDONLY | fsConstants.O_NONBLOCK | (fsConstants.O_NOFOLLOW ?? 0))
+    const seen = nofollow === 0 ? lstatSync(path) : null
+    if (seen !== null && !seen.isFile()) return null
+    fd = openSync(path, fsConstants.O_RDONLY | fsConstants.O_NONBLOCK | nofollow)
     const st = fstatSync(fd)
+    if (seen !== null && (st.dev !== seen.dev || st.ino !== seen.ino)) return null
     if (!st.isFile() || (window === undefined && st.size > maxBytes)) return null
     const len = Math.min(st.size, maxBytes)
     const start = window === 'tail' ? st.size - len : 0
