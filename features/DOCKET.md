@@ -9089,3 +9089,10 @@ D1713 2026-11-30 [V]
   serves: N1
   touches: D1712
 # the owner's ruling of 2026-11-30, in his words, whole: "agree with adding it on the beta.6 to do"; "it" as it was put to him that day: add the tests that depend on exact timing under load to the list for the next beta, since a release pack should not need a rerun; both tests named here were corrected at the release, and the list is for the others
+
+D1714 2026-11-30 [V]
+  resp:  open for `0.1.0-beta.6`, not built in `beta.5`, none of them changing what `beta.5` does in ordinary use: the packet's copy of the line that a record authorises nothing new is shortened, the whole sentence staying in the tool descriptions, after measuring how often a real packet reaches its limit; a PostCompact delivered again after the capture dedup's window makes a second summary row; Antigravity CLI's echoes of treecontext's reads are indexed whole, found by a search and shown with the stand-in; the import's refusal of an argument it does not know is checked against real Codex CLI and Antigravity CLI sessions; an imported row of kind `subagent-summary` with no type that names the writer `main` lands unfenced, a shape only a hand-made file holds; the development dependencies are moved to their latest versions [V]
+  ->     structural
+  serves: N1 N21
+  touches: D1644 D1641 D1624 D1628 D1712
+# the owner's rulings of 2026-11-30, in his words, whole: "do 1-5 affect beta 5, or can wait until beta 6? #5 - what do you think for the budget? let's do dpeendency bump in beta 6", and, after the coordinator answered that all five can wait and that he would shorten the packet's copy of the line and not move it outside the packet's limit: "ok agree with your plan on beta 6 with the packet shortening."; the five are items the reviews of the fence unit recorded as notes and the coordinator found on no list when the owner asked whether every known issue was addressed or planned; the dependency bump is the open pull request of the dependency bot, five development dependencies, with no vulnerability reported by the audit

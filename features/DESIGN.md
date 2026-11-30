@@ -624,6 +624,10 @@ ratification. [ruled: D253] The constraints the build must not cross:
   scope "all", and the pointer labels. [ruled: D1712]
   Also open for beta.6: the tests that depend on exact timing under
   load. [ruled: D1713]
+  And: a shorter copy of the record line in the packet, a compaction
+  event delivered again late, the index of Antigravity CLI's read
+  echoes, the import's strict arguments against real clients, and the
+  development dependencies. [ruled: D1714]
   Amended 2026-11-28: on Claude Code a treecontext call's agent is read
   from the call's own record before any time rule. Install wires
   PreToolUse for treecontext's own tools to a hook that writes one file
