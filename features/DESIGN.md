@@ -558,6 +558,14 @@ ratification. [ruled: D253] The constraints the build must not cross:
   no stored time. The echo of a call that read a reply the server
   shielded to a file is held too. A held quote whose text is unknown
   holds the rest of its recovery row. [ruled: D1623]
+  Amended 2026-11-30 (after review 12-4): every copy of a read meets
+  that rule, on every client. Antigravity CLI's echo of a treecontext
+  read is a read echo by the tool its call names. The echo of an import
+  given pasted data shows its tool and label lines only. The echo of any
+  other call that names a shielded reply's file by its name, names the
+  shield or stores folder, or prints a reply that says the fence opened,
+  is held. A stamp stands only while its stored reply says closed. A
+  whole export written to a file holds every entry as stored. [ruled: D1624]
   Amended 2026-11-28: on Claude Code a treecontext call's agent is read
   from the call's own record before any time rule. Install wires
   PreToolUse for treecontext's own tools to a hook that writes one file

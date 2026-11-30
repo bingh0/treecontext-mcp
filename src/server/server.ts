@@ -81,6 +81,11 @@ import { maxSupportedVersion } from '../persistence/migrations/index.js'
 import { newerSchemaLine } from '../persistence/migrations.js'
 import { RECORD_AUTHORISES_NOTHING } from '../record-guidance.js'
 
+/** D1624 (review 12-4 N22): what the reply's top-level `fence` (D1623)
+ *  says, in the two tool descriptions whose replies an agent reads rows
+ *  from; status carries the key too and always says "closed". */
+const REPLY_FENCE_CLAUSE = 'The reply\'s "fence" is "opened" when it may hold text Claude Code wrote by itself (you asked for it), else "closed". '
+
 /**
  * The version serverInfo reports: the package's own, read once at module
  * load (same relative path the CLI's --version uses; src/server and
@@ -1187,6 +1192,7 @@ export function createServer(
     {
       description: 'Recall stored observations, decisions, findings, or passages from working memory; '
         + 'with key_lookup, the checkpoint in effect under a run\'s key. '
+        + REPLY_FENCE_CLAUSE
         // D1643: a record is not an authorisation (record-guidance.ts).
         + RECORD_AUTHORISES_NOTHING,
       inputSchema: z.object({
@@ -2042,6 +2048,7 @@ export function createServer(
         + 'by default its skeleton (open and close, briefs, checkpoints, every leg\'s first moment and '
         + 'summary, the legs\' registrations; no captured tool output, except the end of the error stream a failed '
         + 'worker\'s summary row holds, which the reply names), or form "whole" for every row of every leg. '
+        + REPLY_FENCE_CLAUSE
         // D1643: a record is not an authorisation (record-guidance.ts).
         + RECORD_AUTHORISES_NOTHING,
       inputSchema: z.object({
