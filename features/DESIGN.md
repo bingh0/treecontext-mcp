@@ -566,6 +566,16 @@ ratification. [ruled: D253] The constraints the build must not cross:
   shield or stores folder, or prints a reply that says the fence opened,
   is held. A stamp stands only while its stored reply says closed. A
   whole export written to a file holds every entry as stored. [ruled: D1624]
+  Amended 2026-11-30 (the owner's ruling after review 12-5): the fence
+  covers treecontext's own doors and the echoes of treecontext's own
+  calls. A file read by another tool is journaled like any file and
+  found by a default search: a whole export's file, a shielded reply's
+  file, the store's database or archive, or a copy of one. The holds of
+  D1624 that read the paths a call names are best effort: they miss a
+  cd and a relative path, a copy, a search that prints no file name,
+  and a folder set with shield_dir. [ruled: D1625] The echo of an
+  import whose input names no path, and an Antigravity CLI call cut at
+  the store's cap, are held as an import echo is. [ruled: D1626]
   Amended 2026-11-28: on Claude Code a treecontext call's agent is read
   from the call's own record before any time rule. Install wires
   PreToolUse for treecontext's own tools to a hook that writes one file

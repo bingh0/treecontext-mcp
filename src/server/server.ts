@@ -2057,7 +2057,8 @@ export function createServer(
       ),
       form: z.enum(['summaries', 'whole', 'skeleton']).optional().describe(
         'What a handoff carries: "summaries" (the default) — the chapter summaries and '
-        + 'subagent summaries, a workflow subagent\'s only when it worked under a brief; "whole" — every entry, captured tool output included. '
+        + 'subagent summaries, a workflow subagent\'s only when it worked under a brief; "whole" — every entry, captured tool output and the text Claude Code wrote by itself included '
+        + '(a file of it read with another tool is journaled like any file). '
         + 'With run: "skeleton" (the default) or "whole".',
       ),
       run: z.string().min(1).max(512).optional().describe(
