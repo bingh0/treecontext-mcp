@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openCaptureWorld, runHook, rawJournal, type CaptureWorld } from './journal/capture-harness.js'
 import { homeEnv } from './helpers/home.js'
+import { itPosix } from './helpers/platform.js'
 import { spawnCli } from './helpers/cli-spawn.js'
 import { IngestionLoop } from '../src/server/ingestion.js'
 import { pendingRoots, sessionDirName, formatPendingName, makeSessionDir, publishPending, publicationSeams, pendingDirExists } from '../src/persistence/pending-events.js'
@@ -26,7 +27,10 @@ async function setup(): Promise<{ w: CaptureWorld; shared: string; inTemp: strin
   runHook(w, 'session-start', { hook_event_name: 'SessionStart', source: 'startup' })
   for (const [k, v] of Object.entries(homeEnv(w.home!))) vi.stubEnv(k, v)
   const shared = realpathSync(mkdtempSync(join(tmpdir(), 'c3-shared-tmp-')))
+  // os.tmpdir() reads TMPDIR on Linux and macOS, TEMP then TMP on Windows.
   vi.stubEnv('TMPDIR', shared)
+  vi.stubEnv('TEMP', shared)
+  vi.stubEnv('TMP', shared)
   defers.push(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); rmSync(shared, { recursive: true, force: true }) })
   return { w, shared, inTemp: pendingRoots(w.dbPath!)[1]! }
 }
@@ -51,8 +55,15 @@ async function ticks(w: CaptureWorld, n: number): Promise<void> {
 
 const planted = (w: CaptureWorld): number => rawJournal(w).filter((n) => n.content.includes('PLANTED:')).length
 
+/** Where the platform has no uid the check holds (gap-ledger.ts
+ *  tempPlaceTrusted: Windows, whose temp directory is per user), and chmod
+ *  sets no group or other write bit there, symlinkSync needs a privilege, so
+ *  a place "open to others", "a link" or "another user's" cannot be made:
+ *  those cases run on Linux and macOS only (itPosix). */
+const NO_UID = typeof process.getuid !== 'function'
+
 describe('C-3: the pending ledger\'s place in the shared temp directory', () => {
-  it('a place open to group or others is not replayed, and the doctor\'s list names it', async () => {
+  itPosix('a place open to group or others is not replayed, and the doctor\'s list names it', async () => {
     const { w, inTemp } = await setup()
     mkdirSync(inTemp, { recursive: true })
     chmodSync(inTemp, 0o777)
@@ -64,7 +75,7 @@ describe('C-3: the pending ledger\'s place in the shared temp directory', () => 
     expect(planted(w)).toBe(0)
   }, 120_000)
 
-  it('a place open to the group alone (0770) is not trusted, and nothing in it is replayed (S-1)', async () => {
+  itPosix('a place open to the group alone (0770) is not trusted, and nothing in it is replayed (S-1)', async () => {
     const { w, inTemp } = await setup()
     mkdirSync(inTemp, { recursive: true })
     chmodSync(inTemp, 0o770)
@@ -75,15 +86,15 @@ describe('C-3: the pending ledger\'s place in the shared temp directory', () => 
     expect(planted(w)).toBe(0)
   }, 120_000)
 
-  it('the doctor names a place that is not trusted (S-2)', async () => {
+  itPosix('the doctor names a place that is not trusted (S-2)', async () => {
     const { w, shared, inTemp } = await setup()
     mkdirSync(inTemp, { recursive: true })
     chmodSync(inTemp, 0o777)
-    const doctor = spawnCli(['doctor'], { home: w.home!, cwd: w.proj!, env: { TMPDIR: shared, TREECONTEXT_BINDINGS_FILE: join(w.home!, '.treecontext', 'bindings.json') } }) as unknown as { stdout: string }
+    const doctor = spawnCli(['doctor'], { home: w.home!, cwd: w.proj!, env: { TMPDIR: shared, TEMP: shared, TMP: shared, TREECONTEXT_BINDINGS_FILE: join(w.home!, '.treecontext', 'bindings.json') } }) as unknown as { stdout: string }
     expect(doctor.stdout).toMatch(/\[warn\]\s+Held events place: .*held-events-pending\.d .* is not read/)
   }, 120_000)
 
-  it('a place another user makes between the check and the mkdir is not written into (R-1)', async () => {
+  itPosix('a place another user makes between the check and the mkdir is not written into (R-1)', async () => {
     const { w, inTemp } = await setup()
     // the store's own directory takes no file, so the temp place is the one used
     writeFileSync(join(w.home!, 'a-file'), 'x')
@@ -108,10 +119,11 @@ describe('C-3: the pending ledger\'s place in the shared temp directory', () => 
     mkdirSync(inTemp, { recursive: true, mode: 0o700 })
     expect(pendingDirExists(w.dbPath!)).toBe(true)
     chmodSync(inTemp, 0o777)
-    expect(pendingDirExists(w.dbPath!)).toBe(false)
+    // With no uid (Windows) the check holds, and chmod sets no other-write bit.
+    expect(pendingDirExists(w.dbPath!)).toBe(NO_UID)
   })
 
-  it('a place that is a link is not replayed, and nothing under its target is swept', async () => {
+  itPosix('a place that is a link is not replayed, and nothing under its target is swept', async () => {
     const { w, shared, inTemp } = await setup()
     const target = join(shared, 'elsewhere')
     mkdirSync(target, { mode: 0o700 })
@@ -126,7 +138,7 @@ describe('C-3: the pending ledger\'s place in the shared temp directory', () => 
     expect(statSync(stale).isFile()).toBe(true)
   }, 120_000)
 
-  it('a place owned by another user is not trusted', async () => {
+  itPosix('a place owned by another user is not trusted', async () => {
     const { w, inTemp } = await setup()
     mkdirSync(inTemp, { recursive: true, mode: 0o700 })
     expect(tempPlaceTrusted(inTemp)).toBe(true)
@@ -142,10 +154,16 @@ describe('C-3: the pending ledger\'s place in the shared temp directory', () => 
     expect(untrustedHeldPlaces(w.dbPath!)).toEqual([])
     expect(ledgerPaths(w.dbPath!, 'held-events-pending.d')).toHaveLength(2)
     // the place a hook makes in the temp directory (the store's own directory refusing) is this user's, closed to others
-    expect(makeSessionDir('/nowhere/none/treecontext.db', 's')).not.toBeNull()
+    // (a store under a file: its own directory can never be made, on any system)
+    writeFileSync(join(w.home!, 'a-file'), 'x')
+    expect(makeSessionDir(join(w.home!, 'a-file', 'treecontext.db'), 's')).not.toBeNull()
     const made = join(shared, readdirSync(shared).find((n) => n.endsWith('held-events-pending.d'))!)
-    expect(statSync(made).mode & 0o077).toBe(0)
-    expect(statSync(made).uid).toBe(process.getuid!())
+    expect(statSync(made).isDirectory()).toBe(true)
+    if (!NO_UID) {
+      // file modes and owners exist only on Linux and macOS
+      expect(statSync(made).mode & 0o077).toBe(0)
+      expect(statSync(made).uid).toBe(process.getuid!())
+    }
     mkdirSync(inTemp, { recursive: true, mode: 0o700 })
     expect(tempPlaceTrusted(inTemp)).toBe(true)
     plant(w, inTemp, 'own-session', 'PLANTED: made by this user')
@@ -163,7 +181,8 @@ describe('C-3: the pending ledger\'s place in the shared temp directory', () => 
     chmodSync(open, 0o666)
     writeFileSync(own, '{"id":"own"}\n', { mode: 0o600 })
     const claim = claimLedgerLines(w.dbPath!, 'held-events-pending.jsonl', { graceMs: 0, now: Date.now() })
-    expect(claim.lines).toEqual(['{"id":"own"}'])
+    // With no uid (Windows) the check holds: both are this user's, read in their claims' order.
+    expect(claim.lines).toEqual(NO_UID ? ['{"id":"open"}', '{"id":"own"}'] : ['{"id":"own"}'])
   })
 })
 
