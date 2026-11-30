@@ -1,0 +1,9 @@
+# Every text file is checked out with LF line endings on every system, as it
+# is stored. Without this, a Windows checkout with core.autocrlf=true (the
+# GitHub Windows runner's default) turns LF into CRLF, and the tests that
+# compare a committed file with what the product writes, or search a committed
+# file for "\n## ", fail there for a reason that is not the product's.
+* text=auto eol=lf
+
+# The committed SQLite stores the tests open are bytes, never text.
+*.db binary
