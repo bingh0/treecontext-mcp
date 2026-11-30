@@ -628,6 +628,12 @@ ratification. [ruled: D253] The constraints the build must not cross:
   event delivered again late, the index of Antigravity CLI's read
   echoes, the import's strict arguments against real clients, and the
   development dependencies. [ruled: D1714]
+  Amended 2026-11-30 (the release matrix on three systems): where a
+  system has no flag that refuses a final symbolic link, a client's
+  file is looked at before it is opened and refused if it is a link.
+  On Windows no client process is recorded and the shared temp place
+  is not checked; the import's word for a path spelled another way on
+  Windows is open for beta.6. [ruled: D1715]
   Amended 2026-11-28: on Claude Code a treecontext call's agent is read
   from the call's own record before any time rule. Install wires
   PreToolUse for treecontext's own tools to a hook that writes one file
