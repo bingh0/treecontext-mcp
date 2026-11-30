@@ -34,8 +34,11 @@ import { buildSync } from 'esbuild'
 const build = mkdtempSync(join(tmpdir(), 'clear-in-flight-cli-'))
 beforeAll(() => {
   const files = readdirSync('src', { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts')).map((f) => join('src', f))
-  symlinkSync(resolve('node_modules'), join(build, 'node_modules'), 'junction')
+  // A junction on Windows, which needs no privilege a directory symlink does.
+  symlinkSync(resolve('node_modules'), join(build, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir')
   copyFileSync('package.json', join(build, 'package.json'))
+  // esbuild's own API: node_modules/.bin/esbuild is a .cmd shim on Windows,
+  // which execFileSync cannot run by that name.
   buildSync({ entryPoints: files, format: 'esm', platform: 'node', target: 'node24', outbase: 'src', outdir: join(build, 'dist'), logLevel: 'error' })
 })
 afterAll(() => rmSync(build, { force: true, recursive: true }))

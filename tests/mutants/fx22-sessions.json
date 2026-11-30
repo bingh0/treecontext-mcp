@@ -1,0 +1,11 @@
+[
+ {
+  "name": "R7, T8: where the host has no O_NOFOLLOW (Windows), a client's file is lstat'ed and a final symlink refused",
+  "file": "src/subagent-endings.ts",
+  "find": "    const seen = nofollow === 0 ? lstatSync(path) : null\n",
+  "replace": "    const seen = nofollow === 0 && false ? lstatSync(path) : null\n",
+  "test": "tests/subagent-endings.test.ts",
+  "filter": "where the host has no O_NOFOLLOW",
+  "note": "fx22-os-sessions, 2026-11-30 (the beta.5 Windows matrix: readClientFile followed a final symlink where O_NOFOLLOW does not exist)"
+ }
+]

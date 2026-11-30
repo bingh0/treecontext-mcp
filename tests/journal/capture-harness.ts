@@ -13,6 +13,7 @@ import { sandboxedSpawnEnv } from '../helpers/cli-spawn.js'
 import { storesDirIn } from '../helpers/store-fixtures.js'
 import type { World } from './world.js'
 import { TS_ROOT, tsxArgv, killAndWait } from './proc.js'
+import { removeOrSayWhy } from './teardown-evidence.js'
 
 // ── Capture-wave harness: real hook subprocesses against a real store ──
 //
@@ -109,8 +110,9 @@ function derivedStorePath(home: string, proj: string): string {
 export function openCaptureSandbox(w: CaptureWorld): void {
   w.home = realpathSync.native(mkdtempSync(join(tmpdir(), 'tc-capture-home-')))
   // Retried: on Windows a process a scenario started may still be closing,
-  // and a directory a live process holds cannot be removed.
-  w.defer(() => rmSync(w.home!, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }))
+  // and a directory a live process holds cannot be removed. A failure says
+  // what is left and which processes run (teardown-evidence.ts).
+  w.defer(() => removeOrSayWhy(w.home!))
   w.proj = realpathSync.native(mkdtempSync(join(tmpdir(), 'tc-capture-proj-')))
   w.defer(() => rmSync(w.proj!, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }))
   // An empty .git, as Codex CLI's sandbox leaves one: no repository, so

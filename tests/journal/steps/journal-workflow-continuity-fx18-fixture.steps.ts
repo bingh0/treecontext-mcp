@@ -109,8 +109,12 @@ export const workflowContinuityFx18FixtureDefiner = (reg: Registry<Fx18FixtureWo
     replayRecordedSession(w, events, { lines: (l) => l === nextStart, lingering: { onClient: (pid) => w.defer(() => { try { process.kill(pid) } catch { /* ended */ } }) } })
     await drainStaging(w)
     const s2 = String(events[nextStart]!['session_id'])
-    // The start did run its pass: its own session is registered with the client's process.
-    expect(sql<{ pid: number | null }>(w, "SELECT pid FROM session_registry WHERE session_id = ? AND agent_id = ''", s2)[0]?.pid, 'the new session has its client process recorded').not.toBeNull()
+    // The start did run its pass: its own session is registered with the
+    // client's process (on Windows with none: no client process is recorded
+    // there, and the pass runs all the same).
+    const [own] = sql<{ pid: number | null }>(w, "SELECT pid FROM session_registry WHERE session_id = ? AND agent_id = ''", s2)
+    expect(own, 'the new session is registered').toBeDefined()
+    expect(own!.pid === null, 'the new session has its client process recorded, wherever one is').toBe(process.platform === 'win32')
   })
 
   reg.define(/^a reader of the store by plain SQL finds the session "S9" and the run "r9" unchanged$/, (w: Fx18FixtureWorld) => {

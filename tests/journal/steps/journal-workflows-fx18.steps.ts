@@ -368,9 +368,17 @@ export const workflowsFx18Definer = (reg: Registry<WorkflowsWorld>): void => {
     expect(reg).toHaveLength(1)
     process.kill(Number(readFileSync(`${go}.ready`, 'utf8')), 'SIGTERM')
     const o = await done
-    expect(o.line, o.stderr).toContain('cut')
     N(w).worker = { sessionId: reg[0]!.session_id, agentId: WORKER_AGENT_ID }
-    expect(sql(w, 'SELECT ended FROM session_registry WHERE session_id = ? AND agent_id = ?', reg[0]!.session_id, WORKER_AGENT_ID)).toEqual([{ ended: 'cut' }])
+    // Windows has no signals: a kill from outside ends the worker with an
+    // exit code, which the door reads as an exit, never a cut (README,
+    // "Headless workers"; the shard's WIN32_SKIPS). There the worker is the
+    // contrast still, a worker's ending kept apart from the subagents'.
+    if (process.platform === 'win32') {
+      expect(o.line, o.stderr).toMatch(/exited with code \d+ and is retired/)
+    } else {
+      expect(o.line, o.stderr).toContain('cut')
+      expect(sql(w, 'SELECT ended FROM session_registry WHERE session_id = ? AND agent_id = ?', reg[0]!.session_id, WORKER_AGENT_ID)).toEqual([{ ended: 'cut' }])
+    }
   })
 
   reg.define(/^a store holding a subagent "(scout)" recorded as cut because its stop event never came$/, async (w: WorkflowsWorld, _scout: unknown) => {
@@ -438,7 +446,10 @@ export const workflowsFx18Definer = (reg: Registry<WorkflowsWorld>): void => {
   reg.define(/^the agent sees the headless worker read as "cut"$/, (w: WorkflowsWorld) => {
     const r = agentReads.get(w)!
     expect(r.worker).toHaveLength(1)
-    expect(r.worker[0]).toMatch(/^treecontext: registration of the builder worker of the run "r2" under the key "build", through the ticket door, .*; it was cut\.$/)
+    // Windows: the worker killed from outside exited with a code (above), so
+    // its line reads it retired (run-export.ts endedLineOf), never cut.
+    if (process.platform === 'win32') expect(r.worker[0]).toMatch(/^treecontext: registration of the builder worker of the run "r2" under the key "build", through the ticket door, .*; it was retired\.$/)
+    else expect(r.worker[0]).toMatch(/^treecontext: registration of the builder worker of the run "r2" under the key "build", through the ticket door, .*; it was cut\.$/)
     // Its cut is the worker's, never moved onto the subagent list.
     expect(r.lanes.map((l) => l.agent_id)).toEqual([N(w).explorer])
   })

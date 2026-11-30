@@ -357,6 +357,14 @@ function endMomentOf(w: CaptureWorld, session: string, clock: number): number {
   return e!.received_at
 }
 
+/** What decides whether a session's end was acted on (actOnSessionEnd):
+ *  its registration's moments and end, and its held events' receipts. */
+function endEvidenceOf(w: CaptureWorld, session: string, heldEnd: number | undefined): string {
+  const reg = sql(w, "SELECT started_at, resumed_at, ended, noticed_at, noticed_by, pid, host FROM session_registry WHERE session_id = ? AND agent_id = ''", session)
+  const held = sql(w, 'SELECT kind, received_at FROM held_events WHERE session_id = ? ORDER BY received_at', session)
+  return `registration of ${session}: ${JSON.stringify(reg)}; its held events: ${JSON.stringify(held)}; the end moment the step held: ${String(heldEnd)}`
+}
+
 /** A session's fork link as the store holds it, whole. */
 const linkOf = (w: CaptureWorld, session: string): ForkLink => {
   const db = new DatabaseSync(w.dbPath!, { readOnly: true })
@@ -510,9 +518,16 @@ export const forksDefiner = (reg: Registry<ForksWorld>): void => {
     expect(String(link!['sign'])).toMatch(new RegExp(`the prompt id ${p} its start shares with (the end of session ${fk.sessions['S1']!}|that session's end) given the reason "resume"`))
     expect(link!['promptId'] ?? p).toBe(p)
     // The original and the branch ran under one client stand-in, whose
-    // process both starts recorded: it can be told, and it is the same.
-    expect(link!['process']).toBe('same')
-    expect(String(link!['sign'])).toContain('in the same client process')
+    // process both starts recorded: it can be told, and it is the same. On
+    // Windows no client process is recorded (D528; CHANGELOG), so it cannot
+    // be told there: the scenario's "where that can be told".
+    if (process.platform === 'win32') {
+      expect(link!['process']).toBe('not told')
+      expect(String(link!['sign'])).toContain('whether it is the same client process cannot be told')
+    } else {
+      expect(link!['process']).toBe('same')
+      expect(String(link!['sign'])).toContain('in the same client process')
+    }
     // Its own kind of edge: no /clear link names it.
     expect(sql(w, 'SELECT key FROM store_config WHERE key = ?', `session_chain:${fk.sessions['S2']!}`)).toEqual([])
   })
@@ -1486,7 +1501,12 @@ const copiesDefiner = (reg: Registry<ForksWorld>): void => {
   reg.define(/^an agent that reads the session "S2" sees it ended, with the reason "(other|prompt_input_exit)"$/, async (w: ForksWorld, reason: unknown) => {
     const fk = fkOf(w)
     const read = await readSession(w, fk.sessions['S2']!)
-    expect(read['state']).toBe('ended')
+    // The 0.1.0-beta.5 Windows matrix read the "prompt_input_exit" row as
+    // "no end recorded", unexplained (an exit needs no client process).
+    // Should it fail again, the message carries what settles it: the
+    // session's registration and the moments of its held events, beside
+    // the moment the step held for its end.
+    expect(read['state'], `the read: ${JSON.stringify(read)}\n${endEvidenceOf(w, fk.sessions['S2']!, fk.at['ended'])}`).toBe('ended')
     expect(read['ended_at']).toBe(new Date(fk.at['ended']! * 1000).toISOString())
     expect(read['reason']).toEqual({ text: String(reason), mark: CLIENT_WORDS_MARK })
     expect(read['forked_from']).toMatchObject({ session: fk.sessions['S1'], kind: 'a copy' })
@@ -1519,7 +1539,10 @@ const copiesDefiner = (reg: Registry<ForksWorld>): void => {
   reg.define(/^an agent that reads the session "S1" sees it live, with no end recorded$/, async (w: ForksWorld) => {
     const fk = fkOf(w)
     const read = await readSession(w, fk.sessions['S1']!)
-    expect(read['state']).toBe('live')
+    // Windows records no client process (D528; CHANGELOG), so live is never
+    // read there: no end recorded, and the read says why.
+    if (process.platform === 'win32') expect([read['state'], String(read['checked'])]).toEqual(['no end recorded', expect.stringContaining('any session on Windows')])
+    else expect(read['state']).toBe('live')
     expect(read['ended_at']).toBeUndefined()
     expect(snapshotOf(w, fk.sessions['S1']!)).toBe(fk.snapshot)
   })

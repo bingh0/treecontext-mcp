@@ -14,7 +14,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { openCaptureWorld, openCaptureSandbox, adoptCaptureStore, drainStaging, runHook, type CaptureWorld } from './journal/capture-harness.js'
 import { recordedSession, replayRecordedSession, replayedTranscriptPath, clientRunFilesBeside } from './journal/standins.js'
 import {
-  subagentOutcomeOf, outcomeCounts, endingOf, settleSubagent, replyOfCall, lanesOfRun, startOrResume, remarksBeforeReply, REMARKS_TRANSCRIPT_MAX_BYTES, REMARKS_UNKNOWN, EXTRA_DETAIL_MARK, readRunFile, readClientFile, recordReply, replyOf, releaseReply, replyCutMark,
+  subagentOutcomeOf, outcomeCounts, endingOf, settleSubagent, replyOfCall, lanesOfRun, startOrResume, remarksBeforeReply, REMARKS_TRANSCRIPT_MAX_BYTES, REMARKS_UNKNOWN, EXTRA_DETAIL_MARK, readRunFile, readClientFile, readClientFileWith, recordReply, replyOf, releaseReply, replyCutMark,
   OUTCOME_WITH_SUMMARY, OUTCOME_NO_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE, OUTCOME_CUT, ENDED_NO_STOP,
   NOTICED_BY_FAILURE_EVENT, NOTICED_BY_WORKFLOW_RESULT, NOTICED_BY_RELAUNCH, RESUMED_KIND, RESUMED_MARK, TURN_FAILED_KIND, CLIENT_WORDS_MARK, noticedByUnlisted, type EndingEvidence,
 } from '../src/subagent-endings.js'
@@ -141,14 +141,18 @@ describe('the reading of an ending from its evidence (pure)', () => {
     const out = join(dir, 'out.jsonl')
     symlinkSync(secret, out)
     expect(readClientFile(out, 1_000, dir)).toBeNull()
-    // A FIFO with no writer: answered at once, never waited on.
-    const fifo = join(dir, 'fifo.jsonl')
-    execFileSync('mkfifo', [fifo])
-    const t0 = Date.now()
-    expect(readRunFile(at(fifo), new Set(['a1']))).toBeNull()
-    expect(readClientFile(fifo, 1_000, dir)).toBeNull()
+    // A FIFO with no writer: answered at once, never waited on. Windows
+    // makes no FIFO in a directory (it has no mkfifo), so this part alone
+    // runs only where one can be made; the rest runs everywhere.
+    if (process.platform !== 'win32') {
+      const fifo = join(dir, 'fifo.jsonl')
+      execFileSync('mkfifo', [fifo])
+      const t0 = Date.now()
+      expect(readRunFile(at(fifo), new Set(['a1']))).toBeNull()
+      expect(readClientFile(fifo, 1_000, dir)).toBeNull()
+      expect(Date.now() - t0).toBeLessThan(1_000)
+    }
     expect(readClientFile(dir, 1_000, dir)).toBeNull()
-    expect(Date.now() - t0).toBeLessThan(1_000)
     expect(readRunFile(at(join(dir, 'nonexistent', 'journal.jsonl')), new Set(['a1']))).toBeNull()
     // T8: confined to the root, the directory of the session's own
     // transcript: a path outside it is never read, nor one reached through
@@ -167,6 +171,34 @@ describe('the reading of an ending from its evidence (pure)', () => {
     mkdirSync(join(dir, 'real-dir'))
     writeFileSync(join(dir, 'real-dir', 'journal.jsonl'), lines)
     expect(readClientFile(join(dir, 'real-dir', 'journal.jsonl'), 1_000, dir)).toBe(lines)
+  })
+
+  it('where the host has no O_NOFOLLOW (Windows), a final symlink is refused by lstat before the open (R7, T8)', () => {
+    // readClientFileWith(0, …) is the read a Windows host makes; run here on
+    // any host, so the fallback holds where it can be run every day.
+    const dir = mkdtempSync(join(tmpdir(), 'runfile-nofollow-'))
+    defers.push(() => rmSync(dir, { recursive: true, force: true }))
+    const lines = `${JSON.stringify({ type: 'started', key: 'k1', agentId: 'a1', label: 'L' })}\n`
+    const ok = join(dir, 'ok.jsonl')
+    writeFileSync(ok, lines)
+    expect(readClientFileWith(0, ok, 1_000, dir)).toBe(lines)
+    expect(readClientFileWith(0, ok, 10, dir, 'head')).toBe(lines.slice(0, 10))
+    // A link at the last part of the path, to a file inside the root or out of it: never followed.
+    const link = join(dir, 'link.jsonl')
+    symlinkSync(ok, link)
+    expect(readClientFileWith(0, link, 1_000, dir)).toBeNull()
+    const elsewhere = mkdtempSync(join(tmpdir(), 'elsewhere-nofollow-'))
+    defers.push(() => rmSync(elsewhere, { recursive: true, force: true }))
+    const secret = join(elsewhere, 'passwd')
+    writeFileSync(secret, 'root:x:0:0:root:/root:/bin/bash\n')
+    const out = join(dir, 'out.jsonl')
+    symlinkSync(secret, out)
+    expect(readClientFileWith(0, out, 1_000, dir)).toBeNull()
+    expect(readClientFileWith(0, out, 1_000, dir, 'tail')).toBeNull()
+    // A directory at the path, and a path that is not there: null, as on every host.
+    mkdirSync(join(dir, 'sub'))
+    expect(readClientFileWith(0, join(dir, 'sub'), 1_000, dir)).toBeNull()
+    expect(readClientFileWith(0, join(dir, 'absent.jsonl'), 1_000, dir)).toBeNull()
   })
 })
 
