@@ -18,6 +18,7 @@ import {
 } from '../../src/tools/stores.js'
 import { climbTo44 } from '../helpers/store-at-44.js'
 import { spawnNodeTs } from '../helpers/cli-spawn.js'
+import { KILLED_STATUS, OPENER_KILL_MARK } from '../helpers/opener-killed.js'
 
 // D59, restated by the owner 2026-10-08 (D256): "the goal is to always
 // have a backup before any migration or schema update." The copy used to
@@ -414,7 +415,9 @@ describe('every pending migration runs behind a backup (D59, D256)', () => {
     // Operator restores a different, 20-entry v37 store; upgrade dies mid-migration.
     copyFileSync(join(fixtureDir, 'runs-mixed', 'treecontext.db'), path)
     const opener = resolve('tests/helpers/store-opener.ts')
-    expect(spawnNodeTs(opener, [path, '--die-in-capture-seq'], { home }).status).toBeNull()
+    const killed = spawnNodeTs(opener, [path, '--die-in-capture-seq'], { home })
+    expect(killed.stderr).toContain(OPENER_KILL_MARK)
+    expect(killed.status, killed.stderr).toBe(KILLED_STATUS)
 
     const copy = new DatabaseSync(backup, { readOnly: true })
     try { expect(copy.prepare('SELECT count(*) AS n FROM nodes').get()).toEqual({ n: 20 }) } finally { copy.close() }

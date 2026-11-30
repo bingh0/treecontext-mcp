@@ -724,10 +724,13 @@ describe('every copy of a read reaches a reader through the fence, on every clie
         // A `./` is not the file's own name either: held, fail closed.
         expect(await both({ path: './plan.json' })).not.toContain(REPLY_FROM_FILE_KEY)
         // N34, N32: real imports of a real file, alone, with `read_only`, and by its absolute
-        // path: shown as stored.
-        for (const args of [{ path: 'plan.json' }, { path: 'plan.json', read_only: true }, { path: join(realpathSync(project), 'plan.json') }]) {
+        // path: shown as stored. The absolute path is the native real path, as the server
+        // spells it (handoff.ts realOr: on Windows the long name, never an 8.3 short one such
+        // as RUNNER~1 from the temp directory); another spelling of it gets no word there
+        // (fail-closed, on the beta.6 list).
+        for (const args of [{ path: 'plan.json' }, { path: 'plan.json', read_only: true }, { path: join(realpathSync.native(project), 'plan.json') }]) {
           const text = await both(args)
-          expect((JSON.parse(text) as Record<string, unknown>)[REPLY_FROM_FILE_KEY]).toBe(true)
+          expect((JSON.parse(text) as Record<string, unknown>)[REPLY_FROM_FILE_KEY], JSON.stringify(args)).toBe(true)
           controls.push(JSON.stringify(args))
         }
         // An import of pasted data succeeds and gives no word.

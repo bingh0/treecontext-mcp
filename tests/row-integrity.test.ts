@@ -50,7 +50,28 @@ import { registerSubagent } from '../src/persistence/session-registry.js'
 import { decodeContent } from '../src/persistence/content-codec.js'
 
 const defers: Array<() => unknown> = []
-afterEach(async () => { for (const f of defers.splice(0).reverse()) await f() })
+// The cleanup is timed, each step on its own, and given a minute rather
+// than vitest's 10 s: on the Windows runner R2's locked-store case once ran
+// out of the 10 s here with no word of which step hung (the release matrix of
+// beta.5). A cleanup still over 10 s fails as before, now naming the step,
+// how long it took and how it ended (an rmSync's error names the file still
+// held), so the next run tells slowness from a handle left open.
+const CLEANUP_BUDGET_MS = 10_000
+afterEach(async () => {
+  const steps: string[] = []
+  let total = 0
+  let failed: unknown = null
+  for (const f of defers.splice(0).reverse()) {
+    const t0 = Date.now()
+    let how = 'done'
+    try { await f() } catch (err) { how = `threw ${String(err)}`; failed ??= err }
+    const ms = Date.now() - t0
+    total += ms
+    steps.push(`${ms} ms, ${how}: ${String(f).replace(/\s+/g, ' ').slice(0, 120)}`)
+  }
+  if (total > CLEANUP_BUDGET_MS) throw new Error(`the cleanup took ${total} ms (over ${CLEANUP_BUDGET_MS} ms), step by step:\n${steps.join('\n')}`)
+  if (failed !== null) throw failed
+}, 60_000)
 const world = (): CaptureWorld => ({ defer: (f) => { defers.push(f) } })
 
 type Events = Array<Record<string, unknown>>
