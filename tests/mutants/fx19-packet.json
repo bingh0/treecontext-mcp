@@ -119,11 +119,11 @@
  {
   "name": "fx19-packet D1570 [14]: one envelope only: two back to back are the developer's",
   "file": "src/hooks/user-prompt-submit.ts",
-  "find": "&& envelopesFrom(prompt, end, readNote, memo)) { whole = true; break }",
-  "replace": "&& prompt.slice(end).trim() === '') { whole = true; break }",
+  "find": "if (envelopesFrom(prompt, end, readNote, memo) && readNote",
+  "replace": "if (prompt.slice(end).trim() === '' && readNote",
   "test": "tests/packet-client-envelope-turns.test.ts",
   "filter": "only whitespace between them",
-  "note": "fx19-packet fix round 1, 2026-11-29; D726: one message can hold two results; re-aimed at D1669's reading (fx21-turns fix round 1)"
+  "note": "fx19-packet fix round 1, 2026-11-29; D726: one message can hold two results; re-aimed at D1669's reading (fx21-turns fix round 1); re-aimed by fx21-turns fix round 2 (the rest is read first)"
  },
  {
   "name": "fx19-packet D1570 [15]: the text after a compaction lists the client's envelopes again",

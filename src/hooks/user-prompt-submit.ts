@@ -139,7 +139,9 @@ const TASK_NOTIFICATION_CLOSE = '</task-notification>'
 const AGENT_MESSAGE_CLOSE_LINE = `\n${AGENT_MESSAGE_CLOSE}`
 
 /** D1669: a task notification's opening tag at column zero, where the
- *  client starts every notification it joins into one prompt (D726). */
+ *  client starts every notification it joins into one prompt (D726). It
+ *  bounds a notification only where the developer's text could sit before
+ *  it (`notificationBoundOf`). */
 const TASK_NOTIFICATION_OPEN_LINE = `\n${TASK_NOTIFICATION_OPEN}`
 
 /** D1570: is this prompt wholly the client's, no text the developer typed?
@@ -160,22 +162,60 @@ const TASK_NOTIFICATION_OPEN_LINE = `\n${TASK_NOTIFICATION_OPEN}`
  *  whatever tag its indented text quotes does not end it; a notification
  *  at the first of its `</task-notification>` tags after which the rest of
  *  the prompt reads whole, so a result that quotes the tag (the client's
- *  JSON does not escape `<` or `/`) does not end it either. A
- *  notification never reaches past the next notification opening at column
- *  zero: the developer's text between two notifications stays a turn. */
+ *  JSON does not escape `<` or `/`, and 2.1.327's raw result escapes
+ *  nothing) does not end it either. A notification never reaches past a
+ *  notification opening at column zero that follows one of its closing
+ *  tags and then text: the developer's text between two notifications
+ *  stays a turn (`notificationBoundOf`). The reader reads a notification's
+ *  head, so text after a notification that itself ends in the closing tag,
+ *  or a closing tag the developer types before a later notification, is
+ *  read as the client's (D1669's residual). */
 export function isClientEnvelope(prompt: unknown, readNote?: (p: unknown) => object | null): boolean {
   if (typeof prompt !== 'string' || prompt.trim() === '') return false
-  return envelopesFrom(prompt, 0, readNote, new Map())
+  // Each envelope after the first is read one call deeper: a prompt of
+  // thousands of pieces that runs out of stack is one this cannot read
+  // whole, so it stays a turn, and the prompt hook still stages its row.
+  try { return envelopesFrom(prompt, 0, readNote, new Map()) } catch (error) {
+    if (error instanceof RangeError) return false
+    throw error
+  }
+}
+
+/** The first character at or after `from` that is not whitespace (the set
+ *  `trim` takes off), or the prompt's length; read in place, no slice. */
+function textAt(prompt: string, from: number): number {
+  const re = /\S/g
+  re.lastIndex = from
+  return re.exec(prompt)?.index ?? prompt.length
+}
+
+/** D1669 (review 13-2 B1): how far a task notification opening at `start`
+ *  may reach. The next notification opening at column zero bounds it only
+ *  where the developer's text could sit before it: after a closing tag of
+ *  the span, text that is not whitespace, then that opening. A raw result
+ *  (Claude Code 2.1.327 and 2.1.328 carry an Agent-tool subagent's report
+ *  unescaped in `<result>`) or a `<summary>` with a line that opens with the
+ *  tag, and no closing tag before it, does not bound its own notification.
+ *  Text after the span's first closing tag that is whitespace alone holds
+ *  no other closing tag, so the first one is the only one to read. */
+function notificationBoundOf(prompt: string, start: number): number {
+  const close = prompt.indexOf(TASK_NOTIFICATION_CLOSE, start)
+  if (close === -1) return prompt.length
+  const text = textAt(prompt, close + TASK_NOTIFICATION_CLOSE.length)
+  const next = text === prompt.length ? -1 : prompt.indexOf(TASK_NOTIFICATION_OPEN_LINE, text)
+  return next === -1 ? prompt.length : next
 }
 
 /** Whether `prompt` from `at` on is whole envelopes and whitespace (at
  *  least one envelope is checked by the caller). `memo` keeps each
- *  position's answer, so a prompt of many quoted tags is read in time
- *  linear in its tags. */
+ *  position's answer, and a notification's candidate end is read by its
+ *  reader only when the rest after it reads whole, so a result that quotes
+ *  the closing tag many times costs a look at the text after each quote,
+ *  not a read of the notification for each (review 13-2 N2). */
 function envelopesFrom(prompt: string, at: number, readNote: ((p: unknown) => object | null) | undefined, memo: Map<number, boolean>): boolean {
   const known = memo.get(at)
   if (known !== undefined) return known
-  const start = prompt.length - prompt.slice(at).trimStart().length
+  const start = textAt(prompt, at)
   let whole = false
   if (start === prompt.length) whole = true
   else if (prompt.startsWith(AGENT_MESSAGE_OPEN, start)) {
@@ -183,11 +223,10 @@ function envelopesFrom(prompt: string, at: number, readNote: ((p: unknown) => ob
     const end = i === -1 ? -1 : i + AGENT_MESSAGE_CLOSE_LINE.length
     whole = end !== -1 && agentMessageFromOf(prompt.slice(at, end)) !== null && envelopesFrom(prompt, end, readNote, memo)
   } else if (readNote !== undefined && prompt.startsWith(TASK_NOTIFICATION_OPEN, start)) {
-    const next = prompt.indexOf(TASK_NOTIFICATION_OPEN_LINE, start)
-    const limit = next === -1 ? prompt.length : next
+    const limit = notificationBoundOf(prompt, start)
     for (let i = prompt.indexOf(TASK_NOTIFICATION_CLOSE, start); i !== -1 && i + TASK_NOTIFICATION_CLOSE.length <= limit; i = prompt.indexOf(TASK_NOTIFICATION_CLOSE, i + 1)) {
       const end = i + TASK_NOTIFICATION_CLOSE.length
-      if (readNote(prompt.slice(at, end)) !== null && envelopesFrom(prompt, end, readNote, memo)) { whole = true; break }
+      if (envelopesFrom(prompt, end, readNote, memo) && readNote(prompt.slice(at, end)) !== null) { whole = true; break }
     }
   }
   memo.set(at, whole)

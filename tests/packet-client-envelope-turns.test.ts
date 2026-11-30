@@ -294,6 +294,28 @@ describe('D1663 (amending D1570): a subagent\'s report is cut at its closing tag
     expect(isClientEnvelope(`${quoting('a </task-notification> b')}\nand what next?`, readTaskNotificationOf)).toBe(false)
     expect(isClientEnvelope(`${quoting('a </task-notification> b')}\n\nWhy did both fail? Fix it.\n\n${quoting('c </task-notification> d')}`, readTaskNotificationOf)).toBe(false)
   })
+  it('a notification whose raw result or summary opens a line with the opening tag is still the client\'s, never a developer turn (D1669, review 13-2 B1)', () => {
+    // Claude Code 2.1.327 carries an Agent-tool subagent's report raw in
+    // <result>, its lines not indented and nothing escaped; the <summary>
+    // carries the description the main agent wrote.
+    const note = String(recordedSession('2.1.327', 'agent-tool-background-return.ndjson').find((e) => e['hook_event_name'] === 'UserPromptSubmit' && String(e['prompt']).includes('<result>gamma</result>'))!['prompt'])
+    const raw = (r: string): string => note.replace('<result>gamma</result>', `<result>${r}</result>`)
+    expect(isClientEnvelope(note, readTaskNotificationOf), 'the recorded notification').toBe(true)
+    expect(isClientEnvelope(raw('The hook reads a prompt like:\n<task-notification>\n<task-id>abc</task-id>\nand marks it.'), readTaskNotificationOf)).toBe(true)
+    expect(isClientEnvelope(raw('Lines that start with\n<task-notification> are envelopes.'), readTaskNotificationOf)).toBe(true)
+    expect(isClientEnvelope(raw('a\n</task-notification>\n<task-notification>\nb'), readTaskNotificationOf)).toBe(true)
+    expect(note, 'the fixture names the agent in its summary').toMatch(/<summary>Agent "[^"]*"/)
+    expect(isClientEnvelope(note.replace(/<summary>Agent "([^"]*)"/, '<summary>Agent "$1\n<task-notification>"'), readTaskNotificationOf)).toBe(true)
+    // The developer's text after it, or between it and the next
+    // notification, stays the developer's.
+    expect(isClientEnvelope(`${raw('a\n<task-notification> b')}\nand what next?`, readTaskNotificationOf)).toBe(false)
+    expect(isClientEnvelope(`${raw('a\n<task-notification> b')}\n\nWhy did both fail? Fix it.\n\n${note}`, readTaskNotificationOf)).toBe(false)
+    expect(isClientEnvelope(`${raw('a\n<task-notification> b')}\n${note}`, readTaskNotificationOf)).toBe(true)
+  })
+  it('a prompt of more envelopes than the reader can follow stays a turn, read with no error', () => {
+    const note = String(recordedSession('2.1.327', 'agent-tool-background-return.ndjson').find((e) => e['hook_event_name'] === 'UserPromptSubmit' && String(e['prompt']).includes('<result>gamma</result>'))!['prompt'])
+    expect(isClientEnvelope(Array(50_000).fill(note).join('\n'), readTaskNotificationOf)).toBe(false)
+  })
   it('every recorded <agent-message> prompt of the fixtures is the client\'s, read this way', () => {
     const files = readdirSync(FIXTURES).filter((f) => f.endsWith('.ndjson'))
     let n = 0
