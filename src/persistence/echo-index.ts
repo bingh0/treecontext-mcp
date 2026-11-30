@@ -21,7 +21,7 @@
  * all call it, so the three cannot drift.
  */
 import { EXPLICIT_INDEX_LEN_KEY, EXPLICIT_PREVIEW_LEN_KEY } from './index-text.js'
-import { FULL_TAIL_SEPARATOR, OUTPUT_SECTION_LABEL } from './capture-constants.js'
+import { FULL_TAIL_SEPARATOR, OUTPUT_SECTION_LABEL, STORE_CAP_NOTICE } from './capture-constants.js'
 
 /** The separator ahead of a treecontext tool's own name in an echo's tool
  *  name: `mcp__<server key>__treecontext_<tool>`. The server key is the
@@ -151,26 +151,62 @@ export function needsEchoReadView(meta: Record<string, unknown> | null | undefin
 
 /** An import echo's Input names a handoff pasted inline: a line `data:`
  *  (Claude Code, Codex CLI) or `Arguments.data:` (Antigravity CLI) as the
- *  hook composes it since D270, or a `"data":` key in the JSON a hook
- *  before D270 wrote. */
-const IMPORT_DATA_RE = /(?:^|\n)(?:Arguments\.)?data:\n|"data"\s*:/
+ *  hook composes a string since D270, the dotted fields it writes for an
+ *  object or a list (`data.nodes[0].content:`, review 12-5 B11), or a
+ *  `"data":` key in the JSON a hook before D270 wrote. */
+const IMPORT_DATA_RE = /(?:^|\n)(?:Arguments\.)?data(?::\n|[.[])|"data"\s*:/
+
+/** An import echo's Input names a file: a `path` field as the hook
+ *  composes it (`path:` and the path on the next line, `Arguments.path:`
+ *  on Antigravity CLI), or a `"path":` key in a hook's JSON before D270. */
+const IMPORT_PATH_RE = /(?:^|\n)(?:Arguments\.)?path:[\n ]|"path"\s*:/
+
+/** An echo's Input section: everything before its first Output section. */
+function inputSectionOf(content: string): string {
+  const at = content.indexOf(`\n${OUTPUT_SECTION_LABEL}\n`)
+  return at === -1 ? content : content.slice(0, at)
+}
 
 /** What an import echo with pasted data holds in its Input's place (D1624). */
 export const IMPORT_INPUT_STAND_IN =
   '(not shown: a handoff pasted as data, which may hold the text Claude Code writes by itself. The whole export keeps it as stored.)'
 
+/** Any `ToolName:` line of an Antigravity CLI call, a treecontext tool's or
+ *  another server's. */
+const AGY_ANY_TOOL_LINE_RE = /(?:^|\n)ToolName:\n/
+/** An Antigravity CLI call's pasted `data` argument, a string or an object. */
+const AGY_ARGUMENTS_DATA_RE = /(?:^|\n)Arguments\.data(?::\n|[.[])/
+
+/**
+ * D1625 (review 12-5 B9): an Antigravity CLI call whose text names no
+ * `ToolName:` line cannot be told to be treecontext's or another
+ * server's. agy writes its arguments in its own key order, `Arguments`
+ * ahead of `ToolName`, so a pasted handoff past STORE_SAFETY_CAP cuts the
+ * line away. Fail closed: such a call that carries the cap's notice or an
+ * `Arguments.data` field is held as an import echo is.
+ */
+function agyNamelessEchoHolds(toolName: unknown, content: string): boolean {
+  return toolName === AGY_MCP_TOOL && !AGY_ANY_TOOL_LINE_RE.test(content)
+    && (content.includes(STORE_CAP_NOTICE) || AGY_ARGUMENTS_DATA_RE.test(content))
+}
+
 /**
  * D1624 (review 12-4 B6): the echo of `treecontext_import` called with
  * `data` holds the pasted handoff as its Input, the very rows of a fenced
  * kind the import just fenced among them. Every reader but the whole
- * export shows it through importEchoView, whenever it was journaled. An
- * import by `path` names only the file, and is shown as stored.
+ * export shows it through importEchoView, whenever it was journaled.
+ * D1625 (review 12-5 B11): fail closed, an import echo whose Input names
+ * no `path` is held too, whatever shape its data took; an import by
+ * `path` alone names only the file, and is shown as stored. An
+ * Antigravity CLI call that names no tool is held the same way
+ * (agyNamelessEchoHolds, review 12-5 B9).
  */
 export function importEchoHolds(meta: Record<string, unknown> | null | undefined, content: string): boolean {
   if (!meta) return false
   const tool = echoToolOf(meta['tool_name'])
   const isImport = tool === 'treecontext_import' || (tool === null && agyToolsOf(meta['tool_name'], content).includes('treecontext_import'))
-  return isImport && IMPORT_DATA_RE.test(content)
+  if (isImport) return IMPORT_DATA_RE.test(content) || !IMPORT_PATH_RE.test(inputSectionOf(content))
+  return tool === null && agyNamelessEchoHolds(meta['tool_name'], content)
 }
 
 /** An import echo as a reader shows it: its tool line and its Label line

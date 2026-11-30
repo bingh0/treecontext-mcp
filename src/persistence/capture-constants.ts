@@ -88,6 +88,11 @@ export const TOOL_OUTPUT_PREVIEW_CAP = 1000
  *  (e.g. a runaway tool output) blowing up the store. */
 export const STORE_SAFETY_CAP = 262_144
 
+/** The line a staged event's composed text ends with when STORE_SAFETY_CAP
+ *  cut it (post-tool-use.ts): whatever came after the cut is gone, an
+ *  Antigravity CLI call's `ToolName:` line among it (D1625). */
+export const STORE_CAP_NOTICE = '[full content truncated to fit store cap]'
+
 /** Below this utf8 byte length, content is stored as plain TEXT — small-row
  *  zstd is net-negative (compressed size + framing overhead exceeds the
  *  original). At/above it, content is zstd-compressed with a 1-byte flag. */

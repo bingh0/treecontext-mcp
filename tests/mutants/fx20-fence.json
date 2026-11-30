@@ -970,5 +970,50 @@
   "test": "tests/journal/shards/journal-orchestration.test.ts",
   "filter": "asked for the client's own text",
   "note": "fx20-fence fix round 4, 2026-11-30"
+ },
+ {
+  "name": "D1625: an agy call that names no tool is held (B9)",
+  "file": "src/persistence/echo-index.ts",
+  "find": "return toolName === AGY_MCP_TOOL && !AGY_ANY_TOOL_LINE_RE.test(content)",
+  "replace": "return false && toolName === AGY_MCP_TOOL && !AGY_ANY_TOOL_LINE_RE.test(content)",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "cut at the store",
+  "note": "fx20-fence fix round 5, 2026-11-30"
+ },
+ {
+  "name": "D1625: an agy call cut at the cap is held, data or not (B9)",
+  "file": "src/persistence/echo-index.ts",
+  "find": "(content.includes(STORE_CAP_NOTICE) || AGY_ARGUMENTS_DATA_RE.test(content))",
+  "replace": "(AGY_ARGUMENTS_DATA_RE.test(content))",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "cut at the store",
+  "note": "fx20-fence fix round 5, 2026-11-30"
+ },
+ {
+  "name": "D1625: an agy call that names no tool and pastes data is held (B9)",
+  "file": "src/persistence/echo-index.ts",
+  "find": "(content.includes(STORE_CAP_NOTICE) || AGY_ARGUMENTS_DATA_RE.test(content))",
+  "replace": "(content.includes(STORE_CAP_NOTICE))",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "cut at the store",
+  "note": "fx20-fence fix round 5, 2026-11-30"
+ },
+ {
+  "name": "D1625: an import echo naming no path is held (B11)",
+  "file": "src/persistence/echo-index.ts",
+  "find": "return IMPORT_DATA_RE.test(content) || !IMPORT_PATH_RE.test(inputSectionOf(content))",
+  "replace": "return IMPORT_DATA_RE.test(content)",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "names no `path`",
+  "note": "fx20-fence fix round 5, 2026-11-30"
+ },
+ {
+  "name": "D1625: an import echo's object data is pasted data (B11)",
+  "file": "src/persistence/echo-index.ts",
+  "find": "const IMPORT_DATA_RE = /(?:^|\\n)(?:Arguments\\.)?data(?::\\n|[.[])",
+  "replace": "const IMPORT_DATA_RE = /(?:^|\\n)(?:Arguments\\.)?data(?::\\n)",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "names no `path`",
+  "note": "fx20-fence fix round 5, 2026-11-30"
  }
 ]
