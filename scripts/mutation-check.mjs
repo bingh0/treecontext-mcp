@@ -113,7 +113,12 @@ selected = selected
 
 console.log(`mutation check: ${selected.length} of ${table.length} mutants selected${skipped.length ? `, ${skipped.length} already RED on unchanged files (--all runs them)` : ''}; one at a time; ${keepGoing ? 'reading the whole selection' : 'stopping at the first that is not RED'}; time scale ${scale}`)
 if (listOnly) {
-  for (const m of selected) console.log(`  ${m.name}  ->  ${targetKey(m)}${lastTime[targetKey(m)] !== undefined ? `  (control ${lastTime[targetKey(m)]} s last time)` : ''}`)
+  // One write, and the exit only once it is flushed: process.exit() right
+  // after console.log drops what a full pipe has not taken yet, and a pipe
+  // can be as small as one page when the machine holds many (the full suite
+  // saw this list arrive short: 133 of 165 lines).
+  const list = selected.map((m) => `  ${m.name}  ->  ${targetKey(m)}${lastTime[targetKey(m)] !== undefined ? `  (control ${lastTime[targetKey(m)]} s last time)` : ''}\n`).join('')
+  await new Promise((flushed) => process.stdout.write(list, flushed))
   process.exit(0)
 }
 if (selected.length === 0) process.exit(0)
