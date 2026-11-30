@@ -522,7 +522,9 @@ describe('a packet of exactly its limit is over it and gives way (D630), tested 
       const db = new DatabaseSync(w.dbPath!, { readOnly: true })
       // D1644: as the hook builds it, with the line that a record authorises nothing new.
       try { bare = buildClearPacket(db as never, [sessionId], Date.now() / 1000, '2026-11-20', [], undefined, { recordLine: PACKET_RECORD_LINE }).text.length } finally { db.close() }
-      const open = openRunsOf(new DatabaseSync(w.dbPath!, { readOnly: true }) as never, null, [sessionId])
+      const reader = new DatabaseSync(w.dbPath!, { readOnly: true })
+      let open: ReturnType<typeof openRunsOf>
+      try { open = openRunsOf(reader as never, null, [sessionId]) } finally { reader.close() }
       bare = bare + sizeOfLines(composeRunsSection(open, Infinity, Date.now() / 1000))
     }
     // The briefs' lines: Σ(length + 1) must be target - bare - (a join newline when a packet precedes them is already inside Σ).

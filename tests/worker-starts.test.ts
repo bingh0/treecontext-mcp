@@ -272,7 +272,8 @@ describe('migration 46 on a store at 45', () => {
       expect(db.prepare("SELECT agent_type, run, started_by, worker_of_run, worker_calls FROM session_registry WHERE session_id = 'worker-1'").get())
         .toEqual({ agent_type: 'builder', run: 'r', started_by: null, worker_of_run: null, worker_calls: null })
       // Done again (a marker rolled back), it changes nothing.
-      migration46.up(openNodeSqlite(path) as never)
+      const again = openNodeSqlite(path)
+      try { migration46.up(again as never) } finally { again.close() }
       expect((db.prepare('PRAGMA table_info(session_registry)').all() as unknown[]).length).toBe(cols.length)
     } finally { db.close() }
     const bak = new DatabaseSync(`${path}.pre-migration-v45.bak`, { readOnly: true })

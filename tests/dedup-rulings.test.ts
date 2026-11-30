@@ -1464,7 +1464,7 @@ describe('D1101 (amends D249, ratified D1136): two turns that end with the same 
         const r = dst.mergeFromAttachedStore({ label: 'm', sourceStore: 'src' })
         expect(r.perNamespace.map((n) => [n.imported, n.skippedDuplicate]), 'the store merge').toEqual([[3, 0]])
       } finally { dstDb.prepare(`DETACH DATABASE ${MERGE_SRC_ALIAS}`).run() }
-    } finally { await dst.close() }
+    } finally { await dst.close(); dstDb.close() }
     expect(autoRows(dstPath)).toEqual(['go on', 'Done.', 'Done.'])
   })
 
@@ -1513,7 +1513,7 @@ describe('D1101 (amends D249, ratified D1136): two turns that end with the same 
       try { await second(src) } finally { await src.close() }
       expect(merge('m2'), 'the second store merge').toEqual([[1, 0, 2]])
       expect(merge('m3'), 'the third store merge, the source unchanged').toEqual([[0, 0, 3]])
-    } finally { await dst.close() }
+    } finally { await dst.close(); dstDb.close() }
     expect(autoRows(dstPath)).toEqual(['go on', 'Done.', 'Done.'])
   })
 
