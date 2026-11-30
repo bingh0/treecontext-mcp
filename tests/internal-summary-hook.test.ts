@@ -24,7 +24,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { writeFileSync } from 'node:fs'
 import { SUBAGENT_SUMMARY_KIND } from '../src/handoff.js'
 import { CLIENT_SIDE_CALL_KIND, CLIENT_WRITER } from '../src/persistence/session-registry.js'
-import { ASSUMPTION_WORDS } from '../src/field-check.js'
+import { ASSUMPTION_WORDS, findingDetail } from '../src/field-check.js'
 import { FlatStore } from '../src/flat-store.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 
@@ -89,6 +89,8 @@ describe('SubagentStop: a subagent only on evidence, else the client\'s side cal
       const found = w.store!.fieldFindings().filter((f) => f.id === 'fork-label')
       expect(found).toHaveLength(1)
       expect(found[0]!.task).toBe('prompt_suggestion')
+      // Review 12-1 N4: the finding says what the fence does not hold.
+      expect(findingDetail(found[0]!)).toContain('seen as: a subagent\'s stop carried the agent type "prompt_suggestion", one of the client\'s own fork labels; its report was fenced as the client\'s side call, but the tool calls it made, if any, are kept unfenced as that type\'s trail')
       expect(ASSUMPTION_WORDS['fork-label']).toBe('the client\'s own side calls reach the subagent stop event with no agent type')
     } finally { await done(w) }
   })

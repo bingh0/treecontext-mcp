@@ -139,7 +139,7 @@ const SIGN_WORDS: Record<AssumptionId, (f: FieldFinding) => string> = {
   'call-id': (f) => `a treecontext call${f.task !== null ? ` (${f.task})` : ''} came with no id of the client's while the record its PreToolUse wrote for it was there`,
   'call-record': (f) => `${f.agents ?? 'several'} treecontext calls in a row carried the client's id but found no record of their caller, though the settings wire the hook that writes it`,
   'call-echo': (f) => `the echo of a treecontext insert${f.task !== null ? ` (${f.task})` : ''} named another agent than the call's own record had, and the row was moved to the echo's`,
-  'fork-label': (f) => `a subagent's stop carried the agent type "${f.task ?? 'unknown'}", one of the client's own fork labels; its report was fenced as the client's side call`,
+  'fork-label': (f) => `a subagent's stop carried the agent type "${f.task ?? 'unknown'}", one of the client's own fork labels; its report was fenced as the client's side call, but the tool calls it made, if any, are kept unfenced as that type's trail`,
 }
 
 export interface FieldFinding {
