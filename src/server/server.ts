@@ -890,6 +890,10 @@ export function createServer(
         // resolved is held to it below (D1664); a caller with none keeps its
         // `session_id`.
         let sessionIdIgnored: unknown
+        // A null or empty `session_id` names no session: where the server
+        // resolved the caller's, it is no claim and is not said back
+        // (review 13-1 N5).
+        if (ccResolution.ccSessionId !== null && metadataCopy && (metadataCopy['session_id'] === null || metadataCopy['session_id'] === '')) delete metadataCopy['session_id']
         const workerLane = ((stamp.src === 'declared' && stamp.agentId === WORKER_AGENT_ID) || stamp.src === 'ticket-claim') && ccResolution.ccSessionId !== null
         if (workerLane && metadataCopy && metadataCopy['session_id'] !== undefined) {
           sessionIdIgnored = metadataCopy['session_id']
@@ -1344,7 +1348,7 @@ export function createServer(
         'Also return up to N same-session entries before and after each '
         + `hit (0-10, default ${String(DEFAULT_CONVERSATION_WINDOW)}; 0 disables). Neighbors don't count `
         + 'toward top_k and are not scored; each windowed hit also carries '
-        + 'window.anchor — the nearest preceding user message in its '
+        + 'window.anchor — the nearest preceding turn the developer typed in its '
         + 'session. time_range filters hits, not their windows.',
       ),
       }),

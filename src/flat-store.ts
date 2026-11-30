@@ -368,12 +368,16 @@ function carriedIn(meta: Record<string, unknown> | null): Record<string, unknown
  * isCapturedRow). On any other row (a note, a row the insert tool wrote
  * whatever label it claimed, an imported row, a merge's copy) the role its
  * metadata names is its writer's claim, shown as `claimed_role`, and the
- * row's `role` reads "note". Read at the read, never stored.
+ * row's `role` reads "note". Read at the read, never stored. A capture's
+ * label on such a row is a claim too, shown as `claimed_source` (review
+ * 13-1 N6).
  */
 function roleShownOf(sourceLabel: string | null, meta: Record<string, unknown> | null): Record<string, unknown> | null {
   if (!meta || typeof meta['role'] !== 'string' || isCapturedRow(sourceLabel, meta)) return meta
   const { role, ...rest } = meta
-  return { ...rest, role: 'note', claimed_role: role }
+  if (rest['source'] !== 'auto-capture') return { ...rest, role: 'note', claimed_role: role }
+  const { source, ...others } = rest
+  return { ...others, role: 'note', claimed_role: role, claimed_source: source }
 }
 
 type ReadView = (decoded: string, meta: Record<string, unknown> | null) => [string, Record<string, unknown> | null]

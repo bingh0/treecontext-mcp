@@ -3,7 +3,7 @@ import { resolveDbPath, writeStaging, parseHookInput, isDirectInvocation, openHo
 import { existsSync } from 'node:fs'
 import { runByPassReportKeyOf } from '../persistence/run-by-notice.js'
 import { forkTellPending } from './fork-quick.js'
-import { mayBeTaskNotification, agentMessageFromOf, AGENT_MESSAGE_CLOSE, TASK_NOTIFICATION_OPEN } from '../door-tools.js'
+import { mayBeTaskNotification, agentMessageFromOf, AGENT_MESSAGE_OPEN, AGENT_MESSAGE_CLOSE, TASK_NOTIFICATION_OPEN } from '../door-tools.js'
 import { fitResultLines } from '../workflow-result-line.js'
 import { dbg } from '../debug.js'
 import { eventNowSec } from './replay-context.js'
@@ -138,45 +138,60 @@ const TASK_NOTIFICATION_CLOSE = '</task-notification>'
  *  tag the report quotes, indented with it, does not end it. */
 const AGENT_MESSAGE_CLOSE_LINE = `\n${AGENT_MESSAGE_CLOSE}`
 
-/** The first closing tag of either envelope at or after `from`: the index
- *  just past it, or -1 where none is. A report's tag counts only at column
- *  zero (AGENT_MESSAGE_CLOSE_LINE); a task notification's lines are not
- *  indented (its result is the client's JSON, 74 recorded), so its first
- *  closing tag is read as before. */
-function envelopeCloseAfter(prompt: string, from: number): number {
-  const ends = [AGENT_MESSAGE_CLOSE_LINE, TASK_NOTIFICATION_CLOSE]
-    .map((t) => { const i = prompt.indexOf(t, from); return i === -1 ? -1 : i + t.length })
-    .filter((i) => i !== -1)
-  return ends.length > 0 ? Math.min(...ends) : -1
-}
+/** D1669: a task notification's opening tag at column zero, where the
+ *  client starts every notification it joins into one prompt (D726). */
+const TASK_NOTIFICATION_OPEN_LINE = `\n${TASK_NOTIFICATION_OPEN}`
 
 /** D1570: is this prompt wholly the client's, no text the developer typed?
  *  It is when it is a sequence of whole envelopes with nothing but
  *  whitespace between and around them (D726: one message can hold two
- *  results). The prompt is cut after each closing tag of either envelope;
- *  each piece, trimmed, is a subagent's `<agent-message>` report as
- *  agentMessageFromOf reads it (the tag, the hand-back frame, the closing
+ *  results). Each piece, trimmed, is a subagent's `<agent-message>` report
+ *  as agentMessageFromOf reads it (the tag, the hand-back frame, the closing
  *  tag at its end), or a task notification readTaskNotificationOf reads
- *  that ends with its closing tag; what follows the last closing tag is
+ *  that ends with its closing tag; what follows the last piece is
  *  whitespace. `readNote` is that reader, passed in by a caller that has it
  *  loaded; without it no notification is one. Anything else is the
  *  developer's: hiding a developer turn is the worse error, so a prompt
  *  this cannot read whole (text between two envelopes) stays a turn of the
- *  packet. A report whose own text quotes its closing tag is read whole
- *  (D1663): the quoted tag is indented, inside the piece, and the report
- *  stays the client's, so no report can make itself a developer turn. */
+ *  packet.
+ *
+ *  A piece ends at its own envelope's closing tag, chosen by its opening
+ *  (D1669): a report only at `</agent-message>` at column zero (D1663), so
+ *  whatever tag its indented text quotes does not end it; a notification
+ *  at the first of its `</task-notification>` tags after which the rest of
+ *  the prompt reads whole, so a result that quotes the tag (the client's
+ *  JSON does not escape `<` or `/`) does not end it either. A
+ *  notification never reaches past the next notification opening at column
+ *  zero: the developer's text between two notifications stays a turn. */
 export function isClientEnvelope(prompt: unknown, readNote?: (p: unknown) => object | null): boolean {
-  if (typeof prompt !== 'string') return false
-  let at = 0
-  for (;;) {
-    const end = envelopeCloseAfter(prompt, at)
-    if (end === -1) return prompt.slice(at).trim() === '' && at > 0
-    const piece = prompt.slice(at, end)
-    const whole = agentMessageFromOf(piece) !== null
-      || (readNote !== undefined && mayBeTaskNotification(piece) && piece.endsWith(TASK_NOTIFICATION_CLOSE) && readNote(piece) !== null)
-    if (!whole) return false
-    at = end
+  if (typeof prompt !== 'string' || prompt.trim() === '') return false
+  return envelopesFrom(prompt, 0, readNote, new Map())
+}
+
+/** Whether `prompt` from `at` on is whole envelopes and whitespace (at
+ *  least one envelope is checked by the caller). `memo` keeps each
+ *  position's answer, so a prompt of many quoted tags is read in time
+ *  linear in its tags. */
+function envelopesFrom(prompt: string, at: number, readNote: ((p: unknown) => object | null) | undefined, memo: Map<number, boolean>): boolean {
+  const known = memo.get(at)
+  if (known !== undefined) return known
+  const start = prompt.length - prompt.slice(at).trimStart().length
+  let whole = false
+  if (start === prompt.length) whole = true
+  else if (prompt.startsWith(AGENT_MESSAGE_OPEN, start)) {
+    const i = prompt.indexOf(AGENT_MESSAGE_CLOSE_LINE, start)
+    const end = i === -1 ? -1 : i + AGENT_MESSAGE_CLOSE_LINE.length
+    whole = end !== -1 && agentMessageFromOf(prompt.slice(at, end)) !== null && envelopesFrom(prompt, end, readNote, memo)
+  } else if (readNote !== undefined && prompt.startsWith(TASK_NOTIFICATION_OPEN, start)) {
+    const next = prompt.indexOf(TASK_NOTIFICATION_OPEN_LINE, start)
+    const limit = next === -1 ? prompt.length : next
+    for (let i = prompt.indexOf(TASK_NOTIFICATION_CLOSE, start); i !== -1 && i + TASK_NOTIFICATION_CLOSE.length <= limit; i = prompt.indexOf(TASK_NOTIFICATION_CLOSE, i + 1)) {
+      const end = i + TASK_NOTIFICATION_CLOSE.length
+      if (readNote(prompt.slice(at, end)) !== null && envelopesFrom(prompt, end, readNote, memo)) { whole = true; break }
+    }
   }
+  memo.set(at, whole)
+  return whole
 }
 
 /** A prompt's row, staged as the hook stages it (and as the drain stages a

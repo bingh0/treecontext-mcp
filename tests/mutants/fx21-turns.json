@@ -173,11 +173,11 @@
  {
   "name": "D1663: a report is cut at its first closing tag again",
   "file": "src/hooks/user-prompt-submit.ts",
-  "find": "  const ends = [AGENT_MESSAGE_CLOSE_LINE, TASK_NOTIFICATION_CLOSE]",
-  "replace": "  const ends = [AGENT_MESSAGE_CLOSE, TASK_NOTIFICATION_CLOSE]",
+  "find": "    const i = prompt.indexOf(AGENT_MESSAGE_CLOSE_LINE, start)",
+  "replace": "    const i = prompt.indexOf(AGENT_MESSAGE_CLOSE, start)",
   "test": "tests/packet-client-envelope-turns.test.ts",
   "filter": "quotes the closing tag is still the client",
-  "note": "fx21-turns, 2026-11-30"
+  "note": "fx21-turns, 2026-11-30; re-aimed at D1669's close by the opening, fix round 1"
  },
  {
   "name": "D1663: an indented closing tag ends a report",
@@ -187,6 +187,33 @@
   "test": "tests/packet-client-envelope-turns.test.ts",
   "filter": "every recorded <agent-message> prompt",
   "note": "fx21-turns, 2026-11-30"
+ },
+ {
+  "name": "D1669: a report is cut at a task notification's closing tag too",
+  "file": "src/hooks/user-prompt-submit.ts",
+  "find": "    const i = prompt.indexOf(AGENT_MESSAGE_CLOSE_LINE, start)\n    const end = i === -1 ? -1 : i + AGENT_MESSAGE_CLOSE_LINE.length\n",
+  "replace": "    const i = prompt.indexOf(AGENT_MESSAGE_CLOSE_LINE, start), j = prompt.indexOf(TASK_NOTIFICATION_CLOSE, start)\n    const end = j !== -1 && (i === -1 || j < i) ? j + TASK_NOTIFICATION_CLOSE.length : i === -1 ? -1 : i + AGENT_MESSAGE_CLOSE_LINE.length\n",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "filter": "quotes a task notification's closing tag",
+  "note": "fx21-turns fix round 1, 2026-11-30 (review 13-1 B1)"
+ },
+ {
+  "name": "D1669: a notification is cut at its first closing tag again",
+  "file": "src/hooks/user-prompt-submit.ts",
+  "find": "      if (readNote(prompt.slice(at, end)) !== null && envelopesFrom(prompt, end, readNote, memo)) { whole = true; break }",
+  "replace": "      whole = readNote(prompt.slice(at, end)) !== null && envelopesFrom(prompt, end, readNote, memo); break",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "filter": "result quotes its closing tag",
+  "note": "fx21-turns fix round 1, 2026-11-30 (review 13-1 B2)"
+ },
+ {
+  "name": "D1669: a notification reaches past the next one's opening",
+  "file": "src/hooks/user-prompt-submit.ts",
+  "find": "    const limit = next === -1 ? prompt.length : next",
+  "replace": "    const limit = prompt.length",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "filter": "result quotes its closing tag",
+  "note": "fx21-turns fix round 1, 2026-11-30 (review 13-1 B2: the developer's text between two notifications)"
  },
  {
   "name": "D1664: a resolved caller's session_id keys the row",
@@ -241,5 +268,23 @@
   "test": "tests/developer-turn-forgery.test.ts",
   "filter": "_merged_from_node_id",
   "note": "fx21-turns, 2026-11-30"
+ },
+ {
+  "name": "D1670: a null session_id is kept as a claim and said back",
+  "file": "src/server/server.ts",
+  "find": "(metadataCopy['session_id'] === null || metadataCopy['session_id'] === '')) delete metadataCopy['session_id']",
+  "replace": "false) delete metadataCopy['session_id']",
+  "test": "tests/developer-turn-forgery.test.ts",
+  "filter": "null or empty session_id names no session",
+  "note": "fx21-turns fix round 1, 2026-11-30 (review 13-1 N5)"
+ },
+ {
+  "name": "D1670: a claimed role's hit keeps the capture's label as stored",
+  "file": "src/flat-store.ts",
+  "find": "  if (rest['source'] !== 'auto-capture') return { ...rest, role: 'note', claimed_role: role }",
+  "replace": "  if (true) return { ...rest, role: 'note', claimed_role: role }",
+  "test": "tests/developer-turn-forgery.test.ts",
+  "filter": "a forged row stored before this build",
+  "note": "fx21-turns fix round 1, 2026-11-30 (review 13-1 N6)"
  }
 ]

@@ -117,6 +117,8 @@ describe('D1661 (T2): one predicate for a row the hooks captured in this store',
     expect(imported!.content).toContain('IMPORTED-REPLY')
     expect(imported!.window!.anchor).toBeNull()
     expect(imported!.metadata['claimed_role']).toBe('assistant')
+    expect(imported!.metadata['claimed_source'], 'the file\'s label is its claim too (review 13-1 N6)').toBe('auto-capture')
+    expect(imported!.metadata['source']).toBeUndefined()
 
     w.read((db) => {
       const packet = packetOf(db, ['s1'])
@@ -143,6 +145,10 @@ describe('D1661 (T2): one predicate for a row the hooks captured in this store',
       expect(countUserTurns(db as never, ['s1'], -1e15)).toBe(1)
       expect(turnStartOf(db as never, 's1', Date.now() / 1000 + 5)).toBeCloseTo(w.now - 300, 3)
     })
+    // Review 13-1 N6: its hit shows the label as the claim it is.
+    const old = (await w.query({ query: 'OLD-FORGERY users table' })).find((h) => h.content.includes('OLD-FORGERY'))!
+    expect(old.metadata).toMatchObject({ role: 'note', claimed_role: 'user', claimed_source: 'auto-capture' })
+    expect(old.metadata['source']).toBeUndefined()
   })
 
   it('a door\'s row and a ticket worker\'s handed prompt are turn boundaries, never the developer\'s turns', async () => {
@@ -253,6 +259,17 @@ describe('D1664 (T5): a caller\'s session id is a claim', () => {
       expect(packetOf(db, ['s0'])).not.toContain('PLANTED-CHAPTER')
       expect(packetOf(db, ['s1'])).toContain('PLANTED-CHAPTER')
     })
+  })
+
+  it('a null or empty session_id names no session: no claim, nothing said back, the row keyed to the caller\'s (review 13-1 N5)', async () => {
+    const w = await world(false)
+    for (const sid of [null, '']) {
+      const r = await w.put(`NULL-SID note ${JSON.stringify(sid)}`, { session_id: sid })
+      expect(r['session_id_ignored'], JSON.stringify(sid)).toBeUndefined()
+      const row = w.read((db) => db.prepare('SELECT session_key AS k, metadata_json AS m FROM nodes WHERE node_id = ?').get(String(r['node_id'])) as { k: string, m: string })
+      expect(Object.keys(JSON.parse(row.m) as object)).not.toContain('claimed_session_id')
+      expect(row.k).toBe('s1')
+    }
   })
 
   it('a caller with no resolved session keeps today\'s behaviour: its session_id keys the row', async () => {
