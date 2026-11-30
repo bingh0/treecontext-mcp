@@ -1038,12 +1038,16 @@ describe('a lane read from the registry (D376, D374)', () => {
 
   it('scopes main\'s search to its sessions, its helpers\' reports and imports, never a trail or an undetermined writer', async () => {
     const { s, ids } = await world()
+    // D1615: the client's own side call (the legacy internal summary among
+    // them) is the lane's row, never a helper's trail, and the fence holds it
+    // back from every search that does not name its kind.
     expect(await scoped(s, 'main')).toEqual(pick(ids, [
-      'mainTurn', 'mainChapter', 'subReport', 'internal', 'workerReturn', 'importByMain', 'importByShell', 'neverHeld',
+      'mainTurn', 'mainChapter', 'subReport', 'workerReturn', 'importByMain', 'importByShell', 'neverHeld',
     ]))
+    expect((await s.query('zeta', { topK: 100, lane: 'main', metadataFilter: { kind: 'internal-summary' } })).map((h) => h.nodeId)).toEqual([ids['internal']])
     expect(await scoped(s, 'worktree:feature-login')).toEqual(pick(ids, ['wtTurn', 'wtReport', 'importByWt']))
-    // The whole store still holds every one of them.
-    expect(await scoped(s)).toEqual(Object.values(ids).sort())
+    // The whole store still holds every one of them; the fence holds the side call back there too.
+    expect(await scoped(s)).toEqual(Object.values(ids).filter((id) => id !== ids['internal']).sort())
     await s.close()
   })
 

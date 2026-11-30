@@ -10,8 +10,10 @@
  *  - the rows of every session whose self the registry places in that
  *    checkout, minus each helper's trail: a row carrying
  *    `_writer_agent_id` (a subagent's tool calls and turns, the client's
- *    own internal agent's) is the lane's only when it is a report, a
- *    `subagent-summary` or an `internal-summary`;
+ *    own side calls') is the lane's only when it is a report, a
+ *    `subagent-summary`, or a row of the client's own (CLIENT_KINDS: a side
+ *    call, which the fence then holds back unless the search names its
+ *    kind, D1615);
  *  - each ticket-door worker's report, by the parent link of the worker's
  *    registration (`parent_session` placed in the checkout), never the
  *    rest of the worker's session; a worker whose parent the registry
@@ -43,14 +45,23 @@
 import { HANDOFF_LANE_PREFIX } from '../handoff.js'
 import { SUBAGENT_SUMMARY_KIND } from '../run-kinds.js'
 import {
-  hasRegistry, registryHasColumn, selfOf, INTERNAL_SUMMARY_KIND, MAIN_WRITER, WORKTREE_WRITER_PREFIX, type RegistryHandle,
+  hasRegistry, registryHasColumn, selfOf, CLIENT_KINDS, MAIN_WRITER, WORKTREE_WRITER_PREFIX, type RegistryHandle,
 } from './session-registry.js'
 
 /** A placed lane, as a writer names it: `main` or `worktree:<name>`. */
 export type PlacedLane = string
 
-/** The kinds of a helper's row that are its report, the lane's to find. */
-export const REPORT_KINDS: readonly string[] = [SUBAGENT_SUMMARY_KIND, INTERNAL_SUMMARY_KIND]
+/** The kinds of a helper's row that are its report, the lane's to find.
+ *  D1615: the client's side call is no report (it left this list). */
+export const REPORT_KINDS: readonly string[] = [SUBAGENT_SUMMARY_KIND]
+
+/** D1615: the rows carrying an agent id that are a lane's own and no
+ *  helper's trail: its helpers' reports, and the rows the client wrote by
+ *  itself in the lane's sessions (CLIENT_KINDS). A side call is the lane's,
+ *  never a trail: the fence, not the trail cut, holds it back, so the aside
+ *  never counts it as a helper's match and names no lane for it (attack F4),
+ *  and a search that names its kind finds it in its lane. */
+export const LANE_OWN_KINDS: readonly string[] = [...REPORT_KINDS, ...CLIENT_KINDS]
 
 /** The checkout a placed lane names: null for the main checkout, the
  *  worktree's registered name otherwise. Throws on a name that is no
@@ -149,7 +160,7 @@ export function laneTrailsSql(db: RegistryHandle, lane: PlacedLane, p: string): 
     ? `(${p}session_key IS NULL OR ${p}session_key NOT IN (SELECT sh.session_id FROM session_registry sh))`
     : '1'
   const notImported = `substr(COALESCE(${p}session_key, ''), 1, ${HANDOFF_LANE_PREFIX.length}) != '${HANDOFF_LANE_PREFIX}'`
-  const notReport = `COALESCE(${j('kind')}, '') NOT IN (${REPORT_KINDS.map((k) => `'${k}'`).join(', ')})`
+  const notReport = `COALESCE(${j('kind')}, '') NOT IN (${LANE_OWN_KINDS.map((k) => `'${k}'`).join(', ')})`
   const notUnknown = `COALESCE(${j('_writer_src')}, '') != 'unregistered'`
   return {
     sql: `(${notUnknown} AND ${notImported} AND (${p}session_key IN (${placed})${isMain ? ` OR ${neverHeld}` : ''})`
@@ -183,7 +194,7 @@ export function laneRowsSql(db: RegistryHandle, lane: PlacedLane, p: string, rea
     : '1'
   const notImported = `substr(COALESCE(${p}session_key, ''), 1, ${HANDOFF_LANE_PREFIX.length}) != '${HANDOFF_LANE_PREFIX}'`
   const imported = `substr(COALESCE(${p}session_key, ''), 1, ${HANDOFF_LANE_PREFIX.length}) = '${HANDOFF_LANE_PREFIX}'`
-  const reportKinds = `${j('kind')} IN (${REPORT_KINDS.map((k) => `'${k}'`).join(', ')})`
+  const reportKinds = `${j('kind')} IN (${LANE_OWN_KINDS.map((k) => `'${k}'`).join(', ')})`
   const notUnknown = `COALESCE(${j('_writer_src')}, '') != 'unregistered'`
 
   if (reading === 'trail') {

@@ -59,7 +59,7 @@ describe('migration 050: the carrier of an open /clear line, carried once at the
     expect(existsSync(`${path}.pre-migration-v49.bak`)).toBe(true)
     const db = new DatabaseSync(path)
     try {
-      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 53 })
+      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 54 })
       const carriers = Object.fromEntries((db.prepare('SELECT task_id, carried_by FROM workflow_launches ORDER BY task_id').all() as Array<{ task_id: string; carried_by: string | null }>).map((r) => [r.task_id, r.carried_by]))
       expect(carriers).toEqual({ s_pre: 'S2', s_late: 'S2', b_pre: 'B2', b_post: null, c_pre: 'C2', c_post: null })
       expect(db.prepare("SELECT session_id, carried_by FROM session_registry WHERE agent_id = 'w1'").get()).toEqual({ session_id: 'S1', carried_by: 'S2' })
@@ -85,7 +85,7 @@ describe('migration 050: the carrier of an open /clear line, carried once at the
     await (await open(path)).close()
     const db = new DatabaseSync(path)
     try {
-      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 53 })
+      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 54 })
       // The schema's shape after the ladder: the stamping and the clearing
       // are done by these triggers (D969); a later rung that drops one fails here.
       expect((db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name IN ('workflow_launches', 'session_registry', 'staging', 'held_events') ORDER BY name").all() as Array<{ name: string }>).map((r) => r.name))
@@ -126,7 +126,7 @@ describe('migration 050: each /clear line carried in the order of its links (C F
     } finally { raw.close() }
     await (await open(path)).close()
     const db = new DatabaseSync(path)
-    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 53 })
+    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 54 })
     return db
   }
   const self = (raw: DatabaseSync, id: string, at: number): void => { raw.prepare("INSERT INTO session_registry(session_id, agent_id, started_at) VALUES (?, '', ?)").run(id, at) }

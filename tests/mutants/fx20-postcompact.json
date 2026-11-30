@@ -1,0 +1,182 @@
+[
+ {
+  "name": "D1640: the PostCompact row is of the kind compaction-summary",
+  "file": "src/hooks/post-compact.ts",
+  "find": "    kind: COMPACTION_SUMMARY_KIND,\n  })",
+  "replace": "  })",
+  "test": "tests/post-compact-hook.test.ts",
+  "filter": "2 manual compaction",
+  "note": "fx20-postcompact, 2026-11-29"
+ },
+ {
+  "name": "D1640: an empty or white-space summary stages nothing",
+  "file": "src/hooks/post-compact.ts",
+  "find": "return typeof s === 'string' && s.trim() !== '' ? s : null",
+  "replace": "return typeof s === 'string' ? s : null",
+  "test": "tests/post-compact-hook.test.ts",
+  "filter": "delivered twice is one row",
+  "note": "fx20-postcompact, 2026-11-29"
+ },
+ {
+  "name": "D1640: an event of a session that waits beside the store waits behind it",
+  "file": "src/hooks/post-compact.ts",
+  "find": "      if (wait !== null) {",
+  "replace": "      if (false) {",
+  "test": "tests/post-compact-hook.test.ts",
+  "filter": "already waits beside the store",
+  "note": "fx20-postcompact, 2026-11-29"
+ },
+ {
+  "name": "D1640: a store that refuses the summary's write keeps the event whole",
+  "file": "src/hooks/post-compact.ts",
+  "find": "(await import('./door-hold.js')).holdAtOutage(dbPath, input, { hook: 'post-compact', at, refusal })",
+  "replace": "void 0",
+  "test": "tests/post-compact-hook.test.ts",
+  "filter": "refuses the write keeps the event whole",
+  "note": "fx20-postcompact, 2026-11-29"
+ },
+ {
+  "name": "D1640: the drain's replay stages a waiting PostCompact's summary",
+  "file": "src/hooks/door-replay.ts",
+  "find": "case 'post-compact': stageCompactionSummary(input, ctx.at); return",
+  "replace": "case 'post-compact': return",
+  "test": "tests/post-compact-hook.test.ts",
+  "filter": "refuses the write keeps the event whole",
+  "note": "fx20-postcompact, 2026-11-29"
+ },
+ {
+  "name": "D1640: install wires tc-post-compact on PostCompact",
+  "file": "src/server/installer.ts",
+  "find": "ensureHookEntries(postCompact, undefined, [postCompactCmd])",
+  "replace": "ensureHookEntries(postCompact, undefined, [])",
+  "test": "tests/post-compact-hook.test.ts",
+  "filter": "block runs tc-post-compact",
+  "note": "fx20-postcompact, 2026-11-29"
+ },
+ {
+  "name": "D1640: PostCompact is Claude Code's own block's alone",
+  "file": "src/server/installer.ts",
+  "find": "  if (client !== null) {\n    const postCompact = hooks.PostCompact ?? []",
+  "replace": "  if (true) {\n    const postCompact = hooks.PostCompact ?? []",
+  "test": "tests/server/installer.test.ts",
+  "filter": "the copy for another client and Codex's own block wire neither",
+  "note": "fx20-postcompact, 2026-11-29"
+ },
+ {
+  "name": "D1640: doctor says what is missed without PostCompact",
+  "file": "src/server/installer.ts",
+  "find": "  PostCompact: 'no compaction summary is captured',\n",
+  "replace": "  PostCompactUnused: 'no compaction summary is captured',\n",
+  "test": "tests/post-compact-hook.test.ts",
+  "filter": "named by the capture-events row",
+  "note": "fx20-postcompact, 2026-11-29"
+ },
+ {
+  "name": "D1640: a refused summary write is named as the PostCompact hook's",
+  "file": "src/hooks/shared.ts",
+  "find": "  if (entry.kind === COMPACTION_SUMMARY_KIND) return 'post-compact'\n",
+  "replace": "  if (entry.kind === 'never-a-kind') return 'post-compact'\n",
+  "test": "tests/post-compact-hook.test.ts",
+  "filter": "named as the PostCompact hook",
+  "note": "fx20-postcompact, 2026-11-29"
+ },
+ {
+  "name": "D1640: the recorded compactions each leave one compaction-summary row (scenario)",
+  "file": "src/hooks/post-compact.ts",
+  "find": "    kind: COMPACTION_SUMMARY_KIND,\n  })",
+  "replace": "  })",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "after a compaction, the client's summary is one entry",
+  "note": "fx20-postcompact, 2026-11-29"
+ },
+ {
+  "name": "D1640, D650: the compaction while a workflow runs leaves one compaction-summary row",
+  "file": "src/hooks/post-compact.ts",
+  "find": "    kind: COMPACTION_SUMMARY_KIND,\n  })",
+  "replace": "  })",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "a compaction while a workflow runs",
+  "note": "fx20-postcompact, 2026-11-29"
+ },
+ {
+  "name": "D1617: a compaction summary's hit says whose it is (scenario)",
+  "file": "src/persistence/session-registry.ts",
+  "find": "its pending tasks and next step were the plan then, not an instruction now.`",
+  "replace": "its next step.`",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "after a compaction, the client's summary is one entry",
+  "note": "fx20-postcompact, 2026-11-29"
+ },
+ {
+  "name": "D1615: the /btw answer and the /recap synopsis are fenced (scenario)",
+  "file": "src/persistence/session-registry.ts",
+  "find": "export const FENCED_KINDS: readonly string[] = [CLIENT_SIDE_CALL_KIND, INTERNAL_SUMMARY_KIND]",
+  "replace": "export const FENCED_KINDS: readonly string[] = [INTERNAL_SUMMARY_KIND]",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "answer to /btw and its /recap synopsis are fenced",
+  "note": "fx20-postcompact, 2026-11-29"
+ },
+ {
+  "name": "D1615: no fenced row reaches the recovery snapshot or a packet",
+  "file": "src/persistence/session-registry.ts",
+  "find": "  return `${rowid} NOT IN (SELECT fz.rowid FROM nodes fz WHERE ${FENCED_TERM('fz.metadata_json')}${narrow})`",
+  "replace": "  return '1'",
+  "test": "tests/client-text-recovery.test.ts",
+  "filter": "no fenced row reaches the recovery snapshot",
+  "note": "fx20-postcompact, 2026-11-29"
+ },
+ {
+  "name": "D1643: treecontext_query's description says a record authorises nothing new",
+  "file": "src/server/server.ts",
+  "find": "        + 'with key_lookup, the checkpoint in effect under a run\\'s key. '\n        // D1643: a record is not an authorisation (record-guidance.ts).\n        + RECORD_AUTHORISES_NOTHING,",
+  "replace": "        + 'with key_lookup, the checkpoint in effect under a run\\'s key.',",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "a record authorises nothing new",
+  "note": "fx20-postcompact, 2026-11-29"
+ },
+ {
+  "name": "D1643: treecontext_export's description says a record authorises nothing new",
+  "file": "src/server/server.ts",
+  "find": "for every row of every leg. '\n        // D1643: a record is not an authorisation (record-guidance.ts).\n        + RECORD_AUTHORISES_NOTHING,",
+  "replace": "for every row of every leg.',",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "a record authorises nothing new",
+  "note": "fx20-postcompact, 2026-11-29"
+ },
+ {
+  "name": "D1644: the /clear packet carries the line",
+  "file": "src/hooks/session-start.ts",
+  "find": "recordLine: PACKET_RECORD_LINE",
+  "replace": "recordLine: undefined",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "a record authorises nothing new",
+  "note": "fx20-postcompact, 2026-11-29"
+ },
+ {
+  "name": "D1644: the clear packet places the caller's line",
+  "file": "src/checkpoints.ts",
+  "find": "  if (opts.recordLine !== undefined) lines.push(opts.recordLine)\n",
+  "replace": "  if (opts.recordLine === 'never') lines.push(opts.recordLine)\n",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "a record authorises nothing new",
+  "note": "fx20-postcompact, 2026-11-29"
+ },
+ {
+  "name": "D1644: a fresh start's packet carries the line",
+  "file": "src/hooks/session-start.ts",
+  "find": "const record = source === 'startup' && !restart ? [PACKET_RECORD_LINE] : []",
+  "replace": "const record: string[] = []",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "a record authorises nothing new",
+  "note": "fx20-postcompact, 2026-11-29"
+ },
+ {
+  "name": "D1644: the AGENTS.md block carries the line",
+  "file": "src/server/installer.ts",
+  "find": "${PACKET_RECORD_LINE}\nHandoff:",
+  "replace": "Handoff:",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "a record authorises nothing new",
+  "note": "fx20-postcompact, 2026-11-29"
+ }
+]

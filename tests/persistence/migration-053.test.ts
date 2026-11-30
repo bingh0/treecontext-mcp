@@ -63,9 +63,9 @@ function expectCarriedButWorker(raw: DatabaseSync): void {
 }
 
 describe('migration 053: any subagent but a worker written after a /clear\'s link goes with the line (D1261, D966, D969)', () => {
-  it('this build is at 53, and the hooks\' head says the same', () => {
-    expect(maxSupportedVersion).toBe(53)
-    expect(SCHEMA_HEAD).toBe(53)
+  it('053 is in this build\'s ladder, and the hooks\' head says the ladder\'s head', () => {
+    expect(maxSupportedVersion).toBeGreaterThanOrEqual(53)
+    expect(SCHEMA_HEAD).toBe(maxSupportedVersion)
   })
 
   it('a fresh store: an Agent-tool subagent and a briefed leg registered live after the link are carried to S2, a workflow subagent as before, a worker never', async () => {
@@ -105,7 +105,7 @@ describe('migration 053: any subagent but a worker written after a /clear\'s lin
     expect(existsSync(`${path}.pre-migration-v52.bak`)).toBe(true)
     const db = new DatabaseSync(path)
     try {
-      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 53 })
+      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 54 })
       expect(db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'trg_session_registry_%' ORDER BY name").all().map((r) => ({ ...r })))
         .toEqual([{ name: 'trg_session_registry_carried' }, { name: 'trg_session_registry_placed' }])
       // No row is rewritten: what 050's trigger left stays as it was.

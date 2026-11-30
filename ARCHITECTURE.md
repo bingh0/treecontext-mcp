@@ -26,7 +26,7 @@ agent host (e.g. Claude Code)
  │
  ├─ hooks ───────── tc-<event> wrappers ─── exec → node cli.js hook <event>
  │                  (one process per fire: session-start, pre-compact,
- │                   post-tool-use, user-prompt-submit, stop,
+ │                   post-compact, post-tool-use, user-prompt-submit, stop,
  │                   subagent-start, subagent-stop)
  │
  └─ user shell ──── treecontext <cmd>  (install, doctor, backup, stores,
@@ -59,7 +59,9 @@ library consumers ─ FlatStore.open()  (no server, no hooks, same store)
 - **The hook block** install writes into `~/.claude/settings.json`
   (`applyClaudeHookBlock`, `server/installer.ts`): SessionStart on the
   `startup`, `resume`, `clear` and `compact` matchers (reminder, then
-  session-start), PreCompact, PostToolUse, PostToolUseFailure and
+  session-start), PreCompact, PostCompact (Claude Code's block alone: the
+  compaction's summary, one `compaction-summary` row, D1640), PostToolUse,
+  PostToolUseFailure and
   PostToolBatch (one script for the three, by `hook_event_name`: a failed
   call, D400, and the batch's account of calls no event of their own
   captured, D401), UserPromptSubmit, Stop, SubagentStart,
@@ -344,7 +346,9 @@ failing mid-write). Highlights:
   `node_refs` reverse index with its triggers and backfill, 027 adds
   `session_registry` and staging's `agent_id`/`agent_type`/`kind`; 028
   re-indexes treecontext's own echoes by their arguments; 029 re-marks
-  the client's internal agents' reports as `internal-summary`; 030
+  the client's internal agents' reports as `internal-summary` (054
+  re-marks those and every untyped, unregistered report, handoff lanes
+  too, as `client-side-call`, and adds the fence's index, D1618); 030
   bounds the recovery snapshot rows a store already holds; 031 and 032
   add legs, workers and runs to the registry; 033 a worker lane's own
   curated index; 034 staging's `tool_use_id`, `outcome` and

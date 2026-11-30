@@ -2,6 +2,7 @@ import { basename, dirname } from 'node:path'
 import type { DatabaseSync as DatabaseType } from 'node:sqlite'
 import { isBusyError } from '../persistence/node-sqlite.js'
 import { parseHookInput, resolveDbPath, normalizeSource, buildRehydrationPayload, SOURCE_BUDGETS, openHookDb, isDirectInvocation, HOOK_STARTED_AT, hookDeadlineLeft } from './shared.js'
+import { PACKET_RECORD_LINE } from '../record-guidance.js'
 import { dbg } from '../debug.js'
 import { writeSessionBeacon } from '../session-beacon.js'
 import { readSessionBeacon } from '../session-beacon.js'
@@ -990,7 +991,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
             // to its chapter as of then.
             const history = clearPacketHistoryOf(db, chain)
             const pointer = copyPointerOf(db, chain) ?? (history.cut !== null ? copyChapterPointerLine(history.cut.origin, history.cut.at, originChapterAsOfFork(db, history.cut.origin, history.cut.at), 'branch') : null)
-            const packet = buildClearPacket(db, history.chain, now.getTime() / 1000, localDate, kept, runsPlacement, pointer !== null ? { noChapterLine: pointer } : {})
+            const packet = buildClearPacket(db, history.chain, now.getTime() / 1000, localDate, kept, runsPlacement, { ...(pointer !== null ? { noChapterLine: pointer } : {}), recordLine: PACKET_RECORD_LINE })
             carriedFound = true
             if (packet.nudged) {
               // Neon 8: the root the packet's nudge read is the one marked.
@@ -1056,7 +1057,13 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
             dbg('hook:session-start', 'what went with a branch could not be read — not said', { error: messageOf(err) })
           }
         }
-        payload = [...went, ...own, ...kept, ...(rest ? [rest] : [])].join('\n')
+        // D1644: at a fresh start, one line says that a record authorises
+        // nothing new, after the lane's own lines and before the rest
+        // (record-guidance.ts); a /restart's agent keeps its conversation
+        // and is told nothing more. A Codex CLI main is handed the packet a
+        // Claude Code session gets, this line included.
+        const record = source === 'startup' && !restart ? [PACKET_RECORD_LINE] : []
+        payload = [...went, ...own, ...kept, ...record, ...(rest ? [rest] : [])].join('\n')
         // D373: the self lines stay outside the start's budget, so the
         // briefs' room below is not taken by them.
         selfChars = own.length > 0 ? own.join('\n').length + 1 : 0

@@ -155,9 +155,9 @@ re-run it, Claude Code keeps summarising idle sessions.
 **Upgrading to `0.1.0-beta.5`.** Run `treecontext install --force`, then
 **restart every open Claude Code session**. What an upgrade changes:
 
-- The store's schema moves from 37 to 53 (migrations 038 to 053: all
-  add to the schema, and 044, 045, 048, 049 and 050 also change rows already
-  there) the first time a beta.5 server opens it, after the automatic
+- The store's schema moves from 37 to 54 (migrations 038 to 054: all
+  add to the schema, and 044, 045, 048, 049, 050 and 054 also change rows
+  already there) the first time a beta.5 server opens it, after the automatic
   copy of the store as it was, `treecontext.db.pre-migration-v37.bak`
   beside it (the number is the schema the store was at). beta.4 then
   refuses the store (`SchemaVersionError`), so going back to beta.4 means
@@ -185,8 +185,8 @@ re-run it, Claude Code keeps summarising idle sessions.
   writes after a compaction, quoting what it found) as tool output rather
   than as a note, so it ranks below your notes and chapter summaries; its
   content is unchanged and it is still found and exported.
-- Migration 044 changes rows already in the store, as 045, 048, 049 and
-  050 do. Runs
+- Migration 044 changes rows already in the store, as 045, 048, 049, 050
+  and 054 do. Runs
   an earlier build recorded with "unnamed" as the opener or closer are
   named where the journal's own records show who (the call's own echo and
   the session's registration), and read "never identified", with why,
@@ -208,6 +208,21 @@ re-run it, Claude Code keeps summarising idle sessions.
   link goes with the line as a workflow's does. All
   add to the schema; 049 and 050 also change rows already there, as 044,
   045 and 048 do; all run behind the same copy.
+- Migration 054 fences what Claude Code wrote by itself that the store
+  already holds: every row of kind `internal-summary` (its prompt
+  suggestions, side answers and the compaction summarizer's stops) and
+  every subagent summary that names no agent type and no registration,
+  in an imported handoff's lane too, become kind `client-side-call`. No
+  search, status or packet shows them again unless asked for by that
+  kind, by id or with `writer: "claude-code"`; their text is unchanged,
+  and a whole export still carries them. A compaction summary already
+  stored is fenced with the rest. It also adds the fence's index.
+- Install wires a new hook for Claude Code, `PostCompact`, which keeps
+  each compaction's summary as one entry of kind `compaction-summary`,
+  found by search and saying whose it is. Until `install --force` adds
+  it, no compaction summary is captured, and `treecontext doctor`'s
+  "capture events" row names it. Compaction summaries stored before, and
+  any in a file you import or a backup you restore, are fenced.
 - Between `install --force` and that first open, hooks meet a store still
   at the old schema. They never migrate it. Every event the new journal
   acts on (a workflow's launch and result, a subagent's start, stop and
@@ -379,7 +394,7 @@ This detects your installed agents and wires treecontext into them. Add
 | Path | What it is |
 | --- | --- |
 | `~/.claude.json` | registers the treecontext MCP server at user scope (the file Claude Code actually reads; `$CLAUDE_CONFIG_DIR/.claude.json` when that is set) |
-| `~/.claude/settings.json` (`$CLAUDE_CONFIG_DIR/settings.json` when that is set) | registers 12 hooks: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PostToolBatch`, `Stop`, `PreCompact`, `SubagentStart`, `SubagentStop`, `SessionEnd` and `StopFailure` (the three tool events run one script, `tc-post-tool-use`; `PreToolUse` runs `tc-call-record` for treecontext's own tools only, matcher `mcp__.*__treecontext_.*`, with a 10-second `timeout`; `SessionEnd` with a 15-second `timeout`, since Claude Code otherwise gives session-end hooks 1.5 seconds in all); and sets `"idleCompaction": false` when the key is absent (see below) |
+| `~/.claude/settings.json` (`$CLAUDE_CONFIG_DIR/settings.json` when that is set) | registers 13 hooks: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PostToolBatch`, `Stop`, `PreCompact`, `PostCompact`, `SubagentStart`, `SubagentStop`, `SessionEnd` and `StopFailure` (the three tool events run one script, `tc-post-tool-use`; `PreToolUse` runs `tc-call-record` for treecontext's own tools only, matcher `mcp__.*__treecontext_.*`, with a 10-second `timeout`; `SessionEnd` with a 15-second `timeout`, since Claude Code otherwise gives session-end hooks 1.5 seconds in all); and sets `"idleCompaction": false` when the key is absent (see below) |
 | `~/.claude/hooks/tc-*` | the hook wrapper scripts themselves (`.cmd` on Windows); here whatever `CLAUDE_CONFIG_DIR` says, since every hook command names its script by full path |
 | `~/.claude/skills/treecontext-reference/SKILL.md` (`$CLAUDE_CONFIG_DIR/skills/...` when that is set) | the reference skill your agent loads on demand |
 | `~/.claude/settings.json` (again; `$CLAUDE_CONFIG_DIR/settings.json` when that is set) | `permissions.allow` gets `mcp__treecontext__treecontext_status`, `_query`, `_export` and `_insert`, the tool approvals below |
@@ -1267,7 +1282,7 @@ a test result.
 
 | Client | Hook events it offers | Documentation checked | Mode | Status |
 | --- | --- | --- | --- | --- |
-| Claude Code | SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure, PostToolBatch, PermissionRequest, Stop, StopFailure, PreCompact, SubagentStart, SubagentStop, SessionEnd, and more | hooks docs 2026-09-23; live probe 2026-09-25 on release 2.1.282; PostToolUseFailure and PostToolBatch rest on sessions recorded on release 2.1.319, 2026-11-09, SessionEnd and StopFailure on sessions recorded on release 2.1.327, 2026-11-18 (tests/fixtures/claude-code-hooks) | reads the Claude settings file as-is (it owns `~/.claude/settings.json`, where install writes the hooks: SessionStart (startup, resume, clear, compact and fork), UserPromptSubmit, PreToolUse (treecontext's own tools: who makes each call), PostToolUse, PostToolUseFailure, PostToolBatch, Stop, PreCompact, SubagentStart, SubagentStop, SessionEnd and StopFailure; re-run install after an upgrade to add the hooks a release adds) | verified live |
+| Claude Code | SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure, PostToolBatch, PermissionRequest, Stop, StopFailure, PreCompact, PostCompact, SubagentStart, SubagentStop, SessionEnd, and more | hooks docs 2026-09-23; live probe 2026-09-25 on release 2.1.282; PostToolUseFailure and PostToolBatch rest on sessions recorded on release 2.1.319, 2026-11-09, SessionEnd and StopFailure on sessions recorded on release 2.1.327, 2026-11-18, PostCompact's summary on sessions recorded on release 2.1.332, 2026-11-29 (tests/fixtures/claude-code-hooks) | reads the Claude settings file as-is (it owns `~/.claude/settings.json`, where install writes the hooks: SessionStart (startup, resume, clear, compact and fork), UserPromptSubmit, PreToolUse (treecontext's own tools: who makes each call), PostToolUse, PostToolUseFailure, PostToolBatch, Stop, PreCompact, PostCompact, SubagentStart, SubagentStop, SessionEnd and StopFailure; re-run install after an upgrade to add the hooks a release adds) | verified live |
 | Codex CLI | SessionStart, UserPromptSubmit, PreToolUse, PermissionRequest, PostToolUse, PreCompact, PostCompact, SubagentStart, SubagentStop, Stop, Interrupt, PreModelRequest, PostModelRequest, SessionEnd (tests/fixtures/codex-hooks/events.json) | learn.chatgpt.com/docs/hooks (no date shown), checked 2026-11-10; sessions recorded on Codex CLI 0.167.0, 2026-11-09 (tests/fixtures/codex-hooks) | keeps its own hook configuration, where install writes Codex's own block from 0.167.0 (~/.codex/hooks.json beside the developer's hooks; Codex runs a hook only once it is trusted with /hooks) | verified live (Codex CLI 0.167.0, recorded 2026-11-09; from 0.167.0, its own hooks written by install and trusted by the developer with `/hooks`) |
 | VS Code (Copilot agent mode) | SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, PreCompact, SubagentStart, SubagentStop, Stop | code.visualstudio.com/docs/copilot/customization/hooks and /docs/agents/reference/hooks-reference (dated 2026-09-30) | reads the Claude settings file when its Claude-hooks setting is on (`chat.useClaudeHooks`, off by default; read as-is, matcher values ignored; also reads `.github/hooks/*.json`); with it on, the call-record hook (PreToolUse) runs on every tool call, writes nothing for a tool not treecontext's and answers `{}`, VS Code's documented "no decision" | documented only |
 | Cursor | sessionStart, sessionEnd, beforeSubmitPrompt, preToolUse, postToolUse, stop, preCompact, subagentStart, subagentStop, and more | cursor.com/docs/agent/hooks and /docs/reference/third-party-hooks (no date shown), checked 2026-10-05 | reads the Claude settings file by default (as-is, through its Include Third-Party configs setting), and so runs the call-record hook (PreToolUse) where its matcher matches a tool name Cursor gives; it answers `{}` and decides nothing, and what Cursor makes of that answer is not documented, and this hook has not been tested on Cursor | documented only |

@@ -9,13 +9,13 @@
   "note": "fx9-bind-continuity, 2026-11-27"
  },
  {
-  "name": "D650: the client's summarizer report is kept as a subagent summary, not marked as the client's internal summary",
+  "name": "D650, D1612: the client's summarizer report is kept as a subagent summary, not fenced as the client's side call",
   "file": "src/hooks/subagent-stop.ts",
-  "find": "internal = subagentOf(db, registeredAt!, ref.agentId) === null",
-  "replace": "internal = false",
+  "find": "else if (ref && !agentType && hasRegistry(db)) registered = subagentOf(db, registeredAt!, ref.agentId) !== null",
+  "replace": "else if (ref && !agentType && hasRegistry(db)) registered = true",
   "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
   "filter": "a compaction while a workflow runs leaves the run's lanes and counts",
-  "note": "fx9-bind-continuity, 2026-11-27"
+  "note": "fx9-bind-continuity, 2026-11-27; re-aimed by fx20-fence, 2026-11-29"
  },
  {
   "name": "D610: a list in the session a /clear started drops the launch at a moment before the list's",

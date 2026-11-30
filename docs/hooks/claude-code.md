@@ -4,13 +4,14 @@
 
 Claude Code is the **verified reference platform** — the only platform
 whose capture adapter has passed a live-payload verification pass
-(`CAPTURE_PLATFORMS` in `src/server/installer.ts`). Twelve hook events
+(`CAPTURE_PLATFORMS` in `src/server/installer.ts`). Thirteen hook events
 are installed (`applyClaudeHookBlock`, `src/server/installer.ts`):
 
 | Event | Matcher | Scripts run |
 |---|---|---|
 | `SessionStart` | `startup`, `resume`, `clear`, `compact`, `fork` (one entry each) | `tc-session-reminder`, then `tc-session-start` |
 | `PreCompact` | none | `tc-pre-compact` |
+| `PostCompact` | none | `tc-post-compact` |
 | `PreToolUse` | `mcp__.*__treecontext_.*` (`timeout` 10 s) | `tc-call-record` |
 | `PostToolUse` | none | `tc-post-tool-use` |
 | `PostToolUseFailure` | none | `tc-post-tool-use` |
@@ -22,8 +23,8 @@ are installed (`applyClaudeHookBlock`, `src/server/installer.ts`):
 | `SessionEnd` | none (`timeout` 15 s) | `tc-session-end` |
 | `StopFailure` | none | `tc-stop-failure` |
 
-Eleven wrapper scripts back them, and `tc-agy` beside them for Antigravity
-CLI (`CLAUDE_HOOK_SCRIPTS`): ten dispatchers plus the static
+Twelve wrapper scripts back them, and `tc-agy` beside them for Antigravity
+CLI (`CLAUDE_HOOK_SCRIPTS`): eleven dispatchers plus the static
 `tc-session-reminder`; `tc-post-tool-use` serves the three tool events,
 by the payload's `hook_event_name`. `SessionEnd` (the session's end and
 the reason the client gave, D519, D637) and `StopFailure` (a turn that
@@ -34,7 +35,11 @@ staging, so no drain of any build journals them. A session's end is
 recorded on its registration with the reason the client gave, and an exit
 settles the workflows and subagents it held open; a failure event settles
 the subagent it names, or is a `turn-failed` row, in the same transaction
-that holds it. `SessionEnd`'s entry carries
+that holds it. `PostCompact` (D1640) stages the client's own summary of
+the compacted conversation (`compact_summary`) as one row of kind
+`compaction-summary`, written by `claude-code`, no agent id; an empty
+summary stages nothing, and nothing joins it to the summarizer's own
+`SubagentStop`, which stays fenced as a `client-side-call` beside it. `SessionEnd`'s entry carries
 `"timeout": 15`: Claude Code gives session-end hooks a shared 1.5 s unless
 an entry asks for longer, and the hook's write may wait up to 7 s on a
 busy store.
@@ -49,7 +54,9 @@ subagent-start, subagent-stop)" while those scripts are absent, and a
 "re-orientation hooks" warning naming the unwired matchers, both with
 the fix `treecontext install`. Installs from before beta.4 have no
 `PostToolUseFailure` or `PostToolBatch`, and installs from before beta.5
-no `SessionEnd` or `StopFailure`; doctor's "capture events" row
+no `SessionEnd` or `StopFailure`, and installs from before the fence of
+2026-11-29 no `PostCompact` (until a reinstall, no compaction summary is
+captured); doctor's "capture events" row
 names each event an install's settings lack and what is not journaled
 without it, with the fix `treecontext install --force --agent claude`.
 
@@ -66,7 +73,7 @@ That is the whole setup. The installer (`src/server/installer.ts`):
   Node floor and run this package), falling back to runtime resolution (PATH → nvm/fnm → the
   install-time interpreter) if that one ever disappears, and dispatch
   `treecontext hook <event>`;
-- registers all twelve events in `~/.claude/settings.json`
+- registers all thirteen events in `~/.claude/settings.json`
   (`$CLAUDE_CONFIG_DIR/settings.json` when a launcher relocates the config
   directory, as Claude Code then reads it), merging with
   your existing hooks rather than overwriting them (treecontext's own

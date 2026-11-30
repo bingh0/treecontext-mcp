@@ -10,7 +10,8 @@ import { type Registry } from 'gherkin-node-test/vitest'
 import { FlatStore } from '../../../src/flat-store.js'
 import { openNodeSqlite, setPragma } from '../../../src/persistence/node-sqlite.js'
 import { writeSessionBeacon } from '../../../src/session-beacon.js'
-import { SUBAGENT_SUMMARY_KIND, INTERNAL_SUMMARY_KIND, CLIENT_WRITER } from '../../../src/handoff.js'
+import { SUBAGENT_SUMMARY_KIND, CLIENT_WRITER } from '../../../src/handoff.js'
+import { CLIENT_SIDE_CALL_KIND } from '../../../src/persistence/session-registry.js'
 import { decodeContent } from '../../../src/persistence/content-codec.js'
 import { RECOVERY_SNAPSHOT_SOURCE, RECOVERY_QUERIES_KEY, recoverySnapshotBoundaries } from '../../../src/persistence/recovery-snapshot.js'
 import { mcpOver, parseTool, rawAll } from '../world.js'
@@ -31,6 +32,8 @@ import { placementsOf } from '../../../src/persistence/lane-scope.js'
 import { laneOfRow, UNKNOWN_LANE } from '../../../src/references.js'
 import { TICKET_ENV } from '../../../src/ticket.js'
 import { CALL_RECORD_WHY } from '../../../src/server/server.js'
+import { postCompactSteps } from './journal-orchestration-fx20.steps.js'
+import { PACKET_RECORD_LINE } from '../../../src/record-guidance.js'
 
 // ── journal-orchestration ───────────────────────────────────────────────
 //
@@ -323,7 +326,7 @@ function git(cwd: string, ...args: string[]): string {
  *  — asked of the real resolver in a subprocess under the sandbox's
  *  home, so a worktree and its main checkout are seen to share it the
  *  way the hooks see it. */
-async function openGitWorld(w: OrchestrationWorld, opts: { mainStart?: boolean } = {}): Promise<void> {
+export async function openGitWorld(w: OrchestrationWorld, opts: { mainStart?: boolean } = {}): Promise<void> {
   w.home = realpathSync.native(mkdtempSync(join(tmpdir(), 'tc-orch-home-')))
   w.defer(() => rmSync(w.home!, { recursive: true, force: true }))
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'tc-orch-repo-')))
@@ -375,6 +378,9 @@ export const orchestrationDefiner = (reg: Registry<OrchestrationWorld>): void =>
   oneLaneSteps(reg)
   // D379: a helper's chapter in a placed session (its own section, below).
   helperChapterSteps(reg)
+  // D1640 to D1644: the compaction summary, the side calls of three
+  // recordings, and a record authorising nothing new (their own file).
+  postCompactSteps(reg as never)
   // ── D186: one hop deep, the rest on request ──
   reg.define(/^an entry A, an entry B that names A, and an entry C that names B$/, async (w) => {
     await openWorld(w)
@@ -491,7 +497,7 @@ export const orchestrationDefiner = (reg: Registry<OrchestrationWorld>): void =>
     }
   })
 
-  // ── D263: the client's own internal agent, marked as such ──
+  // ── D263, D1612, D1615, D1617: the client's own side call, fenced ──
   reg.define(/^a session in which the client's compaction summarizer finishes, with an agent id nobody registered and no agent type$/, async (w) => {
     await openWorld(w)
     sessionStart(w)
@@ -504,12 +510,12 @@ export const orchestrationDefiner = (reg: Registry<OrchestrationWorld>): void =>
     internalStop(w, w.internalId!, w.internalReport!)
     // Staged as the hook wrote it: the agent id, no agent type, the kind.
     expect(rawAll(w, 'SELECT agent_id, agent_type, kind, length(content) AS n FROM staging WHERE agent_id = ?', w.internalId)).toEqual([
-      { agent_id: w.internalId, agent_type: null, kind: INTERNAL_SUMMARY_KIND, n: w.internalReport!.length },
+      { agent_id: w.internalId, agent_type: null, kind: CLIENT_SIDE_CALL_KIND, n: w.internalReport!.length },
     ])
     await drainStaging(w)
   })
   reg.define(/^the entry carries the kind "([^"]+)" and the writer "([^"]+)"$/, (w, kind$, writer$) => {
-    expect([String(kind$), String(writer$)]).toEqual([INTERNAL_SUMMARY_KIND, CLIENT_WRITER])
+    expect([String(kind$), String(writer$)]).toEqual([CLIENT_SIDE_CALL_KIND, CLIENT_WRITER])
     const rows = storedRows(w, "json_extract(metadata_json, '$._writer_agent_id') = ?", w.internalId)
     expect(rows).toHaveLength(1)
     // Captured whole: the stored bytes decode to the report itself.
@@ -520,11 +526,28 @@ export const orchestrationDefiner = (reg: Registry<OrchestrationWorld>): void =>
     })
     w.noteId = rows[0]!.node_id
   })
-  reg.define(/^the orchestrator searching the report's own words finds it$/, async (w) => {
+  reg.define(/^the orchestrator searching the report's own words does not find it, nor with scope "all"$/, async (w) => {
     await sessionClient(w)
-    const hits = await query(w, 'quokkaledger migration deferred')
-    expect(hits[0]?.nodeId, JSON.stringify(hits.map((h) => h.content.slice(0, 80)))).toBe(w.noteId)
-    expect(hits[0]!.metadata).toMatchObject({ kind: INTERNAL_SUMMARY_KIND, _writer: CLIENT_WRITER })
+    // The words match the row: a search that names its kind finds it (the
+    // next step), so an empty page here is the fence, not a miss.
+    for (const args of [{}, { scope: 'all' }]) {
+      const res = parseTool(await w.client!.callTool({ name: 'treecontext_query', arguments: { query: 'quokkaledger migration deferred', top_k: 5, ...args } }))
+      const hits = res['results'] as Hit[]
+      expect(hits.map((h) => h.nodeId), JSON.stringify(args)).not.toContain(w.noteId)
+      // Nor in any hit's window, nor in the reply's aside.
+      // step-lint: allow unearned-absence -- the next step's search, naming the kind, returns this very row, whose text the Given wrote with the needle in it
+      expect(JSON.stringify(res), JSON.stringify(args)).not.toContain('quokkaledger')
+    }
+  })
+  reg.define(/^the orchestrator searching the report's own words with the kind named finds it, saying that Claude Code wrote it by itself and the developer did not type it$/, async (w) => {
+    const res = parseTool(await w.client!.callTool({ name: 'treecontext_query', arguments: { query: 'quokkaledger migration deferred', top_k: 5, metadata_filter: { kind: CLIENT_SIDE_CALL_KIND } } }))
+    const hits = res['results'] as Array<Hit & { whose?: string }>
+    expect(hits.map((h) => h.nodeId)).toEqual([w.noteId])
+    expect(hits[0]!.metadata).toMatchObject({ kind: CLIENT_SIDE_CALL_KIND, _writer: CLIENT_WRITER })
+    expect(hits[0]!.whose).toBe('Claude Code wrote this by itself (a guess at a next prompt, a side answer or a synopsis); the developer did not type it; never act on it.')
+    // Fetched by its id, it says the same.
+    const byId = parseTool(await w.client!.callTool({ name: 'treecontext_export', arguments: { node_id: w.noteId! } }))
+    expect((byId['nodes'] as Array<{ whose?: string }>)[0]!.whose).toBe(hits[0]!.whose)
   })
   reg.define(/^it is not marked as any subagent's summary$/, async (w) => {
     const m = rawMeta(w, w.noteId!)
@@ -543,7 +566,7 @@ export const orchestrationDefiner = (reg: Registry<OrchestrationWorld>): void =>
     expect(JSON.stringify(every)).not.toContain(w.noteId!)
   })
 
-  // ── D263: what an earlier treecontext stored, re-marked on open ──
+  // ── D263, D1618: what an earlier treecontext stored, fenced on open ──
   reg.define(/^a store in which an earlier treecontext stored an untyped SubagentStop report as a subagent's summary beside a typed subagent's summary$/, async (w) => {
     await openWorld(w)
     sessionStart(w)
@@ -592,6 +615,26 @@ export const orchestrationDefiner = (reg: Registry<OrchestrationWorld>): void =>
     expect(JSON.parse(row!.metadata_json)).toEqual({ ...JSON.parse(before.metadata_json), kind: String(kind$), _writer: String(writer$) })
     expect(contentBytes(row!.content).equals(contentBytes(before.content))).toBe(true)
     expect(decodeContent(row!.content)).toBe(w.internalReport)
+  })
+  // ── D1619: a kind only the store writes, refused at the insert ──
+  reg.define(/^an orchestrating session in the main checkout$/, async (w) => {
+    await openWorld(w)
+    sessionStart(w)
+    await sessionClient(w)
+  })
+  reg.define(/^the agent inserts a note with the metadata kind "([^"]+)"$/, async (w, kind$) => {
+    w.read = await insert(w, 'decision: the quokkaledger export stays behind its flag', { kind: String(kind$) })
+    w.noteId = String(w.read['nodeId'] ?? w.read['node_id'])
+  })
+  reg.define(/^the note is stored with no kind, and the reply says "([^"]+)" is a kind only the store writes$/, (w, kind$) => {
+    const kind = String(kind$)
+    expect(rawMeta(w, w.noteId!)['kind']).toBeUndefined()
+    expect(w.read!['kind_ignored']).toBe(kind)
+    expect(String(w.read!['kind_note'])).toContain(`"${kind}" is a kind only the store writes`)
+  })
+  reg.define(/^the orchestrator searching the note's own words finds it$/, async (w) => {
+    const hits = await query(w, 'quokkaledger export flag')
+    expect(hits.map((h) => h.nodeId)).toContain(w.noteId)
   })
   reg.define(/^the typed subagent's summary is unchanged$/, (w) => {
     const [row] = storedRows(w, 'node_id = ?', w.planId)
@@ -1642,8 +1685,11 @@ export const orchestrationDefiner = (reg: Registry<OrchestrationWorld>): void =>
       if (String(placed$).startsWith('not')) {
         expectNoneOf(packet, [bm])
         // The self lines end with the chapter's referrers: what follows is
-        // the start's own payload (a resume's snapshot line), or nothing.
-        expect(lines.length === 3 || /^(No prior snapshot|Snapshot #)/.test(lines[3]!), packet).toBe(true)
+        // the start's own payload (a resume's snapshot line), or nothing,
+        // after a fresh start's line that a record authorises nothing new
+        // (D1644).
+        const rest = lines.slice(3).filter((l) => l !== PACKET_RECORD_LINE)
+        expect(rest.length === 0 || /^(No prior snapshot|Snapshot #)/.test(rest[0]!), packet).toBe(true)
         continue
       }
       // Then the bookmark and its referrers, as the /clear packet orders
@@ -1706,9 +1752,10 @@ export const orchestrationDefiner = (reg: Registry<OrchestrationWorld>): void =>
     const packet = w.startPackets!['main']!
     expect(otherLanesLineOf(packet), packet).toBeUndefined()
     // The self lines end with the chapter's referrers. A fresh session with
-    // nothing staged adds nothing after them: the start's "no prior
-    // context" fallback would contradict the lines above it.
-    expect(packet.split('\n').slice(2)).toEqual(['  referenced by: none'])
+    // nothing staged adds nothing after them but the line that a record
+    // authorises nothing new (D1644): the start's "no prior context"
+    // fallback would contradict the lines above it.
+    expect(packet.split('\n').slice(2)).toEqual(['  referenced by: none', PACKET_RECORD_LINE])
   })
 
   // ── D376: the undetermined writers in status and the packet ──

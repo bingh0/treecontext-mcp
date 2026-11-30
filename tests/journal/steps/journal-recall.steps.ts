@@ -1015,17 +1015,24 @@ export const recallDefiner = (reg: Registry<RecallWorld>): void => {
     expect(ids, 'control: the source note still carries the token').toContain(w.recovery!.sourceIds[0])
     expect(ids).not.toContain(w.recovery!.nodeId)
   })
-  reg.define(/^a hit on one is a bounded preview$/, async (w: RecallWorld) => {
+  // D1621 (amending what D286's scenario held of an old row's hit): a
+  // beta.2 row's quotes name no entry, so nothing says whose they were; a
+  // hit shows its headers and a stand-in for each.
+  reg.define(/^a hit on one shows its headers, and in each quote's place the line "([^"]+)"$/, async (w: RecallWorld, line$: unknown) => {
     const results = await w.store!.query(`${w.recovery!.previewWord} plan valve rework`, { topK: 10 })
     const hit = results.find((r) => r.nodeId === w.recovery!.nodeId)
     expect(hit, 'the row is still findable by the words inside its boundary').toBeTruthy()
-    expect(hit!.content).toMatch(/…\[preview; full content \d+ chars via treecontext_export\]$/)
-    expect(hit!.content.indexOf('…[preview;')).toBe(RECOVERY_PREVIEW_LEN)
+    const quotes = w.recovery!.before!.split('\n').filter((l) => l === '## ').length
+    expect(quotes).toBeGreaterThan(0)
+    expect(hit!.content.split('\n').filter((l) => l === String(line$))).toHaveLength(quotes)
+    expect(hit!.content).toMatch(/^# Recovery Query: /)
+    expect(hit!.content).not.toContain(w.recovery!.previewWord)
   })
-  reg.define(/^its stored content is unchanged$/, (w: RecallWorld) => {
+  reg.define(/^its stored content is unchanged, and the whole export carries it as stored$/, (w: RecallWorld) => {
     const row = recoveryRows(w).find((r) => r.node_id === w.recovery!.nodeId)!
     expect(decodeContent(row.content)).toBe(w.recovery!.before)
-    expect(exportNode(w, w.recovery!.nodeId)['content']).toBe(w.recovery!.before)
+    const whole = JSON.parse(w.store!.exportJson()) as { nodes: Array<{ nodeId: string; content: string }> }
+    expect(whole.nodes.find((n) => n.nodeId === w.recovery!.nodeId)!.content).toBe(w.recovery!.before)
   })
 
   // ── D909: a recovery snapshot ranks like tool output ────────────────

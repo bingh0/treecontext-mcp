@@ -10,6 +10,7 @@ import { mkdtempSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { rmTree } from '../helpers/fs.js'
+import { climbTo44 } from '../helpers/store-at-44.js'
 import { DatabaseSync } from 'node:sqlite'
 import { openNodeSqlite, pragmaValue, setPragma } from '../../src/persistence/node-sqlite.js'
 import { FlatStore } from '../../src/flat-store.js'
@@ -87,10 +88,12 @@ describe('migration 029 (D263)', () => {
         expect(m['_writer']).toBeUndefined()
       }
 
-      const reopened = await open() // neither odd row makes the open throw
-      await reopened.close()
+      // The ladder to 029 alone: 054 (D1618) fences these rows further,
+      // and has a test of its own (migration-054.test.ts).
+      climbTo44(path, 29) // neither odd row makes the climb throw
       const db = new DatabaseSync(path, { readOnly: true })
-      expect(pragmaValue(db, 'user_version')).toBe(maxSupportedVersion)
+      expect(pragmaValue(db, 'user_version')).toBe(29)
+      expect(maxSupportedVersion).toBeGreaterThan(29)
       const after = Object.fromEntries(Object.entries(ids).map(([k, id]) => [k,
         db.prepare('SELECT node_id, metadata_json, content, source_label, session_key FROM nodes WHERE node_id = ?').get(id) as Raw]))
       db.close()

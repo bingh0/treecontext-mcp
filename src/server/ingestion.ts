@@ -4,7 +4,7 @@ import { CLIENTS_REGISTERING_NO_SELF } from '../hooks/hook-client.js'
 import { UNREGISTERED_SRC } from '../references.js'
 import { AGY_CALL_MARK } from '../persistence/capture-marks.js'
 import { PRE_TOOL_USE_MARK, NO_RESULT_MARK, NO_TURN_END_MARK, TURN_INTERRUPTED_KIND, GAP_TOOL_USE_ID_KEY, ownLaneRowSql } from '../persistence/capture-marks.js'
-import { stampEchoBoundaries } from '../persistence/echo-index.js'
+import { stampEchoBoundaries, isReadEcho, replyFenceOf, ECHO_OUTPUT_FENCED_KEY } from '../persistence/echo-index.js'
 import type { MemoryStore } from '../memory-store.js'
 import type { Persistence } from '../persistence/store.js'
 import {
@@ -39,8 +39,9 @@ import { healEchoIndex } from '../persistence/echo-reindex.js'
 import {
   buildRecoveryContent, recoverySnapshotBoundaries, RECOVERY_SNAPSHOT_SOURCE, RECOVERY_QUERIES_KEY,
   RECOVERY_HITS_PER_QUERY, RECOVERY_SNAPSHOT_ID_KEY, RECOVERY_STAGING_ID_KEY, type RecoveryHit,
+  RECOVERY_QUOTES_FENCED_KEY,
 } from '../persistence/recovery-snapshot.js'
-import { laneWriterOfAgent, INTERNAL_SUMMARY_KIND, CLIENT_WRITER } from '../persistence/session-registry.js'
+import { laneWriterOfAgent, isClientKind, CLIENT_WRITER } from '../persistence/session-registry.js'
 import { SUBAGENT_SUMMARY_KIND } from '../handoff.js'
 import { workerLaneOf, legWriterOf } from '../persistence/leg-registry.js'
 import { placedLaneOf } from '../persistence/lane-scope.js'
@@ -889,7 +890,9 @@ export class IngestionLoop {
             // Recovery queries run against the row's own namespace — a
             // subagent's snapshot must not be rehydrated from the trunk.
             const results = await target.query(q, { topK: RECOVERY_HITS_PER_QUERY * 2, ...(lane ? { lane } : {}) })
-            hitsByQuery.push(results.map((r) => ({ nodeId: r.nodeId, content: r.content, metadata: r.metadata })))
+            // D1617 (review 12-1 N1): a quoted compaction summary keeps
+            // the line saying whose it is.
+            hitsByQuery.push(results.map((r) => ({ nodeId: r.nodeId, content: r.content, metadata: r.metadata, ...(r.whose ? { whose: r.whose } : {}) })))
           }
           const recoveredText = buildRecoveryContent(queries, hitsByQuery)
 
@@ -911,6 +914,9 @@ export class IngestionLoop {
               [RECOVERY_STAGING_ID_KEY]: row.id,
               recovered_at: Date.now() / 1000,
               [RECOVERY_QUERIES_KEY]: queries,
+              // D1621: these quotes came through the fence (D1615), so a
+              // reader shows the row as stored.
+              [RECOVERY_QUOTES_FENCED_KEY]: true,
               // The row's own boundaries: a hit on it is a bounded preview
               // with the availability marker, like a tool event's (D4).
               ...recoverySnapshotBoundaries(recoveredText.length),
@@ -970,15 +976,26 @@ export class IngestionLoop {
           // alone and is displayed whole, whatever hook copy staged it.
           const echoMeta = stampEchoBoundaries(row.content, meta)
           if (echoMeta !== meta && echoMeta) Object.assign(meta, echoMeta)
+          // D1623 (review 12-3 B4, N10): a read echo is stamped, and so
+          // shown as stored, only when its own reply says the fence held
+          // for it ("closed"): the answering server's word, never the
+          // drain's. A reply of an older server (no key, whenever it is
+          // drained), one that opened the fence, a shielded or cut one is
+          // left unstamped and shown with its Output held back. An
+          // Antigravity CLI read echo is one by the tool its Input names
+          // (D1624).
+          if (isReadEcho(meta['tool_name'], row.content) && replyFenceOf(row.content) === 'closed') meta[ECHO_OUTPUT_FENCED_KEY] = true
 
           // D190: the writer the hook payload named — a subagent's
           // agent_type (its role, the lane) and agent_id — is stamped by
           // the store, from the platform's payload, never claimed by the
           // writer. A row naming none is the main agent's (the main lane).
-          // D263: a report the SubagentStop hook staged as the client's own
-          // internal agent's (kind `internal-summary`) is the client's,
-          // `claude-code`, never the unregistered agent id's.
-          if (row.kind === INTERNAL_SUMMARY_KIND) {
+          // D263, D1613: a row of a client kind (CLIENT_KINDS: a side call
+          // the SubagentStop hook staged, a compaction summary the
+          // PostCompact hook staged with no agent id, the legacy
+          // `internal-summary`) is the client's, `claude-code`, never the
+          // unregistered agent id's nor a fork label's.
+          if (isClientKind(row.kind)) {
             meta._writer = CLIENT_WRITER
             if (row.agentId != null) meta._writer_agent_id = row.agentId
             meta._writer_src = 'hook'
@@ -1003,7 +1020,10 @@ export class IngestionLoop {
           // own session is the lane when the hook claimed the ticket, or is
           // linked to the lane the ticket door registered.
           let workerLane: string | null = null
-          if (row.agentId == null && row.agentType == null && row.kind !== INTERNAL_SUMMARY_KIND && row.sessionId) {
+          // D1613: never a row of a client kind, which names no agent (a
+          // compaction summary staged in a worker's session is the client's,
+          // not the worker's report).
+          if (row.agentId == null && row.agentType == null && !isClientKind(row.kind) && row.sessionId) {
             try {
               const worker = workerLaneOf(this.ctx.store.database, row.sessionId)
               if (worker) {

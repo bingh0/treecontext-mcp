@@ -105,7 +105,7 @@ describe('migration 052: the mark gives way only to life after the link (R-12, D
     expect(existsSync(`${path}.pre-migration-v51.bak`)).toBe(true)
     const db = new DatabaseSync(path)
     try {
-      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 53 })
+      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 54 })
       expect(db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE '%main_life' ORDER BY name").all().map((r) => ({ ...r })))
         .toEqual([{ name: 'trg_held_events_main_life' }, { name: 'trg_staging_main_life' }])
       staged(db, 'S1', 9)

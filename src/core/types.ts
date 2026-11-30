@@ -110,6 +110,9 @@ export interface WindowEntry {
   role?: string
   /** From metadata.tool_name, when present. */
   toolName?: string
+  /** D1617: on an entry of a client kind, the line saying whose it is
+   *  (session-registry.ts clientKindLine). */
+  whose?: string
 }
 
 /**
@@ -154,6 +157,9 @@ export interface QueryResult {
    *  moment of the take-back and the session that took it back. Read at
    *  the search, never stored on the row. */
   heldByBranch?: { branch: string; takenBackAt: number; takenBackBy: string }
+  /** D1617: on a hit of a client kind (a side call, a compaction summary),
+   *  the line saying whose it is (session-registry.ts clientKindLine). */
+  whose?: string
 }
 
 /**

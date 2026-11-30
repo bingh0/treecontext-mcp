@@ -24,10 +24,15 @@
  * same connection, so the next tool-written row is no longer the
  * subagent's. The capture comes first: retiring never displaces it.
  *
- * A SubagentStop whose agent id nobody registered and whose payload names
- * no agent type is the client's own internal agent (D263): its report is
- * captured just the same, whole, but staged with kind `internal-summary`,
- * and the drain stamps it with the writer `claude-code`.
+ * A SubagentStop whose payload names no agent type is the client's own
+ * side call (D1612, amending D263) unless a registration for its agent id
+ * was READ and FOUND: one the store could not be read for is a side call
+ * too, as is a stop whose agent type is one of the client's own fork labels
+ * (D1614, which also raises a field finding). Its report is captured whole,
+ * from the payload's text alone (D1620), staged with kind
+ * `client-side-call`, and the drain stamps it with the writer
+ * `claude-code`; the fence holds it back from every reader that does not
+ * name the kind (D1615).
  *
  * The hooks door at a leg's end (D279, D280, D281, D284, D295, D326,
  * D334): a subagent registered as a leg (subagent-start.ts) whose key is
@@ -64,7 +69,7 @@ import {
 import { FIRST_MOMENT_KIND } from '../run-kinds.js'
 import type { FlatStore } from '../flat-store.js'
 import { prefixWithin } from '../persistence/json-cut.js'
-import { hasRegistry, retireSubagent, subagentOf, laneRegistrationOf, INTERNAL_SUMMARY_KIND } from '../persistence/session-registry.js'
+import { hasRegistry, retireSubagent, subagentOf, laneRegistrationOf, CLIENT_SIDE_CALL_KIND, CLIENT_FORK_LABELS } from '../persistence/session-registry.js'
 import { SUBAGENT_SUMMARY_KIND } from '../handoff.js'
 import { STORE_SAFETY_CAP, activeIndexCap } from '../persistence/capture-constants.js'
 import { dbg } from '../debug.js'
@@ -76,7 +81,7 @@ import { admitByWrite, bookkeeping, refusedAtAdmission, takeAdmissionRefusal } f
 import { stageNoResultCalls } from './codex-calls.js'
 import { workflowRunOfLane, workflowRunOfTranscriptPath, placeAtStop } from '../workflow-runs.js'
 import { tieWorkerStarts, startedWorkers } from '../worker-starts.js'
-import { stopLosesItsRun, stopKeepsItsRun, raiseStopPath, clearStopPath, FIELD_FINDING_PREFIX } from '../field-check.js'
+import { stopLosesItsRun, stopKeepsItsRun, raiseStopPath, clearStopPath, raiseForkLabel, FIELD_FINDING_PREFIX } from '../field-check.js'
 import { type HeldReply, replyAtStopOf, releaseReply, replyCutMark, remarksBeforeReply, sessionsContinuing, endAfterHandback, earlierSummaryTextsOf } from '../subagent-endings.js'
 import { contentFingerprint } from '../fingerprint.js'
 
@@ -85,15 +90,18 @@ import { contentFingerprint } from '../fingerprint.js'
  * (one busy wait under a lock, never a guard read stacked on the write's):
  *  - a live leg (leg facts on its registration), with whether a checkpoint
  *    under its key is newer than its start, by anyone;
- *  - else whether it is the client's own internal agent (D263): no agent
- *    type in the payload, and a registry that was read and holds no row
- *    for (session, agent id), live or retired. Anything less is no
- *    evidence and the report stays a subagent summary: mis-marking a real
- *    subagent's report would drop it from the handoff and the lanes
- *    silently, the worse error (D3, D238).
+ *  - else, for a stop that names no agent type, whether its registration
+ *    was READ and FOUND (`registered`): a registry row for (session, agent
+ *    id), live or retired, or its leg. Only that is evidence a subagent
+ *    started (D1612, amending D263's last clause): a registry that was
+ *    read and holds no row, a store with no registry, and a read that
+ *    failed all leave `registered` false, and the stop is the client's
+ *    side call. A real subagent's report wrongly fenced is still kept
+ *    whole and read by its kind; a side call let through reaches every
+ *    reader, the worse error now.
  */
 export function atStopOn(db: DatabaseType, ref: LegRef | null, agentType: string | undefined): {
-  leg: LegRegistration | null; checkpointSinceStart: boolean; internal: boolean; workflowRun: string | null; reply: HeldReply | null
+  leg: LegRegistration | null; checkpointSinceStart: boolean; registered: boolean; workflowRun: string | null; reply: HeldReply | null
   /** D1360: the moment of the subagent's own earlier stop, where the reply
    *  held is a hand-back it made after that stop (replyAtStopOf); null else. */
   stopBeforeHandback: number | null
@@ -111,7 +119,7 @@ export function atStopOn(db: DatabaseType, ref: LegRef | null, agentType: string
 } {
   let leg: LegRegistration | null = null
   let checkpointSinceStart = false
-  let internal = false
+  let registered = false
   let workflowRun: string | null = null
   let reply: HeldReply | null = null
   let stopBeforeHandback: number | null = null
@@ -144,11 +152,13 @@ export function atStopOn(db: DatabaseType, ref: LegRef | null, agentType: string
           && checkpointsUnder(db, null, l.run, l.key).some((c) => !c.imported && c.createdAt >= since)
       }
     }
-    if (!leg && ref && !agentType && hasRegistry(db)) internal = subagentOf(db, registeredAt!, ref.agentId) === null
+    if (leg) registered = true
+    else if (ref && !agentType && hasRegistry(db)) registered = subagentOf(db, registeredAt!, ref.agentId) !== null
   } catch (err) {
-    dbg('hook:subagent-stop', 'registration read FAILED — stops as a subagent, its report kept a subagent summary', { error: err instanceof Error ? err.message : String(err) })
+    registered = false
+    dbg('hook:subagent-stop', 'registration read FAILED — an untyped stop is fenced as the client\'s side call', { error: err instanceof Error ? err.message : String(err) })
   }
-  return { leg, checkpointSinceStart, internal, workflowRun, reply, stopBeforeHandback, earlierSummaries, continuing, registeredAt }
+  return { leg, checkpointSinceStart, registered, workflowRun, reply, stopBeforeHandback, earlierSummaries, continuing, registeredAt }
 }
 
 function retire(db: DatabaseType, actingSession: string, agentId: string, at: number): void {
@@ -259,7 +269,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
  *  (admission.ts): a store that refuses the stop's first write with an
  *  outage's refusal keeps the stop whole, at its moment, as if it had
  *  waited. A stop that names no agent type (perhaps the client's own
- *  internal agent, D263) is not admitted so: its registry lookup meets the
+ *  side call, D1612) is not admitted so: its registry lookup meets the
  *  store at its own moment, and a write it cannot make is its gap, as
  *  before. */
 async function admitted(input: Record<string, unknown>): Promise<void> {
@@ -296,7 +306,7 @@ function waited(input: Record<string, unknown>): boolean {
     // 2026-11-20 over choice 6): behind an event of its session that already
     // waits, here, part of its outage if one marked it; else its own first
     // write tells (admitted). A stop that names no agent type may be the
-    // client's own internal agent (D263): it waits only behind its session.
+    // client's own side call (D1612): it waits only behind its session.
     const wait = outageWaitOf(dbPath, sessionId, [])
     if (wait === null) return false
     waitAtDoor(dbPath, input, { hook: 'subagent-stop', shape: 'whole', at, wait })
@@ -342,6 +352,20 @@ function placeAtStopOn(dbPath: string, ref: LegRef, transcript: string, at: numb
     // whole, an attempt spent, never a report staged outside its run.
     if (replaying() !== null) throw err
     dbg('hook:subagent-stop', 'placement by the transcript path FAILED — the lane stays as it was', { error: err instanceof Error ? err.message : String(err) })
+  } finally {
+    if (db) { try { db.close() } catch { /* closed */ } }
+  }
+}
+
+/** D1614: the fork-label sighting at a stop, on its own short connection;
+ *  only a stop typed with one of the client's fork labels opens one. */
+function raiseForkLabelOn(dbPath: string, label: string, sessionTranscript: unknown, at: number): void {
+  let db: DatabaseType | null = null
+  try {
+    db = openHookDb(dbPath, { deadlineAt: hookDeadlineLeft(HOOK_STARTED_AT) })
+    raiseForkLabel(db, { label, transcriptPath: sessionTranscript, at })
+  } catch (err) {
+    dbg('hook:subagent-stop', 'field check at a stop FAILED', { error: err instanceof Error ? err.message : String(err) })
   } finally {
     if (db) { try { db.close() } catch { /* closed */ } }
   }
@@ -442,11 +466,11 @@ async function run(preParsed?: Record<string, unknown>, atEntry?: number): Promi
 
     // The guard read, once, on its own budget (STOP_GUARD_TIMEOUT_MS, by
     // the clock from the open, for every read on the connection): the
-    // leg and the internal-agent evidence together, so a locked store
+    // leg and the registration evidence together, so a locked store
     // costs one guard wait and then the write's, never more (D163's sum).
-    // A lookup that cannot read the store in that budget is no evidence:
-    // the stop is a subagent's and the report a subagent summary (D263).
-    let stop: ReturnType<typeof atStopOn> = { leg: null, checkpointSinceStart: false, internal: false, workflowRun: null, reply: null, stopBeforeHandback: null, earlierSummaries: [], continuing: null, registeredAt: null }
+    // A lookup that cannot read the store in that budget is no evidence: a
+    // stop that names no agent type is then the client's side call (D1612).
+    let stop: ReturnType<typeof atStopOn> = { leg: null, checkpointSinceStart: false, registered: false, workflowRun: null, reply: null, stopBeforeHandback: null, earlierSummaries: [], continuing: null, registeredAt: null }
     // D408: the subagent's calls Codex reported no result for, at its stop.
     if (codex && sessionId && agentId) stageNoResultCalls(dbPath, sessionId, agentId, at)
     // D669: a workflow's subagent whose run its start could not name is
@@ -469,12 +493,20 @@ async function run(preParsed?: Record<string, unknown>, atEntry?: number): Promi
           keptRun = guard.prepare('SELECT 1 FROM store_config WHERE key = ?').get(`${FIELD_FINDING_PREFIX}stop-path`) !== undefined
         }
       } catch (err) {
-        dbg('hook:subagent-stop', 'registration lookup FAILED — kept as a subagent summary', { error: err instanceof Error ? err.message : String(err) })
+        dbg('hook:subagent-stop', 'registration lookup FAILED — an untyped stop is fenced as the client\'s side call', { error: err instanceof Error ? err.message : String(err) })
       } finally { if (guard) guard.close() }
     }
     if (lostRun !== null && ref) raiseStopPathOn(dbPath, lostRun, input['transcript_path'], at)
     else if (keptRun) clearStopPathOn(dbPath, at)
-    const internal = stop.internal
+    // D1612, D1614: the client's own side call. Allow-list, fail closed: a
+    // stop that names no agent type is one unless its registration was read
+    // and found; a stop typed with one of the client's own fork labels is
+    // one whatever the registry holds, and raises the field finding that the
+    // client now sends its side calls typed. Codex CLI sends no such stop
+    // (its subagents carry a type) and is left as it was.
+    const forkLabel = !codex && agentType !== undefined && CLIENT_FORK_LABELS.has(agentType)
+    const sideCall = !codex && (forkLabel || (!agentType && !stop.registered))
+    if (forkLabel) raiseForkLabelOn(dbPath, agentType!, input['transcript_path'], at)
     // The report, from where the client put it (D492, D493, D371):
     //  - the reply the subagent handed back through its own tool call (a
     //    structured reply, whole, as the script received it; or the
@@ -490,7 +522,11 @@ async function run(preParsed?: Record<string, unknown>, atEntry?: number): Promi
     //    stopped leaving none): the last thing it said is not one.
     let report: string | null = stop.reply?.text ?? null
     let reportSrc: 'reply' | 'handback' | 'payload' | 'transcript' | null = report !== null ? 'reply' : null
-    if (!report && transcript) {
+    // D1620: a side call's report is the payload's own text and nothing
+    // else: no reply held on a registration, no hand-back and no last text
+    // read from a transcript stand in for one that carried none.
+    if (sideCall) { report = null; reportSrc = null }
+    if (!report && transcript && !sideCall) {
       report = extractHandbackReport(transcript)
       if (report) reportSrc = 'handback'
     }
@@ -498,7 +534,7 @@ async function run(preParsed?: Record<string, unknown>, atEntry?: number): Promi
       report = input['last_assistant_message']
       reportSrc = 'payload'
     }
-    if (!report && transcript && stop.workflowRun === null) {
+    if (!report && transcript && stop.workflowRun === null && !sideCall) {
       report = extractLastAssistantText(transcript)
       if (report) reportSrc = 'transcript'
     }
@@ -535,7 +571,7 @@ async function run(preParsed?: Record<string, unknown>, atEntry?: number): Promi
       ? (transcript !== null ? remarksBeforeReply(transcript, typeof input['transcript_path'] === 'string' && input['transcript_path'] !== '' ? input['transcript_path'] : null) : null)
       : undefined
     let legStopped = false
-    if (ref && stop.leg) {
+    if (ref && stop.leg && !sideCall) {
       let db: DatabaseType | null = null
       try { db = openHookDb(dbPath) } catch (err) {
         const error = err instanceof Error ? err.message : String(err)
@@ -557,12 +593,12 @@ async function run(preParsed?: Record<string, unknown>, atEntry?: number): Promi
     // write takes the report staged, as below, and the drain stamps it the
     // same way from the registration.
     if (ref && !stop.leg && stop.workflowRun !== null) {
-      if (await workflowLaneStop(dbPath, { ...ref, ...(lane!.sessionId !== ref.sessionId ? { laneSessionId: lane!.sessionId } : {}) }, content, at, { replyCut, ...(remarks !== undefined ? { remarks } : {}) })) return
+      if (!sideCall && await workflowLaneStop(dbPath, { ...ref, ...(lane!.sessionId !== ref.sessionId ? { laneSessionId: lane!.sessionId } : {}) }, content, at, { replyCut, ...(remarks !== undefined ? { remarks } : {}) })) return
     }
 
     // A subagent exactly as today (D305), one whose start was dropped
     // (D334), a leg the hook may not write as the journal, or the client's
-    // own internal agent (D263): its report staged, its registration
+    // own side call (D1612): its report staged, its registration, if any,
     // retired (a leg's as finished).
     // D1360: the stop after a hand-back the subagent made after its own
     // earlier stop (Claude Code 2.1.332 sends a subagent that stopped without
@@ -586,7 +622,7 @@ async function run(preParsed?: Record<string, unknown>, atEntry?: number): Promi
       : undefined
     let retired = false
     if (content && !keepSummary) {
-      dbg('hook:subagent-stop', internal ? 'unregistered and untyped — the client\'s own internal agent' : 'a subagent\'s report', { agentId: agentId ?? null })
+      dbg('hook:subagent-stop', sideCall ? 'the client\'s own side call — fenced' : 'a subagent\'s report', { agentId: agentId ?? null })
       writeStaging(dbPath, {
         sessionId: sessionId ?? null,
         role: 'assistant',
@@ -596,7 +632,7 @@ async function run(preParsed?: Record<string, unknown>, atEntry?: number): Promi
         indexLen: Math.min(activeIndexCap('assistant'), (marked ?? content).length),
         ...(agentId ? { agentId } : {}),
         ...(agentType ? { agentType } : {}),
-        kind: internal ? INTERNAL_SUMMARY_KIND : SUBAGENT_SUMMARY_KIND,
+        kind: sideCall ? CLIENT_SIDE_CALL_KIND : SUBAGENT_SUMMARY_KIND,
       }, andRetire ? (w) => { andRetire(w); retired = true } : undefined)
     } else if (keepSummary) {
       dbg('hook:subagent-stop', 'the hand-back says what its first stop said — that row stays its summary, nothing staged')

@@ -17,6 +17,7 @@ the hook sources in `src/hooks/`.
 | `post-tool-use` | `PostToolUse`, `PostToolUseFailure`, `PostToolBatch` | Every tool call, a failed one (D400) and one the client resolved without running it (D401, from the batch's account) included: name + input + output → staging (priority 1–3), with the payload's `agent_id`/`agent_type` when a subagent made the call |
 | `stop` | `Stop` | The assistant's final response of the turn (`last_assistant_message`; only a payload without it falls back to the last assistant text of `transcript_path`, which at Stop time still ends at the previous turn) → staging (priority 2). May then ask once for a bookmark (see [claude-code.md](claude-code.md)) |
 | `subagent-stop` | `SubagentStop` | The subagent's report (the `message` of the newest `SubagentHandback` call in `agent_transcript_path` when it made one, D371; else `last_assistant_message`; else the last assistant text of that transcript) → staging (priority 1) as kind `subagent-summary`, stamped with the subagent's agent fields. A leg's report is instead written directly as its summary row (the hooks door, below) |
+| `post-compact` | `PostCompact` | The client's own summary of the compacted conversation (`compact_summary`) → staging (priority 1) as one row of kind `compaction-summary`, no agent id, stamped `claude-code` at the drain; an empty summary stages nothing (D1640). Claude Code only |
 
 `session-end` (`SessionEnd`) and `stop-failure` (`StopFailure`) hold the
 client's event as it was sent, the payload whole under its kind

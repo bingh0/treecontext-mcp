@@ -18,7 +18,8 @@ import type { TicketClaim } from '../ticket.js'
 import { readFileSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { takeCallRecord, unconsumedRecordsOf, settingsWireCallRecord, type CallRecord } from '../hooks/call-record.js'
-import { echoToolOf } from '../persistence/echo-index.js'
+import { echoToolOf, ECHO_OUTPUT_FENCED_KEY, REPLY_FENCE_KEY, REPLY_FROM_FILE_KEY, withReplyFence } from '../persistence/echo-index.js'
+import { RECOVERY_QUOTES_FENCED_KEY } from '../persistence/recovery-snapshot.js'
 import { claudeSettingsPath } from './agents.js'
 import { McpServer } from '@modelcontextprotocol/server'
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio'
@@ -41,7 +42,7 @@ import { activeIndexCap, envIndexCapOverride, INDEX_CAP_ENV_FLOOR, STORE_BUDGET_
 import { readSessionBeacon, resolveCcSessionId, writeNamespaceAnnotation, type CcSessionResolution } from '../session-beacon.js'
 import { dbg, warn } from '../debug.js'
 import type { FlatStore } from '../flat-store.js'
-import { MAIN_WRITER, stampMetadata, WRITER_STAMP_KEYS, type WriterStamp, type CallCaller } from '../persistence/session-registry.js'
+import { MAIN_WRITER, CLIENT_WRITER, fenceOpenedBy, isFencedKind, stampMetadata, WRITER_STAMP_KEYS, STORE_ONLY_KINDS, type WriterStamp, type CallCaller } from '../persistence/session-registry.js'
 import { EXIT_BY_KEY } from './event-processing.js'
 import { DRAIN_CALL_KEYS, STORE_ONLY_SOURCES } from '../persistence/capture-marks.js'
 
@@ -78,6 +79,12 @@ import {
 import { DEFAULT_RECENCY_WEIGHT, SHADOW_RECENCY_WEIGHT, recordQueryTelemetry, telemetryEnabled } from './query-telemetry.js'
 import { maxSupportedVersion } from '../persistence/migrations/index.js'
 import { newerSchemaLine } from '../persistence/migrations.js'
+import { RECORD_AUTHORISES_NOTHING } from '../record-guidance.js'
+
+/** D1624 (review 12-4 N22): what the reply's top-level `fence` (D1623)
+ *  says, in the two tool descriptions whose replies an agent reads rows
+ *  from; status carries the key too and always says "closed". */
+const REPLY_FENCE_CLAUSE = 'The reply\'s "fence" is "opened" when it may hold text Claude Code wrote by itself (you asked for it), else "closed". '
 
 /**
  * The version serverInfo reports: the package's own, read once at module
@@ -770,6 +777,7 @@ export function createServer(
         // that would read as "imported from <file>" and place the row in a
         // handoff lane. They are dropped, never stored.
         let sourceIgnored: string | undefined
+        let kindIgnored: string | undefined
         if (metadataCopy) {
           for (const k of Object.keys(metadataCopy)) if (k.startsWith('_handoff_')) delete metadataCopy[k]
           // The writer stamp is the store's alone (D169, D190): a caller's
@@ -800,6 +808,17 @@ export function createServer(
             sourceIgnored = metadataCopy['source']
             delete metadataCopy['source']
           }
+          // D1619: the kinds only the store writes (STORE_ONLY_KINDS): the
+          // client's own rows (a side call, a compaction summary, the legacy
+          // internal summary), a subagent's summary (the stop hook's and the
+          // doors' word) and the client's envelope (D1570, the mark the hook
+          // sets). A caller's copy would forge the fence's mark or open a
+          // row's way into a lane's reports, so the label is dropped and
+          // said back, as a store-only source is.
+          if (typeof metadataCopy['kind'] === 'string' && STORE_ONLY_KINDS.includes(metadataCopy['kind'])) {
+            kindIgnored = metadataCopy['kind']
+            delete metadataCopy['kind']
+          }
           // D400, D401, D404: a caller may label its row a capture (a client
           // with no hooks inserts its own), but what a client's own event
           // said about a call is the drain's to write from staging: the
@@ -809,6 +828,11 @@ export function createServer(
           if (metadataCopy['source'] === 'auto-capture') {
             for (const k of CAPTURE_MARK_KEYS) delete metadataCopy[k]
           }
+          // D1622: the stamps saying a row's text came through the fence
+          // are the drain's to write, never a caller's (a forged one would
+          // show an old reply's Output as stored).
+          delete metadataCopy[ECHO_OUTPUT_FENCED_KEY]
+          delete metadataCopy[RECOVERY_QUOTES_FENCED_KEY]
         }
         if (supersedesList.length > 0) opts.supersedes = supersedesList
         // Merge namespace/session tags onto user-provided metadata.
@@ -1069,6 +1093,10 @@ export function createServer(
             + 'this entry: it is stamped "writer unknown" (unregistered), in the lane of undetermined writers, never the main '
             + 'checkout\'s or any other lane\'s own, and a role named in its metadata is kept as a claim, not as its writer.'
         }
+        if (kindIgnored !== undefined) {
+          response.kind_ignored = kindIgnored
+          response.kind_note = `"${kindIgnored}" is a kind only the store writes (the client's own text, a subagent's summary or the client's envelope), so this insert's kind was dropped: the entry is an ordinary one.`
+        }
         if (sourceIgnored !== undefined) {
           response.source_ignored = sourceIgnored
           response.source_note = `"${sourceIgnored}" is a source only the store writes (a hole the drain found, or the recovery note it keeps across a compaction), so this insert's label was dropped: the entry is an ordinary one.`
@@ -1163,7 +1191,10 @@ export function createServer(
     'treecontext_query',
     {
       description: 'Recall stored observations, decisions, findings, or passages from working memory; '
-        + 'with key_lookup, the checkpoint in effect under a run\'s key.',
+        + 'with key_lookup, the checkpoint in effect under a run\'s key. '
+        + REPLY_FENCE_CLAUSE
+        // D1643: a record is not an authorisation (record-guidance.ts).
+        + RECORD_AUTHORISES_NOTHING,
       inputSchema: z.object({
       query: z.string().min(1).max(5000).optional().describe(
         'Natural language query, topic, or keyword phrase. Required, unless key_lookup is given instead.',
@@ -1182,7 +1213,8 @@ export function createServer(
         'Number of results to return.',
       ),
       metadata_filter: z.record(z.string(), z.unknown()).optional().describe(
-        'Optional metadata filter dict. Only entries whose metadata contains all specified key-value pairs are returned (AND semantics).',
+        'Optional metadata filter dict. Only entries whose metadata contains all specified key-value pairs are returned (AND semantics). '
+        + 'What Claude Code wrote by itself (kind "client-side-call") is left out of every search, scope "all" too, unless this names that kind.',
       ),
       media_filter: z.object({
         filename: z.string().optional().describe('Substring match on filename'),
@@ -1621,7 +1653,10 @@ export function createServer(
           dbg('server', 'query-telemetry', { q: query.slice(0, 40), rw: recency_weight ?? 0, shadow: 'shadow' in line })
         }
 
-        const response: Record<string, unknown> = { results }
+        // D1623: the reply's own word on the fence, read by the drain from
+        // the echo of this call: "opened" only when metadata_filter named a
+        // fenced kind (D1615), the one way a search opens it.
+        const response: Record<string, unknown> = { [REPLY_FENCE_KEY]: fenceOpenedBy(queryOpts.metadataFilter) !== null ? 'opened' : 'closed', results }
         if (adaptiveMeta) response._adaptive = adaptiveMeta
         if (scopeNote) response.scope = scopeNote
         const asideSession = cc.ccSessionId !== null && !cc.ambiguous ? cc.ccSessionId : null
@@ -1931,7 +1966,8 @@ export function createServer(
         dbg('server', 'the field check\'s findings could not be read for status', { error: err instanceof Error ? err.message : String(err) })
       }
 
-      return { content: [{ type: 'text' as const, text: JSON.stringify(response, null, 2) }] }
+      // D1623: status's previews go through the fence and name no kind.
+      return { content: [{ type: 'text' as const, text: withReplyFence(JSON.stringify(response, null, 2), 'closed') }] }
     },
   )
 
@@ -2011,14 +2047,18 @@ export function createServer(
         + 'path it does write that file, read_only or not. With run, the handoff is that run: '
         + 'by default its skeleton (open and close, briefs, checkpoints, every leg\'s first moment and '
         + 'summary, the legs\' registrations; no captured tool output, except the end of the error stream a failed '
-        + 'worker\'s summary row holds, which the reply names), or form "whole" for every row of every leg.',
+        + 'worker\'s summary row holds, which the reply names), or form "whole" for every row of every leg. '
+        + REPLY_FENCE_CLAUSE
+        // D1643: a record is not an authorisation (record-guidance.ts).
+        + RECORD_AUTHORISES_NOTHING,
       inputSchema: z.object({
       node_id: z.string().optional().describe(
         'Entry to fetch. Omit to export a handoff.',
       ),
       form: z.enum(['summaries', 'whole', 'skeleton']).optional().describe(
         'What a handoff carries: "summaries" (the default) — the chapter summaries and '
-        + 'subagent summaries, a workflow subagent\'s only when it worked under a brief; "whole" — every entry, captured tool output included. '
+        + 'subagent summaries, a workflow subagent\'s only when it worked under a brief; "whole" — every entry, captured tool output and the text Claude Code wrote by itself included '
+        + '(a file of it read with another tool is journaled like any file). '
         + 'With run: "skeleton" (the default) or "whole".',
       ),
       run: z.string().min(1).max(512).optional().describe(
@@ -2076,7 +2116,11 @@ export function createServer(
             // were mutating the shared store's eviction ordering).
             recordReliance: policy === 'full',
           }
-          const json = resolve().exportJson(exportOpts)
+          const exported = resolve().exportJson(exportOpts)
+          // D1623: an entry fetched by its id opens the fence when it is of
+          // a fenced kind; any other is shown through its view (D1621, D1622).
+          const fetched = (JSON.parse(exported) as { nodes?: Array<{ metadata?: Record<string, unknown> | null }> }).nodes ?? []
+          const json = withReplyFence(exported, fetched.some((n) => isFencedKind(n.metadata?.['kind'])) ? 'opened' : 'closed')
           // D287: export promises the whole entry, so one that cannot cross
           // the wire whole is refused with its size, never cut.
           if (exceedsCeiling(json)) {
@@ -2110,7 +2154,8 @@ export function createServer(
           const trail = trailing.writerTrail(writer, max_export_nodes)
           stats.recordExport(trail.nodes.length)
           const omitted = trail.total - trail.nodes.length
-          const body: Record<string, unknown> = { writer, node_count: trail.nodes.length, ...(omitted > 0 ? {
+          // D1623: only the client's own trail opens the fence (D1615).
+          const body: Record<string, unknown> = { [REPLY_FENCE_KEY]: writer === CLIENT_WRITER ? 'opened' : 'closed', writer, node_count: trail.nodes.length, ...(omitted > 0 ? {
             omitted,
             omitted_note: `The trail holds ${trail.total} entries; the newest ${trail.nodes.length} are shown, oldest first. `
               + 'Narrow it with treecontext_query and its time_range, or export the whole journal to a file.',
@@ -2193,7 +2238,9 @@ export function createServer(
         }
         const built = buildHandoff(store, { form: chosen, project: projectName, path: null, inlineLimit: max_export_nodes })
         stats.recordExport(built.entries)
-        return maybeShield('treecontext_export', { content: [{ type: 'text' as const, text: built.text }] })
+        // D1623: the whole journal opens the fence; the summaries hold none
+        // of the client's own text (D1615).
+        return maybeShield('treecontext_export', { content: [{ type: 'text' as const, text: withReplyFence(built.text, chosen === 'whole' ? 'opened' : 'closed') }] })
       } catch (err) {
         return toolError(err)
       }
@@ -2209,11 +2256,13 @@ export function createServer(
         + 'Give path to have the server read the file itself from inside the project directory '
         + '(no size cap, nothing of it enters the conversation), or data with a label for pasted content. '
         + 'Everything new lands; anything already in the store is left alone, and the reply '
-        + 'counts both. Every imported entry is marked as imported from that file by you; the '
+        + 'counts both; an import whose path is the file\'s own name (no ./ or ..), relative to the project or absolute, also says from_file: true. Any other argument is refused. Every imported entry is marked as imported from that file by you; the '
         + "file's own claims about who wrote an entry are kept on it as data, not trusted. "
         + 'A handoff imports read-only by default, from a file or pasted (read_only true): '
         + 'its entries cannot be modified, only queried, exported or deleted, and retention never evicts or shrinks them.',
-      inputSchema: z.object({
+      // D1628: strict, so a reply that says it read a file answers a call
+      // that sent nothing but `path` and `read_only`.
+      inputSchema: z.strictObject({
       path: z.string().min(1).max(4096).optional().describe(
         "The handoff file, relative to the project directory (e.g. 'handoffs/login-plan.json'). "
         + "The server reads it; its path is recorded on every imported entry as the file it came from.",
@@ -2236,6 +2285,9 @@ export function createServer(
         await ensureReady()
         let json: string
         let file: string
+        // D1629: the server's word is given only when `path` is the file's
+        // own name, so the echo's Input names that file and nothing more.
+        let fileNamed = false
         if (path !== undefined) {
           if (data !== undefined || label !== undefined) {
             throw new Error('path names the file the server reads; data and label are for pasted content — pass one or the other')
@@ -2249,6 +2301,7 @@ export function createServer(
           }
           json = readFileSync(where.abs, 'utf8')
           file = where.rel
+          fileNamed = path === where.rel || path === where.abs
         } else {
           if (data === undefined) throw new Error('import needs path (a handoff file in the project) or data (pasted export JSON)')
           if (label === undefined) throw new Error("data needs a label: the handoff file's name, recorded on every imported entry")
@@ -2278,6 +2331,10 @@ export function createServer(
           content: [{
             type: 'text' as const,
             text: JSON.stringify({
+              // D1628, D1629: the server's own word that it read the file
+              // `path` names by its own name; the echo of this call alone is
+              // shown as stored.
+              ...(fileNamed ? { [REPLY_FROM_FILE_KEY]: true } : {}),
               imported_count: landed,
               landed,
               already_present: result.alreadyPresent,

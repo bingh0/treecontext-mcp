@@ -44,14 +44,14 @@ import { foldIsUnsettled, tagsAsked } from './persistence/fold-memory.js'
 import { ECHO_HEAL_WINDOW_SECS } from './persistence/capture-constants.js'
 import { LeaseClient, SWEEP_LEASE_TTL_SECS } from './persistence/leases.js'
 import { MERGE_SRC_ALIAS, attachedNamespaces } from './persistence/merge-source.js'
-import { RECOVERY_SNAPSHOT_SOURCE, recoveryIdentityOf } from './persistence/recovery-snapshot.js'
+import { RECOVERY_SNAPSHOT_SOURCE, RECOVERY_QUOTES_FENCED_KEY, recoveryIdentityOf, needsRecoveryReadView, quotedEntryIdsOf, recoveryReadView, recoverySnapshotBoundaries } from './persistence/recovery-snapshot.js'
 import type { MergeCounts, NamespaceCounts } from './persistence/merge-source.js'
 import { hostname } from 'node:os'
 import { NodeNotFoundError } from './errors/index.js'
 import { computeAdaptiveCount } from './adaptive-count.js'
 import { decodeContent, encodeContent } from './persistence/content-codec.js'
 import { demotionTextFor, applyLiftedBoundaries, EXPLICIT_INDEX_LEN_KEY, EXPLICIT_PREVIEW_LEN_KEY } from './persistence/index-text.js'
-import { stampEchoBoundaries } from './persistence/echo-index.js'
+import { stampEchoBoundaries, heldEchoView, ECHO_OUTPUT_FENCED_KEY } from './persistence/echo-index.js'
 import { roleWeightVector } from './persistence/fts.js'
 import { BOOKMARK_KIND, checkpointKindOf, placeChaptersAboveBookmarks, searchCheckpointKindOf, sessionChainWith } from './checkpoints.js'
 import { metadataFilterSql, residueNecessarySql, mediaNecessarySql } from './persistence/metadata-filter.js'
@@ -96,7 +96,7 @@ import {
   CLOSED_BY_WORKFLOW_FINISHING, WRITER_RUN_KEY, type WorkflowLaunch,
   workflowLaneStateOf, markWaiting, placeFromRunFile, readRunFilesFor, waitingLanesOf, PLACED_BY_START, PLACED_BY_LAUNCH, runNamedAgainAt,
 } from './workflow-runs.js'
-import { registryChainOf, hasWorkflowPlacement, registryHasColumn } from './persistence/session-registry.js'
+import { registryChainOf, hasWorkflowPlacement, registryHasColumn, clientFenceSql, fenceOpenedBy, clientKindLine, isFencedKind, landsAsSideCall, asSideCall, CLIENT_WRITER } from './persistence/session-registry.js'
 import { countLineBoundsOf, withMovedHistory } from './fork-history-read.js'
 import { ownerOf, laneSpanWithMoved, movedFromOf, branchHeldMarksOf, withReturnedHistory, continuedSpan, takenBackCutSql, spanBeforeJson, plainSpan, type BranchHeld, type LaneRef } from './fork-owner.js'
 import { readRunCensus, runLabelsOf, namespaceOfRun, type RunCensus } from './workflow-run-census.js'
@@ -245,6 +245,10 @@ export interface ExportedNode {
    *  branchHeldMarksOf): the branch's session and the take-back. Read at
    *  the read, never stored. */
   heldByBranch?: BranchHeld
+  /** D1617: on a row of a client kind returned by id or on the client's
+   *  own trail, the line saying whose it is (clientKindLine). Read at the
+   *  read, never stored. */
+  whose?: string
 }
 
 /** D1101: a reply of a session's own agent (role `assistant`, no tool, in
@@ -287,6 +291,12 @@ function exportNode(r: Record<string, unknown>): ExportedNode {
     metadata,
     ...captureSeqField(r),
   }
+}
+
+/** D1617: an exported row of a client kind with its line saying whose it is. */
+function withWhose(n: ExportedNode): ExportedNode {
+  const whose = clientKindLine(n.metadata?.['kind'], n.createdAt)
+  return whose !== null ? { ...n, whose } : n
 }
 
 /** The exported row's place in its store's order of capture: its rowid,
@@ -332,18 +342,43 @@ function truncateWindowContent(content: string, cap: number): { content: string;
   return { content: content.slice(0, cap) + `…[truncated ${removed} chars]`, truncated: true }
 }
 
-function toWindowEntry(row: WindowRow, cap: number): WindowEntry {
+/** D1621: a row's text as a reader shows it, with the boundaries its view
+ *  is cut at (an old recovery row's view is not its stored length). */
+/**
+ * D1622 (review 12-2 B3): a row an import or a merge lands keeps no stamp
+ * that says its text came through this store's fence: a recovery row's
+ * `_quotes_fenced` (D1621) and a read echo's `_output_fenced` (D1622) are
+ * another store's word, or an earlier one's, and the fence a restore or a
+ * merge sets (D1619: its compaction summaries fenced) is not the one they
+ * were written under. The row is then shown through its view, judged
+ * against the receiving store. Every other key as it came.
+ */
+function carriedIn(meta: Record<string, unknown> | null): Record<string, unknown> | null {
+  if (!meta || (!(RECOVERY_QUOTES_FENCED_KEY in meta) && !(ECHO_OUTPUT_FENCED_KEY in meta))) return meta
+  const out = { ...meta }
+  delete out[RECOVERY_QUOTES_FENCED_KEY]
+  delete out[ECHO_OUTPUT_FENCED_KEY]
+  return out
+}
+
+type ReadView = (decoded: string, meta: Record<string, unknown> | null) => [string, Record<string, unknown> | null]
+
+function toWindowEntry(row: WindowRow, cap: number, view: ReadView): WindowEntry {
   const meta = applyLiftedBoundaries(parseMeta(row.metadata_json), row.index_len, row.preview_len)
   // C4: window entries are contextual glue — the full tail never leaks
   // through a window; the base text is the index view, with the window's
-  // own cap applied on top.
-  const decoded = indexViewOf(decodeContent(row.content as string | Buffer | null), meta)
+  // own cap applied on top. D1621: an old recovery row's view first.
+  const [viewedText, viewedMeta] = view(decodeContent(row.content as string | Buffer | null), meta)
+  const decoded = indexViewOf(viewedText, viewedMeta)
   const { content, truncated } = truncateWindowContent(decoded, cap)
   const entry: WindowEntry = { nodeId: row.node_id, content, createdAt: row.created_at, truncated }
   const role = meta?.['role']
   if (typeof role === 'string') entry.role = role
   const toolName = meta?.['tool_name']
   if (typeof toolName === 'string') entry.toolName = toolName
+  // D1617: a neighbour of a client kind says whose it is.
+  const whose = clientKindLine(meta?.['kind'], row.created_at)
+  if (whose !== null) entry.whose = whose
   return entry
 }
 
@@ -888,13 +923,15 @@ export class FlatStore implements MemoryStore {
     const pointers = this.db.prepare(
       `SELECT node_id, metadata_json, session_key FROM nodes WHERE tree_id = ?
          AND (json_extract(metadata_json, '$.next_session') = 1 OR json_extract(metadata_json, '$.status') = 'active')
+         AND ${clientFenceSql('metadata_json')}
          AND ${own.sql}
        ORDER BY created_at DESC, rowid DESC`,
     ).all(this.treeId, ...own.params) as Array<{ node_id: string; metadata_json: string | null; session_key: string | null }>
     const briefs = this.db.prepare(
       `SELECT node_id, metadata_json FROM nodes WHERE tree_id = ?
          AND COALESCE(source_label, '') != 'auto-capture'
-         AND instr(metadata_json, '"brief_for"') > 0 AND json_extract(metadata_json, '$.brief_for') = ?`,
+         AND instr(metadata_json, '"brief_for"') > 0 AND json_extract(metadata_json, '$.brief_for') = ?
+         AND ${clientFenceSql('metadata_json')}`,
     ).all(this.treeId, briefName) as Array<{ node_id: string; metadata_json: string | null }>
     const ids = new Set<string>()
     const ownChapters = new Set<string>()
@@ -963,7 +1000,7 @@ export class FlatStore implements MemoryStore {
     const rows = this.db.prepare(
       `SELECT node_id, metadata_json, session_key FROM nodes WHERE tree_id = ? AND COALESCE(source_label, '') != 'auto-capture' AND (
          json_extract(metadata_json, '$.next_session') = 1 OR json_extract(metadata_json, '$.status') = 'active'
-         OR json_extract(metadata_json, '$.brief_for') = ?)`,
+         OR json_extract(metadata_json, '$.brief_for') = ?) AND ${clientFenceSql('metadata_json')}`,
     ).all(this.treeId, briefRole) as Array<{ node_id: string; metadata_json: string | null; session_key: string | null }>
     // D379: the spawning lane's pointers as status lists them.
     const placed = placementsOf(this.db, rows.map((r) => r.session_key))
@@ -1050,7 +1087,10 @@ export class FlatStore implements MemoryStore {
     this.ensureOpen()
     const phrase = buildFtsMatch(this.pruneHighDfTokens(ftsTokens(text)))
     if (phrase === '') return { trails: [], anywhere: o.anywhere ? false : null }
-    const filters: string[] = []
+    // D1615: the fence first, for the trails and the "anywhere" probe alike:
+    // a side call is never a helper's match, and matches that are all
+    // fenced leave "nothing matched anywhere" true (attack F4).
+    const filters: string[] = [clientFenceSql('n.metadata_json', fenceOpenedBy(o.metadataFilter))]
     const filterParams: unknown[] = []
     if (o.timeRange?.after !== undefined) { filters.push('n.created_at >= ?'); filterParams.push(o.timeRange.after) }
     if (o.timeRange?.before !== undefined) { filters.push('n.created_at <= ?'); filterParams.push(o.timeRange.before) }
@@ -3387,7 +3427,12 @@ export class FlatStore implements MemoryStore {
     // weight, well before any SQL runs.
     const weights = roleWeightVector(opts?.roleWeights)
 
-    const where: string[] = ['n.tree_id = ?']
+    // D1615: THE FENCE, ANDed at the top of the WHERE outside every OR of
+    // the scope below, under every scope ("all" and `run` included): no
+    // row of a fenced kind unless the filter names that kind. The windows
+    // and the anchor take the same predicate, never null (attack F3).
+    const opened = fenceOpenedBy(opts?.metadataFilter)
+    const where: string[] = ['n.tree_id = ?', clientFenceSql('n.metadata_json', opened)]
     const params: unknown[] = [this.treeId]
     let fromClause = 'FROM nodes n'
     let scoreExpr = '0.0 AS score'
@@ -3574,7 +3619,7 @@ export class FlatStore implements MemoryStore {
           // which return the index view plus an availability marker so a
           // single hit can't flood the caller's context. Full text via
           // treecontext_export.
-          content: presentContent(decodeContent(row.content as string | Buffer | null), h.metadata),
+          content: presentContent(...this.readView(decodeContent(row.content as string | Buffer | null), h.metadata)),
           summary: row.summary,
           similarity: h.similarity,
           depth: 0,
@@ -3582,6 +3627,8 @@ export class FlatStore implements MemoryStore {
           createdAt: h.createdAt,
           metadata: h.metadata,
           ancestorChain: [],
+          // D1617: a hit of a client kind says whose it is.
+          ...((): { whose?: string } => { const w = clientKindLine(h.metadata?.['kind'], h.createdAt); return w !== null ? { whose: w } : {} })(),
         })
         hitInfo.set(h.nodeId, { rowid: h.rowid, sessionKey: h.sessionKey })
       }
@@ -3601,7 +3648,7 @@ export class FlatStore implements MemoryStore {
     }
 
     const n = opts?.conversationWindow
-    if (n !== undefined && n > 0) this.attachWindows(results, n, hitInfo, this.scopeSql(opts, '', laneIds))
+    if (n !== undefined && n > 0) this.attachWindows(results, n, hitInfo, this.scopeSql(opts, '', laneIds), clientFenceSql('metadata_json', opened))
     return results
   }
 
@@ -3617,12 +3664,16 @@ export class FlatStore implements MemoryStore {
     n: number,
     hitInfo: Map<string, { rowid: number; sessionKey: string | null }>,
     scope: { sql: string; params: unknown[] } | null = null,
+    fence: string = clientFenceSql('metadata_json'),
   ): void {
     if (hits.length === 0) return
     // D150: a scoped search's windows stay inside the scope — a subagent
     // shares its orchestrator's session, so an unscoped neighbor would be
     // the orchestrator's own entry riding in beside the subagent's hit.
-    const inScope = scope ? ` AND ${scope.sql}` : ''
+    // D1615: the fence is ANDed whatever the scope, a scope of none ("all",
+    // an unplaced caller) included: a side call is the very next neighbour
+    // of the reply it followed.
+    const inScope = ` AND ${fence}${scope ? ` AND ${scope.sql}` : ''}`
     const sp = scope ? scope.params : []
     const claimed = new Set(hitInfo.keys())
     // Generous pool: bounds the number of already-claimed rows that can fall
@@ -3671,7 +3722,7 @@ export class FlatStore implements MemoryStore {
         if (before.length >= n) break
         if (claimed.has(row.node_id)) continue
         claimed.add(row.node_id)
-        before.push(toWindowEntry(row, WINDOW_NEIGHBOR_MAX_CHARS))
+        before.push(toWindowEntry(row, WINDOW_NEIGHBOR_MAX_CHARS, this.readView))
       }
       before.reverse()
 
@@ -3683,7 +3734,7 @@ export class FlatStore implements MemoryStore {
         if (after.length >= n) break
         if (claimed.has(row.node_id)) continue
         claimed.add(row.node_id)
-        after.push(toWindowEntry(row, WINDOW_NEIGHBOR_MAX_CHARS))
+        after.push(toWindowEntry(row, WINDOW_NEIGHBOR_MAX_CHARS, this.readView))
       }
 
       const window: ConversationWindow = { before, after }
@@ -3703,7 +3754,7 @@ export class FlatStore implements MemoryStore {
           window.anchor = { ref: anchorRow.node_id }
         } else {
           claimed.add(anchorRow.node_id)
-          window.anchor = toWindowEntry(anchorRow, ANCHOR_MAX_CHARS)
+          window.anchor = toWindowEntry(anchorRow, ANCHOR_MAX_CHARS, this.readView)
         }
       }
 
@@ -3814,6 +3865,7 @@ export class FlatStore implements MemoryStore {
          WHERE tree_id = ?
            AND (json_extract(metadata_json, '$.next_session') = 1
                 OR json_extract(metadata_json, '$.status') = 'active')
+           AND ${clientFenceSql('metadata_json')}
          ORDER BY created_at DESC, rowid DESC`,
       )
       .all(this.treeId) as unknown as Array<NodeRow & { content: unknown; session_key: string | null }>
@@ -3893,14 +3945,65 @@ export class FlatStore implements MemoryStore {
     }
   }
 
+  /**
+   * D1621 (review 12-1 B1): what a reader shows of a row's text. A recovery
+   * row written before the fence quotes the hits of its day word for word,
+   * the client's side calls among them; it is shown through
+   * recoveryReadView, its sections shown only for entries this store holds
+   * unfenced. Every other row, a recovery row this build wrote among them,
+   * is shown as stored. Stored bytes never change (D1618). An arrow so the
+   * window builder can carry it.
+   */
+  private readonly readView: ReadView = (decoded, meta) => {
+    const held = heldEchoView(meta, decoded)
+    if (held !== null) {
+      // D1622 (review 12-2 B2): an old read echo, its Output held back;
+      // D1623: so is a read echo no reply's own word let through, and the
+      // echo of a call that read a shielded reply's file; D1624: so is an
+      // Antigravity CLI read echo, a call that named a store's files, and
+      // an import echo's pasted handoff.
+      const text = held
+      const cut = (k: string): Record<string, number> => {
+        const v = meta![k]
+        return typeof v === 'number' && v > text.length ? { [k]: text.length } : {}
+      }
+      return [text, { ...meta, ...cut(EXPLICIT_INDEX_LEN_KEY), ...cut(EXPLICIT_PREVIEW_LEN_KEY) }]
+    }
+    if (!needsRecoveryReadView(meta)) return [decoded, meta]
+    // Judged against this store's own entries (review 12-2 B3): a merged
+    // row names its source namespace's ids, which this store does not hold.
+    const ids = quotedEntryIdsOf(decoded)
+    const shown = new Set<string>()
+    const heldText = new Map<string, string>()
+    if (ids.length > 0) {
+      const rows = this.db.prepare(
+        `SELECT node_id, content, ${clientFenceSql('metadata_json')} AS unfenced FROM nodes WHERE tree_id = ? AND node_id IN (${ids.map(() => '?').join(', ')})`,
+      ).all(this.treeId, ...ids) as Array<{ node_id: string; content: string | Buffer | null; unfenced: number }>
+      for (const r of rows) {
+        if (r.unfenced === 1) shown.add(r.node_id)
+        else heldText.set(r.node_id, decodeContent(r.content))
+      }
+    }
+    const text = recoveryReadView(decoded, shown, heldText)
+    // Cut as a recovery row is (D286), at the view's own length.
+    return [text, { ...meta, ...recoverySnapshotBoundaries(text.length) }]
+  }
+
+  /** An exported row through readView (D1621, D1622). */
+  private viewed(n: ExportedNode): ExportedNode {
+    return needsRecoveryReadView(n.metadata) || heldEchoView(n.metadata, n.content) !== null ? { ...n, content: this.readView(n.content, n.metadata)[0] } : n
+  }
+
   /** One-line previews (200 characters) of the rows named, by id. */
   previewsOf(ids: string[]): Map<string, string> {
     this.ensureOpen()
     const out = new Map<string, string>()
-    const sel = this.db.prepare('SELECT content FROM nodes WHERE node_id = ? AND tree_id = ?')
+    // D1615: a fenced row has no preview (an insert naming it in
+    // `supersedes` would read its text by id, attack F7).
+    const sel = this.db.prepare(`SELECT content, metadata_json FROM nodes WHERE node_id = ? AND tree_id = ? AND ${clientFenceSql('metadata_json')}`)
     for (const id of new Set(ids)) {
-      const r = sel.get(id, this.treeId) as { content: unknown } | undefined
-      if (r) out.set(id, decodeContent(r.content as string | Buffer | null).slice(0, 200))
+      const r = sel.get(id, this.treeId) as { content: unknown; metadata_json: string | null } | undefined
+      if (r) out.set(id, this.readView(decodeContent(r.content as string | Buffer | null), parseMeta(r.metadata_json))[0].slice(0, 200))
     }
     return out
   }
@@ -3917,6 +4020,7 @@ export class FlatStore implements MemoryStore {
       `SELECT node_id, content, created_at, metadata_json, session_key FROM nodes WHERE tree_id = ?
          AND (json_extract(metadata_json, '$._supersedes_pending') IS NOT NULL
               OR json_extract(metadata_json, '$._bookmark_retire_pending') IS NOT NULL)
+         AND ${clientFenceSql('metadata_json')}
        ORDER BY created_at DESC, rowid DESC LIMIT ${FlatStore.MAX_RESUME_POINTERS}`,
     ).all(this.treeId) as Array<{ node_id: string; content: unknown; created_at: number; metadata_json: string | null; session_key: string | null }>
     if (rows.length === 0) return []
@@ -3948,12 +4052,15 @@ export class FlatStore implements MemoryStore {
       // Another placed lane's row is named by its lane alone (D372).
       out.push({
         nodeId: entryShown ? r.node_id : null,
-        preview: entryShown ? decodeContent(r.content as string | Buffer | null).slice(0, 200) : null,
+        // D1615 (review 12-1 N2): a fenced entry is never listed above, and
+        // an old recovery row is quoted through its view (D1621).
+        preview: entryShown ? this.readView(decodeContent(r.content as string | Buffer | null), meta)[0].slice(0, 200) : null,
         lane: laneLabelOf(entryLane),
         createdAt: r.created_at,
         held: held.map((h) => ({
           nodeId: h.shown ? h.id : null,
-          preview: h.shown ? decodeContent(h.row.content as string | Buffer | null).slice(0, 200) : null,
+          // D1615: a fenced target is named by its id, never quoted.
+          preview: h.shown && !isFencedKind(parseMeta(h.row.metadata_json)?.['kind']) ? this.readView(decodeContent(h.row.content as string | Buffer | null), parseMeta(h.row.metadata_json))[0].slice(0, 200) : null,
           lane: laneLabelOf(h.laneKey), asked: h.asked,
         })),
       })
@@ -4050,6 +4157,7 @@ export class FlatStore implements MemoryStore {
          WHERE tree_id = ?
            AND (json_extract(metadata_json, '$.next_session') = 1
                 OR json_extract(metadata_json, '$.status') = 'active')
+           AND ${clientFenceSql('metadata_json')}
          ORDER BY created_at DESC, rowid DESC`,
       )
       .all(this.treeId) as unknown as Array<{
@@ -4259,7 +4367,9 @@ export class FlatStore implements MemoryStore {
     // the deliberate step that walks a reference chain one link further.
     // The whole-journal export is a portable backup and stays as stored.
     const by = opts?.nodeId ? referencedBy(this.db, opts.nodeId) : null
-    const nodes = rows.map((r) => ({ ...exportNode(r), ...(by ? { referencedBy: by } : {}) }))
+    // D1617: an entry fetched by its id that is of a client kind says whose
+    // it is; the whole-journal export is the backup and stays as stored.
+    const nodes = rows.map((r) => ({ ...(opts?.nodeId ? this.viewed(withWhose(exportNode(r))) : exportNode(r)), ...(by ? { referencedBy: by } : {}) }))
     // `exported_by`: the exporting machine's self-description, the first
     // piece of the file's own head (D172, D223) — a claim when imported.
     return JSON.stringify({
@@ -4304,17 +4414,21 @@ export class FlatStore implements MemoryStore {
     // too, whose rows a placed lane stamps "<role>@<agent id>"
     // (workflow-runs.ts restampPlacedLanes); matched by the prefix, never
     // by a LIKE pattern, so no character of a role is a wildcard.
-    const where = lane
+    let where = lane
       ? `tree_id = ? AND ${lane.sql}`
       : `tree_id = ? AND (${w} = ? OR json_extract(metadata_json, '$._writer_agent_id') = ?
           OR substr(${w}, 1, length(?)) = ?
           OR (${w} IS NULL AND json_extract(metadata_json, '$.agent_type') = ?))`
     const params = lane ? [this.treeId, ...lane.params] : [this.treeId, writer, writer, `${writer}@`, `${writer}@`, writer]
+    // D1615: a trail by a lane, a role or an agent id is fenced like a
+    // search; only the client's own trail (`claude-code`) opens it.
+    const opensFence = writer === CLIENT_WRITER
+    if (!opensFence) where = `${where} AND ${clientFenceSql('metadata_json')}`
     const total = Number((this.db.prepare(`SELECT COUNT(*) AS n FROM nodes WHERE ${where}`).get(...params) as { n: number }).n)
     const rows = (this.db.prepare(
       `${EXPORT_COLUMNS}, session_key AS _sk FROM nodes WHERE ${where} ORDER BY created_at DESC, rowid DESC LIMIT ?`,
     ).all(...params, limit) as Array<Record<string, unknown>>).reverse()
-    const nodes = rows.map((r) => exportNode(r))
+    const nodes = rows.map((r) => this.viewed(withWhose(exportNode(r))))
     // D1140: a row of a lane taken back from a /branch, written while the
     // branch held it, says so.
     const marks = branchHeldMarksOf(this.db, rows.map((r, i) => ({ sessionKey: r['_sk'] as string | null, agentId: nodes[i]!.metadata?.['_writer_agent_id'], createdAt: r['created_at'] })))
@@ -4333,6 +4447,8 @@ export class FlatStore implements MemoryStore {
         + `AND COALESCE(json_extract(metadata_json, '$.kind'), '') != '${BOOKMARK_KIND}') `
         + `OR json_extract(metadata_json, '$.kind') = '${SUBAGENT_SUMMARY_KIND}')`
         + ` AND NOT ${leftOutSummariesTerm(this.db)}`
+        // D1615: never a fenced row, whatever pointer flag it carries.
+        + ` AND ${clientFenceSql('metadata_json')}`
     const total = Number((this.db.prepare(`SELECT COUNT(*) AS n FROM nodes WHERE ${where}`).get(this.treeId) as { n: number }).n)
     const rows = limit === undefined
       ? this.db.prepare(`${EXPORT_COLUMNS} FROM nodes WHERE ${where} ORDER BY created_at ASC, rowid ASC`).all(this.treeId)
@@ -4697,9 +4813,15 @@ export class FlatStore implements MemoryStore {
         }
         // D261: an echo the file carries without its index boundary gets
         // it here, exactly as the drain would stamp it.
-        const meta = stampEchoBoundaries(content, handoff
+        const landed = handoff
           ? { ...handoffMetadata(claimed, handoff, importedAt), ...(registrationDiffers ? { [REGISTRATION_DIFFERS_KEY]: registrationDiffers } : {}) }
-          : claimed)
+          : claimed
+        // D1619: a row of a client kind, or an untyped subagent's summary,
+        // lands as the client's side call, fenced, its refs dropped: on a
+        // handoff and on a restore alike (a backup restored into a cleared
+        // store fences its compaction summaries: another store's word, or an
+        // earlier one, is not this store's PostCompact event).
+        const meta = stampEchoBoundaries(content, carriedIn(landsAsSideCall(landed) ? asSideCall(landed!) : landed))
         // On the handoff door the importer, not the file, sets the row's
         // own columns (D165): the source is derived from the entry's
         // descriptive metadata exactly as insert() derives it.
@@ -4973,7 +5095,9 @@ export class FlatStore implements MemoryStore {
       // provenance is filterable either way.
       // The tool schema says the label is recorded ON the merged entries,
       // not just echoed in the response (round-2 review, R3).
-      const metadata: Record<string, unknown> = { ...meta, _merge_label: opts.label }
+      // D1619: a merge lands a row of a client kind, or an untyped
+      // subagent's summary, as an import does: a side call, refs dropped.
+      const metadata: Record<string, unknown> = { ...carriedIn(landsAsSideCall(meta) ? asSideCall(meta!) : meta), _merge_label: opts.label }
       if (metadata['_namespace'] === undefined) metadata['_namespace'] = opts.sourceNamespace
       if (opts.sourceStore !== undefined) metadata['_merge_source_store'] = opts.sourceStore
       // D144: the pointer back to the source entry — what makes the next

@@ -23,7 +23,7 @@
 import { decodeContent } from './persistence/content-codec.js'
 import { sessionOf } from './dedup-identity.js'
 import { HANDOFF_LANE_PREFIX } from './handoff.js'
-import { MAIN_WRITER, WORKTREE_WRITER_PREFIX } from './persistence/session-registry.js'
+import { MAIN_WRITER, WORKTREE_WRITER_PREFIX, isFencedKind } from './persistence/session-registry.js'
 import { placementsOf } from './persistence/lane-scope.js'
 
 interface Prepared { get(...p: unknown[]): unknown; all(...p: unknown[]): unknown[] }
@@ -300,6 +300,9 @@ function hasRefIndex(db: ReadHandle): boolean {
   }
 }
 
+/** D1615: what stands for a fenced referrer's first line. */
+export const FENCED_REFERRER_LINE = '(an entry Claude Code wrote by itself; not quoted)'
+
 /**
  * The entries that name `nodeId` in their refs, one hop deep, read from
  * the reverse index: the count, and one referrer's id, writer, age and
@@ -326,16 +329,23 @@ export function referencedBy(db: ReadHandle, nodeId: string, nowSec: number = Da
   // referrers.
   const placed = placementsOf(db, [target.session_key, ...rows.map((r) => r.session_key)])
   const lane = laneOfRow(parseMetaSafe(target.metadata_json), placed.get(target.session_key ?? ''))
-  const parsed = rows.map((r) => ({ ...r, meta: parseMetaSafe(r.metadata_json) }))
-  const top = parsed.find((r) => laneOfRow(r.meta, placed.get(r.session_key ?? '')) !== lane) ?? parsed[0]!
-  const content = (db.prepare('SELECT content FROM nodes WHERE node_id = ?').get(top.node_id) as { content: unknown }).content
+  const all = rows.map((r) => ({ ...r, meta: parseMetaSafe(r.metadata_json) }))
+  // D1615: a fenced referrer (a side call) is counted, never quoted: its
+  // first line would ride on every hit and every by-id export of the entry
+  // it names (attack F7). The newest quoted is an unfenced one; where every
+  // referrer is fenced, the newest is named with no line of its text.
+  const parsed = all.filter((r) => !isFencedKind(r.meta?.['kind']))
+  const pool = parsed.length > 0 ? parsed : all
+  const top = pool.find((r) => laneOfRow(r.meta, placed.get(r.session_key ?? '')) !== lane) ?? pool[0]!
+  const quoted = parsed.length > 0
+  const content = quoted ? (db.prepare('SELECT content FROM nodes WHERE node_id = ?').get(top.node_id) as { content: unknown }).content : null
   return {
     count: rows.length,
     newest: {
       nodeId: top.node_id,
       writer: writerOf(top.meta),
       age: ageText(top.created_at, nowSec),
-      firstLine: clipText(firstLineOf(decodeContent(content as string | Buffer | null)), REFERRER_LINE_CHARS),
+      firstLine: quoted ? clipText(firstLineOf(decodeContent(content as string | Buffer | null)), REFERRER_LINE_CHARS) : FENCED_REFERRER_LINE,
     },
   }
 }

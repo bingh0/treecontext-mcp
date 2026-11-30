@@ -75,16 +75,120 @@ export interface RecoveryHit {
   /** The hit's content as the store presents it (already at its display view). */
   content: string
   metadata: Record<string, unknown> | null
+  /** D1617: the hit's line saying whose it is, when it is of a client kind
+   *  (a compaction summary: the fence keeps every other client kind out of
+   *  the recovery queries). Quoted under the entry's header. */
+  whose?: string
 }
 
-/** One quoted hit: its id, then its content cut at RECOVERY_QUOTE_CAP with
- *  an availability marker naming the export door. */
+/** One quoted hit: its id, the line saying whose it is when it has one
+ *  (D1617), then its content cut at RECOVERY_QUOTE_CAP with an availability
+ *  marker naming the export door. */
 export function quoteRecoveryHit(hit: RecoveryHit): string {
   const text = hit.content
   const body = text.length > RECOVERY_QUOTE_CAP
     ? `${text.slice(0, RECOVERY_QUOTE_CAP)}…[quoted to ${RECOVERY_QUOTE_CAP} chars; full content ${text.length} chars via treecontext_export(${hit.nodeId})]`
     : text
-  return `## entry ${hit.nodeId}\n${body}\n\n`
+  const whose = hit.whose ? `(${hit.whose})\n` : ''
+  return `${ENTRY_HEADER}${hit.nodeId}\n${whose}${body}\n\n`
+}
+
+/** The header each quoted section opens with, then the entry's id. */
+const ENTRY_HEADER = '## entry '
+const ENTRY_HEADER_RE = /^## entry (\S+)$/
+/** A quote's header in a row from before the quotes were named (beta.1,
+ *  beta.2: `## ` and nothing else): an entry no reader can look up. */
+const UNNAMED_HEADER_RE = /^##\s*$/
+/** A recovery's own header: this build's, or the beta.2 one that named its
+ *  query (the developer's recovery query, never a quote). */
+const RECOVERY_HEADER_RE = /^# Recovery (\d+ of \d+|Query: .*)$/
+const NOTHING_TO_QUOTE = '(nothing to quote)'
+
+/** `metadata._quotes_fenced`: stamped by the drain of a build that quotes
+ *  through the fence (D1615), so its recovery row quotes no fenced entry
+ *  and is shown as stored. A recovery row without it was written before
+ *  (or carried in by a file) and is shown through recoveryReadView. */
+export const RECOVERY_QUOTES_FENCED_KEY = '_quotes_fenced'
+
+/** What a section of an old recovery row shows in place of an entry it may
+ *  not quote (D1621). */
+export const RECOVERY_QUOTE_STAND_IN =
+  '(not quoted: an entry Claude Code wrote by itself, or one this store no longer holds)'
+
+/** Whether a row is a recovery row its reader must show through
+ *  recoveryReadView: one written before the fence, which may quote the
+ *  client's own text word for word (review 12-1 B1). */
+export function needsRecoveryReadView(meta: Record<string, unknown> | null | undefined): boolean {
+  return isRecoverySnapshot(meta) && meta![RECOVERY_QUOTES_FENCED_KEY] !== true
+}
+
+/** The entry ids an old recovery row's sections name, in order, once each. */
+export function quotedEntryIdsOf(content: string): string[] {
+  const ids = new Set<string>()
+  for (const line of content.split('\n')) {
+    const m = ENTRY_HEADER_RE.exec(line)
+    if (m) ids.add(m[1]!)
+  }
+  return [...ids]
+}
+
+/**
+ * D1621 (review 12-1 B1): an old recovery row as a reader shows it. The
+ * stored bytes are never changed (D1618); the view is made at each read,
+ * as the line saying whose a row is (D1617). Fail closed, the allow-list
+ * the owner ruled: a section's body is shown only when its entry is in
+ * `shown` (found in the store, and not fenced); any other section's body
+ * is one stand-in line. Text outside every section is not shown either,
+ * except the row's own headers and "(nothing to quote)". A row from before
+ * the sections were named (beta.1, beta.2, `## ` alone) shows its headers
+ * and a stand-in for each quote: nothing says whose those quotes were. A
+ * section ends at the next entry header; a section held back ends at a
+ * recovery header too, so the text of a held entry cannot open a section
+ * of its own by holding such a line. Every entry header is read again,
+ * nested or not, so a quoted recovery row's own quotes are judged one by
+ * one.
+ *
+ * Review 12-2 N13: a held section's text cannot open a shown section by
+ * holding a header line either. `held` maps each quoted entry the store
+ * still holds, fenced, to its stored text: while a section is held, a
+ * header line (an entry's or a recovery's) that is a line of a held
+ * entry's own text is that text, still held. When a held entry's text is
+ * unknown (an entry the store no longer holds, or a section of a row from
+ * before the sections were named), everything is held to the end of the
+ * row (review 12-3 N17, D1623): its text may hold any header, a recovery
+ * header among them, so no later line is trusted; the later quotes of that
+ * one old row are lost, fail closed.
+ */
+export function recoveryReadView(content: string, shown: ReadonlySet<string>, held: ReadonlyMap<string, string> = new Map()): string {
+  const out: string[] = []
+  let state: 'outside' | 'shown' | 'held' = 'outside'
+  // The lines of the held entries' own text since the section was held;
+  // null when one of them is not known.
+  let heldLines: Set<string> | null = null
+  const hold = (id: string | null): void => {
+    const text = id === null ? undefined : held.get(id)
+    if (text === undefined) { heldLines = null; return }
+    if (state !== 'held') heldLines = new Set()
+    if (heldLines !== null) for (const l of text.split('\n')) heldLines.add(l)
+  }
+  for (const line of content.split('\n')) {
+    const entry = ENTRY_HEADER_RE.exec(line)
+    const recovery = RECOVERY_HEADER_RE.test(line)
+    if (state === 'held' && (entry || recovery)) {
+      const lines = heldLines as Set<string> | null
+      if (lines === null || lines.has(line)) continue
+    }
+    if (entry || UNNAMED_HEADER_RE.test(line)) {
+      out.push(line)
+      if (entry && shown.has(entry[1]!)) state = 'shown'
+      else { hold(entry ? entry[1]! : null); state = 'held'; out.push(RECOVERY_QUOTE_STAND_IN, '') }
+      continue
+    }
+    if (state === 'shown') { out.push(line); continue }
+    if (recovery) { state = 'outside'; out.push(line); continue }
+    if (state === 'outside' && (line === '' || line === NOTHING_TO_QUOTE)) out.push(line)
+  }
+  return out.join('\n')
 }
 
 /** The row's content: for each query, the hits that are not recovery rows

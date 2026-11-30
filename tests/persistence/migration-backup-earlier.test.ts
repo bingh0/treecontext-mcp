@@ -70,7 +70,7 @@ describe('D1160: the copy a migration runs behind is the store as it is', () => 
     const backup = `${path}.pre-migration-v37.bak`
 
     migrate(path)
-    expect(versionOf(path)).toBe(53)
+    expect(versionOf(path)).toBe(54)
     expect(listMigrationBackups(dir)[0]).toMatchObject({ sourceVersion: 37, verdict: 'success' })
     const firstBytes = readFileSync(backup)
     const firstVerdict = readFileSync(verdictPathFor(backup), 'utf8')
@@ -81,7 +81,7 @@ describe('D1160: the copy a migration runs behind is the store as it is', () => 
     beta4Writes(path, 'written-between-the-upgrades')
 
     migrate(path)
-    expect(versionOf(path)).toBe(53)
+    expect(versionOf(path)).toBe(54)
     expect(holds(path, 'written-between-the-upgrades')).toBe(true)
 
     // The fresh copy holds the row and has its own verdict.
@@ -115,7 +115,7 @@ describe('D1160: the copy a migration runs behind is the store as it is', () => 
 
     beta4Writes(path, 'written-after-the-first-attempt')
     migrate(path)
-    expect(versionOf(path)).toBe(53)
+    expect(versionOf(path)).toBe(54)
 
     expect(holds(backup, 'written-after-the-first-attempt'), 'the copy beside the store lacks a row the store held when it was migrated').toBe(true)
     expect(readVerdict(backup)?.verdict).toBe('success')
@@ -179,7 +179,7 @@ describe('D1160, D1162: two starters, and a copy that holds the store as it is (
     holder.close()
     const firstBytes = readFileSync(backup)
     migrate(path)
-    expect(versionOf(path)).toBe(53)
+    expect(versionOf(path)).toBe(54)
     expect(earlierNames(path)).toEqual([])
     expect(readFileSync(backup).equals(firstBytes)).toBe(true)
     expect(readVerdict(backup)?.verdict).toBe('success')
@@ -207,7 +207,7 @@ describe('D1160, D1162: two starters, and a copy that holds the store as it is (
       try { runMigrations(a, { migrate: true }) } finally { a.close() }
     } finally { _backupPublish.publishExclusive = orig }
     expect(fired).toBe(true)
-    expect(versionOf(path)).toBe(53)
+    expect(versionOf(path)).toBe(54)
     expect(earlierNames(path), 'a concurrent starter\'s same-moment copy was set aside as an earlier one').toEqual([])
     expect(readFileSync(backup).equals(copyA!)).toBe(true)
     expect(listMigrationBackups(dirname(path))).toHaveLength(1)
@@ -236,7 +236,7 @@ describe('D1160, D1162: two starters, and a copy that holds the store as it is (
       try { report = runMigrations(a, { migrate: true }) } finally { a.close() }
     } finally { _backupPublish.publishExclusive = orig }
     expect(fired).toBe(true)
-    expect(versionOf(path)).toBe(53)
+    expect(versionOf(path)).toBe(54)
     expect(existsSync(backup), 'the migration ran with no copy at the backup name').toBe(true)
     expect(report!.verdict).toBe('success')
     expect(readVerdict(backup)?.verdict).toBe('success')
@@ -268,7 +268,7 @@ describe('D1160, D1162: two starters, and a copy that holds the store as it is (
     let report
     try { report = runMigrations(a, { migrate: true }) } finally { aRaw.close() }
     expect(fired).toBe(true)
-    expect(versionOf(path)).toBe(53)
+    expect(versionOf(path)).toBe(54)
     expect(bReport!.applied).toEqual([])
     expect(existsSync(backup), 'the store migrated with nothing at the backup name').toBe(true)
     expect(report!.applied.length).toBeGreaterThan(0)
@@ -298,7 +298,7 @@ describe('D1160, D1162: two starters, and a copy that holds the store as it is (
       try { bReport = runMigrations(b, { migrate: true }) } finally { b.close() }
     } finally { _backupPublish.setAsideAndReplace = orig }
     expect(fired).toBe(true)
-    expect(versionOf(path)).toBe(53)
+    expect(versionOf(path)).toBe(54)
     expect(aReport!.verdict).toBe('success')
     expect(bReport!.applied).toEqual([])
     const earlier = earlierNames(path)
@@ -324,7 +324,7 @@ describe('D1160, D1162: two starters, and a copy that holds the store as it is (
       try { report = runMigrations(db, { migrate: true }) } finally { db.close() }
     } finally { _backupPublish.setAsideAndReplace = orig }
     expect(fired).toBe(true)
-    expect(versionOf(path)).toBe(53)
+    expect(versionOf(path)).toBe(54)
     expect(report!.verdict).toBe('success')
     expect(holds(backup, 'written-before-the-move')).toBe(true)
     expect(readFileSync(movedTo).equals(firstBytes)).toBe(true)
@@ -346,7 +346,7 @@ describe('D1160, D1162: two starters, and a copy that holds the store as it is (
     })
     let report
     try { report = runMigrations(db, { migrate: true }) } finally { raw.close() }
-    expect(versionOf(path)).toBe(53)
+    expect(versionOf(path)).toBe(54)
     expect(report!.applied).toEqual([])
     // The other migrator set the earlier copy aside and took its own; this
     // run touched nothing at the name.
@@ -410,7 +410,7 @@ describe('D1163: migration 045 applies twice', () => {
   it('a store whose marker is set back to 44 after a NULL-numbered insert opens, and keeps one number per row', async () => {
     const path = storeFromBeta4()
     migrate(path)
-    expect(versionOf(path)).toBe(53)
+    expect(versionOf(path)).toBe(54)
     // The older server's insert in its window: no capture number. This
     // build's inserts then number as max + 1, so they stop equalling their rowids.
     beta4Writes(path, 'old-server-row')
@@ -422,7 +422,7 @@ describe('D1163: migration 045 applies twice', () => {
     try { raw.exec('PRAGMA user_version = 44') } finally { raw.close() }
 
     expect(() => migrate(path)).not.toThrow()
-    expect(versionOf(path)).toBe(53)
+    expect(versionOf(path)).toBe(54)
     const check = new DatabaseSync(path, { readOnly: true })
     try {
       const dup = check.prepare('SELECT COUNT(*) AS n FROM (SELECT insert_generation FROM nodes GROUP BY insert_generation HAVING COUNT(*) > 1)').get() as { n: number }

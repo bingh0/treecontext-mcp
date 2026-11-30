@@ -51,24 +51,25 @@ describe('the release notes say what the build does (gate 2, D-words)', () => {
     expect(beta5(), 'the D1240 entry still says the opposite').not.toContain('only searches use the file in this build')
   })
 
-  it('2. the CHANGELOG does not call all sixteen migrations additive while naming five that change rows (D-words-6, 1)', () => {
+  it('2. the CHANGELOG does not call all seventeen migrations additive while naming six that change rows (D-words-6, 1)', () => {
     const s = beta5()
-    expect(s).toContain('one of five migrations of this build that change rows already in a store')
-    expect(s, 'the Upgrading entry').not.toMatch(/by migrations 038 to 053, all additive/)
-    expect(entry(s, 'Upgrading: restart every open Claude Code session')).toContain('044, 045, 048, 049 and 050 also change rows already in a store')
+    expect(s).toContain('one of six migrations of this build that change rows already in a store')
+    expect(s, 'the Upgrading entry').not.toMatch(/by migrations 038 to 05\d, all additive/)
+    expect(entry(s, 'Upgrading: restart every open Claude Code session')).toContain('044, 045, 048, 049, 050 and 054 also change rows already in a store')
   })
 
   it('3. docs/hooks/claude-code.md counts the hook events and wrappers install writes (D-words-6, 3)', () => {
     const n = Object.keys(claudeHooksBlock()).length
-    expect(n).toBe(12)
+    // D1640: PostCompact and its script tc-post-compact.
+    expect(n).toBe(13)
     const wrappers = CLAUDE_HOOK_SCRIPTS.filter((s) => s !== 'agy').length
-    expect(wrappers).toBe(11)
+    expect(wrappers).toBe(12)
     const doc = oneLine(read('docs/hooks/claude-code.md'))
-    expect(doc, `install writes ${n}`).not.toMatch(/Eleven hook events are installed/)
-    expect(doc).not.toMatch(/registers all eleven events/)
-    expect(doc).toContain('Twelve hook events are installed')
-    expect(doc).toContain('registers all twelve events')
-    expect(doc).toContain('Eleven wrapper scripts back them, and `tc-agy` beside them for Antigravity CLI (`CLAUDE_HOOK_SCRIPTS`): ten dispatchers plus the static')
+    expect(doc, `install writes ${n}`).not.toMatch(/Twelve hook events are installed/)
+    expect(doc).not.toMatch(/registers all twelve events/)
+    expect(doc).toContain('Thirteen hook events are installed')
+    expect(doc).toContain('registers all thirteen events')
+    expect(doc).toContain('Twelve wrapper scripts back them, and `tc-agy` beside them for Antigravity CLI (`CLAUDE_HOOK_SCRIPTS`): eleven dispatchers plus the static')
   })
 
   it('4. no ruling is left in the release gate\'s register and no example is unbound (D-words-2, D1580)', () => {

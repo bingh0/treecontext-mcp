@@ -531,9 +531,10 @@ export const workflowContinuityDefiner = (reg: Registry<WorkflowContinuityWorld>
   reg.define(/^the developer running the doctor sees the (session-end|failure) event named as not wired, with what the journal does not capture because of it: (.+)$/, (w: WorkflowContinuityWorld, which: unknown, missed: unknown) => {
     const event = which === 'session-end' ? sessionEndEvent() : failureEvent()
     const { items } = unwiredItems(w.wcDoctor!.stdout)
-    // exactly the events the earlier install lacks: these two, and the call
-    // record's PreToolUse (D1240), which beta.5 also added after beta.4
-    expect([...items.keys()].sort()).toEqual([sessionEndEvent(), failureEvent(), 'PreToolUse'].sort())
+    // exactly the events the earlier install lacks: these two, the call
+    // record's PreToolUse (D1240) and the compaction summary's PostCompact
+    // (D1640), which beta.5 also added after beta.4
+    expect([...items.keys()].sort()).toEqual([sessionEndEvent(), failureEvent(), 'PreToolUse', 'PostCompact'].sort())
     expect(items.get(event)).toBe(missed)
   })
 

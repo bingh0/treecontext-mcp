@@ -169,7 +169,7 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
     Given a workflow whose run "r1" has 3 subagents, 1 ended and 2 not yet ended, each with a lane
     When the conversation is compacted and the compaction ends, the client's summarizer making its report
     Then an agent that reads the run "r1" sees the same 3 lanes and the counts 1 ended and 2 "not yet ended" as before the compaction
-    And a reader of the store by plain SQL finds the summarizer's report marked as the client's internal summary and not among the 3 subagents of "r1"
+    And a reader of the store by plain SQL finds the summarizer's report marked as the client's side call, the compaction's summary as one entry of the client's own, and neither among the 3 subagents of "r1"
 
   @D652 @D1481
   Scenario: an imported workflow run that was open when exported is left out of the lists of runs still open, and nothing here closes it

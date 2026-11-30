@@ -2,6 +2,7 @@ import { resolveDbPath, writeStaging, stageBatchAccount, parseHookInput, isDirec
 import { workflowLaunchOf, toolCallNeedsDoor, AGENT_TOOL_NAMES } from '../door-tools.js'
 import {
   STORE_SAFETY_CAP,
+  STORE_CAP_NOTICE,
   TOOL_INPUT_PREVIEW_CAP,
   TOOL_OUTPUT_PREVIEW_CAP,
   FULL_TAIL_SEPARATOR,
@@ -337,7 +338,7 @@ export function composeToolEntry(tool_name: string, tool_input: unknown, tool_ou
       (safeToolOutput && !shielded ? `Output:\n${safeToolOutput}` : '')
     let composed = previewTrimmed + tail
     if (composed.length > STORE_SAFETY_CAP) {
-      const notice = '\n[full content truncated to fit store cap]'
+      const notice = `\n${STORE_CAP_NOTICE}`
       composed = composed.slice(0, STORE_SAFETY_CAP - notice.length) + notice
     }
     if (composed.length > previewTrimmed.length) {

@@ -483,6 +483,114 @@ ratification. [ruled: D253] The constraints the build must not cross:
   not as a leak; what a search covers is unchanged. [ruled: D1610] An
   export of one entry by id counts that entry in the session's
   statistics, as every other export does. [ruled: D1609]
+  Amended 2026-11-29 (amending the 2026-10-10 amendment above, D263): the
+  client's own text is kept whole and fenced. A SubagentStop that names
+  no agent type is the client's side call unless a registration for its
+  agent id was read and found; a registry the hook cannot read fences it,
+  and so does a stop typed with one of the client's own fork labels,
+  which raises a field finding. It is staged as kind `client-side-call`,
+  writer `claude-code`, from the payload's text alone. The drain stamps
+  every client kind (the side call, the compaction summary, the legacy
+  `internal-summary`) `claude-code`, never an agent id's or a worker's.
+  [ruled: D1611, D1612, D1613, D1614, D1620] The fence is one predicate,
+  ANDed at the top of every reader that hands a row's text to a model or
+  a file, outside every scope: a search under any scope (`all` and `run`
+  included), its windows and anchor, the aside's trails and its "nothing
+  matched anywhere", a writer's trail, the resume pointers, the packet's
+  handoff line, the bookmark ask's counts, the supersession preview and
+  the "referenced by" line (a fenced referrer counted, never quoted). It
+  opens only for a search whose `metadata_filter` names the kind, an
+  export by the row's id, the trail of `writer: "claude-code"` and the
+  whole export; it reads the fenced rows by a partial index. The
+  compaction summary is not fenced; every returned row of a client kind
+  says whose it is. [ruled: D1615, D1616, D1617] Migration 054 fences
+  what a store holds: 029's predicate again, handoff lanes included, then
+  every `internal-summary`, content unchanged. The insert tool drops a
+  kind only the store writes and says so; an import, a restore and a
+  merge land a row of a client kind, or an untyped subagent's summary, as
+  `client-side-call` with its references and pointer flags dropped.
+  [ruled: D1618, D1619]
+  Amended 2026-11-29: the compaction summary comes from Claude Code's
+  PostCompact event alone. Install wires it for Claude Code (never Codex
+  CLI's block or a copy for another client); its hook stages the
+  payload's `compact_summary` as one row of kind `compaction-summary`,
+  writer `claude-code`, no agent id, at the event's moment; an empty
+  summary stages nothing, and the summarizer's own stop stays fenced
+  beside it. One fact per event: nothing joins the two, nothing is
+  updated in place, nothing is locked; the same event twice is one row
+  by the capture dedup. An event that waits beside the store waits
+  whole and the drain replays it; an install without the hook captures
+  no compaction summary, and the doctor names the missing event.
+  [ruled: D1640, D1641, D1642] A record authorises nothing new: the
+  query and export tool descriptions say so in one sentence, and one
+  line of the packet at a fresh start and after /clear, and the block
+  install writes into AGENTS.md, say it after opening with "a chapter
+  summary or bookmark here is the plan to resume"; never on every reply,
+  never in the instructions card. [ruled: D1643, D1644]
+  Amended 2026-11-29 (after review 12-1): a recovery row written before
+  the fence may quote the client's side calls of its day word for word.
+  Its bytes stay as stored; every reader that shows it (a hit, a window,
+  an export by id, a trail, status's previews) shows a quoted section only
+  when its entry is held and not fenced, a stand-in line otherwise, and
+  nothing outside the sections but their headers. A recovery row this
+  build writes quotes through the fence, says so in its metadata, is shown
+  as stored, and quotes a compaction summary under the line saying whose
+  it is. [ruled: D1621]
+  Amended 2026-11-30 (after review 12-2): the echo of an agent's search,
+  export or status call journaled before the fence repeats the reply of
+  its day, side calls included. Its bytes stay as stored; every reader
+  that shows it shows its tool line and Input, and one stand-in line in
+  its Output's place. A read echo this build drains says in its metadata
+  that its reply came through the fence and is shown as stored. A row an
+  import or a merge lands keeps neither stamp, so a recovery row or an
+  echo a file or another namespace carried in is judged against the
+  receiving store's fence; a recovery row's quotes are judged against
+  this store's own entries, and a held quote's own text cannot open a
+  shown section. [ruled: D1622]
+  Amended 2026-11-30 (after review 12-3): a read echo is shown as stored
+  only on the word of the server that answered: every reply of a search,
+  an export or a status call carries one top-level fact, the fence closed
+  (no row of a fenced kind in it) or opened (the call named the kind, a
+  fenced entry's id, the client's writer or the whole export), and the
+  drain stamps the echo only when its reply, read whole, says closed. An
+  older server's reply says nothing, so its echo is held whenever it is
+  drained; so is the echo of a read that opened the fence. No clock and
+  no stored time. The echo of a call that read a reply the server
+  shielded to a file is held too. A held quote whose text is unknown
+  holds the rest of its recovery row. [ruled: D1623]
+  Amended 2026-11-30 (after review 12-4): every copy of a read meets
+  that rule, on every client. Antigravity CLI's echo of a treecontext
+  read is a read echo by the tool its call names. The echo of an import
+  given pasted data shows its tool and label lines only. The echo of any
+  other call that names a shielded reply's file by its name, names the
+  shield or stores folder, or prints a reply that says the fence opened,
+  is held. A stamp stands only while its stored reply says closed. A
+  whole export written to a file holds every entry as stored. [ruled: D1624]
+  Amended 2026-11-30 (the owner's ruling after review 12-5): the fence
+  covers treecontext's own doors and the echoes of treecontext's own
+  calls. A file read by another tool is journaled like any file and
+  found by a default search: a whole export's file, a shielded reply's
+  file, the store's database or archive, or a copy of one. The holds of
+  D1624 that read the paths a call names are best effort: they miss a
+  cd and a relative path, a copy, a search that prints no file name,
+  and a folder set with shield_dir. [ruled: D1625] The echo of an
+  import whose input names no path, and an Antigravity CLI call cut at
+  the store's cap, are held as an import echo is. [ruled: D1626]
+  Amended 2026-11-30 (after review 12-6): an import echo is shown as
+  stored only when its input holds a path and an optional label and
+  nothing else, each on one line; every Antigravity CLI call cut at the
+  store's cap is held, whatever tool lines its text still holds.
+  [ruled: D1627]
+  Amended 2026-11-30 (after review 12-7): an import echo is shown as
+  stored only when its own reply says, at its top level, that the
+  server read the handoff from a file at path; the import refuses any
+  argument it does not know. Every other import echo shows its tool
+  line and a stand-in, its label held with its input. [ruled: D1628]
+  Amended 2026-11-30 (after review 12-8): the server gives that word
+  only when the path the agent sent is the file's own name, relative to
+  the project or absolute; a path spelled any other way (a ./, a ..
+  segment, a doubled slash) still imports, and its echo is held, so a
+  pasted handoff ahead of .. segments is never shown. [ruled: D1629]
   Amended 2026-11-28: on Claude Code a treecontext call's agent is read
   from the call's own record before any time rule. Install wires
   PreToolUse for treecontext's own tools to a hook that writes one file

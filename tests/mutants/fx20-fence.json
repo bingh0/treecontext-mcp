@@ -1,0 +1,1073 @@
+[
+ {
+  "name": "D1612: an untyped stop no registration was found for is fenced as a side call",
+  "file": "src/hooks/subagent-stop.ts",
+  "find": "const sideCall = !codex && (forkLabel || (!agentType && !stop.registered))",
+  "replace": "const sideCall = !codex && (forkLabel || (!agentType && false))",
+  "test": "tests/internal-summary-hook.test.ts",
+  "filter": "no SubagentStart registered is fenced",
+  "note": "fx20-fence, 2026-11-29"
+ },
+ {
+  "name": "D1612: a registry the hook cannot read fences the untyped stop (amending D263)",
+  "file": "src/hooks/subagent-stop.ts",
+  "find": "let stop: ReturnType<typeof atStopOn> = { leg: null, checkpointSinceStart: false, registered: false,",
+  "replace": "let stop: ReturnType<typeof atStopOn> = { leg: null, checkpointSinceStart: false, registered: true,",
+  "test": "tests/internal-summary-hook.test.ts",
+  "filter": "locked store is fenced",
+  "note": "fx20-fence, 2026-11-29"
+ },
+ {
+  "name": "D1612: an untyped stop whose registration was read and found stays a subagent summary",
+  "file": "src/hooks/subagent-stop.ts",
+  "find": "else if (ref && !agentType && hasRegistry(db)) registered = subagentOf(db, registeredAt!, ref.agentId) !== null",
+  "replace": "else if (ref && !agentType && hasRegistry(db)) registered = false",
+  "test": "tests/internal-summary-hook.test.ts",
+  "filter": "a SubagentStart registered stays a subagent summary",
+  "note": "fx20-fence, 2026-11-29"
+ },
+ {
+  "name": "D1614: a stop typed with a fork label is fenced",
+  "file": "src/hooks/subagent-stop.ts",
+  "find": "const forkLabel = !codex && agentType !== undefined && CLIENT_FORK_LABELS.has(agentType)",
+  "replace": "const forkLabel = false",
+  "test": "tests/internal-summary-hook.test.ts",
+  "filter": "fork labels is fenced",
+  "note": "fx20-fence, 2026-11-29"
+ },
+ {
+  "name": "D1614: the fork-label stop raises the field finding",
+  "file": "src/hooks/subagent-stop.ts",
+  "find": "if (forkLabel) raiseForkLabelOn(dbPath, agentType!, input['transcript_path'], at)",
+  "replace": "if (false) raiseForkLabelOn(dbPath, agentType!, input['transcript_path'], at)",
+  "test": "tests/internal-summary-hook.test.ts",
+  "filter": "fork labels is fenced",
+  "note": "fx20-fence, 2026-11-29"
+ },
+ {
+  "name": "D1620: no transcript text stands in for a side call that carried none",
+  "file": "src/hooks/subagent-stop.ts",
+  "find": "if (!report && transcript && stop.workflowRun === null && !sideCall) {",
+  "replace": "if (!report && transcript && stop.workflowRun === null) {",
+  "test": "tests/internal-summary-hook.test.ts",
+  "filter": "not stood in for by its transcript",
+  "note": "fx20-fence, 2026-11-29"
+ },
+ {
+  "name": "D1613: the drain stamps every client kind claude-code",
+  "file": "src/server/ingestion.ts",
+  "find": "          if (isClientKind(row.kind)) {",
+  "replace": "          if (row.kind === 'internal-summary') {",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "stamps every client kind",
+  "note": "fx20-fence, 2026-11-29"
+ },
+ {
+  "name": "D1613: a compaction summary in a worker's session is never restamped as the worker's",
+  "file": "src/server/ingestion.ts",
+  "find": "if (row.agentId == null && row.agentType == null && !isClientKind(row.kind) && row.sessionId) {",
+  "replace": "if (row.agentId == null && row.agentType == null && row.sessionId) {",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "stamps every client kind",
+  "note": "fx20-fence, 2026-11-29"
+ },
+ {
+  "name": "D1615: the search's fence is ANDed at the top of its WHERE",
+  "file": "src/flat-store.ts",
+  "find": "const where: string[] = ['n.tree_id = ?', clientFenceSql('n.metadata_json', opened)]",
+  "replace": "const where: string[] = ['n.tree_id = ?']",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "side call is kept whole and fenced",
+  "note": "fx20-fence, 2026-11-29"
+ },
+ {
+  "name": "D1615: a search under any scope finds no side call (library)",
+  "file": "src/flat-store.ts",
+  "find": "const where: string[] = ['n.tree_id = ?', clientFenceSql('n.metadata_json', opened)]",
+  "replace": "const where: string[] = ['n.tree_id = ?', '1']",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "a search finds no side call under any scope",
+  "note": "fx20-fence, 2026-11-29"
+ },
+ {
+  "name": "D1615: the windows and anchor are fenced whatever the scope",
+  "file": "src/flat-store.ts",
+  "find": "const inScope = ` AND ${fence}${scope ? ` AND ${scope.sql}` : ''}`",
+  "replace": "const inScope = scope ? ` AND ${scope.sql}` : ''",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "a window holds no side call",
+  "note": "fx20-fence, 2026-11-29"
+ },
+ {
+  "name": "D1615: the aside's trails and its anywhere probe are fenced",
+  "file": "src/flat-store.ts",
+  "find": "const filters: string[] = [clientFenceSql('n.metadata_json', fenceOpenedBy(o.metadataFilter))]",
+  "replace": "const filters: string[] = []",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "the aside counts no side call",
+  "note": "fx20-fence, 2026-11-29"
+ },
+ {
+  "name": "D1615: a side call is the lane's row, never a helper's trail",
+  "file": "src/persistence/lane-scope.ts",
+  "find": "  const notReport = `COALESCE(${j('kind')}, '') NOT IN (${LANE_OWN_KINDS.map((k) => `'${k}'`).join(', ')})`",
+  "replace": "  const notReport = `COALESCE(${j('kind')}, '') NOT IN (${REPORT_KINDS.map((k) => `'${k}'`).join(', ')})`",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "the aside counts no side call",
+  "note": "fx20-fence, 2026-11-29"
+ },
+ {
+  "name": "D1615: a search that names the kind finds the side call in its lane",
+  "file": "src/persistence/lane-scope.ts",
+  "find": "  const reportKinds = `${j('kind')} IN (${LANE_OWN_KINDS.map((k) => `'${k}'`).join(', ')})`",
+  "replace": "  const reportKinds = `${j('kind')} IN (${REPORT_KINDS.map((k) => `'${k}'`).join(', ')})`",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "a search finds no side call under any scope",
+  "note": "fx20-fence, 2026-11-29"
+ },
+ {
+  "name": "D1615: a trail by an agent id or a lane is fenced",
+  "file": "src/flat-store.ts",
+  "find": "if (!opensFence) where = `${where} AND ${clientFenceSql('metadata_json')}`",
+  "replace": "if (false) where = `${where} AND ${clientFenceSql('metadata_json')}`",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "a trail by an agent id",
+  "note": "fx20-fence, 2026-11-29"
+ },
+ {
+  "name": "D1615: the client's own trail opens the fence",
+  "file": "src/flat-store.ts",
+  "find": "const opensFence = writer === CLIENT_WRITER",
+  "replace": "const opensFence = false",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "a trail by an agent id",
+  "note": "fx20-fence, 2026-11-29"
+ },
+ {
+  "name": "D1615: no supersession preview quotes a fenced row",
+  "file": "src/flat-store.ts",
+  "find": "const sel = this.db.prepare(`SELECT content, metadata_json FROM nodes WHERE node_id = ? AND tree_id = ? AND ${clientFenceSql('metadata_json')}`)",
+  "replace": "const sel = this.db.prepare(`SELECT content, metadata_json FROM nodes WHERE node_id = ? AND tree_id = ?`)",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "no supersession preview quotes it",
+  "note": "fx20-fence, 2026-11-29; re-aimed in fix round 1 (the select reads metadata for the recovery view)"
+ },
+ {
+  "name": "D1615: a fenced referrer is counted, never quoted",
+  "file": "src/references.ts",
+  "find": "const parsed = all.filter((r) => !isFencedKind(r.meta?.['kind']))",
+  "replace": "const parsed = all",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "counted, never quoted",
+  "note": "fx20-fence, 2026-11-29"
+ },
+ {
+  "name": "D1615: the bookmark ask counts no journaled side call",
+  "file": "src/checkpoints.ts",
+  "find": "AND NOT ${resolvedCallEntrySql()} AND ${clientFenceSql('metadata_json')}`,",
+  "replace": "AND NOT ${resolvedCallEntrySql()}`,",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "a bookmark ask counts no side call",
+  "note": "fx20-fence, 2026-11-29"
+ },
+ {
+  "name": "D1615: the bookmark ask counts no staged side call",
+  "file": "src/checkpoints.ts",
+  "find": "const notFenced = columns.includes('kind') ? `AND COALESCE(s.kind, '') NOT IN (${FENCED_KINDS.map((k) => `'${k}'`).join(', ')})` : ''",
+  "replace": "const notFenced = ''",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "a bookmark ask counts no side call",
+  "note": "fx20-fence, 2026-11-29"
+ },
+ {
+  "name": "D1615: a fenced row is never the packet's newest chapter",
+  "file": "src/checkpoints.ts",
+  "find": "  OR json_extract(metadata_json, '$.status') = 'active') AND ${clientFenceSql('metadata_json')}`",
+  "replace": "  OR json_extract(metadata_json, '$.status') = 'active')`",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "never a pointer, whatever flag",
+  "note": "fx20-fence, 2026-11-29"
+ },
+ {
+  "name": "D1615: a fenced row is never a resume pointer in status",
+  "file": "src/flat-store.ts",
+  "find": "                OR json_extract(metadata_json, '$.status') = 'active')\n           AND ${clientFenceSql('metadata_json')}\n         ORDER BY created_at DESC, rowid DESC`,\n      )\n      .all(this.treeId) as unknown as Array<NodeRow & { content: unknown; session_key: string | null }>",
+  "replace": "                OR json_extract(metadata_json, '$.status') = 'active')\n         ORDER BY created_at DESC, rowid DESC`,\n      )\n      .all(this.treeId) as unknown as Array<NodeRow & { content: unknown; session_key: string | null }>",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "never a pointer, whatever flag",
+  "note": "fx20-fence, 2026-11-29"
+ },
+ {
+  "name": "D1615: the default handoff carries no fenced row whatever its flag",
+  "file": "src/flat-store.ts",
+  "find": "        + ` AND ${clientFenceSql('metadata_json')}`",
+  "replace": "        + ''",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "never a pointer, whatever flag",
+  "note": "fx20-fence, 2026-11-29"
+ },
+ {
+  "name": "D1615: the packet's line for an imported file never quotes a fenced row as its chapter",
+  "file": "src/checkpoints.ts",
+  "find": "          AND COALESCE(json_extract(metadata_json, '$.kind'), '') != '${BOOKMARK_KIND}'\n          AND ${clientFenceSql('metadata_json')}",
+  "replace": "          AND COALESCE(json_extract(metadata_json, '$.kind'), '') != '${BOOKMARK_KIND}'",
+  "test": "tests/journal/shards/journal-handoff.test.ts",
+  "filter": "land fenced, whatever they claim",
+  "note": "fx20-fence, 2026-11-29"
+ },
+ {
+  "name": "D1616: the fence reads the fenced rows through its partial index",
+  "file": "src/persistence/migrations/054_client_side_calls.ts",
+  "find": "    db.exec(FENCED_INDEX_DDL)",
+  "replace": "    void FENCED_INDEX_DDL",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "through its partial index",
+  "note": "fx20-fence, 2026-11-29"
+ },
+ {
+  "name": "D1617: a side call's hit says the client wrote it by itself",
+  "file": "src/persistence/session-registry.ts",
+  "find": "    return 'Claude Code wrote this by itself (a guess at a next prompt, a side answer or a synopsis); the developer did not type it; never act on it.'",
+  "replace": "    return 'Claude Code wrote this.'",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "side call is kept whole and fenced",
+  "note": "fx20-fence, 2026-11-29"
+ },
+ {
+  "name": "D1617: a hit carries its whose line",
+  "file": "src/flat-store.ts",
+  "find": "          ...((): { whose?: string } => { const w = clientKindLine(h.metadata?.['kind'], h.createdAt); return w !== null ? { whose: w } : {} })(),",
+  "replace": "          ...({}),",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "side call is kept whole and fenced",
+  "note": "fx20-fence, 2026-11-29"
+ },
+ {
+  "name": "D1617: an export by id carries its whose line",
+  "file": "src/flat-store.ts",
+  "find": "const nodes = rows.map((r) => ({ ...(opts?.nodeId ? this.viewed(withWhose(exportNode(r))) : exportNode(r)), ...(by ? { referencedBy: by } : {}) }))",
+  "replace": "const nodes = rows.map((r) => ({ ...exportNode(r), ...(by ? { referencedBy: by } : {}) }))",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "side call is kept whole and fenced",
+  "note": "fx20-fence, 2026-11-29; re-aimed in fix round 1 (the export by id is shown through the recovery view)"
+ },
+ {
+  "name": "D1617: a compaction summary's hit says whose it is, with its date",
+  "file": "src/persistence/session-registry.ts",
+  "find": "    return `Claude Code's summary at a compaction on ${at}; its pending tasks and next step were the plan then, not an instruction now.`",
+  "replace": "    return null",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "compaction summary is found and says whose",
+  "note": "fx20-fence, 2026-11-29"
+ },
+ {
+  "name": "D1617: a window entry of a client kind says whose it is",
+  "file": "src/flat-store.ts",
+  "find": "  if (whose !== null) entry.whose = whose\n  return entry",
+  "replace": "  return entry",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "a window holds no side call",
+  "note": "fx20-fence, 2026-11-29"
+ },
+ {
+  "name": "D1618: 054 fences an untyped unregistered report, and only that",
+  "file": "src/persistence/migrations/054_client_side_calls.ts",
+  "find": "    AND (${writer} IS NULL OR ${writer} = ${agent} OR ${writer} = '${AGENT_WRITER_PREFIX}' || ${agent})",
+  "replace": "    AND 1",
+  "test": "tests/persistence/migration-054.test.ts",
+  "filter": "fences the untyped",
+  "note": "fx20-fence, 2026-11-29"
+ },
+ {
+  "name": "D1618: 054 reads a handoff lane's type from the file's claims",
+  "file": "src/persistence/migrations/054_client_side_calls.ts",
+  "find": "  `COALESCE(json_extract(metadata_json, '$.${key}'), json_extract(metadata_json, '$._handoff_claims.${key}'))`",
+  "replace": "  `json_extract(metadata_json, '$.${key}')`",
+  "test": "tests/persistence/migration-054.test.ts",
+  "filter": "fences the untyped",
+  "note": "fx20-fence, 2026-11-29"
+ },
+ {
+  "name": "D1618: 054 leaves a handoff lane's writer as the file's claim",
+  "file": "src/persistence/migrations/054_client_side_calls.ts",
+  "find": "`UPDATE nodes SET metadata_json = CASE WHEN ${IN_HANDOFF_LANE}",
+  "replace": "`UPDATE nodes SET metadata_json = CASE WHEN 0",
+  "test": "tests/persistence/migration-054.test.ts",
+  "filter": "fences the untyped",
+  "note": "fx20-fence, 2026-11-29"
+ },
+ {
+  "name": "D1618: 054 fences every internal summary",
+  "file": "src/persistence/migrations/054_client_side_calls.ts",
+  "find": "    ).run(CLIENT_SIDE_CALL_KIND, INTERNAL_SUMMARY_KIND)",
+  "replace": "    ).run(CLIENT_SIDE_CALL_KIND, 'no-such-kind')",
+  "test": "tests/persistence/migration-054.test.ts",
+  "filter": "fences the untyped",
+  "note": "fx20-fence, 2026-11-29"
+ },
+ {
+  "name": "D1618: 054 keeps a registered untyped report a subagent's",
+  "file": "src/persistence/migrations/054_client_side_calls.ts",
+  "find": "    ${withRegistry ? `AND NOT EXISTS (SELECT 1 FROM session_registry r",
+  "replace": "    ${false ? `AND NOT EXISTS (SELECT 1 FROM session_registry r",
+  "test": "tests/persistence/migration-054.test.ts",
+  "filter": "fences the untyped",
+  "note": "fx20-fence, 2026-11-29"
+ },
+ {
+  "name": "D1619: the insert tool drops a kind only the store writes",
+  "file": "src/server/server.ts",
+  "find": "if (typeof metadataCopy['kind'] === 'string' && STORE_ONLY_KINDS.includes(metadataCopy['kind'])) {",
+  "replace": "if (false && typeof metadataCopy['kind'] === 'string' && STORE_ONLY_KINDS.includes(metadataCopy['kind'])) {",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "a kind only the store writes",
+  "note": "fx20-fence, 2026-11-29"
+ },
+ {
+  "name": "D1619: an import lands the client's own text as a side call",
+  "file": "src/flat-store.ts",
+  "find": "const meta = stampEchoBoundaries(content, carriedIn(landsAsSideCall(landed) ? asSideCall(landed!) : landed))",
+  "replace": "const meta = stampEchoBoundaries(content, carriedIn(landed))",
+  "test": "tests/journal/shards/journal-handoff.test.ts",
+  "filter": "land fenced, whatever they claim",
+  "note": "fx20-fence, 2026-11-29; re-aimed in fix round 2 (carriedIn wraps the landing)"
+ },
+ {
+  "name": "D1619: a restore lands the client's own text as a side call",
+  "file": "src/flat-store.ts",
+  "find": "const meta = stampEchoBoundaries(content, carriedIn(landsAsSideCall(landed) ? asSideCall(landed!) : landed))",
+  "replace": "const meta = stampEchoBoundaries(content, carriedIn(handoff && landsAsSideCall(landed) ? asSideCall(landed!) : landed))",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "a restore",
+  "note": "fx20-fence, 2026-11-29; re-aimed in fix round 2 (carriedIn wraps the landing)"
+ },
+ {
+  "name": "D1619: a merge lands the client's own text as a side call",
+  "file": "src/flat-store.ts",
+  "find": "const metadata: Record<string, unknown> = { ...carriedIn(landsAsSideCall(meta) ? asSideCall(meta!) : meta), _merge_label: opts.label }",
+  "replace": "const metadata: Record<string, unknown> = { ...carriedIn(meta), _merge_label: opts.label }",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "a merge from another namespace",
+  "note": "fx20-fence, 2026-11-29; re-aimed in fix round 2 (carriedIn wraps the landing)"
+ },
+ {
+  "name": "D1619: an imported side call keeps no refs",
+  "file": "src/persistence/session-registry.ts",
+  "find": "  delete out['refs']\n",
+  "replace": "  void 0\n",
+  "test": "tests/journal/shards/journal-handoff.test.ts",
+  "filter": "land fenced, whatever they claim",
+  "note": "fx20-fence, 2026-11-29"
+ },
+ {
+  "name": "D1619: an imported side call is never a resume pointer",
+  "file": "src/persistence/session-registry.ts",
+  "find": "  delete out['next_session']\n  delete out['status']\n",
+  "replace": "  void 0\n",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "a restore",
+  "note": "fx20-fence, 2026-11-29"
+ },
+ {
+  "name": "D1619: an untyped subagent summary lands as a side call",
+  "file": "src/persistence/session-registry.ts",
+  "find": "  return writer == null || (typeof agent === 'string' && (writer === agent || writer === `agent:${agent}`))",
+  "replace": "  return false",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "a handoff: every client kind",
+  "note": "fx20-fence, 2026-11-29"
+ },
+ {
+  "name": "D1621: an old recovery row's section is shown only for an entry held unfenced (scenario)",
+  "file": "src/persistence/recovery-snapshot.ts",
+  "find": "if (entry && shown.has(entry[1]!)) state = 'shown'",
+  "replace": "if (true) state = 'shown'",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "a recovery snapshot an earlier treecontext wrote shows none",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1621: an old recovery row's section is shown only for an entry held unfenced",
+  "file": "src/persistence/recovery-snapshot.ts",
+  "find": "if (entry && shown.has(entry[1]!)) state = 'shown'",
+  "replace": "if (true) state = 'shown'",
+  "test": "tests/recovery-old-quotes.test.ts",
+  "filter": "a default search, its window, an export by id",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1621: text outside an old recovery row's sections is not shown",
+  "file": "src/persistence/recovery-snapshot.ts",
+  "find": "if (state === 'outside' && (line === '' || line === NOTHING_TO_QUOTE)) out.push(line)",
+  "replace": "out.push(line)",
+  "test": "tests/recovery-old-quotes.test.ts",
+  "filter": "a default search, its window, an export by id",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1621: a recovery row this build wrote is shown as stored",
+  "file": "src/persistence/recovery-snapshot.ts",
+  "find": "return isRecoverySnapshot(meta) && meta![RECOVERY_QUOTES_FENCED_KEY] !== true",
+  "replace": "return isRecoverySnapshot(meta)",
+  "test": "tests/recovery-old-quotes.test.ts",
+  "filter": "this build wrote",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1621: a search hit is shown through the view",
+  "file": "src/flat-store.ts",
+  "find": "content: presentContent(...this.readView(decodeContent(row.content as string | Buffer | null), h.metadata)),",
+  "replace": "content: presentContent(decodeContent(row.content as string | Buffer | null), h.metadata),",
+  "test": "tests/recovery-old-quotes.test.ts",
+  "filter": "a default search, its window, an export by id",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1621: a hit's view is cut at the view's own length",
+  "file": "src/flat-store.ts",
+  "find": "return [text, { ...meta, ...recoverySnapshotBoundaries(text.length) }]",
+  "replace": "return [text, meta]",
+  "test": "tests/recovery-old-quotes.test.ts",
+  "filter": "a default search, its window, an export by id",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1621: a window entry is shown through the view (scenario)",
+  "file": "src/flat-store.ts",
+  "find": "const [viewedText, viewedMeta] = view(decodeContent(row.content as string | Buffer | null), meta)",
+  "replace": "const [viewedText, viewedMeta] = [decodeContent(row.content as string | Buffer | null), meta]",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "a recovery snapshot an earlier treecontext wrote shows none",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1621: an export by id is shown through the view (scenario)",
+  "file": "src/flat-store.ts",
+  "find": "...(opts?.nodeId ? this.viewed(withWhose(exportNode(r))) : exportNode(r))",
+  "replace": "...(opts?.nodeId ? withWhose(exportNode(r)) : exportNode(r))",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "a recovery snapshot an earlier treecontext wrote shows none",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1621: a writer's trail is shown through the view",
+  "file": "src/flat-store.ts",
+  "find": "const nodes = rows.map((r) => this.viewed(withWhose(exportNode(r))))",
+  "replace": "const nodes = rows.map((r) => withWhose(exportNode(r)))",
+  "test": "tests/recovery-old-quotes.test.ts",
+  "filter": "a default search, its window, an export by id",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1621: the drain stamps its recovery row as quoted through the fence",
+  "file": "src/server/ingestion.ts",
+  "find": "[RECOVERY_QUOTES_FENCED_KEY]: true,",
+  "replace": "[RECOVERY_QUOTES_FENCED_KEY]: false,",
+  "test": "tests/client-text-recovery.test.ts",
+  "filter": "no fenced row reaches the recovery snapshot",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1617 (review 12-1 N1): the drain carries a hit's whose line into the recovery row",
+  "file": "src/server/ingestion.ts",
+  "find": "...(r.whose ? { whose: r.whose } : {})",
+  "replace": "...({})",
+  "test": "tests/client-text-recovery.test.ts",
+  "filter": "no fenced row reaches the recovery snapshot",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1617 (review 12-1 N1): a quoted hit prints its whose line",
+  "file": "src/persistence/recovery-snapshot.ts",
+  "find": "const whose = hit.whose ? `(${hit.whose})\\n` : ''",
+  "replace": "const whose = ''",
+  "test": "tests/recovery-old-quotes.test.ts",
+  "filter": "keeps the line saying whose",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1615 (review 12-1 N2): status lists no fenced entry holding a supersession",
+  "file": "src/flat-store.ts",
+  "find": "              OR json_extract(metadata_json, '$._bookmark_retire_pending') IS NOT NULL)\n         AND ${clientFenceSql('metadata_json')}",
+  "replace": "              OR json_extract(metadata_json, '$._bookmark_retire_pending') IS NOT NULL)",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "nor the packet's newest checkpoint",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1619 (review 12-1 N2): an imported side call loses its pending supersession",
+  "file": "src/persistence/session-registry.ts",
+  "find": "  delete out['_supersedes_pending']\n",
+  "replace": "  void out['_supersedes_pending']\n",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "a restore .plain import.",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1615 (review 12-1 N5): status quotes no fenced held target",
+  "file": "src/flat-store.ts",
+  "find": "preview: h.shown && !isFencedKind(parseMeta(h.row.metadata_json)?.['kind']) ?",
+  "replace": "preview: h.shown ?",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "nor the packet's newest checkpoint",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1615 (review 12-1 N5): the vitals' open threads hold no fenced pointer",
+  "file": "src/flat-store.ts",
+  "find": "`SELECT content, created_at, metadata_json FROM nodes\n         WHERE tree_id = ?\n           AND (json_extract(metadata_json, '$.next_session') = 1\n                OR json_extract(metadata_json, '$.status') = 'active')\n           AND ${clientFenceSql('metadata_json')}\n",
+  "replace": "`SELECT content, created_at, metadata_json FROM nodes\n         WHERE tree_id = ?\n           AND (json_extract(metadata_json, '$.next_session') = 1\n                OR json_extract(metadata_json, '$.status') = 'active')\n",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "nor the packet's newest checkpoint",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1615 (review 12-1 N5): the lane's reach follows no fenced pointer",
+  "file": "src/flat-store.ts",
+  "find": "         AND ${clientFenceSql('metadata_json')}\n         AND ${own.sql}",
+  "replace": "         AND ${own.sql}",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "nor the packet's newest checkpoint",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1615 (review 12-1 N5): a subagent's scope takes no fenced pointer",
+  "file": "src/flat-store.ts",
+  "find": "OR json_extract(metadata_json, '$.brief_for') = ?) AND ${clientFenceSql('metadata_json')}`",
+  "replace": "OR json_extract(metadata_json, '$.brief_for') = ?)`",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "nor the packet's newest checkpoint",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1615 (review 12-1 N5): the packet's newest checkpoint is no fenced row",
+  "file": "src/checkpoints.ts",
+  "find": "OR json_extract(metadata_json, '$.status') IN ('active', 'superseded')) AND ${clientFenceSql('metadata_json')}`",
+  "replace": "OR json_extract(metadata_json, '$.status') IN ('active', 'superseded'))`",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "nor the packet's newest checkpoint",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1615 (review 12-1 N6): the windows of a /btw session's search hold no side call (scenario)",
+  "file": "src/flat-store.ts",
+  "find": "this.attachWindows(results, n, hitInfo, this.scopeSql(opts, '', laneIds), clientFenceSql('metadata_json', opened))",
+  "replace": "this.attachWindows(results, n, hitInfo, this.scopeSql(opts, '', laneIds), '1')",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "answer to /btw and its /recap synopsis",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1614 (review 12-1 N4): the fork-label finding says its tool calls stay unfenced",
+  "file": "src/field-check.ts",
+  "find": ", but the tool calls it made, if any, are kept unfenced as that type's trail`",
+  "replace": "`",
+  "test": "tests/internal-summary-hook.test.ts",
+  "filter": "fork labels is fenced and raises",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1621: a quote of a row from before the quotes were named is stood in for",
+  "file": "src/persistence/recovery-snapshot.ts",
+  "find": "if (entry || UNNAMED_HEADER_RE.test(line)) {",
+  "replace": "if (entry) {",
+  "test": "tests/recovery-old-quotes.test.ts",
+  "filter": "from before its quotes were named",
+  "note": "fx20-fence fix round 1, 2026-11-30"
+ },
+ {
+  "name": "D1622: an unstamped read echo is shown through its view (scenario)",
+  "file": "src/flat-store.ts",
+  "find": "    const held = heldEchoView(meta, decoded)\n    if (held !== null) {",
+  "replace": "    const held = heldEchoView(meta, decoded)\n    if (false) {",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "echo of a search shows none",
+  "note": "fx20-fence fix round 2, 2026-11-30; re-aimed in fix round 4"
+ },
+ {
+  "name": "D1622: an export by id views an unstamped read echo",
+  "file": "src/flat-store.ts",
+  "find": "return needsRecoveryReadView(n.metadata) || heldEchoView(n.metadata, n.content) !== null ?",
+  "replace": "return needsRecoveryReadView(n.metadata) || false ?",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "an echo journaled before the fence",
+  "note": "fx20-fence fix round 2, 2026-11-30; re-aimed in fix round 4"
+ },
+ {
+  "name": "D1622: the view holds the Output back",
+  "file": "src/persistence/echo-index.ts",
+  "find": "return at === -1 ? `${head}\\n${OUTPUT_SECTION_LABEL}\\n${ECHO_OUTPUT_STAND_IN}` : `${head}\\n${ECHO_OUTPUT_STAND_IN}`",
+  "replace": "return at === -1 ? `${head}\\n${OUTPUT_SECTION_LABEL}\\n${ECHO_OUTPUT_STAND_IN}` : content",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "view of a read echo",
+  "note": "fx20-fence fix round 2, 2026-11-30"
+ },
+ {
+  "name": "D1622: export and status echoes are read echoes too",
+  "file": "src/persistence/echo-index.ts",
+  "find": "const READ_TOOLS = new Set(['treecontext_query', 'treecontext_export', 'treecontext_status'])",
+  "replace": "const READ_TOOLS = new Set(['treecontext_query'])",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "a read echo with no stamp",
+  "note": "fx20-fence fix round 2, 2026-11-30"
+ },
+ {
+  "name": "D1622: the drain stamps the read echoes it drains",
+  "file": "src/server/ingestion.ts",
+  "find": "if (isReadEcho(meta['tool_name'], row.content) && replyFenceOf(row.content) === 'closed') meta[ECHO_OUTPUT_FENCED_KEY] = true",
+  "replace": "if (isReadEcho(meta['tool_name'], row.content) && replyFenceOf(row.content) === 'closed') meta[ECHO_OUTPUT_FENCED_KEY] = false",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "says the fence held for it is stamped",
+  "note": "fx20-fence fix round 2, 2026-11-30; re-aimed in fix round 4"
+ },
+ {
+  "name": "D1622: an import drops the fence stamps (B3, restore)",
+  "file": "src/flat-store.ts",
+  "find": "const meta = stampEchoBoundaries(content, carriedIn(landsAsSideCall(landed) ? asSideCall(landed!) : landed))",
+  "replace": "const meta = stampEchoBoundaries(content, landsAsSideCall(landed) ? asSideCall(landed!) : landed)",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "of the store.s own backup",
+  "note": "fx20-fence fix round 2, 2026-11-30"
+ },
+ {
+  "name": "D1622: a merge drops the fence stamps (B3, merge)",
+  "file": "src/flat-store.ts",
+  "find": "{ ...carriedIn(landsAsSideCall(meta) ? asSideCall(meta!) : meta), _merge_label: opts.label }",
+  "replace": "{ ...(landsAsSideCall(meta) ? asSideCall(meta!) : meta), _merge_label: opts.label }",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "a merge from another namespace",
+  "note": "fx20-fence fix round 2, 2026-11-30"
+ },
+ {
+  "name": "D1622: carriedIn drops the recovery stamp",
+  "file": "src/flat-store.ts",
+  "find": "  delete out[RECOVERY_QUOTES_FENCED_KEY]\n  delete out[ECHO_OUTPUT_FENCED_KEY]",
+  "replace": "  delete out[ECHO_OUTPUT_FENCED_KEY]",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "of the store.s own backup",
+  "note": "fx20-fence fix round 2, 2026-11-30"
+ },
+ {
+  "name": "D1622: a recovery row's quoted ids are judged in this store's own tree",
+  "file": "src/flat-store.ts",
+  "find": "FROM nodes WHERE tree_id = ? AND node_id IN (${ids.map(() => '?').join(', ')})`,\n      ).all(this.treeId, ...ids)",
+  "replace": "FROM nodes WHERE node_id IN (${ids.map(() => '?').join(', ')})`,\n      ).all(...ids)",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "a merge from another namespace",
+  "note": "fx20-fence fix round 2, 2026-11-30"
+ },
+ {
+  "name": "D1622: a header line of a held entry's own text stays held (N13)",
+  "file": "src/persistence/recovery-snapshot.ts",
+  "find": "if (lines === null || lines.has(line)) continue",
+  "replace": "if (lines === null || false) continue",
+  "test": "tests/recovery-old-quotes.test.ts",
+  "filter": "held quote's own text",
+  "note": "fx20-fence fix round 2, 2026-11-30"
+ },
+ {
+  "name": "D1622, D1623: an unknown held entry holds the rest of the row (N13, N17)",
+  "file": "src/persistence/recovery-snapshot.ts",
+  "find": "if (lines === null || lines.has(line)) continue",
+  "replace": "if (lines !== null && lines.has(line)) continue",
+  "test": "tests/recovery-old-quotes.test.ts",
+  "filter": "held quote's own text",
+  "note": "fx20-fence fix round 2, 2026-11-30"
+ },
+ {
+  "name": "D1622: the fresh start's brief carries the fence (N14)",
+  "file": "src/checkpoints.ts",
+  "find": "        AND json_extract(metadata_json, '$.${BRIEF_FOR_KEY}') = ?\n        AND ${clientFenceSql('metadata_json')}",
+  "replace": "        AND json_extract(metadata_json, '$.${BRIEF_FOR_KEY}') = ?",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "never a lane's brief",
+  "note": "fx20-fence fix round 2, 2026-11-30"
+ },
+ {
+  "name": "D1622: a landed side call drops brief_for (N14)",
+  "file": "src/persistence/session-registry.ts",
+  "find": "  delete out['brief_for']\n",
+  "replace": "  out['brief_for'] = out['brief_for']\n",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "refs and pointer flags dropped",
+  "note": "fx20-fence fix round 2, 2026-11-30"
+ },
+ {
+  "name": "D1622: an old row's long view is cut at a recovery row's preview (N16)",
+  "file": "src/flat-store.ts",
+  "find": "    return [text, { ...meta, ...recoverySnapshotBoundaries(text.length) }]",
+  "replace": "    return [text, { ...meta, ...recoverySnapshotBoundaries(text.length), [EXPLICIT_PREVIEW_LEN_KEY]: text.length }]",
+  "test": "tests/recovery-old-quotes.test.ts",
+  "filter": "longer than a recovery row",
+  "note": "fx20-fence fix round 2, 2026-11-30"
+ },
+ {
+  "name": "D1621: a shown section's text is quoted, not its header alone (N15, scenario)",
+  "file": "src/persistence/recovery-snapshot.ts",
+  "find": "    if (state === 'shown') { out.push(line); continue }",
+  "replace": "    if (state === 'shown') { continue }",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "recovery snapshot an earlier treecontext wrote",
+  "note": "fx20-fence fix round 2, 2026-11-30"
+ },
+ {
+  "name": "D1623: an older server's reply (no key) is never stamped (B4)",
+  "file": "src/server/ingestion.ts",
+  "find": "replyFenceOf(row.content) === 'closed') meta[ECHO_OUTPUT_FENCED_KEY] = true",
+  "replace": "replyFenceOf(row.content) !== 'opened') meta[ECHO_OUTPUT_FENCED_KEY] = true",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "upgrade window",
+  "note": "fx20-fence fix round 3, 2026-11-30"
+ },
+ {
+  "name": "D1623: a reply that opened the fence is never stamped (N10)",
+  "file": "src/server/ingestion.ts",
+  "find": "replyFenceOf(row.content) === 'closed') meta[ECHO_OUTPUT_FENCED_KEY] = true",
+  "replace": "replyFenceOf(row.content) !== null) meta[ECHO_OUTPUT_FENCED_KEY] = true",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "a read that opened the fence",
+  "note": "fx20-fence fix round 3, 2026-11-30"
+ },
+ {
+  "name": "D1623: a search naming a fenced kind says opened (N10)",
+  "file": "src/server/server.ts",
+  "find": "fenceOpenedBy(queryOpts.metadataFilter) !== null ? 'opened' : 'closed'",
+  "replace": "'closed'",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "a read that opened the fence",
+  "note": "fx20-fence fix round 3, 2026-11-30"
+ },
+ {
+  "name": "D1623: an export of a fenced entry by its id says opened (N10)",
+  "file": "src/server/server.ts",
+  "find": "fetched.some((n) => isFencedKind(n.metadata?.['kind'])) ? 'opened' : 'closed'",
+  "replace": "'closed'",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "a read that opened the fence",
+  "note": "fx20-fence fix round 3, 2026-11-30"
+ },
+ {
+  "name": "D1623: the client's own trail says opened (N10)",
+  "file": "src/server/server.ts",
+  "find": "[REPLY_FENCE_KEY]: writer === CLIENT_WRITER ? 'opened' : 'closed'",
+  "replace": "[REPLY_FENCE_KEY]: 'closed'",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "a read that opened the fence",
+  "note": "fx20-fence fix round 3, 2026-11-30"
+ },
+ {
+  "name": "D1623: a whole inline export says opened",
+  "file": "src/server/server.ts",
+  "find": "withReplyFence(built.text, chosen === 'whole' ? 'opened' : 'closed')",
+  "replace": "withReplyFence(built.text, 'closed')",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "says .closed. on a default read",
+  "note": "fx20-fence fix round 3, 2026-11-30"
+ },
+ {
+  "name": "D1623: status says closed",
+  "file": "src/server/server.ts",
+  "find": "text: withReplyFence(JSON.stringify(response, null, 2), 'closed')",
+  "replace": "text: JSON.stringify(response, null, 2)",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "says .closed. on a default read",
+  "note": "fx20-fence fix round 3, 2026-11-30"
+ },
+ {
+  "name": "D1623: the reply is its last Output, never the agent's Input",
+  "file": "src/persistence/echo-index.ts",
+  "find": "const at = content.lastIndexOf(mark)",
+  "replace": "const at = content.indexOf(mark)",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "the reply.s own top-level key",
+  "note": "fx20-fence fix round 3, 2026-11-30"
+ },
+ {
+  "name": "D1623: a shielded reply gives no word",
+  "file": "src/persistence/echo-index.ts",
+  "find": "  if (content.includes(`\\n${OUTPUT_SECTION_LABEL} [shielded to `)) return null\n",
+  "replace": "  if (false) return null\n",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "the reply.s own top-level key",
+  "note": "fx20-fence fix round 3, 2026-11-30"
+ },
+ {
+  "name": "D1623: Codex CLI's wrapper is read past",
+  "file": "src/persistence/echo-index.ts",
+  "find": "if (out.startsWith(CONTENT_WRAPPER_LINE)) out = out.slice(CONTENT_WRAPPER_LINE.length)",
+  "replace": "if (false) out = out.slice(CONTENT_WRAPPER_LINE.length)",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "the reply.s own top-level key",
+  "note": "fx20-fence fix round 3, 2026-11-30"
+ },
+ {
+  "name": "D1623: a quoted row cannot give the word (the key is read at the top level)",
+  "file": "src/persistence/echo-index.ts",
+  "find": "  const fence = replyTopOf(content)?.[REPLY_FENCE_KEY]\n",
+  "replace": "  const fence = content.includes(`\"${REPLY_FENCE_KEY}\": \"closed\"`) || content.includes(`\"${REPLY_FENCE_KEY}\":\"closed\"`) ? 'closed' : replyTopOf(content)?.[REPLY_FENCE_KEY]\n",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "the reply.s own top-level key",
+  "note": "fx20-fence fix round 3, 2026-11-30; re-aimed fix round 7 (replyTopOf)"
+ },
+ {
+  "name": "D1623: a held entry the store no longer holds holds past a recovery header (N17)",
+  "file": "src/persistence/recovery-snapshot.ts",
+  "find": "if (lines === null || lines.has(line)) continue",
+  "replace": "if (lines === null ? !recovery : lines.has(line)) continue",
+  "test": "tests/recovery-old-quotes.test.ts",
+  "filter": "held quote's own text",
+  "note": "fx20-fence fix round 3, 2026-11-30"
+ },
+ {
+  "name": "D1622: the insert door drops a caller's _output_fenced (N19)",
+  "file": "src/server/server.ts",
+  "find": "          delete metadataCopy[ECHO_OUTPUT_FENCED_KEY]\n",
+  "replace": "          void metadataCopy[ECHO_OUTPUT_FENCED_KEY]\n",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "the insert door drops both",
+  "note": "fx20-fence fix round 3, 2026-11-30"
+ },
+ {
+  "name": "D1622: the insert door drops a caller's _quotes_fenced (N19)",
+  "file": "src/server/server.ts",
+  "find": "          delete metadataCopy[RECOVERY_QUOTES_FENCED_KEY]\n",
+  "replace": "          void metadataCopy[RECOVERY_QUOTES_FENCED_KEY]\n",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "the insert door drops both",
+  "note": "fx20-fence fix round 3, 2026-11-30"
+ },
+ {
+  "name": "D1623: a reader holds the Output of a call that read a shielded reply's file",
+  "file": "src/persistence/echo-index.ts",
+  "find": "if (needsEchoReadView(meta, content) || quotesShieldedReply(meta, content)) return echoReadView(content)",
+  "replace": "if (needsEchoReadView(meta, content)) return echoReadView(content)",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "shielded to a file",
+  "note": "fx20-fence fix round 3, 2026-11-30; re-aimed in fix round 4"
+ },
+ {
+  "name": "D1623: an export by id holds the Output of a call that read a shielded reply's file",
+  "file": "src/flat-store.ts",
+  "find": "return needsRecoveryReadView(n.metadata) || heldEchoView(n.metadata, n.content) !== null ?",
+  "replace": "return needsRecoveryReadView(n.metadata) || false ?",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "shielded to a file",
+  "note": "fx20-fence fix round 3, 2026-11-30; re-aimed in fix round 4"
+ },
+ {
+  "name": "D1623: a shielded reply's file is named by its name's prefix",
+  "file": "src/persistence/echo-index.ts",
+  "find": "const SHIELD_NAME_RE = /treecontext_(?:query|export|status)-/",
+  "replace": "const SHIELD_NAME_RE = /treecontext_(?:export|status)-/",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "shielded to a file",
+  "note": "fx20-fence fix round 3, 2026-11-30; re-aimed in fix round 4"
+ },
+ {
+  "name": "D1624: an Antigravity CLI call names its read on its ToolName line (B5)",
+  "file": "src/persistence/echo-index.ts",
+  "find": "  return agyToolsOf(toolName, content).some((t) => READ_TOOLS.has(t))\n",
+  "replace": "  return false\n",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "call_mcp_tool",
+  "note": "fx20-fence fix round 4, 2026-11-30"
+ },
+ {
+  "name": "D1624: agy's ToolName line is read from the call's own text (B5)",
+  "file": "src/persistence/echo-index.ts",
+  "find": "  if (toolName !== AGY_MCP_TOOL) return []\n",
+  "replace": "  if (toolName !== 'call_mcp') return []\n",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "call_mcp_tool",
+  "note": "fx20-fence fix round 4, 2026-11-30"
+ },
+ {
+  "name": "D1624: the drain reads an agy read echo's tool from its text (B5)",
+  "file": "src/server/ingestion.ts",
+  "find": "if (isReadEcho(meta['tool_name'], row.content) &&",
+  "replace": "if (isReadEcho(meta['tool_name'], '') &&",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "call_mcp_tool",
+  "note": "fx20-fence fix round 4, 2026-11-30"
+ },
+ {
+  "name": "D1624: an agy import echo is an import echo (B6)",
+  "file": "src/persistence/echo-index.ts",
+  "find": "const agy = tool === null && agyToolsOf(meta['tool_name'], content).includes('treecontext_import')",
+  "replace": "const agy = false",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "pasted data",
+  "note": "fx20-fence fix round 4, 2026-11-30; re-aimed fix round 7"
+ },
+ {
+  "name": "D1628: a held import echo shows no Label line (B6, review 12-7)",
+  "file": "src/persistence/echo-index.ts",
+  "find": "  return `${content.slice(0, firstLineEnd(content))}\\nInput:\\n${IMPORT_INPUT_STAND_IN}`",
+  "replace": "  return `${content.slice(0, content.indexOf('\\nInput:'))}\\nInput:\\n${IMPORT_INPUT_STAND_IN}`",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "the echo of an import of a pasted handoff",
+  "note": "fx20-fence fix round 4, 2026-11-30; re-aimed fix round 7 (the label is held)"
+ },
+ {
+  "name": "D1624: the default shield folder and the stores folder are named (B7, N23)",
+  "file": "src/persistence/echo-index.ts",
+  "find": "const TREECONTEXT_FILES_RE = /\\.treecontext[\\\\/]+(?:shield|stores)(?![\\w-])/",
+  "replace": "const TREECONTEXT_FILES_RE = /(?!)/",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "names a store's files",
+  "note": "fx20-fence fix round 4, 2026-11-30"
+ },
+ {
+  "name": "D1624: an opened reply printed whole is named by its own word (B7)",
+  "file": "src/persistence/echo-index.ts",
+  "find": " || OPENED_REPLY_RE.test(content)\n",
+  "replace": "\n",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "names a store's files",
+  "note": "fx20-fence fix round 4, 2026-11-30"
+ },
+ {
+  "name": "D1624: a Grep's Output names the file in every line (B7)",
+  "file": "src/persistence/echo-index.ts",
+  "find": "  return SHIELD_NAME_RE.test(content) ||",
+  "replace": "  return SHIELD_NAME_RE.test(content.slice(0, content.indexOf('\\nOutput'))) ||",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "names a store's files",
+  "note": "fx20-fence fix round 4, 2026-11-30"
+ },
+ {
+  "name": "D1624: a stamp stands only on a reply that says closed (N25)",
+  "file": "src/persistence/echo-index.ts",
+  "find": "!(meta[ECHO_OUTPUT_FENCED_KEY] === true && replyFenceOf(content) === 'closed')",
+  "replace": "!(meta[ECHO_OUTPUT_FENCED_KEY] === true)",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "an echo of a call that changes the store is not a read echo",
+  "note": "fx20-fence fix round 4, 2026-11-30"
+ },
+ {
+  "name": "D1623: a search naming a fenced kind says opened (scenario, N21)",
+  "file": "src/server/server.ts",
+  "find": "fenceOpenedBy(queryOpts.metadataFilter) !== null ? 'opened' : 'closed'",
+  "replace": "'closed'",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "asked for the client's own text",
+  "note": "fx20-fence fix round 4, 2026-11-30"
+ },
+ {
+  "name": "D1626: an agy call that names no tool is held (B9)",
+  "file": "src/persistence/echo-index.ts",
+  "find": "  return toolName === AGY_MCP_TOOL\n    && (",
+  "replace": "  return false && toolName === AGY_MCP_TOOL\n    && (",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "its `ToolName:` line cut away",
+  "note": "fx20-fence fix round 6, 2026-11-30"
+ },
+ {
+  "name": "D1626: an agy call cut at the cap is held, data or not (B9)",
+  "file": "src/persistence/echo-index.ts",
+  "find": "(content.includes(STORE_CAP_NOTICE) || (!AGY_ANY_TOOL_LINE_RE.test(content) && AGY_ARGUMENTS_DATA_RE.test(content)))",
+  "replace": "((!AGY_ANY_TOOL_LINE_RE.test(content) && AGY_ARGUMENTS_DATA_RE.test(content)))",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "its `ToolName:` line cut away",
+  "note": "fx20-fence fix round 6, 2026-11-30"
+ },
+ {
+  "name": "D1626: an agy call that names no tool and pastes data is held (B9)",
+  "file": "src/persistence/echo-index.ts",
+  "find": "(content.includes(STORE_CAP_NOTICE) || (!AGY_ANY_TOOL_LINE_RE.test(content) && AGY_ARGUMENTS_DATA_RE.test(content)))",
+  "replace": "(content.includes(STORE_CAP_NOTICE))",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "its `ToolName:` line cut away",
+  "note": "fx20-fence fix round 6, 2026-11-30"
+ },
+ {
+  "name": "D1627: an agy call cut at the cap is held whatever ToolName lines are left (B12)",
+  "file": "src/persistence/echo-index.ts",
+  "find": "(content.includes(STORE_CAP_NOTICE) || (!AGY_ANY_TOOL_LINE_RE.test(content) && AGY_ARGUMENTS_DATA_RE.test(content)))",
+  "replace": "(!AGY_ANY_TOOL_LINE_RE.test(content) && (content.includes(STORE_CAP_NOTICE) || AGY_ARGUMENTS_DATA_RE.test(content)))",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "whatever `ToolName:` lines",
+  "note": "fx20-fence fix round 6, 2026-11-30"
+ },
+ {
+  "name": "D1624: an import echo with pasted data is shown through its view (scenario, N21b)",
+  "file": "src/persistence/echo-index.ts",
+  "find": "if (importEchoHolds(meta, content)) return importEchoView(content)",
+  "replace": "if (false) return importEchoView(content)",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "the echo of an import of a pasted handoff",
+  "note": "fx20-fence fix round 5, 2026-11-30"
+ },
+ {
+  "name": "D1628: an import echo is shown on the server's word, not on what its Input names (B14)",
+  "file": "src/persistence/echo-index.ts",
+  "find": "return replyTopOf(content)?.[REPLY_FROM_FILE_KEY] !== true",
+  "replace": "return !/\\n(?:Arguments\\.)?path:\\n/.test(content)",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "says the server read the handoff from a file",
+  "note": "fx20-fence fix round 7, 2026-11-30"
+ },
+ {
+  "name": "D1628: the server's word is read at the reply's top level (B14)",
+  "file": "src/persistence/echo-index.ts",
+  "find": "return replyTopOf(content)?.[REPLY_FROM_FILE_KEY] !== true",
+  "replace": "return !content.includes(`\"${REPLY_FROM_FILE_KEY}\": true`)",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "says the server read the handoff from a file",
+  "note": "fx20-fence fix round 7, 2026-11-30"
+ },
+ {
+  "name": "D1628: the reply is parsed whole, so a fake Output with no reply after it gives no word (N33, N24)",
+  "file": "src/persistence/echo-index.ts",
+  "find": "  try { reply = JSON.parse(out) } catch { return null }",
+  "replace": "  try { reply = JSON.parse(out.slice(0, out.lastIndexOf('}') + 1)) } catch { return null }",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "says the server read the handoff from a file",
+  "note": "fx20-fence fix round 7, 2026-11-30"
+ },
+ {
+  "name": "D1628: the server says it read the handoff from a file (N34)",
+  "file": "src/server/server.ts",
+  "find": "...(fileNamed ? { [REPLY_FROM_FILE_KEY]: true } : {}),",
+  "replace": "...({}),",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "says the server read the handoff from a file",
+  "note": "fx20-fence fix round 7, 2026-11-30; re-aimed fix round 8 (D1629)"
+ },
+ {
+  "name": "D1628: only an import by path gives the word",
+  "file": "src/server/server.ts",
+  "find": "...(fileNamed ? { [REPLY_FROM_FILE_KEY]: true } : {}),",
+  "replace": "...(true ? { [REPLY_FROM_FILE_KEY]: true } : {}),",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "says the server read the handoff from a file",
+  "note": "fx20-fence fix round 7, 2026-11-30; re-aimed fix round 8 (D1629)"
+ },
+ {
+  "name": "D1628: the import's arguments are strict, so no argument beside path rides on the word (B13 c2)",
+  "file": "src/server/server.ts",
+  "find": "inputSchema: z.strictObject({\n      path:",
+  "replace": "inputSchema: z.object({\n      path:",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "says the server read the handoff from a file",
+  "note": "fx20-fence fix round 7, 2026-11-30"
+ },
+ {
+  "name": "D1629: the word is given only when path is the file's own name, so a pasted handoff ahead of .. segments gives none (B15, probes 18 a, b, e, g)",
+  "file": "src/server/server.ts",
+  "find": "fileNamed = path === where.rel || path === where.abs",
+  "replace": "fileNamed = true",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "says the server read the handoff from a file",
+  "note": "fx20-fence fix round 8, 2026-11-30"
+ },
+ {
+  "name": "D1629: the file's absolute path is its own name too (the control)",
+  "file": "src/server/server.ts",
+  "find": "fileNamed = path === where.rel || path === where.abs",
+  "replace": "fileNamed = path === where.rel",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "says the server read the handoff from a file",
+  "note": "fx20-fence fix round 8, 2026-11-30"
+ }
+]

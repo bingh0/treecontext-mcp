@@ -51,6 +51,13 @@
  *  - `call-echo`: the echo of an insert its call's own record stamped named
  *    another agent (by id) than the record had (writer-heal.ts
  *    `callAgreed`; the echo wins); seen working again when an echo agrees.
+ * D1614 adds the one the allow-list of side calls rests on, seen at a stop:
+ *  - `fork-label`: a subagent's stop carried as its agent type one of the
+ *    client's own fork labels (session-registry.ts CLIENT_FORK_LABELS): the
+ *    client now sends its side calls typed, so a side call no longer reads
+ *    as one by its missing type. The stop is fenced all the same. It is
+ *    never seen working again: a stop with no such type does not show the
+ *    client went back.
  * Where the journal is unsure, it says nothing: a missed finding is
  * acceptable, a false one is not.
  *
@@ -99,7 +106,7 @@ export { FIELD_SCRIPT_PREFIX }
 /** The store_config key prefix of a finding. */
 export const FIELD_FINDING_PREFIX = 'field_finding:'
 
-export type AssumptionId = 'subagent-events' | 'launch-run-id' | 'default-type' | 'stop-path' | 'run-file' | 'two-results' | 'worker-door-line' | 'call-id' | 'call-record' | 'call-echo'
+export type AssumptionId = 'subagent-events' | 'launch-run-id' | 'default-type' | 'stop-path' | 'run-file' | 'two-results' | 'worker-door-line' | 'call-id' | 'call-record' | 'call-echo' | 'fork-label'
 
 /** The assumption each finding is about, in the scenarios' words. */
 export const ASSUMPTION_WORDS: Record<AssumptionId, string> = {
@@ -113,6 +120,7 @@ export const ASSUMPTION_WORDS: Record<AssumptionId, string> = {
   'call-id': 'a treecontext call\'s request carries the client\'s own id for the call (`_meta` `claudecode/toolUseId`), the id its PreToolUse hook gives it',
   'call-record': 'the PreToolUse hook install wires leaves a record of who makes each treecontext call',
   'call-echo': 'a treecontext call\'s own record and its echo name the same agent',
+  'fork-label': 'the client\'s own side calls reach the subagent stop event with no agent type',
 }
 
 export const ASSUMPTION_IDS = Object.keys(ASSUMPTION_WORDS) as AssumptionId[]
@@ -131,6 +139,7 @@ const SIGN_WORDS: Record<AssumptionId, (f: FieldFinding) => string> = {
   'call-id': (f) => `a treecontext call${f.task !== null ? ` (${f.task})` : ''} came with no id of the client's while the record its PreToolUse wrote for it was there`,
   'call-record': (f) => `${f.agents ?? 'several'} treecontext calls in a row carried the client's id but found no record of their caller, though the settings wire the hook that writes it`,
   'call-echo': (f) => `the echo of a treecontext insert${f.task !== null ? ` (${f.task})` : ''} named another agent than the call's own record had, and the row was moved to the echo's`,
+  'fork-label': (f) => `a subagent's stop carried the agent type "${f.task ?? 'unknown'}", one of the client's own fork labels; its report was fenced as the client's side call, but the tool calls it made, if any, are kept unfenced as that type's trail`,
 }
 
 export interface FieldFinding {
@@ -160,7 +169,7 @@ export interface FieldFinding {
 interface StoredFinding { at: number; version: string | null; run: string | null; task: string | null; agents: number | null; either: boolean; carried_at: number | null; last_at?: number }
 
 /** The signs that can never be seen working again (see the head). */
-export const NOT_CLEARABLE: readonly AssumptionId[] = ['two-results']
+export const NOT_CLEARABLE: readonly AssumptionId[] = ['two-results', 'fork-label']
 
 /** The store_config key prefix of the latest moment a signal was seen working. */
 export const FIELD_WORKING_PREFIX = 'field_working:'
@@ -568,6 +577,12 @@ function placedOpenRunOfStop(db: RegistryHandle, e: { sessionId: string; agentId
 /** Raise the stop's sighting (see stopLosesItsRun) at the stop's own moment. */
 export function raiseStopPath(db: ConfigHandle, e: { run: string; transcriptPath: unknown; at: number }): void {
   try { noteSighting(db, { id: 'stop-path', at: e.at, version: clientVersionOf(e.transcriptPath), run: e.run }) } catch { /* the check never costs the recording */ }
+}
+
+/** D1614: a stop typed with one of the client's fork labels, raised at the
+ *  stop's own moment; the label is kept as the sighting's task. */
+export function raiseForkLabel(db: ConfigHandle, e: { label: string; transcriptPath: unknown; at: number }): void {
+  try { noteSighting(db, { id: 'fork-label', at: e.at, version: clientVersionOf(e.transcriptPath), task: e.label.slice(0, 64) }) } catch { /* the check never costs the recording */ }
 }
 
 /** The stop's sign seen working again (see stopKeepsItsRun), at the stop's own moment. */

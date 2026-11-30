@@ -18,7 +18,7 @@
 import type { SqlHandle as DatabaseType } from './persistence/node-sqlite.js'
 import { decodeContent } from './persistence/content-codec.js'
 import { referencedBy, ageText, plural, laneOfRow, summarizeLanes, pointerKindWords, MAIN_LANE, OTHER_LANES_NAMED, type LaneSummary } from './references.js'
-import { MAIN_WRITER, sessionChainWith } from './persistence/session-registry.js'
+import { MAIN_WRITER, sessionChainWith, clientFenceSql, FENCED_KINDS } from './persistence/session-registry.js'
 import { packetRoom } from './packet-limit.js'
 import { placementsOf } from './persistence/lane-scope.js'
 import { replaying } from './hooks/replay-context.js'
@@ -224,14 +224,16 @@ const inList = (n: number): string => `(${Array.from({ length: n }, () => '?').j
 /** A curated row of one of the two kinds (D158): a bookmark, live or
  *  superseded, or a chapter summary — a pointer, live or since
  *  superseded by another pointer. A superseded plain note is neither. */
+// D1615: a row of a fenced kind is never a pointer, whatever flag a file
+// or a restore carried onto it.
 const CHECKPOINT_ROW = `COALESCE(source_label, '') != 'auto-capture' AND (
   json_extract(metadata_json, '$.kind') = '${BOOKMARK_KIND}'
   OR json_extract(metadata_json, '$.next_session') = 1
-  OR json_extract(metadata_json, '$.status') IN ('active', 'superseded'))`
+  OR json_extract(metadata_json, '$.status') IN ('active', 'superseded')) AND ${clientFenceSql('metadata_json')}`
 
 const LIVE_POINTER = `COALESCE(source_label, '') != 'auto-capture' AND (
   json_extract(metadata_json, '$.next_session') = 1
-  OR json_extract(metadata_json, '$.status') = 'active')`
+  OR json_extract(metadata_json, '$.status') = 'active') AND ${clientFenceSql('metadata_json')}`
 
 /** Not a subagent's row (D169: a subagent's checkpoints are always marked
  *  as its own). A subagent shares its orchestrator's session id, so the
@@ -302,13 +304,18 @@ function hasTable(db: DatabaseType, name: string): boolean {
  *  resolved is counted in its resolver. */
 export function countSessionEntries(db: DatabaseType, chain: string[], after: number, before = Infinity): number {
   const hi = Number.isFinite(before) ? before : 1e15
+  // D1615: the client's side calls are no entries of the session's work: a
+  // prompt suggestion after every turn would raise the count by one a turn
+  // (attack F14). Fenced in the journal and in staging alike.
   const nodes = (db.prepare(
     `SELECT COUNT(*) AS n FROM nodes WHERE ${IN_TREES} AND session_key IN ${inList(chain.length)} AND created_at > ? AND created_at < ?
-        AND NOT ${resolvedCallEntrySql()}`,
+        AND NOT ${resolvedCallEntrySql()} AND ${clientFenceSql('metadata_json')}`,
   ).get(...chain, after, hi) as { n: number }).n
   let staged = 0
   if (hasTable(db, 'staging')) {
-    const marks = (db.prepare('PRAGMA table_info(staging)').all() as Array<{ name: string }>).some((c) => c.name === 'captured_from')
+    const columns = (db.prepare('PRAGMA table_info(staging)').all() as Array<{ name: string }>).map((c) => c.name)
+    const marks = columns.includes('captured_from')
+    const notFenced = columns.includes('kind') ? `AND COALESCE(s.kind, '') NOT IN (${FENCED_KINDS.map((k) => `'${k}'`).join(', ')})` : ''
     const notCalls = marks
       ? `AND (s.captured_from IS NULL OR s.captured_from NOT IN ('${PRE_TOOL_USE_MARK}', '${AGY_CALL_MARK}'))
          AND NOT (s.captured_from IN (${UNRESOLVED_CALL_MARKS.map((m) => `'${m}'`).join(', ')}) AND EXISTS (
@@ -316,7 +323,7 @@ export function countSessionEntries(db: DatabaseType, chain: string[], after: nu
                  AND (o.captured_from IS NULL OR o.captured_from NOT IN ('${PRE_TOOL_USE_MARK}', ${UNRESOLVED_CALL_MARKS.map((m) => `'${m}'`).join(', ')}))))`
       : ''
     staged = (db.prepare(
-      `SELECT COUNT(*) AS n FROM staging s WHERE s.session_id IN ${inList(chain.length)} AND s.processed = 0 AND s.timestamp > ? AND s.timestamp < ? ${notCalls}`,
+      `SELECT COUNT(*) AS n FROM staging s WHERE s.session_id IN ${inList(chain.length)} AND s.processed = 0 AND s.timestamp > ? AND s.timestamp < ? ${notCalls} ${notFenced}`,
     ).get(...chain, after, hi) as { n: number }).n
   }
   return Number(nodes) + Number(staged)
@@ -549,6 +556,7 @@ function handoffLines(db: DatabaseType, nowSec: number): string[] {
       `SELECT node_id, created_at, content FROM nodes WHERE json_extract(metadata_json, '$._handoff_file') = ?
           AND json_extract(metadata_json, '$._handoff_claims.next_session') = 1
           AND COALESCE(json_extract(metadata_json, '$.kind'), '') != '${BOOKMARK_KIND}'
+          AND ${clientFenceSql('metadata_json')}
         ORDER BY created_at DESC, rowid DESC LIMIT 1`,
     ).get(g.file) as { node_id: string; created_at: number; content: unknown } | undefined
     let when = 'no chapter summary'
@@ -637,7 +645,7 @@ export function buildClearPacket(
   db: DatabaseType, chain: string[], nowSec: number, localDate: string, oneLiners: readonly string[] = [], runs?: PacketRunsPlacement,
   /** D892: where the chain holds no chapter summary, the line said in place
    *  of "no chapter summary exists" (a copy's pointer to its original's). */
-  opts: { noChapterLine?: string } = {},
+  opts: { noChapterLine?: string; recordLine?: string } = {},
 ): ClearPacket {
   // The chain's root names "this session" for the once-a-day nudge: every
   // clear mints a new id, and a mark keyed on the newest would never be
@@ -692,6 +700,11 @@ export function buildClearPacket(
   lines.push(...turnLines(turns))
 
   lines.push(...handoffLines(db, nowSec))
+  // D1644: the caller's line that a record authorises nothing new, after
+  // everything the packet hands the agent and before the closing reminder
+  // (session-start.ts passes record-guidance.ts PACKET_RECORD_LINE; this
+  // module, which the stop hook loads, imports nothing more for it).
+  if (opts.recordLine !== undefined) lines.push(opts.recordLine)
 
   if (chapter) {
     lines.push(CHAPTER_HOWTO)
@@ -776,6 +789,7 @@ function newestBrief(db: DatabaseType, addressee: string): CheckpointRow | null 
     `SELECT node_id, created_at, metadata_json, content FROM nodes
       WHERE ${IN_TREES} AND COALESCE(source_label, '') != 'auto-capture'
         AND json_extract(metadata_json, '$.${BRIEF_FOR_KEY}') = ?
+        AND ${clientFenceSql('metadata_json')}
       ORDER BY created_at DESC, rowid DESC LIMIT 1`,
   ).get(addressee) as RawRow | undefined
   return r ? toCheckpoint(r) : null
