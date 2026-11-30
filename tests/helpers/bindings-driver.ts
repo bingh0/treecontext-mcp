@@ -13,10 +13,11 @@
 import { existsSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { createRequire, syncBuiltinESMExports } from 'node:module'
+import { selfKill } from './self-kill.js'
 
 const require = createRequire(import.meta.url)
 const fs = require('node:fs') as typeof import('node:fs')
-const die = (): never => { process.kill(process.pid, 'SIGKILL'); throw new Error('unreachable') }
+const die = (): never => selfKill()
 const killAt = process.env['KILL_AT']
 // LINK_FAIL=<code>: this filesystem has no hard links (link fails with that code).
 if (process.env['LINK_FAIL']) {

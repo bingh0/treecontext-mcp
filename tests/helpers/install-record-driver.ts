@@ -8,12 +8,14 @@
  * recorded as created or forgotten, Codex's hooks recorded or removed with
  * the wired list beside them. Prints the list of what it did, in order.
  * KILL_AT=commit kills the process with SIGKILL inside its first
- * transaction, after its write and before its COMMIT.
+ * transaction, after its write and before its COMMIT (self-kill.ts: an
+ * abrupt end on every system, read by the tests on each as it shows there).
  */
 import { existsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { createRequire, syncBuiltinESMExports } from 'node:module'
+import { selfKill } from './self-kill.js'
 
 if (process.env['KILL_AT'] === 'commit' || process.env['KILL_AT'] === 'spill') {
   const exec = DatabaseSync.prototype.exec
@@ -23,7 +25,7 @@ if (process.env['KILL_AT'] === 'commit' || process.env['KILL_AT'] === 'spill') {
       // spill: enough pages written past a one-page cache that the database
       // file itself holds them, so the journal left behind is a hot one.
       if (spill) exec.call(this, 'PRAGMA cache_size = 1; CREATE TABLE spill (x); WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < 5000) INSERT INTO spill SELECT randomblob(200) FROM c')
-      process.kill(process.pid, 'SIGKILL')
+      selfKill()
     }
     return exec.call(this, sql)
   }

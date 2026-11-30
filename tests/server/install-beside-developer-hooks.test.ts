@@ -24,14 +24,51 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { dirname, isAbsolute, join, relative } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawnCli, type CliSpawnResult } from '../helpers/cli-spawn.js'
+import { redirectHome } from '../helpers/home.js'
+
+// VS Code's settings folder under a home, from the agent registry: the
+// Linux folder (~/.config/Code/User) is never read on macOS (~/Library/
+// Application Support/Code/User) or Windows (%APPDATA%\Code\User, which
+// homeEnv puts under the home), so a literal left VS Code undetected there.
+// agents.ts freezes its paths from the home at module load, so the registry
+// is read under a redirected home and kept as a path relative to it.
+const VSCODE_USER_IN_HOME: string = await (async () => {
+  const anchor = join(tmpdir(), 'tc-fx19-registry-home')
+  const restore = redirectHome(anchor)
+  try {
+    const { getAgent, getConfigPath } = await import('../../src/server/agents.js')
+    const agent = getAgent('vscode')
+    if (!agent) throw new Error('agent registry no longer defines a vscode agent')
+    const mcp = getConfigPath(agent)
+    if (!mcp) throw new Error(`agent registry defines no vscode config path for ${process.platform}`)
+    const rel = relative(anchor, dirname(mcp))
+    if (rel.startsWith('..') || isAbsolute(rel)) throw new Error(`agents.ts read its home before the redirect: ${mcp}`)
+    return rel
+  } finally { restore() }
+})()
 
 const dirs: string[] = []
 const locked: string[] = []
+/** A folder no new file can be made in. Linux and macOS: mode 0o555. Windows
+ *  sets no folder's rights from a mode, so there a deny entry for Everyone
+ *  (by its SID, S-1-1-0, which no language renames) on adding a file or a
+ *  folder to it; not inherited, so the folders inside stay writable as they
+ *  do under 0o555. */
+function lockDir(d: string): void {
+  if (process.platform === 'win32') execFileSync('icacls', [d, '/deny', '*S-1-1-0:(WD,AD)'], { stdio: 'ignore' })
+  else chmodSync(d, 0o555)
+  locked.push(d)
+}
+function unlockDir(d: string): void {
+  if (process.platform === 'win32') execFileSync('icacls', [d, '/remove:d', '*S-1-1-0'], { stdio: 'ignore' })
+  else chmodSync(d, 0o755)
+}
 afterEach(() => {
-  for (const d of locked.splice(0)) { try { chmodSync(d, 0o755) } catch { /* gone */ } }
+  for (const d of locked.splice(0)) { try { unlockDir(d) } catch { /* gone */ } }
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true })
 })
 
@@ -41,8 +78,9 @@ const readJson = (p: string): Record<string, unknown> => JSON.parse(readFileSync
 const allHooks = (p: string): Hook[] =>
   existsSync(p) ? Object.values((readJson(p)['hooks'] ?? {}) as Hooks).flatMap((ms) => ms.flatMap((m) => m.hooks)) : []
 // treecontext's own commands, by the folder they run from: never a bare `tc-`,
-// which a developer's `bash /opt/etc-tools/greet.sh` contains (D1544).
-const tcCommands = (p: string): string[] => allHooks(p).map((h) => h.command ?? '').filter((c) => /\/\.claude\/hooks\/tc-[a-z-]+/.test(c))
+// which a developer's `bash /opt/etc-tools/greet.sh` contains (D1544). Either
+// slash: Windows without Git Bash writes the PowerShell form, its own separators.
+const tcCommands = (p: string): string[] => allHooks(p).map((h) => h.command ?? '').filter((c) => /\/\.claude\/hooks\/tc-[a-z-]+/.test(c.replace(/\\/g, '/')))
 const keepsPrompt = (p: string): boolean => allHooks(p).some((h) => h.type === 'prompt' && h.prompt === PROMPT_HOOK.prompt)
 const PROMPT_HOOK = { type: 'prompt', prompt: 'Is the work done?' }
 const errorLines = (r: CliSpawnResult): string => r.out.split('\n').filter((l) => /error|unwired|fatal/i.test(l)).join('\n')
@@ -57,7 +95,7 @@ function mkHome(): { home: string; proj: string } {
 function mkProfile(home: string, vscode: boolean): string {
   const cfg = join(home, 'profile-a')
   mkdirSync(join(cfg, 'projects'), { recursive: true })
-  if (vscode) mkdirSync(join(home, '.config', 'Code', 'User'), { recursive: true })
+  if (vscode) mkdirSync(join(home, VSCODE_USER_IN_HOME), { recursive: true })
   return cfg
 }
 const run = (home: string, proj: string, args: string[], cfg: string | null): CliSpawnResult =>
@@ -112,9 +150,9 @@ describe('D1541: the home file\'s copy fails on its own', () => {
     // home settings file cannot be written (its folder refuses the temp file).
     mkdirSync(join(homeClaude, 'hooks'), { recursive: true })
     writeFileSync(join(homeClaude, 'settings.json'), JSON.stringify({ theme: 'dark' }, null, 2))
-    chmodSync(homeClaude, 0o555); locked.push(homeClaude)
+    lockDir(homeClaude)
     const r = run(home, proj, ['install', '--yes'], cfg)
-    chmodSync(homeClaude, 0o755)
+    unlockDir(homeClaude)
     expect(r.out).not.toMatch(/left unwired/)
     expect(r.out).toContain(`[warn] hooks: could not write treecontext's into ${join(homeClaude, 'settings.json')}`)
     expect(r.status, errorLines(r)).toBe(0)
@@ -223,11 +261,16 @@ describe('D1544: treecontext\'s hooks known by what treecontext writes', () => {
     const { home, proj } = mkHome()
     const settings = join(home, '.claude', 'settings.json')
     expect(run(home, proj, ['install', '--yes'], null).status).toBe(0)
-    // The block as 0.1.0-beta.1 to beta.3 wrote it: `exec "<home>/.claude/hooks/tc-<script>"`.
+    // The block as 0.1.0-beta.1 to beta.3 wrote it: `exec "<home>/.claude/hooks/tc-<script>"`;
+    // on Windows no `exec` (a .cmd cannot exec), the wrapper's .cmd, quoted with
+    // forward slashes for Git Bash or behind PowerShell's `&` (claudeHookDispatch).
     writeFileSync(settings, readFileSync(settings, 'utf8').replaceAll(' --client claude-code', ''))
     const old = tcCommands(settings)
     expect(old.length).toBe(22)
-    expect(old.every((c) => /^exec "[^"]+\/\.claude\/hooks\/tc-[a-z-]+"$/.test(c))).toBe(true)
+    const oldForm = process.platform === 'win32'
+      ? /^(?:& )?"[^"]+[\\/]\.claude[\\/]hooks[\\/]tc-[a-z-]+\.cmd"$/
+      : /^exec "[^"]+\/\.claude\/hooks\/tc-[a-z-]+"$/
+    expect(old.filter((c) => !oldForm.test(c))).toEqual([])
     const r = run(home, proj, ['uninstall', '--yes'], null)
     expect(r.status, errorLines(r)).toBe(0)
     expect(tcCommands(settings)).toEqual([])

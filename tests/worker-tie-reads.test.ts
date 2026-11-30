@@ -10,7 +10,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -18,6 +18,10 @@ import { FlatStore } from '../src/flat-store.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { workflowRunOfStarter } from '../src/persistence/leg-registry.js'
 import { startersOfRun } from '../src/worker-starts.js'
+// esbuild through its JS API, not node_modules/.bin/esbuild: on Windows .bin holds
+// a .cmd, a .ps1 and an extensionless sh script, and CreateProcess starts none of
+// them (ENOENT), so the whole file failed in setup there.
+import { buildSync } from 'esbuild'
 
 const dirs: string[] = []
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }) })
@@ -72,7 +76,7 @@ describe('a worker\'s run is read through its ties (D1004)', () => {
       worker(db, 'w2', { startedBy: 'w1' })
     } finally { db.close() }
     const bundle = join(dir, 'leg-registry.mjs')
-    execFileSync(resolve('node_modules/.bin/esbuild'), [resolve('src/persistence/leg-registry.ts'), '--bundle', '--format=esm', '--platform=node', '--target=node24', '--outfile=' + bundle, '--log-level=error'])
+    buildSync({ entryPoints: [resolve('src/persistence/leg-registry.ts')], bundle: true, format: 'esm', platform: 'node', target: 'node24', outfile: bundle, logLevel: 'error' })
     const script = join(dir, 'walk.mjs')
     writeFileSync(script, `import { DatabaseSync } from 'node:sqlite'\nimport { workflowRunOfStarter } from './leg-registry.mjs'\nconst db = new DatabaseSync(${JSON.stringify(join(dir, 'treecontext.db'))}, { readOnly: true })\nprocess.stdout.write(JSON.stringify(workflowRunOfStarter(db, 'w1')))\n`)
     const child = spawnSync(process.execPath, [script], { encoding: 'utf8', timeout: 5000 })

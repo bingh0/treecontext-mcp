@@ -64,6 +64,7 @@
     "@types/istanbul-reports": "3.0.4",
     "@types/node": "^26.6.6",
     "@vitest/coverage-v8": "^5.1.1",
+    "esbuild": "^0.28.2",
     "gherkin-node-test": "0.12.1",
     "istanbul-lib-coverage": "3.2.2",
     "istanbul-lib-report": "3.0.1",
