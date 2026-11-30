@@ -46,14 +46,22 @@ function inHome(home: string, more: Record<string, string> = {}): () => void {
   }
 }
 const dirs: string[] = []
-afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }) })
+/** The raw handles fresh() hands out, closed before the folders go: Windows
+ *  will not remove a database file a handle still holds open. */
+const handles: DatabaseSync[] = []
+afterEach(() => {
+  for (const h of handles.splice(0)) if (h.isOpen) h.close()
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true })
+})
 async function fresh(): Promise<{ db: DatabaseSync; path: string }> {
   const dir = mkdtempSync(join(tmpdir(), 'tc-fguard-'))
   dirs.push(dir)
   const path = join(dir, 'treecontext.db')
   const s = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(path)), ownsDatabase: true, retentionInterval: 1_000_000 })
   await s.close()
-  return { db: new DatabaseSync(path), path }
+  const db = new DatabaseSync(path)
+  handles.push(db)
+  return { db, path }
 }
 const launch = (db: DatabaseSync, task: string, run: string, session: string, at: number): void => {
   db.prepare('INSERT INTO workflow_launches (task_id, run, session_id, launched_at) VALUES (?, ?, ?, ?)').run(task, run, session, at)
