@@ -67,6 +67,19 @@ const probeWith = (o: { gone?: number; host?: string }): ProcessProbe => ({
   exists: (pid) => (pid === o.gone ? false : hostProbe.exists(pid)),
 })
 
+/** Windows records no client process for a session: recordableClientProcess
+ *  refuses every pid there (the hook's parent is the shell that runs it, not
+ *  the client) and process-probe.ts reads no process start moment there. So
+ *  on Windows a killed session is never found gone, live or gone is never
+ *  read, and a resume in the same client process is never told; README
+ *  ("Session ends") and CHANGELOG (0.1.0-beta.5: "any session on Windows,
+ *  where no process is recorded") say so. A test that needs a recorded
+ *  client process is skipped there for that reason, and only that; what
+ *  Windows does instead is held by "on Windows no client process is
+ *  recorded" below, and an exit settles there as everywhere (the exit tests
+ *  run on every host). */
+const NO_CLIENT_PROCESS_RECORDED = process.platform === 'win32'
+
 const KILLED = (): Events => recordedSession('2.1.328', 'session-killed-with-workflow-running.ndjson')
 /** session-killed-with-workflow-running's killed session S1: its start's
  *  line, the next session's first line and its start's. */
@@ -96,7 +109,7 @@ async function killedUpToKill(w: CaptureWorld, client: 'alive' | 'passing'): Pro
 }
 
 describe('a later start finds a killed session gone: the race with the store\'s other writers (forced)', () => {
-  it('a result that lands between the judgement and the settling is left as it made the run: finished, its lanes settled by the result', async () => {
+  it.skipIf(NO_CLIENT_PROCESS_RECORDED)('a result that lands between the judgement and the settling is left as it made the run: finished, its lanes settled by the result', async () => {
     const w = world()
     const k = await killedUpToKill(w, 'alive')
     const db = writable(w)
@@ -112,7 +125,7 @@ describe('a later start finds a killed session gone: the race with the store\'s 
     expect(self(w, k.S1)).toMatchObject({ ended: SESSION_GONE, noticed_at: 2_000_000_001, noticed_by: sessionGoneNoticer(k.S2) })
   }, 120_000)
 
-  it('a resume that registers a new client process between the judgement and the settling leaves the session live and its run open', async () => {
+  it.skipIf(NO_CLIENT_PROCESS_RECORDED)('a resume that registers a new client process between the judgement and the settling leaves the session live and its run open', async () => {
     const w = world()
     const k = await killedUpToKill(w, 'alive')
     const db = writable(w)
@@ -130,7 +143,7 @@ describe('a later start finds a killed session gone: the race with the store\'s 
 })
 
 describe('what a start leaves as it is, and says why', () => {
-  it('a session whose events wait beside the store, one of another host, and one live are left; a session from before beta.5 (no process recorded) is never judged', async () => {
+  it.skipIf(NO_CLIENT_PROCESS_RECORDED)('a session whose events wait beside the store, one of another host, and one live are left; a session from before beta.5 (no process recorded) is never judged', async () => {
     const w = world()
     const k = await killedUpToKill(w, 'passing')
     const db = writable(w)
@@ -149,7 +162,7 @@ describe('what a start leaves as it is, and says why', () => {
     expect(launch(w, k.run)).toEqual({ ended_at: null, unlisted_at: null, unlisted_by: null })
   }, 120_000)
 
-  it('a session registered on another machine reads "cannot be checked from here" and names the machine it was registered on (D528)', async () => {
+  it.skipIf(NO_CLIENT_PROCESS_RECORDED)('a session registered on another machine reads "cannot be checked from here" and names the machine it was registered on (D528)', async () => {
     const w = world()
     const k = await killedUpToKill(w, 'passing')
     const db = writable(w)
@@ -160,6 +173,32 @@ describe('what a start leaves as it is, and says why', () => {
     expect(read['checked']).toBe(`cannot be checked from here: it was registered on another machine (${JSON.stringify(stored)})`)
     // The same row read on the machine that wrote it: judged by its process, which is gone.
     expect(sessionReadOf(db as never, k.S1, { clientWordsMark: 'm' })!['checked']).toMatch(/no longer runs on this machine/)
+  }, 120_000)
+
+  it('on Windows no client process is recorded: the start records none, the read says why, and the session is never judged', async () => {
+    // The Windows path run on any host: process.platform reads "win32" for
+    // the two calls that ask it, and nothing else.
+    const asWindows = <T>(f: () => T): T => {
+      const real = Object.getOwnPropertyDescriptor(process, 'platform')!
+      Object.defineProperty(process, 'platform', { ...real, value: 'win32' })
+      try { return f() } finally { Object.defineProperty(process, 'platform', real) }
+    }
+    const client = (): { exe: string; argv: string[] } => ({ exe: '/opt/bin/claude', argv: ['claude'] })
+    expect(asWindows(() => recordableClientProcess(process.pid, client))).toBe(false)
+    if (!NO_CLIENT_PROCESS_RECORDED) expect(recordableClientProcess(process.pid, client), 'the control: the same client is recorded off Windows').toBe(true)
+    const w = world()
+    const k = await killedUpToKill(w, 'passing')
+    const db = writable(w)
+    // S1's start again, as a Windows hook makes it: no process recorded.
+    expect(asWindows(() => recordSessionProcess(db, k.S1, process.pid))).toBe(false)
+    expect(self(w, k.S1)['pid']).toBeNull()
+    const read = sessionReadOf(db as never, k.S1, { clientWordsMark: 'm' })!
+    expect(read['state']).toBe('no end recorded')
+    expect(read['checked']).toBe('cannot be checked from here: no client process was recorded for it (a session registered before 0.1.0-beta.5, a client this build cannot check, or any session on Windows, where the hook\'s parent is the shell that runs it, not the client), so it is never found gone')
+    // Its client is gone, and nothing is judged: the run stays open.
+    expect(noticeGoneSessions(db as never, { session: k.S2, at: 2_000_000_000 })).toEqual({ gone: [], undecided: [] })
+    expect(self(w, k.S1)['ended']).toBeNull()
+    expect(launch(w, k.run)).toEqual({ ended_at: null, unlisted_at: null, unlisted_by: null })
   }, 120_000)
 
   it('the client is judged from what it is: its executable, never a bare name (clientOf)', () => {
@@ -215,7 +254,7 @@ describe('what a start leaves as it is, and says why', () => {
 })
 
 describe('the killed session found gone by the next start, through the hooks', () => {
-  it('its run is stopped with its session, and the packet, the status and the doctor say "stopped unfinished with its session", the read "stopped with its session"', async () => {
+  it.skipIf(NO_CLIENT_PROCESS_RECORDED)('its run is stopped with its session, and the packet, the status and the doctor say "stopped unfinished with its session", the read "stopped with its session"', async () => {
     const w = world()
     const k = await killedUpToKill(w, 'passing')
     const { next, nextStart } = killedLines(k.events)
@@ -244,7 +283,7 @@ describe('the killed session found gone by the next start, through the hooks', (
     expect(session['session_read']).toMatchObject({ state: 'gone', noticed_by: noticer })
   }, 180_000)
 
-  it('two workflows at once: both runs are stopped with the session, and a lane whose run is not yet known ends without a stop event, its run still not known (D669)', async () => {
+  it.skipIf(NO_CLIENT_PROCESS_RECORDED)('two workflows at once: both runs are stopped with the session, and a lane whose run is not yet known ends without a stop event, its run still not known (D669)', async () => {
     // COMPOSED, said as such: two-workflows-at-once (2.1.328) to its five
     // subagents' starts, its client a passing stand-in, then the next
     // session of session-killed-with-workflow-running started in the same
@@ -375,7 +414,7 @@ describe('a session cleared and then killed settles the run it carried, through 
 })
 
 describe('a list that names a run stopped with its session again', () => {
-  it('reopens it and gives its lanes back, as for a run a list dropped (no settlement is final)', async () => {
+  it.skipIf(NO_CLIENT_PROCESS_RECORDED)('reopens it and gives its lanes back, as for a run a list dropped (no settlement is final)', async () => {
     const w = world()
     const k = await killedUpToKill(w, 'alive')
     const db = writable(w)
@@ -413,7 +452,7 @@ describe('unit 5 fixes: what the review found the suite did not hold', () => {
   }
 
   for (const order of ['exit-held-then-resume', 'exit-then-resume'] as const) {
-    it(`a session resumed after an end it received earlier is live (${order})`, async () => {
+    it.skipIf(NO_CLIENT_PROCESS_RECORDED)(`a session resumed after an end it received earlier is live (${order})`, async () => {
       const { w, S2 } = await resumedAndExited(order)
       expect(self(w, S2)).toMatchObject({ ended: null, noticed_at: null, noticed_by: null })
       const client = await mcpOver(w)
@@ -431,7 +470,7 @@ describe('unit 5 fixes: what the review found the suite did not hold', () => {
     expect(tableDump(w)).toBe(before)
   }, 120_000)
 
-  it('a resume clears an earlier end: found gone, then started again under its id, it is live, its latest life begun then', async () => {
+  it.skipIf(NO_CLIENT_PROCESS_RECORDED)('a resume clears an earlier end: found gone, then started again under its id, it is live, its latest life begun then', async () => {
     const w = world()
     const k = await killedUpToKill(w, 'alive')
     const db = writable(w)
@@ -456,7 +495,7 @@ describe('unit 5 fixes: what the review found the suite did not hold', () => {
     expect(JSON.stringify([lanes(w, k.run), launch(w, k.run)])).toBe(before)
   }, 120_000)
 
-  it('a pid handed on to a live process that started at another moment is the session gone; the same start is live; another numbering decides nothing and writes nothing', async () => {
+  it.skipIf(NO_CLIENT_PROCESS_RECORDED)('a pid handed on to a live process that started at another moment is the session gone; the same start is live; another numbering decides nothing and writes nothing', async () => {
     const row = { host: hostProbe.host(), pid: process.pid, start: hostProbe.startMoment(process.pid), token: hostProbe.startToken!(process.pid), ns: hostProbe.pidNamespace!('self') }
     expect(judgeSessionProcess(row, hostProbe)).toBe('live')
     // pid reuse: the id is held by a live process (this one) whose start is another.
@@ -471,7 +510,7 @@ describe('unit 5 fixes: what the review found the suite did not hold', () => {
     expect(tableDump(w)).toBe(before)
   }, 120_000)
 
-  it('a start never judges the session it continues: its /clear chain, or the predecessor its start names (D603)', async () => {
+  it.skipIf(NO_CLIENT_PROCESS_RECORDED)('a start never judges the session it continues: its /clear chain, or the predecessor its start names (D603)', async () => {
     const w = world()
     await openCaptureWorld(w)
     const events = recordedSession('2.1.327', 'terminal-clear-stop-restart.ndjson')
@@ -495,13 +534,20 @@ describe('unit 5 fixes: what the review found the suite did not hold', () => {
     expect(noticeGoneSessions(db as never, { session: S2, at: 2_000_000_000, probe: gone }).gone).toEqual([S1])
   }, 240_000)
 
-  it('a hook whose parent is a process a developer put in front of it (timeout) records no client, and its session is never found gone', async () => {
+  // GNU timeout where there is one (Linux); macOS has none, and Windows's
+  // TIMEOUT.EXE is another program that runs nothing: there a node script
+  // that runs the hook and exits with it stands in front of it.
+  const IN_FRONT = process.platform === 'linux'
+    ? ['timeout', '120']
+    : [process.execPath, '-e', "process.exit(require('node:child_process').spawnSync(process.argv[1], process.argv.slice(2), { stdio: 'inherit' }).status ?? 1)"]
+
+  it('a hook whose parent is a process a developer put in front of it (timeout, or a node script where there is no GNU timeout) records no client, and its session is never found gone', async () => {
     const w = world()
     await openCaptureWorld(w)
     const events = KILLED()
     const { start, next, nextStart } = killedLines(events)
     replayRecordedSession(w, events, { lines: (l) => l < start })
-    replayRecordedSession(w, events, { lines: (l) => l === start, wrapper: ['timeout', '120'] })
+    replayRecordedSession(w, events, { lines: (l) => l === start, wrapper: IN_FRONT })
     replayRecordedSession(w, events, { lines: (l) => l > start && l < next })
     const S1 = String(events[start]!['session_id'])
     expect(self(w, S1)['pid']).toBeNull()
@@ -565,14 +611,16 @@ describe('unit 5 fixes: what the review found the suite did not hold', () => {
 
   it('the doctor\'s row counts the sessions a kill of which is never noticed', () => {
     expect(unwatchedSessionsRow({ open: 3, unwatched: 0 })).toBeNull()
-    expect(unwatchedSessionsRow({ open: 3, unwatched: 2 })?.detail).toBe('2 of 3 sessions with no end recorded have no client process recorded, so a kill of one of them is never noticed (a client this build does not recognise, or a hook command with a process in front of the hook; sessions from before 0.1.0-beta.5 are left out); treecontext_export with session reads one')
+    expect(unwatchedSessionsRow({ open: 3, unwatched: 2 })?.detail).toBe('2 of 3 sessions with no end recorded have no client process recorded, so a kill of one of them is never noticed (a client this build does not recognise, a hook command with a process in front of the hook, or any session on Windows, where the hook\'s parent is the shell that runs it, not the client; sessions from before 0.1.0-beta.5 are left out); treecontext_export with session reads one')
   })
 
   it('no export carries a session\'s process facts: the default handoff, a run\'s export and the whole form', async () => {
     const w = world()
     const k = await killedUpToKill(w, 'alive')
     const facts = rows<{ pid: number; host: string; proc_start_token: string | null; proc_start: number | null }>(w, "SELECT pid, host, proc_start_token, proc_start FROM session_registry WHERE session_id = ? AND agent_id = ''", k.S1)[0]!
-    expect(facts.pid).not.toBeNull()
+    // Windows records none (NO_CLIENT_PROCESS_RECORDED); the checks of the
+    // exports' keys below run there too.
+    expect(facts.pid === null, 'a client process is recorded wherever this build records one').toBe(NO_CLIENT_PROCESS_RECORDED)
     const client = await mcpOver(w)
     const outs = [
       await client.callTool({ name: 'treecontext_export', arguments: {} }),
@@ -582,7 +630,7 @@ describe('unit 5 fixes: what the review found the suite did not hold', () => {
     for (const o of outs) {
       expect(o.length).toBeGreaterThan(50)
       if (facts.proc_start_token !== null) expect(o).not.toContain(facts.proc_start_token)
-      expect(o).not.toMatch(new RegExp(`pid\\\\?"\\s*:\\s*${facts.pid}\\b`))
+      if (facts.pid !== null) expect(o).not.toMatch(new RegExp(`pid\\\\?"\\s*:\\s*${facts.pid}\\b`))
       expect(o).not.toMatch(/proc_start|proc_ns/)
       expect(o).not.toContain(`"host`)
       if (facts.proc_start !== null) expect(o).not.toContain(String(facts.proc_start))
@@ -1074,7 +1122,7 @@ describe('a session ending settles the work it carries across a /clear, by one r
       expect(db.prepare("SELECT carried_by FROM session_registry WHERE session_id = 'S1' AND agent_id = ''").get()).toEqual({ carried_by: null })
     })
   })
-  it('N F-3 (D1066) through the held start\'s replay (sessionStartWhole): the earlier session resumed in the very client process the start met, before the replay, keeps what it began after its resume; what it began by the /clear goes to the continuation', async () => {
+  it.skipIf(NO_CLIENT_PROCESS_RECORDED)('N F-3 (D1066) through the held start\'s replay (sessionStartWhole): the earlier session resumed in the very client process the start met, before the replay, keeps what it began after its resume; what it began by the /clear goes to the continuation', async () => {
     const { sessionStartWhole } = await import('../src/hooks/session-start.js')
     const { resolveDbPath } = await import('../src/hooks/shared.js')
     const { redirectHome } = await import('./helpers/home.js')

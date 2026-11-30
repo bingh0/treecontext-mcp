@@ -837,7 +837,7 @@ export function sessionReadOf(db: RegistryHandle, sessionId: string, o: { probe?
   if (row.pid == null) {
     return {
       ...base, state: SESSION_STATE_NO_END,
-      checked: `${CANNOT_BE_CHECKED}: no client process was recorded for it (a session registered before 0.1.0-beta.5, or a client this build cannot check), so it is never found gone`,
+      checked: `${CANNOT_BE_CHECKED}: no client process was recorded for it (a session registered before 0.1.0-beta.5, a client this build cannot check, or any session on Windows, where the hook's parent is the shell that runs it, not the client), so it is never found gone`,
     }
   }
   const v = judgeSessionProcess({ host: row.host ?? null, pid: row.pid, start: row.proc_start ?? null, token: row.proc_start_token ?? null, ns: row.proc_ns ?? null }, o.probe ?? hostProbe)
@@ -922,7 +922,8 @@ function forkedFromRead(l: ForkLink): Record<string, unknown> {
 /** The sessions of a store with no end recorded, and how many of them have
  *  no client process recorded, so a kill of one is never noticed (D528):
  *  a client this build does not recognise (clientOf), a hook command with a
- *  process in front of the hook. Only sessions whose start a build of
+ *  process in front of the hook, any session on Windows (recordable-
+ *  ClientProcess records none there). Only sessions whose start a build of
  *  schema 45 or later recorded are counted (owner ruling 20,
  *  `started_schema`): a session from before keeps no process facts by
  *  construction and is left out. Read only; null where the store keeps no
@@ -942,7 +943,7 @@ export function unwatchedSessionsRow(u: { open: number; unwatched: number } | nu
   return {
     status: 'ok',
     detail: `${u.unwatched} of ${u.open} ${u.open === 1 ? 'session' : 'sessions'} with no end recorded ${u.unwatched === 1 ? 'has' : 'have'} no client process recorded, so a kill of ${u.unwatched === 1 ? 'it' : 'one of them'} is never noticed`
-      + ' (a client this build does not recognise, or a hook command with a process in front of the hook; sessions from before 0.1.0-beta.5 are left out);'
+      + ' (a client this build does not recognise, a hook command with a process in front of the hook, or any session on Windows, where the hook\'s parent is the shell that runs it, not the client; sessions from before 0.1.0-beta.5 are left out);'
       + ' treecontext_export with session reads one',
   }
 }
