@@ -96,9 +96,10 @@ Feature: Orchestration inside one store — lanes that stay their own
     And no export of the echo by its id and no trail of the main checkout holds the suggestion's words
     # The search still finds the echo by its label (D261's index), but no
     # reader shows the label: it is the caller's word too. Only an import
-    # whose own reply says the server read the handoff from a file is
-    # shown as stored. Every other import echo is held, and so is an
-    # Antigravity CLI call cut at the store's cap (D1626, D1628,
+    # whose own reply says the server read the handoff from a file, named
+    # by its own name, is shown as stored. Every other import echo is
+    # held, and so is an Antigravity CLI call cut at the store's cap
+    # (D1626, D1628, D1629,
     # tests/read-echo-view.test.ts). A file read by another tool is
     # journaled like any file (D1625).
 
