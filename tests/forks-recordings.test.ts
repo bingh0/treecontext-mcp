@@ -6,6 +6,7 @@
  * No client event is written here.
  */
 import { afterEach, describe, expect, it } from 'vitest'
+import { MOMENT_SLACK_S } from './helpers/platform.js'
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import { existsSync, writeFileSync } from 'node:fs'
@@ -83,7 +84,7 @@ describe('rec5f under an install from before the fork\'s start was wired', () =>
     const [l] = sql<{ session_id: string; ended_at: number | null }>(w, 'SELECT session_id, ended_at FROM workflow_launches WHERE run = ?', launch.run)
     expect(l!.session_id).toBe(s1)
     expect(l!.ended_at! - (base + result)).toBeGreaterThanOrEqual(0)
-    expect(l!.ended_at! - (base + result)).toBeLessThan(2)
+    expect(l!.ended_at! - (base + result)).toBeLessThan(MOMENT_SLACK_S)
     const lanes = sql<{ agent_id: string; n: number; session_id: string }>(w, 'SELECT agent_id, COUNT(*) AS n, session_id FROM session_registry WHERE workflow_run = ? GROUP BY agent_id', launch.run)
     expect(lanes.map((x) => [x.n, x.session_id])).toEqual([[1, s1], [1, s1], [1, s1]])
   })

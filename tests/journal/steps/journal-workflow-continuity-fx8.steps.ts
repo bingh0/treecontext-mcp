@@ -34,6 +34,7 @@
  * node:sqlite, read-only. "r1" and "s2" are handles for the client's ids.
  */
 import { DatabaseSync } from 'node:sqlite'
+import { MOMENT_SLACK_S } from '../../helpers/platform.js'
 import { copyFileSync, mkdirSync, readdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { createHash } from 'node:crypto'
@@ -177,7 +178,7 @@ export const listOf = (e: Record<string, unknown>): string[] =>
 export const near = (actual: number | null | undefined, nominal: number, what: string): number => {
   expect(actual, `${what}: the store holds a moment`).toBeTypeOf('number')
   expect(actual! - nominal, `${what} is the moment of its line`).toBeGreaterThanOrEqual(0)
-  expect(actual! - nominal, `${what} is the moment of its line`).toBeLessThan(2)
+  expect(actual! - nominal, `${what} is the moment of its line`).toBeLessThan(MOMENT_SLACK_S)
   return actual!
 }
 

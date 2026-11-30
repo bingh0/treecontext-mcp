@@ -9103,3 +9103,10 @@ D1715 2026-11-30 [I]
   serves: N1 N21
   touches: D1151 D1629 D519 D1713
 # the coordinator's row, for the owner's read: the release matrix of 2026-11-30 was the first run on Windows and macOS since `0.1.0-beta.4`; a triage by four readers found the failures to be tests that assumed one system, but for the read through a final link (built here, with a test that forces the path on any system and a mutation row) and the import's word on Windows (left for the next beta as it fails closed); the owner had said that day that a release fixes its known issues or says plainly why they do not affect the product, and that a new build of the candidate is acceptable
+
+D1716 2026-11-30 [V]
+  resp:  open for `0.1.0-beta.6`, after `beta.5` is released: a newer Node is measured beside the one this project is developed on, on the developer's machine, by the time one hook takes to start and the time of one test file that starts a hook for each event, and the machine is moved to it only if the gain there is as the release matrix suggests; the package's lowest supported Node stays as it is, and the matrix keeps a job on it [V]
+  ->     structural
+  serves: N1
+  touches: D1713
+# the owner's ruling of 2026-11-30, in his words, whole: "yes", to the coordinator's question "Want me to put the measurement on the beta.6 list?"; put after the release matrix showed the Linux test job on the lowest supported Node taking between one and a half and two times as long as the job on the current long-term-support Node, on the same commit and kind of runner, the test files that start a hook process for each event three to four times as long and the files that run in one process about as long; the cause is not confirmed; the candidate of `beta.5` was built, packed and tested on the Node the project is developed on, so the toolchain stays as it is until the release

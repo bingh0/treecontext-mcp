@@ -62,7 +62,7 @@ export const at = (hhmm: string): number => localMoment(`${hhmm}:00`, 1)
  *  developer's machine, more on a hosted runner, where a hook process was
  *  seen to take over a second to start (the release matrix of 2026-11-30,
  *  macOS). A moment replayed at the wrong time is off by hours, not seconds. */
-const MOMENT_SLACK_S = process.env['CI'] ? 5 : 1
+const MOMENT_SLACK_S = process.env['CI'] ? 8 : 1
 export const expectMoment = (got: number, want: number, what: string): void => {
   expect(got, `${what}: ${new Date(got * 1000).toISOString()} for ${new Date(want * 1000).toISOString()}`).toBeGreaterThanOrEqual(want - 0.001)
   expect(got, what).toBeLessThan(want + MOMENT_SLACK_S)

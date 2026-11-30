@@ -60,6 +60,7 @@
  * the n-th subagent the recording starts.
  */
 import { DatabaseSync } from 'node:sqlite'
+import { MOMENT_SLACK_S } from '../../helpers/platform.js'
 import { expect, vi } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { mcpOver, parseTool } from '../world.js'
@@ -129,7 +130,7 @@ export function endMomentOf(w: CaptureWorld, session: string, clock: number): nu
   const [e] = sql<{ received_at: number }>(w, "SELECT received_at FROM held_events WHERE kind = 'session-end' AND session_id = ?", session)
   expect(e, `the store holds no end event of ${session}`).toBeDefined()
   expect(e!.received_at - clock).toBeGreaterThanOrEqual(0)
-  expect(e!.received_at - clock).toBeLessThan(2)
+  expect(e!.received_at - clock).toBeLessThan(MOMENT_SLACK_S)
   return e!.received_at
 }
 
@@ -139,7 +140,7 @@ export function startMomentOf(w: CaptureWorld, session: string, clock: number): 
   const [r] = sql<{ started_at: number }>(w, "SELECT started_at FROM session_registry WHERE session_id = ? AND agent_id = ''", session)
   expect(r, `${session} has no registration`).toBeDefined()
   expect(r!.started_at - clock).toBeGreaterThanOrEqual(0)
-  expect(r!.started_at - clock).toBeLessThan(2)
+  expect(r!.started_at - clock).toBeLessThan(MOMENT_SLACK_S)
   return r!.started_at
 }
 
@@ -492,7 +493,7 @@ export const workflowContinuityEndsDefiner = (reg: Registry<WorkflowEndsWorld>):
     const [launch] = sql<{ session_id: string; ended_at: number | null }>(w, 'SELECT session_id, ended_at FROM workflow_launches WHERE run = ?', w.weRun!.run)
     expect(launch!.session_id).toBe(w.weSessions!['S1'])
     expect(launch!.ended_at! - at).toBeGreaterThanOrEqual(0)
-    expect(launch!.ended_at! - at).toBeLessThan(2)
+    expect(launch!.ended_at! - at).toBeLessThan(MOMENT_SLACK_S)
     const rows = (kind: string): Array<{ session_key: string; created_at: number }> => sql(w, "SELECT session_key, created_at FROM nodes WHERE json_extract(metadata_json, '$.kind') = ? AND json_extract(metadata_json, '$.run') = ?", kind, w.weRun!.run)
     expect(rows('run-open').map((r) => r.session_key)).toEqual([w.weSessions!['S1']])
     const close = rows('run-close')

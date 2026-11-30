@@ -634,6 +634,9 @@ ratification. [ruled: D253] The constraints the build must not cross:
   On Windows no client process is recorded and the shared temp place
   is not checked; the import's word for a path spelled another way on
   Windows is open for beta.6. [ruled: D1715]
+  Open for beta.6: a newer Node measured beside the one in use on the
+  developer's machine, by a hook's start and a test file that starts
+  many. [ruled: D1716]
   Amended 2026-11-28: on Claude Code a treecontext call's agent is read
   from the call's own record before any time rule. Install wires
   PreToolUse for treecontext's own tools to a hook that writes one file

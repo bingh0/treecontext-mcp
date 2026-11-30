@@ -18,6 +18,7 @@
  * its whole output.
  */
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { MOMENT_SLACK_S } from '../../helpers/platform.js'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect } from 'vitest'
@@ -1227,7 +1228,7 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
     const at = new Date(m![1]!)
     // 14:02 local, to the minute, the moment the launch's result reached the hook
     expect([at.getHours(), at.getMinutes()]).toEqual([14, 2])
-    expect(Math.abs(at.getTime() / 1000 - opened)).toBeLessThan(2)
+    expect(Math.abs(at.getTime() / 1000 - opened)).toBeLessThan(MOMENT_SLACK_S)
   })
 
   // ── D573: what the journal saw of each subagent, with a capture gap ──
