@@ -55,7 +55,9 @@ async function upgraded(): Promise<{ s: FlatStore; ids: Record<string, string>; 
   const nested = `# Recovery 1 of 1\n\n## entry ${ids['sugg']}\n${SUGG}\n\n`
   const text = buildRecoveryContent(QUERIES, [
     [{ nodeId: ids['sugg']!, content: SUGG, metadata: null }, { nodeId: ids['note']!, content: NOTE, metadata: null }],
-    [{ nodeId: GONE, content: `${NEEDLE} an evicted side call`, metadata: null }, { nodeId: ids['turn']!, content: nested, metadata: null }],
+    // The entry since gone is quoted last: its text is unknown, so the view
+    // holds the rest of the row from it (D1623).
+    [{ nodeId: ids['turn']!, content: nested, metadata: null }, { nodeId: GONE, content: `${NEEDLE} an evicted side call`, metadata: null }],
   ])
   expect(text).toContain(NEEDLE)
   ids['rec'] = (await store.insert(text, { createdAt: now + 20, metadata: { source: RECOVERY_SNAPSHOT_SOURCE, session_id: S, recovered_at: now + 20, [RECOVERY_QUERIES_KEY]: QUERIES, ...recoverySnapshotBoundaries(text.length) } })).nodeId
