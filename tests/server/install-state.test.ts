@@ -10,6 +10,7 @@ import { writeAtomic } from '../../src/server/install-state.js'
 import { nodeTsArgs, sandboxedSpawnEnv, spawnCli } from '../helpers/cli-spawn.js'
 import { markClaudeCodeInstalled, redirectHome } from '../helpers/home.js'
 import { corruptRecord, corruptRecordRow, legacyRecordPath, readRecord, recordMarkPath, recordPath, writeRecord } from '../helpers/install-record.js'
+import { endedBySelfKill } from '../helpers/self-kill.js'
 
 // Install's record as a small SQLite database (D976; the owner's rulings of
 // 2026-11-22 and 2026-11-23 on findings 46 and 66 of the beta.5 gate review,
@@ -27,11 +28,11 @@ const dirs: string[] = []
 const dir = (): string => { const d = mkdtempSync(join(tmpdir(), 'tc-install-state-')); dirs.push(d); return d }
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }) })
 
-interface Run { stdout: string; code: number | null; signal: string | null }
+interface Run { stdout: string; stderr: string; code: number | null; signal: string | null }
 const driver = (home: string, args: string[], env: Record<string, string> = {}): Promise<Run> =>
   execFileAsync(process.execPath, nodeTsArgs(DRIVER, args), { env: sandboxedSpawnEnv(home, env), timeout: 120_000 })
-    .then((r) => ({ stdout: r.stdout, code: 0, signal: null }) as Run)
-    .catch((e: { stdout?: string; code?: number; signal?: string }) => ({ stdout: e.stdout ?? '', code: e.code ?? null, signal: e.signal ?? null }))
+    .then((r) => ({ stdout: r.stdout, stderr: r.stderr, code: 0, signal: null }) as Run)
+    .catch((e: { stdout?: string; stderr?: string; code?: number; signal?: string }) => ({ stdout: e.stdout ?? '', stderr: e.stderr ?? '', code: e.code ?? null, signal: e.signal ?? null }))
 
 async function fleet(home: string, workers: number, updates: number): Promise<string[][]> {
   const barrier = join(home, 'barrier')
@@ -116,7 +117,7 @@ describe('a writer killed inside its transaction', () => {
     const home = dir()
     writeRecord(home, { createdFiles: { '/before': { at: 'x' } } })
     const killed = await driver(home, ['-', '0', '2'], { KILL_AT: 'commit' })
-    expect(killed.signal).toBe('SIGKILL')
+    expect(endedBySelfKill(killed), `${killed.code} ${killed.signal} ${killed.stderr}`).toBe(true)
     // SQLite's lock went with the process; a doctor run reads the record as it was.
     const doctor = spawnCli(['doctor'], { home })
     expect(doctor.stdout).not.toMatch(/tool approvals: not known/)
@@ -145,7 +146,7 @@ describe('B-1.2: a writer killed at the COMMIT of the first transaction on an up
     mkdirSync(join(home, '.treecontext'))
     writeFileSync(legacyRecordPath(home), JSON.stringify(LEGACY, null, 2) + '\n')
     const killed = await driver(home, ['-', '0', '1'], { KILL_AT: 'commit' })
-    expect(killed.signal).toBe('SIGKILL')
+    expect(endedBySelfKill(killed), `${killed.code} ${killed.signal} ${killed.stderr}`).toBe(true)
     // Nothing committed: no mark.
     expect(existsSync(recordMarkPath(home))).toBe(false)
     const next = await driver(home, ['-', '1', '1'])
@@ -165,7 +166,7 @@ describe('B-1.2: a writer killed at the COMMIT of the first transaction on an up
     const first = await driver(home, ['-', '0', '1'])
     expect(first.code, first.stdout).toBe(0)
     const killed = await driver(home, ['-', '1', '2'], { KILL_AT: 'commit' })
-    expect(killed.signal).toBe('SIGKILL')
+    expect(endedBySelfKill(killed), `${killed.code} ${killed.signal} ${killed.stderr}`).toBe(true)
     const rec = readRecord<{ createdFiles?: object; idleCompaction?: object }>(home)!
     expect(rec.createdFiles).toHaveProperty('/older/build')
     expect(rec.idleCompaction).toHaveProperty('/fake/settings.json')
@@ -389,7 +390,7 @@ describe('an off, or an unknown, never reads as on (D976)', () => {
     mkdirSync(join(home, '.treecontext'))
     writeFileSync(legacyRecordPath(home), JSON.stringify({ createdFiles: { '/older/build': { at: 'x' } } }))
     const killed = await driver(home, ['-', '0', '1'], { KILL_AT: 'commit' })
-    expect(killed.signal).toBe('SIGKILL')
+    expect(endedBySelfKill(killed), `${killed.code} ${killed.signal} ${killed.stderr}`).toBe(true)
     const { readInstallState, installStateUnreadable } = await import('../../src/server/install-state.js')
     expect(asHome(home, () => installStateUnreadable())).toBe(false)
     expect(asHome(home, () => readInstallState()).createdFiles).toHaveProperty('/older/build')
@@ -441,7 +442,7 @@ describe('a writer killed with its pages already in the database (a hot journal)
     const home = dir()
     writeRecord(home, { createdFiles: { '/committed': { at: 'x' } } })
     const killed = await driver(home, ['-', '0', '2'], { KILL_AT: 'spill' })
-    expect(killed.signal).toBe('SIGKILL')
+    expect(endedBySelfKill(killed), `${killed.code} ${killed.signal} ${killed.stderr}`).toBe(true)
     expect(existsSync(`${recordPath(home)}-journal`)).toBe(true)
     const { readInstallState } = await import('../../src/server/install-state.js')
     const rec = asHome(home, () => readInstallState())

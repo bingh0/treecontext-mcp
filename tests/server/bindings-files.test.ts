@@ -18,6 +18,7 @@ import { afterEach, describe, expect, test } from 'vitest'
 import { nodeTsArgs, sandboxedSpawnEnv, spawnCli } from '../helpers/cli-spawn.js'
 import { lookupStoreName, repointBindings, resolveStoreName } from '../../src/server/bindings.js'
 import { allBindings, bindingFiles, bindingsBytes, bindingsDirOf, legacyBindings, writeBindingFile, type DiskBinding } from '../helpers/bindings-dir.js'
+import { endedBySelfKill } from '../helpers/self-kill.js'
 
 const DRIVER = fileURLToPath(new URL('../helpers/bindings-driver.ts', import.meta.url))
 const execFileAsync = promisify(execFile)
@@ -37,7 +38,7 @@ function sandbox(): { home: string; file: string; dir: string } {
 
 const fp = (n: number): string => n.toString(16).padStart(16, '0')
 
-interface Run { stdout: string; code: number | null; signal: string | null }
+interface Run { stdout: string; stderr: string; code: number | null; signal: string | null }
 
 /** Start the drivers, open the barrier once every one is alive, and wait for them all. */
 async function fleet(home: string, file: string, commands: string[][], env: Record<string, string> = {}): Promise<Run[]> {
@@ -45,8 +46,8 @@ async function fleet(home: string, file: string, commands: string[][], env: Reco
   mkdirSync(barrier)
   const childEnv = sandboxedSpawnEnv(home, { TREECONTEXT_BINDINGS_FILE: file, ...env })
   const runs = commands.map((c) => execFileAsync(process.execPath, nodeTsArgs(DRIVER, [barrier, ...c]), { env: childEnv, timeout: 120_000 })
-    .then((r) => ({ stdout: r.stdout, code: 0, signal: null }) as Run)
-    .catch((e: { stdout?: string; code?: number; signal?: string }) => ({ stdout: e.stdout ?? '', code: e.code ?? null, signal: e.signal ?? null }) as Run))
+    .then((r) => ({ stdout: r.stdout, stderr: r.stderr, code: 0, signal: null }) as Run)
+    .catch((e: { stdout?: string; stderr?: string; code?: number; signal?: string }) => ({ stdout: e.stdout ?? '', stderr: e.stderr ?? '', code: e.code ?? null, signal: e.signal ?? null }) as Run))
   const deadline = Date.now() + 60_000
   while (readdirSync(barrier).filter((f) => f.startsWith('ready-')).length < commands.length) {
     if (Date.now() > deadline) throw new Error('drivers never reached the barrier')
@@ -59,8 +60,8 @@ async function fleet(home: string, file: string, commands: string[][], env: Reco
 async function one(home: string, file: string, command: string[], env: Record<string, string> = {}): Promise<Run> {
   const childEnv = sandboxedSpawnEnv(home, { TREECONTEXT_BINDINGS_FILE: file, ...env })
   return execFileAsync(process.execPath, nodeTsArgs(DRIVER, ['-', ...command]), { env: childEnv, timeout: 60_000 })
-    .then((r) => ({ stdout: r.stdout, code: 0, signal: null }) as Run)
-    .catch((e: { stdout?: string; code?: number; signal?: string }) => ({ stdout: e.stdout ?? '', code: e.code ?? null, signal: e.signal ?? null }))
+    .then((r) => ({ stdout: r.stdout, stderr: r.stderr, code: 0, signal: null }) as Run)
+    .catch((e: { stdout?: string; stderr?: string; code?: number; signal?: string }) => ({ stdout: e.stdout ?? '', stderr: e.stderr ?? '', code: e.code ?? null, signal: e.signal ?? null }))
 }
 
 const parsed = (r: Run): unknown[] => {
@@ -239,7 +240,7 @@ describe('a writer killed at each step', () => {
     test(`${step}: the next reader sees a valid state and the next writer succeeds at once`, async () => {
       const { home, file, dir } = sandbox()
       const killed = await one(home, file, ['publish', `${fp(7)}=first`], { KILL_AT: step })
-      expect(killed.signal).toBe('SIGKILL')
+      expect(endedBySelfKill(killed), `${killed.code} ${killed.signal} ${killed.stderr}`).toBe(true)
       // Whatever is published is complete; a leftover is only a temporary name.
       for (const name of readdirSync(dir)) {
         if (name.startsWith('.')) continue // a temporary name, or the frozen copy of bindings.json
@@ -261,7 +262,7 @@ describe('a writer killed at each step', () => {
     const { home, file } = sandbox()
     for (let i = 0; i < 10; i++) writeBindingFile(file, fp(0x100 + i), { store: 'old-store', updatedAt: 1, source: 'git', keep: i })
     const killed = await one(home, file, ['repoint', 'old-store', 'new-store'], { KILL_AT: 'mid-repoint' })
-    expect(killed.signal).toBe('SIGKILL')
+    expect(endedBySelfKill(killed), `${killed.code} ${killed.signal} ${killed.stderr}`).toBe(true)
     const half = bindingFiles(file)
     expect(Object.keys(half)).toHaveLength(10)
     expect(Object.values(half).filter((e) => e.store === 'new-store')).toHaveLength(3)
