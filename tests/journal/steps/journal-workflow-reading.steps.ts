@@ -1137,8 +1137,9 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
   reg.define(/^the main agent's search reply carries no list of runs or lanes to walk and no other words to search$/, (w: WorkflowReadingWorld) => {
     // What the reply is made of: the nothing-matched line, the scope and the
     // count line; a list of runs or lanes would be `trails`, other words
-    // would be a suggestion beside them.
-    expect(Object.keys(w.searchReply!).sort()).toEqual(['lanes_with_no_summary', 'nothing_matched', 'results', 'scope'].sort())
+    // would be a suggestion beside them. (`fence` is the server's one word
+    // that this reply opened the fence for nothing, D1623.)
+    expect(Object.keys(w.searchReply!).sort()).toEqual(['fence', 'lanes_with_no_summary', 'nothing_matched', 'results', 'scope'].sort())
     expect(w.searchReply!['trails']).toBeUndefined()
     expect(w.lanesWithout!.every((id) => !JSON.stringify(w.searchReply).includes(id))).toBe(true)
   })
