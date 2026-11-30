@@ -61,7 +61,13 @@ export const installFx17MiscDefiner = (reg: Registry<InstallWorld>): void => {
     // 1. The recorded install's named hook is the one this install wrote.
     const home = w.ihome!.replace(/\\/g, '/')
     const here = JSON.parse(JSON.stringify(ours).split(home).join('/home/dev')) as unknown
-    const recordedInstall = JSON.parse(readFileSync(join(RECORDING, 'hooks-install.installer-hooks.json'), 'utf8')) as Record<string, unknown>
+    // The recording is Linux's. On Windows install writes the wrapper's .cmd
+    // and no `exec`, which a .cmd cannot do (agyHookCommand); nothing else of
+    // the named hook differs, so the recording is read in that form there.
+    const recordedText = readFileSync(join(RECORDING, 'hooks-install.installer-hooks.json'), 'utf8')
+    const recordedInstall = JSON.parse(process.platform === 'win32'
+      ? recordedText.replace(/exec \\"(\/home\/dev\/\.claude\/hooks\/tc-agy)\\"/g, '\\"$1.cmd\\"')
+      : recordedText) as Record<string, unknown>
     expect(Object.keys(recordedInstall), 'the recorded installer file holds the one named hook').toEqual([AGY_HOOK_NAME])
     expect(here, 'the named hook this install wrote is the named hook of the recorded run').toEqual(recordedInstall[AGY_HOOK_NAME])
 
