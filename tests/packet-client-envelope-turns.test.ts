@@ -244,6 +244,7 @@ describe('D1570: isClientEnvelope reads the whole prompt', () => {
     expect(isClientEnvelope(`${agent}\n\n${agent}`)).toBe(true)
     expect(isClientEnvelope(`${note}\n${note}`, readTaskNotificationOf)).toBe(true)
     expect(isClientEnvelope(`${agent}\n${note}`, readTaskNotificationOf)).toBe(true)
+    expect(isClientEnvelope(`${note}\n${agent}`, readTaskNotificationOf)).toBe(true)
   })
   it('whitespace after the closing tag is still the client\'s; whitespace alone is nobody\'s envelope (review 11 R-3)', () => {
     expect(isClientEnvelope(`${note}\n\n`, readTaskNotificationOf)).toBe(true)
