@@ -389,6 +389,43 @@ export function postCompactSteps(reg: Registry<W>): void {
       w.fx20Echo = { echoId: echo.node_id, sugg: o.sugg, input: composeToolText(o.args), stored: decodeContent(echo.content) }
     } finally { row.close() }
   })
+  // ── D1624: the echo of an import of a pasted handoff ──
+  reg.define(/^the agent imported the handoff "([^"]+)" pasted as data, holding the client's side call "([^"]+)", and the hook journaled the import's echo and the drain landed it$/, async (w: W, label$: unknown, sugg$: unknown) => {
+    await openWorld(w)
+    const at = Math.floor(Date.now() / 1000) - 600
+    const sugg = String(sugg$)
+    registerSelf(w.store!.store.database, w.sessionId!, { worktree: null, branch: 'main', cwd: w.proj!, toplevel: w.proj!, commonDir: `${w.proj!}/.git` }, at)
+    // A beta.4 handoff: the side call kept as its internal summary.
+    const data = JSON.stringify({ format: 'treecontext-handoff', version: 1, nodes: [
+      { nodeId: 'teammate-1', content: sugg, createdAt: at - 100, metadata: { source: 'auto-capture', role: 'assistant', kind: 'internal-summary', _writer: 'claude-code', session_id: 'teammate-s' } },
+    ] })
+    const args = { data, label: String(label$) }
+    await mcpOver(w, { ccSessionId: w.sessionId! })
+    w.clientSession = w.sessionId!
+    const reply = await w.client!.callTool({ name: 'treecontext_import', arguments: args }) as { content: unknown }
+    // The PostToolUse hook's own composition of the call (D261, D270), drained.
+    const tool = 'mcp__treecontext__treecontext_import'
+    const e = composeToolEntry(tool, args, reply.content)
+    expect(e.content).toContain(sugg)
+    w.store!.store.insertStaging({ role: 'assistant', priority: e.priority, sessionId: w.sessionId!, content: e.content, toolName: tool, timestamp: at + 4, indexLen: e.indexLen, previewLen: e.previewLen } as never)
+    await new IngestionLoop(w.store!).ingestBatch()
+    const row = new DatabaseSync(w.dbPath!, { readOnly: true })
+    try {
+      const echo = row.prepare("SELECT node_id, content FROM nodes WHERE json_extract(metadata_json, '$.tool_name') = ?").get(tool) as { node_id: string; content: string | Buffer }
+      w.fx20Echo = { echoId: echo.node_id, sugg, input: composeToolText(args), stored: decodeContent(echo.content) }
+    } finally { row.close() }
+  })
+  reg.define(/^the orchestrator searching "([^"]+)" finds the import's echo, its tool and label lines, and in its input's place the line "([^"]+)"$/, async (w: W, query$: unknown, line$: unknown) => {
+    const e = w.fx20Echo!
+    const label = /\nLabel: [^\n]*/.exec(e.stored)![0]
+    for (const extra of [{}, { scope: 'all' }]) {
+      const res = await search(w, String(query$), extra)
+      const hit = (res['results'] as Array<Hit & { content: string }>).find((h) => h.nodeId === e.echoId)
+      expect(hit, JSON.stringify(extra)).toBeDefined()
+      expect(hit!.content).toBe(`Tool: mcp__treecontext__treecontext_import${label}\nInput:\n${String(line$)}`)
+      expect(JSON.stringify(res), JSON.stringify(extra)).not.toContain(e.sugg)
+    }
+  })
   reg.define(/^no export of the echo by its id and no trail of the main checkout holds the suggestion's words$/, async (w: W) => {
     const e = w.fx20Echo!
     const call = async (args: Record<string, unknown>): Promise<string> => JSON.stringify(parseTool(await w.client!.callTool({ name: 'treecontext_export', arguments: args })))

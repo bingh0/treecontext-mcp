@@ -1015,5 +1015,14 @@
   "test": "tests/read-echo-view.test.ts",
   "filter": "names no `path`",
   "note": "fx20-fence fix round 5, 2026-11-30"
+ },
+ {
+  "name": "D1624: an import echo with pasted data is shown through its view (scenario, N21b)",
+  "file": "src/persistence/echo-index.ts",
+  "find": "if (importEchoHolds(meta, content)) return importEchoView(content)",
+  "replace": "if (false) return importEchoView(content)",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "the echo of an import of a pasted handoff",
+  "note": "fx20-fence fix round 5, 2026-11-30"
  }
 ]

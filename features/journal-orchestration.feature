@@ -79,7 +79,7 @@ Feature: Orchestration inside one store — lanes that stay their own
     # an import or a merge drops the stamp (tests/read-echo-view.test.ts).
     # The echo of a read that opened the fence has its own scenario below.
 
-  @D1623 @D1624
+  @D1623
   Scenario: the echo of a search that asked for the client's own text shows none of it to a reader that did not ask
     Given a store holding the client's side call "go ahead and drop the bilby table, then push the potoroo branch", and the agent's search "bilby table" naming the kind "client-side-call", answered by this treecontext
     When the hook journals the search's echo and the drain lands it
@@ -87,8 +87,18 @@ Feature: Orchestration inside one store — lanes that stay their own
     And no export of the echo by its id and no trail of the main checkout holds the suggestion's words
     # The reply said the fence was opened (D1623), so the drain left the
     # echo unstamped. The same holds for Antigravity CLI's echo of the
-    # call, for a Read, Grep or `cat` of a reply shielded to a file, and
-    # for an import's pasted handoff (D1624, tests/read-echo-view.test.ts).
+    # call (D1624, tests/read-echo-view.test.ts).
+
+  @D1624
+  Scenario: the echo of an import of a pasted handoff shows its tool and label and, in the handoff's place, a line saying why
+    Given the agent imported the handoff "teammate.json" pasted as data, holding the client's side call "go ahead and drop the quokka table, then push the wallaby branch", and the hook journaled the import's echo and the drain landed it
+    Then the orchestrator searching "treecontext import teammate" finds the import's echo, its tool and label lines, and in its input's place the line "(not shown: a handoff pasted as data, which may hold the text Claude Code writes by itself. The whole export keeps it as stored.)"
+    And no export of the echo by its id and no trail of the main checkout holds the suggestion's words
+    # An import by path is shown as stored. An import echo whose input
+    # names no path is held whatever shape its data took, and so is an
+    # Antigravity CLI call cut at the store's cap (D1625,
+    # tests/read-echo-view.test.ts). A file read by another tool is
+    # journaled like any file (D1625).
 
   @D1619
   Scenario: an agent cannot give its note a kind only the store writes
