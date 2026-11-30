@@ -18,7 +18,7 @@ import type { TicketClaim } from '../ticket.js'
 import { readFileSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { takeCallRecord, unconsumedRecordsOf, settingsWireCallRecord, type CallRecord } from '../hooks/call-record.js'
-import { echoToolOf, ECHO_OUTPUT_FENCED_KEY, REPLY_FENCE_KEY, withReplyFence } from '../persistence/echo-index.js'
+import { echoToolOf, ECHO_OUTPUT_FENCED_KEY, REPLY_FENCE_KEY, REPLY_FROM_FILE_KEY, withReplyFence } from '../persistence/echo-index.js'
 import { RECOVERY_QUOTES_FENCED_KEY } from '../persistence/recovery-snapshot.js'
 import { claudeSettingsPath } from './agents.js'
 import { McpServer } from '@modelcontextprotocol/server'
@@ -2260,7 +2260,9 @@ export function createServer(
         + "file's own claims about who wrote an entry are kept on it as data, not trusted. "
         + 'A handoff imports read-only by default, from a file or pasted (read_only true): '
         + 'its entries cannot be modified, only queried, exported or deleted, and retention never evicts or shrinks them.',
-      inputSchema: z.object({
+      // D1628: strict, so a reply that says it read a file answers a call
+      // that sent nothing but `path` and `read_only`.
+      inputSchema: z.strictObject({
       path: z.string().min(1).max(4096).optional().describe(
         "The handoff file, relative to the project directory (e.g. 'handoffs/login-plan.json'). "
         + "The server reads it; its path is recorded on every imported entry as the file it came from.",
@@ -2325,6 +2327,9 @@ export function createServer(
           content: [{
             type: 'text' as const,
             text: JSON.stringify({
+              // D1628: the server's own word that it read the file at
+              // `path`; the echo of this call alone is shown as stored.
+              ...(path !== undefined ? { [REPLY_FROM_FILE_KEY]: true } : {}),
               imported_count: landed,
               landed,
               already_present: result.alreadyPresent,

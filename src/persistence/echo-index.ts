@@ -88,16 +88,20 @@ export function withReplyFence(text: string, fence: ReplyFence): string {
 const CONTENT_WRAPPER_LINE = 'content:\n'
 
 /**
- * D1623: what a read echo's own reply says of the fence, from the staged
- * echo text: its last Output section (the full tail's when the preview was
- * cut), which the hook writes as the reply's text verbatim (D270), parsed
- * whole as one JSON object, and its top-level REPLY_FENCE_KEY. Null when
- * the reply says nothing: no Output, a shielded pointer, text cut at the
- * store's cap, text that is not one JSON object (a hook before D270
- * encoded it), or no key (a server before this build). Fail closed: only
- * "closed" stamps the echo.
+ * D1623, D1628: the top level of the reply a treecontext echo stages, read
+ * from the echo text: its last Output section (the full tail's when the
+ * preview was cut), which the hook writes as the reply's text verbatim
+ * (D270), parsed WHOLE as one JSON object. Null when the reply says
+ * nothing: no Output, a shielded pointer, text cut at the store's cap,
+ * text that is not one JSON object (a hook before D270 encoded it).
+ * An `Output:` line inside the agent's own Input gives no word when a real
+ * Output follows it (the last one is the real one), nor when no reply came:
+ * a hook that has no reply writes a line of its own after the Input
+ * (Codex CLI's NO_RESULT_LINE, Antigravity CLI's not-captured line), so
+ * the text after a pasted `Output:` line is never one JSON object
+ * (review 12-4 N24, review 12-7 N33).
  */
-export function replyFenceOf(content: string): ReplyFence | null {
+function replyTopOf(content: string): Record<string, unknown> | null {
   if (content.includes(`\n${OUTPUT_SECTION_LABEL} [shielded to `)) return null
   const mark = `\n${OUTPUT_SECTION_LABEL}\n`
   const at = content.lastIndexOf(mark)
@@ -107,9 +111,27 @@ export function replyFenceOf(content: string): ReplyFence | null {
   let reply: unknown
   try { reply = JSON.parse(out) } catch { return null }
   if (reply === null || typeof reply !== 'object' || Array.isArray(reply)) return null
-  const fence = (reply as Record<string, unknown>)[REPLY_FENCE_KEY]
+  return reply as Record<string, unknown>
+}
+
+/**
+ * D1623: what a read echo's own reply says of the fence, its top-level
+ * REPLY_FENCE_KEY (replyTopOf). Null when the reply says nothing or
+ * carries no key (a server before this build). Fail closed: only
+ * "closed" stamps the echo.
+ */
+export function replyFenceOf(content: string): ReplyFence | null {
+  const fence = replyTopOf(content)?.[REPLY_FENCE_KEY]
   return fence === 'closed' || fence === 'opened' ? fence : null
 }
+
+/** D1628: the one top-level fact a server of this build puts in the reply
+ *  of an import that read the handoff from a file it opened at `path`:
+ *  `"from_file": true`. No other reply carries it (an import of pasted
+ *  `data`, a refused call, an error), and the import's arguments are
+ *  checked strictly, so a reply that carries it answers a call whose
+ *  arguments were `path` and `read_only` and nothing else. */
+export const REPLY_FROM_FILE_KEY = 'from_file'
 
 /** What a read echo shown through its view holds in its Output's place
  *  (D1622, D1623). */
@@ -149,76 +171,12 @@ export function needsEchoReadView(meta: Record<string, unknown> | null | undefin
   return !!meta && isReadEcho(meta['tool_name'], content) && !(meta[ECHO_OUTPUT_FENCED_KEY] === true && replyFenceOf(content) === 'closed')
 }
 
-/** The fields an import echo's Input may hold to be shown as stored
- *  (D1627, review 12-6 B13): an import by `path` alone, with its label.
- *  Claude Code and Codex CLI compose them as `path:` and `label:`;
- *  Antigravity CLI as `Arguments.path:`, `Arguments.label:`, then its
- *  own `ServerName:` and `ToolName:`. */
-const IMPORT_BY_PATH_FIELDS = new Set(['path', 'label'])
-const AGY_IMPORT_BY_PATH_FIELDS = new Set(['Arguments.path', 'Arguments.label', 'ServerName', 'ToolName'])
-const INPUT_LINE = 'Input:'
-const FIELD_LINE_RE = /^([A-Za-z][\w.]*):$/
-
-/**
- * D1627 (review 12-6 B13): whether an import echo is the echo of an
- * import by `path` alone, the one shape shown as stored. An allow-list,
- * read from the stored text only: after the tool line and any Label line,
- * the Input is field after field, each a line `name:` and its value on
- * the ONE line after it, every name an allowed one and none twice, `path`
- * among them; then the Output line, and no other Output line before the
- * full tail. Fail closed, everything else is held: a field of any other
- * name, a value of more than one line, a field inside a pasted handoff
- * (it never stands at the Input's top level here), an Input the preview
- * cut (the full tail holds an `Input:` then, and so does an echo cut at
- * the store's cap).
- * A label must be the one D261's Label line was made from (a label of more
- * lines than one shows as one there); on Antigravity CLI the call's own
- * `ToolName:` must name the import. An echo a hook before D270 wrote holds
- * its Input as one line of JSON: an object of `path` and an optional
- * `label`, strings, and nothing else (JSON escapes a line break, so no
- * value can stand for a field there).
- */
-function importByPathAlone(agy: boolean, content: string): boolean {
-  if (content.includes(`\n${FULL_TAIL_SEPARATOR}\n${INPUT_LINE}\n`)) return false
-  const tail = content.indexOf(`\n${FULL_TAIL_SEPARATOR}\n`)
-  const lines = (tail === -1 ? content : content.slice(0, tail)).split('\n')
-  let i = 1
-  let labelLine: string | null = null
-  if (lines[i]?.startsWith(ECHO_LABEL_PREFIX)) labelLine = lines[i++]!.slice(ECHO_LABEL_PREFIX.length)
-  if (lines[i++] !== INPUT_LINE) return false
-  const fields = new Map<string, string>()
-  const json = i < lines.length && lines[i]!.startsWith('{')
-  if (json) {
-    if (agy) return false
-    let input: unknown
-    try { input = JSON.parse(lines[i++]!) } catch { return false }
-    if (input === null || typeof input !== 'object' || Array.isArray(input)) return false
-    for (const [k, v] of Object.entries(input as Record<string, unknown>)) {
-      if (!IMPORT_BY_PATH_FIELDS.has(k) || typeof v !== 'string') return false
-      fields.set(k, v.replace(/[\r\n]+/g, ' '))
-    }
-  } else {
-    const allowed = agy ? AGY_IMPORT_BY_PATH_FIELDS : IMPORT_BY_PATH_FIELDS
-    while (i < lines.length && !lines[i]!.startsWith(OUTPUT_SECTION_LABEL)) {
-      const name = FIELD_LINE_RE.exec(lines[i]!)?.[1]
-      if (name === undefined || !allowed.has(name) || fields.has(name) || i + 1 >= lines.length) return false
-      fields.set(name, lines[i + 1]!)
-      i += 2
-    }
-  }
-  if (i >= lines.length || lines.slice(i + 1).some((l) => l.startsWith(OUTPUT_SECTION_LABEL))) return false
-  const path = fields.get(agy ? 'Arguments.path' : 'path')
-  if (path === undefined) return false
-  if (agy) return fields.get('ToolName') === 'treecontext_import'
-  if (json) return true
-  const label = fields.get('label')
-  if (label === undefined) return labelLine === null
-  return label.trim() === '' ? labelLine === null : labelLine === label.trim()
-}
-
-/** What an import echo with pasted data holds in its Input's place (D1624). */
+/** What a held import echo shows in its Input's place (D1624, D1628,
+ *  review 12-7 N32): true of every echo it stands for, pasted data, a
+ *  refused call, an older server's reply, an Antigravity CLI call cut at
+ *  the store's cap. */
 export const IMPORT_INPUT_STAND_IN =
-  '(not shown: a handoff pasted as data, which may hold the text Claude Code writes by itself. The whole export keeps it as stored.)'
+  '(not shown: the arguments and reply of a call that may carry a pasted handoff, which may hold the text Claude Code writes by itself; only an import the server says it read from a file is shown. The whole export keeps it as stored.)'
 
 /** Any `ToolName:` line of an Antigravity CLI call, a treecontext tool's or
  *  another server's. */
@@ -247,33 +205,29 @@ function agyNamelessEchoHolds(toolName: unknown, content: string): boolean {
  * `data` holds the pasted handoff as its Input, the very rows of a fenced
  * kind the import just fenced among them. Every reader but the whole
  * export shows it through importEchoView, whenever it was journaled.
- * D1626, D1627 (review 12-5 B11, review 12-6 B13): fail closed, every
- * import echo is held but the echo of an import by `path` alone
- * (importByPathAlone), whatever shape its data took and whatever other
- * argument the agent sent. An Antigravity CLI call cut at the cap, or
- * naming no tool, is held the same way (agyNamelessEchoHolds, review
- * 12-5 B9, review 12-6 B12), ahead of any tool its text names.
+ * D1628 (review 12-7 B14, amending D1627): fail closed, every import echo
+ * is held but one whose own reply says, at its top level, that a server of
+ * this build read the handoff from a file (REPLY_FROM_FILE_KEY). The Input
+ * and the label are the caller's word and are not judged. An echo stored
+ * before this rule has no such word and is held. An Antigravity CLI call
+ * cut at the cap, or naming no tool, is held the same way
+ * (agyNamelessEchoHolds, review 12-5 B9, review 12-6 B12), ahead of any
+ * tool its text names.
  */
 export function importEchoHolds(meta: Record<string, unknown> | null | undefined, content: string): boolean {
   if (!meta) return false
   const tool = echoToolOf(meta['tool_name'])
   if (tool === null && agyNamelessEchoHolds(meta['tool_name'], content)) return true
   const agy = tool === null && agyToolsOf(meta['tool_name'], content).includes('treecontext_import')
-  if (tool === 'treecontext_import' || agy) return !importByPathAlone(agy, content)
+  if (tool === 'treecontext_import' || agy) return replyTopOf(content)?.[REPLY_FROM_FILE_KEY] !== true
   return false
 }
 
-/** An import echo as a reader shows it: its tool line and its Label line
- *  (D261's index boundary), then the Input's stand-in; the Input and the
- *  Output are held (the reply's counts with them: fail closed). */
+/** A held import echo as a reader shows it: its tool line, then the
+ *  Input's stand-in. The Label line, the Input and the Output are held
+ *  (D1628: the label is the caller's word too, review 12-7). */
 export function importEchoView(content: string): string {
-  const first = firstLineEnd(content)
-  let end = first
-  if (first < content.length && content.startsWith(ECHO_LABEL_PREFIX, first + 1)) {
-    const nl = content.indexOf('\n', first + 1)
-    end = nl === -1 ? content.length : nl
-  }
-  return `${content.slice(0, end)}\nInput:\n${IMPORT_INPUT_STAND_IN}`
+  return `${content.slice(0, firstLineEnd(content))}\nInput:\n${IMPORT_INPUT_STAND_IN}`
 }
 
 /**
@@ -328,8 +282,8 @@ export function quotesShieldedReply(meta: Record<string, unknown> | null | undef
  * The one view a reader applies to an echo (D1622, D1623, D1624), or
  * null when the row is shown as stored: a read echo no reply's own word
  * let through, and the echo of a call that read a shielded reply's file,
- * through echoReadView; an import echo with pasted data through
- * importEchoView.
+ * through echoReadView; an import echo whose reply does not say the
+ * server read a file (D1628) through importEchoView.
  */
 export function heldEchoView(meta: Record<string, unknown> | null | undefined, content: string): string | null {
   if (importEchoHolds(meta, content)) return importEchoView(content)

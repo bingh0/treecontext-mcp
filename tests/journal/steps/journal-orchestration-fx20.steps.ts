@@ -415,14 +415,15 @@ export function postCompactSteps(reg: Registry<W>): void {
       w.fx20Echo = { echoId: echo.node_id, sugg, input: composeToolText(args), stored: decodeContent(echo.content) }
     } finally { row.close() }
   })
-  reg.define(/^the orchestrator searching "([^"]+)" finds the import's echo, its tool and label lines, and in its input's place the line "([^"]+)"$/, async (w: W, query$: unknown, line$: unknown) => {
+  reg.define(/^the orchestrator searching "([^"]+)" finds the import's echo, its tool line, and in its input's place the line "([^"]+)"$/, async (w: W, query$: unknown, line$: unknown) => {
     const e = w.fx20Echo!
-    const label = /\nLabel: [^\n]*/.exec(e.stored)![0]
+    // D1628: the Label line is held too; the search finds the echo by it (D261).
+    expect(e.stored).toMatch(/\nLabel: [^\n]*/)
     for (const extra of [{}, { scope: 'all' }]) {
       const res = await search(w, String(query$), extra)
       const hit = (res['results'] as Array<Hit & { content: string }>).find((h) => h.nodeId === e.echoId)
       expect(hit, JSON.stringify(extra)).toBeDefined()
-      expect(hit!.content).toBe(`Tool: mcp__treecontext__treecontext_import${label}\nInput:\n${String(line$)}`)
+      expect(hit!.content).toBe(`Tool: mcp__treecontext__treecontext_import\nInput:\n${String(line$)}`)
       expect(JSON.stringify(res), JSON.stringify(extra)).not.toContain(e.sugg)
     }
   })
