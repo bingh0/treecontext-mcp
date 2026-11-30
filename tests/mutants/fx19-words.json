@@ -11,11 +11,11 @@
  {
   "name": "fx19-words D-words-6.1: the Upgrading entry calls every migration additive",
   "file": "CHANGELOG.md",
-  "find": "by migrations 038 to 053: all add to the schema, and 044, 045, 048, 049 and 050 also change rows already in a store;",
-  "replace": "by migrations 038 to 053, all additive;",
+  "find": "by migrations 038 to 054: all add to the schema, and 044, 045, 048, 049, 050 and 054 also change rows already in a store;",
+  "replace": "by migrations 038 to 054, all additive;",
   "test": "tests/release-notes-words.test.ts",
   "filter": "2. the CHANGELOG does not call",
-  "note": "fx19-words, 2026-11-29; the old words restored"
+  "note": "fx19-words, 2026-11-29; the old words restored; re-aimed in fx20-fence fix round 2 (the head is 54)"
  },
  {
   "name": "fx19-words D-words-6.3: the hooks doc counts eleven events",
