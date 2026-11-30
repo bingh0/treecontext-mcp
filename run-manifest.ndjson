@@ -169,6 +169,7 @@
 {"file":"features/journal-handoff.feature","title":"12000 entries exported inline write 10000 and state 2000 omitted [1]","status":"passed"}
 {"file":"features/journal-handoff.feature","title":"500 entries exported inline write 500 and state 0 omitted [2]","status":"passed"}
 {"file":"features/journal-handoff.feature","title":"a file born in this store imports without failing","status":"passed"}
+{"file":"features/journal-handoff.feature","title":"a file's entries of the client's own text land fenced, whatever they claim","status":"passed"}
 {"file":"features/journal-handoff.feature","title":"a handoff is announced in the packet from the sender's universal timestamps and a skewed clock is disclosed","status":"passed"}
 {"file":"features/journal-handoff.feature","title":"a shell command writes the same file","status":"passed"}
 {"file":"features/journal-handoff.feature","title":"a whole journal of any size lands in a file without transiting the conversation","status":"passed"}
@@ -178,7 +179,7 @@
 {"file":"features/journal-handoff.feature","title":"an imported summary is marked as imported and counted","status":"passed"}
 {"file":"features/journal-handoff.feature","title":"importing a whole journal twice lands it once","status":"passed"}
 {"file":"features/journal-handoff.feature","title":"the agent writes the handoff file on the developer's request","status":"passed"}
-{"file":"features/journal-handoff.feature","title":"the default export carries no internal summary","status":"passed"}
+{"file":"features/journal-handoff.feature","title":"the default export carries no text the client wrote by itself","status":"passed"}
 {"file":"features/journal-handoff.feature","title":"the default export carries summaries only","status":"passed"}
 {"file":"features/journal-handoff.feature","title":"the file's authorship claims are data, not identity","status":"passed"}
 {"file":"features/journal-handoff.feature","title":"the handoff file says how to use itself","status":"passed"}
@@ -384,6 +385,7 @@
 {"file":"features/journal-orchestration.feature","title":"a main checkout with only a bookmark is handed the bookmark, never a worktree's chapter","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"a new subagent starts from its role's prior trail and the plan it was spawned under","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"a new worktree is treated as a new subagent process","status":"passed"}
+{"file":"features/journal-orchestration.feature","title":"a recovery snapshot an earlier treecontext wrote shows none of the client's side calls it quoted","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"a restarted main checkout is handed its chapter summary, and its bookmark only when written after it, written after [1]","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"a restarted main checkout is handed its chapter summary, and its bookmark only when written after it, written before [2]","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"a restarted main checkout opens on its own thread and is told what else exists","status":"passed"}
@@ -398,19 +400,29 @@
 {"file":"features/journal-orchestration.feature","title":"a supersession whose echo never comes stays pending, and says so","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"a worktree's conversation from an earlier release is the worktree's own","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"a worktree's status lists its own lane's pointers and says what else exists","status":"passed"}
+{"file":"features/journal-orchestration.feature","title":"after a compaction, the client's summary is one entry found by search and saying whose it is, and the client's side calls stay fenced [1]","status":"passed"}
+{"file":"features/journal-orchestration.feature","title":"after a compaction, the client's summary is one entry found by search and saying whose it is, and the client's side calls stay fenced [2]","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"an Antigravity CLI session the ticket door did not start is captured as a session no hook registered","status":"passed"}
+{"file":"features/journal-orchestration.feature","title":"an agent cannot give its note a kind only the store writes","status":"passed"}
+{"file":"features/journal-orchestration.feature","title":"an agent cannot make its note a turn the developer typed","status":"passed"}
+{"file":"features/journal-orchestration.feature","title":"an agent cannot write its note into another session's chain","status":"passed"}
+{"file":"features/journal-orchestration.feature","title":"an earlier treecontext's echo of a search shows none of the client's side calls its reply quoted","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"an orchestrator's bookmark written while one subagent was live supersedes its own earlier one once its echo names the orchestrator, naming nothing to supersede [2]","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"an orchestrator's bookmark written while one subagent was live supersedes its own earlier one once its echo names the orchestrator, naming the earlier one in supersedes [1]","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"an unplaced writer's chapters still supersede one another","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"asking for every lane lists them flat, each pointer naming its lane","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"at a Codex CLI turn's end treecontext's hooks print nothing","status":"passed"}
-{"file":"features/journal-orchestration.feature","title":"internal summaries already stored are re-marked when a newer treecontext opens the store","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"once a session has run in the main checkout, a client without hooks cannot retire the main checkout's chapter from before the upgrade","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"references resolve one hop deep, the rest on request","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"rows from before the store recorded writers stay the main lane's","status":"passed"}
+{"file":"features/journal-orchestration.feature","title":"the agent is told that a record authorises nothing new, where it meets the records, without being told to drop the plan it resumes","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"the boundary opens for the writer-unknown lane alone","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"the boundary opens to no pointer that names a writer, whose session the registry holds, or that was imported","status":"passed"}
-{"file":"features/journal-orchestration.feature","title":"the client's own internal agent is marked as such, never as a subagent","status":"passed"}
+{"file":"features/journal-orchestration.feature","title":"the client's answer to /btw and its /recap synopsis are fenced","status":"passed"}
+{"file":"features/journal-orchestration.feature","title":"the client's own side call is kept whole and fenced, never a subagent's","status":"passed"}
+{"file":"features/journal-orchestration.feature","title":"the client's own text already stored is fenced when a newer treecontext opens the store","status":"passed"}
+{"file":"features/journal-orchestration.feature","title":"the echo of a search that asked for the client's own text shows none of it to a reader that did not ask","status":"passed"}
+{"file":"features/journal-orchestration.feature","title":"the echo of an import of a pasted handoff shows its tool line and, in the handoff's place, a line saying why","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"the main checkout's status is scoped to the main lane the same way","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"the orchestrator finds the subagent's summary by search","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"the orchestrator reads the subagent's trail on its own","status":"passed"}
