@@ -223,6 +223,8 @@ describe('D1662 (T3): the window and the hit do not trust a caller\'s role', () 
 
   it('a hit that is a note saying role user still gets its anchor; a captured developer turn gets none', async () => {
     const w = await world()
+    await w.s.insert('an earlier prompt about the lexer', { createdAt: w.now - 500, metadata: { source: 'auto-capture', role: 'user', session_id: 's1' } })
+    await w.s.insert('an earlier reply about the lexer', { createdAt: w.now - 400, metadata: { source: 'auto-capture', role: 'assistant', session_id: 's1' } })
     await w.s.insert('please refactor the parser module', { createdAt: w.now - 300, metadata: { source: 'auto-capture', role: 'user', session_id: 's1' } })
     await w.s.insert('a reply between them', { createdAt: w.now - 250, metadata: { source: 'auto-capture', role: 'assistant', session_id: 's1' } })
     await w.s.insert('ORCA a note in the session that says it is the user', { createdAt: w.now - 200, metadata: { role: 'user', session_id: 's1' } })
