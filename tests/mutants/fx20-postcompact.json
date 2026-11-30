@@ -128,8 +128,8 @@
  {
   "name": "D1643: treecontext_query's description says a record authorises nothing new",
   "file": "src/server/server.ts",
-  "find": "        + 'with key_lookup, the checkpoint in effect under a run\\'s key. '\n        // D1643: a record is not an authorisation (record-guidance.ts).\n        + RECORD_AUTHORISES_NOTHING,",
-  "replace": "        + 'with key_lookup, the checkpoint in effect under a run\\'s key.',",
+  "find": "        + 'with key_lookup, the checkpoint in effect under a run\\'s key. '\n        + REPLY_FENCE_CLAUSE\n        // D1643: a record is not an authorisation (record-guidance.ts).\n        + RECORD_AUTHORISES_NOTHING,",
+  "replace": "        + 'with key_lookup, the checkpoint in effect under a run\\'s key. '\n        + REPLY_FENCE_CLAUSE,",
   "test": "tests/journal/shards/journal-orchestration.test.ts",
   "filter": "a record authorises nothing new",
   "note": "fx20-postcompact, 2026-11-29"
@@ -137,8 +137,8 @@
  {
   "name": "D1643: treecontext_export's description says a record authorises nothing new",
   "file": "src/server/server.ts",
-  "find": "for every row of every leg. '\n        // D1643: a record is not an authorisation (record-guidance.ts).\n        + RECORD_AUTHORISES_NOTHING,",
-  "replace": "for every row of every leg.',",
+  "find": "for every row of every leg. '\n        + REPLY_FENCE_CLAUSE\n        // D1643: a record is not an authorisation (record-guidance.ts).\n        + RECORD_AUTHORISES_NOTHING,",
+  "replace": "for every row of every leg. '\n        + REPLY_FENCE_CLAUSE,",
   "test": "tests/journal/shards/journal-orchestration.test.ts",
   "filter": "a record authorises nothing new",
   "note": "fx20-postcompact, 2026-11-29"

@@ -97,7 +97,7 @@
 {"file":"flat-store-conversation-window.feature","title":"interleaved sessions never bleed into each other's window","status":"passed"}
 {"file":"flat-store-conversation-window.feature","title":"the MCP conversation_window parameter reaches the FlatStore query path end-to-end","status":"passed"}
 {"file":"flat-store-conversation-window.feature","title":"the anchor is drawn only from the hit's own session","status":"passed"}
-{"file":"flat-store-conversation-window.feature","title":"the anchor recovers the nearest preceding user message","status":"passed"}
+{"file":"flat-store-conversation-window.feature","title":"the anchor recovers the nearest preceding turn the developer typed","status":"passed"}
 {"file":"flat-store-conversation-window.feature","title":"the first entry of a session has no cross-session bleed","status":"passed"}
 {"file":"flat-store-conversation-window.feature","title":"two hits one apart produce disjoint neighbor sets, first-claim to the first-returned hit","status":"passed"}
 {"file":"flat-store-conversation-window.feature","title":"window 0 is byte-identical to today's results","status":"passed"}
