@@ -1951,7 +1951,7 @@ export const installDefiner = (reg: Registry<InstallWorld>): void => {
     expect(seen.entry['default_tools_approval_mode'] ?? null).toBeNull()
   })
 
-  const FLOOR_LINE = new RegExp(`Codex 0\\.165\\.0 cannot read per-tool approvals: its headless workers need Codex ${CODEX_APPROVALS_FLOOR.replace(/\./g, '\\.')} or newer for the tools`)
+  const FLOOR_LINE = new RegExp(`Codex 0\\.165\\.0 cannot read per-tool approvals: its headless workers need Codex ${CODEX_APPROVALS_FLOOR.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} or newer for the tools`)
   reg.define(/^the developer sees install say in one line that Codex's headless workers need a newer Codex for the tools, naming the version$/, (w: InstallWorld) => {
     const lines = w.iInstallRun!.stdout.split('\n').filter(l => /per-tool approval/.test(l))
     expect(lines, w.iInstallRun!.stdout).toHaveLength(1)

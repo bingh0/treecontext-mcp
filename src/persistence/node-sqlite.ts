@@ -300,9 +300,9 @@ export function inCheckedWrite<T>(db: unknown, fn: () => T): T {
 /** A statement that writes the store (DML, with or without RETURNING), by
  *  its text: such a statement run outside a transaction on a checked
  *  connection is run as its own checked write transaction. */
-const WRITES_RE = /^(?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)*(?:INSERT|UPDATE|DELETE|REPLACE)\b|^(?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)*WITH\b[\s\S]*\b(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|REPLACE\s+INTO|UPDATE\b[\s\S]*?\bSET|DELETE\s+FROM)\b/i
+const WRITES_RE = /^(?:\s|--[^\n]*\n|\/\*(?:[^*]|\*(?!\/))*\*\/)*(?:INSERT|UPDATE|DELETE|REPLACE)\b|^(?:\s|--[^\n]*\n|\/\*(?:[^*]|\*(?!\/))*\*\/)*WITH\b[\s\S]*\b(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|REPLACE\s+INTO|UPDATE\b[\s\S]*?\bSET|DELETE\s+FROM)\b/i
 
-const SKIP = String.raw`(?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)*`
+const SKIP = String.raw`(?:\s|--[^\n]*\n|\/\*(?:[^*]|\*(?!\/))*\*\/)*`
 
 /** A statement leading the text that opens a transaction outside one: a
  *  SAVEPOINT (SQLite starts the transaction DEFERRED) or a hand-written

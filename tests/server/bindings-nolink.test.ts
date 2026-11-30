@@ -95,7 +95,8 @@ describe('no hard links', () => {
     writeFileSync(path, '{"version":1,"store":"slow-wr')
     // Another process finishes the write 40 ms from now, while this one is re-reading.
     const child = spawn(process.execPath, ['-e',
-      `setTimeout(() => require('fs').writeFileSync(${JSON.stringify(path)}, ${JSON.stringify(JSON.stringify({ version: 1, store: 'slow-writer', updatedAt: 1, source: 'path' }) + '\n')}), 40); process.stdout.write('up')`])
+      "setTimeout(() => require('fs').writeFileSync(process.argv[1], process.argv[2]), 40); process.stdout.write('up')",
+      path, JSON.stringify({ version: 1, store: 'slow-writer', updatedAt: 1, source: 'path' }) + '\n'])
     await new Promise<void>((res) => child.stdout.once('data', () => res()))
     expect(lookupStoreName(proj)).toBe('slow-writer')
     await new Promise((res) => child.once('exit', res))

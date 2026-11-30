@@ -649,7 +649,7 @@ describe('a step that says an event is as Codex sends it replays a Codex recordi
     const readsCodex = /\brecordedSession\([^)]*'codex'\)/.test(withoutComments(src))
     return starts.flatMap((m, i) => {
       const body = src.slice(m.index, starts[i + 1]?.index ?? src.length)
-      const lit = /^(?:reg\.)?define\(\/((?:\\.|[^/\n])+)\//.exec(body)
+      const lit = /^(?:reg\.)?define\(\/((?:\\.|[^/\\\n])+)\//.exec(body)
       if (!lit) return []
       try { return [{ file, regex: new RegExp(lit[1]!), body, readsCodex }] } catch { return [] }
     })
@@ -729,7 +729,7 @@ describe('a step that says an event is as Antigravity sends it replays an agy re
     const readsCodex = /\brecordedSession\([^)]*'agy'\)/.test(withoutComments(src))
     return starts.flatMap((m, i) => {
       const body = src.slice(m.index, starts[i + 1]?.index ?? src.length)
-      const lit = /^(?:reg\.)?define\(\/((?:\\.|[^/\n])+)\//.exec(body)
+      const lit = /^(?:reg\.)?define\(\/((?:\\.|[^/\\\n])+)\//.exec(body)
       if (!lit) return []
       try { return [{ file, regex: new RegExp(lit[1]!), body, readsCodex }] } catch { return [] }
     })

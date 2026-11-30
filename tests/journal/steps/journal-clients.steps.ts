@@ -949,7 +949,7 @@ export const clientsDefiner = (reg: Registry<ClientsWorld>): void => {
     "install has wired it and agy's permission preset is `request-review`": (w) => setAgyPreset(w, 'request-review'),
     "install has wired it and agy's settings set no permission preset": (w) => setAgyPreset(w, undefined),
     "agy's permission preset is a value doctor does not know": (w) => setAgyPreset(w, 'yolo-mode'),
-    "agy's settings file does not parse": (w) => writeFileSync(agySettingsFile(w), readFileSync(agySettingsFile(w), 'utf8').replace('{', '{,')),
+    "agy's settings file does not parse": (w) => { const text = readFileSync(agySettingsFile(w), 'utf8'); const at = text.indexOf('{') + 1; writeFileSync(agySettingsFile(w), `${text.slice(0, at)},${text.slice(at)}`) },
   }
   const setAgyPreset = (w: ClientsWorld, preset: string | undefined): void => {
     const data = JSON.parse(readFileSync(agySettingsFile(w), 'utf8')) as Record<string, unknown>

@@ -29,6 +29,10 @@ concurrency:
 # Windows 2x). The Windows/macOS lanes still guard every release exactly
 # as the paragraph above demands — they just no longer bill 10x on every
 # doc commit.
+# The jobs read the repository and nothing more.
+permissions:
+  contents: read
+
 jobs:
   plan:
     name: plan (full matrix on tags/dispatch, Linux on pushes)

@@ -469,7 +469,7 @@ export function cutGapOfSession(db: Prepares, dbPath: string, sessionId: string)
   // #30: the count stays until its gap record is durable beside the store;
   // a record no ledger took leaves it for a later tick (cutGapsOutstanding).
   const recorded = recordHookGap(dbPath, {
-    id: `door-cut-${createHash('sha1').update(`${sessionId}\n${c.first}`).digest('hex').slice(0, 16)}`,
+    id: `door-cut-${createHash('sha256').update(`${sessionId}\n${c.first}`).digest('hex').slice(0, 16)}`,
     hook: 'upgrade-window', sessionId, at: c.first, error: `the waiting ledger was past its soft bound`,
     cause: `${c.n} of its events waited through the upgrade cut to fit the ledger beside the store`,
     lost: `They were replayed as kept: their ids, names and every short field whole, each cut field (${fields}) kept to its first characters and marked as cut on its row, between ${new Date(c.first * 1000).toISOString()} and ${new Date(c.last * 1000).toISOString()}.`,

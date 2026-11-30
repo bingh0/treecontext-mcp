@@ -1141,7 +1141,9 @@ export function gitRoots(cwd: string): {
  *  re-key its binding. */
 function samePath(a: string, b: string): boolean {
   const norm = (p: string) => {
-    const s = p.replace(/[\\/]+/g, '/').replace(/(.)\/+$/, '$1')
+    let s = p.replace(/[\\/]+/g, '/')
+    // (a loop, not a pattern: a pattern that trims trailing slashes rescans the text.)
+    while (s.length > 1 && s.endsWith('/')) s = s.slice(0, -1)
     return process.platform === 'win32' ? s.toLowerCase() : s
   }
   return norm(a) === norm(b)

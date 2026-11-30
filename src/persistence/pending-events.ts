@@ -61,7 +61,7 @@ export function pendingRoots(dbPath: string): string[] {
 /** A session's directory name: a hash of its id (an id is the client's,
  *  and may hold anything). The outage marks are named the same. */
 export function sessionDirName(sessionId: string): string {
-  return createHash('sha1').update(sessionId).digest('hex').slice(0, 20)
+  return createHash('sha256').update(sessionId).digest('hex').slice(0, 20)
 }
 
 /** What a final name says. `seq`: the event's place in its session (0 for
