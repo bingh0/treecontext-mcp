@@ -576,6 +576,11 @@ ratification. [ruled: D253] The constraints the build must not cross:
   and a folder set with shield_dir. [ruled: D1625] The echo of an
   import whose input names no path, and an Antigravity CLI call cut at
   the store's cap, are held as an import echo is. [ruled: D1626]
+  Amended 2026-11-30 (after review 12-6): an import echo is shown as
+  stored only when its input holds a path and an optional label and
+  nothing else, each on one line; every Antigravity CLI call cut at the
+  store's cap is held, whatever tool lines its text still holds.
+  [ruled: D1627]
   Amended 2026-11-28: on Claude Code a treecontext call's agent is read
   from the call's own record before any time rule. Install wires
   PreToolUse for treecontext's own tools to a hook that writes one file
