@@ -21,12 +21,19 @@ import { registerSelf, type GitSelf } from '../src/persistence/session-registry.
 
 const MAIN: GitSelf = { worktree: null, branch: 'main', cwd: '/repo', toplevel: '/repo', commonDir: '/repo/.git' }
 const dirs: string[] = []
-afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }) })
+/** The stores storeWithSelf() opens, closed before the folders go: Windows
+ *  will not remove a database file a store still holds open. */
+const stores: FlatStore[] = []
+afterEach(async () => {
+  for (const s of stores.splice(0)) await s.close()
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true })
+})
 
 async function storeWithSelf(): Promise<FlatStore> {
   const d = mkdtempSync(join(tmpdir(), 'tc-heal-call-echo-')); dirs.push(d)
   const path = join(d, 'treecontext.db')
   const s = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(path)), retentionInterval: 1_000_000 })
+  stores.push(s)
   const db = new DatabaseSync(path)
   try { registerSelf(db, 's1', MAIN, 100) } finally { db.close() }
   return s

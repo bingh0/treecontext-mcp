@@ -548,7 +548,8 @@ describe('D928: in-transaction schema check closes the upgrade window', () => {
       expect(claim.gaps).toEqual([])
       claim.done()
       expect(() => addToReplayReport(raw, { replayed: 1 })).toThrow(SchemaVersionError)
-      expect(takeReplayReport(new DatabaseSync(dbPath))).toBeNull()
+      const reader = new DatabaseSync(dbPath)
+      try { expect(takeReplayReport(reader)).toBeNull() } finally { reader.close() }
       // At this build's schema both are written, as before.
       raiseSchemaVersion(dbPath, maxSupportedVersion)
       settleCutGaps(raw, dbPath)

@@ -250,7 +250,9 @@ describe('a default subagent\'s search (D545, D590), from workflow-subagent-in-w
     expect(crumbs.runs[0]).toMatchObject({ run, lanes_holding_a_match: 2 })
     const named = crumbs.runs[0]!.lanes as Array<{ agent_id: string; label?: { text: string } }>
     expect(named.map((l) => l.agent_id).sort()).toEqual([A, B].sort())
-    const census = readRunCensus(new DatabaseSync(w.dbPath!, { readOnly: true }) as never, run, { treeId: null })
+    const reader = new DatabaseSync(w.dbPath!, { readOnly: true })
+    let census: ReturnType<typeof readRunCensus>
+    try { census = readRunCensus(reader as never, run, { treeId: null }) } finally { reader.close() }
     for (const l of named) expect(l.label?.text ?? null).toBe(((s) => (s ? `"${s}"` : null))(census.subagents.find((s) => s.id === l.agent_id)!.label))
     // The count line: B not yet ended, every other lane with a summary.
     expect(Object.keys(r).at(-1)).toBe('lanes_with_no_summary')

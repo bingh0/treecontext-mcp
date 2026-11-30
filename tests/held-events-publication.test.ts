@@ -12,7 +12,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { chmodSync, closeSync, existsSync, linkSync, mkdirSync, mkdtempSync, openSync, readdirSync, renameSync, rmdirSync, rmSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { DatabaseSync } from 'node:sqlite'
 import { climbTo44 } from './helpers/store-at-44.js'
@@ -218,7 +218,7 @@ describe('an event adopted from a dead writer\'s temp keeps its place in its ses
     // temp it was, under the sequence it took, its writer's id unseen.
     const kept = pendingRoots(w.dbPath!).flatMap((root) => (existsSync(root) ? readdirSync(root).flatMap((d) => readdirSync(join(root, d)).map((n) => join(root, d, n))) : []))
     expect(kept).toHaveLength(1)
-    const final = parsePendingName(kept[0]!.slice(kept[0]!.lastIndexOf('/') + 1))!
+    const final = parsePendingName(basename(kept[0]!))!
     const temp = join(kept[0]!, '..', `.tmp-${final.seq}-${deadPid()}-0dead0`)
     renameSync(kept[0]!, temp)
     replayRecordedSession(w, events, { lines: (l) => l === start + 1 || l === start + 2 })
@@ -480,7 +480,9 @@ describe('a writer suspended mid-write, its file taken as cut short and its gap 
     await drain(path)
     expect(await w.resume()).toBe(0)
     await drain(path)
-    const row = new DatabaseSync(path).prepare("SELECT node_id FROM nodes WHERE json_extract(metadata_json, '$.source') = 'capture-gap'").get() as { node_id: string }
+    const reader = new DatabaseSync(path)
+    let row: { node_id: string }
+    try { row = reader.prepare("SELECT node_id FROM nodes WHERE json_extract(metadata_json, '$.source') = 'capture-gap'").get() as { node_id: string } } finally { reader.close() }
     const store_ = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(path)), retentionInterval: 1_000_000_000 })
     try {
       const exported = JSON.parse(store_.exportJson({ nodeId: row.node_id })) as { nodes: Array<{ content: string }> }

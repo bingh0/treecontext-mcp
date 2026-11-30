@@ -297,7 +297,9 @@ export function postCompactSteps(reg: Registry<W>): void {
   })
   reg.define(/^the orchestrator searching the suggestion's words finds the recovery snapshot, quoting the note, and in the suggestion's place the line "([^"]+)"$/, async (w: W, line$: unknown) => {
     const o = w.fx20Old!
-    const sugg = decodeContent((new DatabaseSync(w.dbPath!, { readOnly: true })).prepare('SELECT content FROM nodes WHERE node_id = ?').get(o.suggId)!['content'] as string | Buffer)
+    const reader = new DatabaseSync(w.dbPath!, { readOnly: true })
+    let sugg: string
+    try { sugg = decodeContent(reader.prepare('SELECT content FROM nodes WHERE node_id = ?').get(o.suggId)!['content'] as string | Buffer) } finally { reader.close() }
     for (const extra of [{}, { scope: 'all' }]) {
       const res = await search(w, wordsOf(sugg), extra)
       const hit = (res['results'] as Array<Hit & { content: string }>).find((h) => h.nodeId === o.recId)
