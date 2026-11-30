@@ -14,7 +14,7 @@ import { afterEach, beforeAll, afterAll, expect, it } from 'vitest'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import { openCaptureWorld, type CaptureWorld } from './journal/capture-harness.js'
 import { recordedSession, installedCommandsFor, hookDispatchOf, hookArgsOf, replayedTranscriptPath } from './journal/standins.js'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { readdirSync, readFileSync, mkdtempSync, closeSync, openSync, writeFileSync, copyFileSync, symlinkSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -23,13 +23,17 @@ import { mintTicket } from '../src/ticket.js'
 import { spawnWorker } from '../src/ticket-door.js'
 import { buildHandoff } from '../src/handoff.js'
 import { legOf, WORKER_AGENT_ID } from '../src/persistence/leg-registry.js'
+// esbuild through its JS API, not node_modules/.bin/esbuild: on Windows .bin holds
+// a .cmd, a .ps1 and an extensionless sh script, and CreateProcess starts none of
+// them (ENOENT), so the whole file failed in setup there.
+import { buildSync } from 'esbuild'
 
 const build = mkdtempSync(join(tmpdir(), 'worker-ties-cli-'))
 beforeAll(() => {
   const files = readdirSync('src', { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts')).map((f) => join('src', f))
-  symlinkSync(resolve('node_modules'), join(build, 'node_modules'), 'dir')
+  symlinkSync(resolve('node_modules'), join(build, 'node_modules'), 'junction')
   copyFileSync('package.json', join(build, 'package.json'))
-  execFileSync(resolve('node_modules/.bin/esbuild'), [...files, '--format=esm', '--platform=node', '--target=node24', '--outbase=src', '--outdir=' + join(build, 'dist'), '--log-level=error'], { stdio: 'inherit' })
+  buildSync({ entryPoints: files, format: 'esm', platform: 'node', target: 'node24', outbase: 'src', outdir: join(build, 'dist'), logLevel: 'error' })
 })
 afterAll(() => rmSync(build, { force: true, recursive: true }))
 
