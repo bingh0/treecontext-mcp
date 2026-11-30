@@ -53,6 +53,9 @@ function tc(b: Box, args: string[], cfg: string | null = b.cfg): CliSpawnResult 
 }
 
 const homeSettings = (b: Box): string => join(b.home, '.claude', 'settings.json')
+/** A path with forward slashes: a hook command names its script so on Windows
+ *  too (claudeHookCommand, for Git Bash), where join() writes backslashes. */
+const slashed = (p: string): string => p.replace(/\\/g, '/')
 const cfgSettings = (b: Box): string => join(b.cfg, 'settings.json')
 const skillIn = (dir: string): string => join(dir, 'skills', SKILL_REFERENCE_NAME, 'SKILL.md')
 
@@ -85,7 +88,7 @@ describe('install with CLAUDE_CONFIG_DIR set', () => {
     expect(commands.length).toBeGreaterThan(0)
     for (const c of commands) {
       const script = /"?([^"\s]*tc-[a-z-]+(?:\.cmd)?)"?/.exec(c)![1]!
-      expect(script.startsWith(join(b.home, '.claude', 'hooks')), c).toBe(true)
+      expect(slashed(script).startsWith(slashed(join(b.home, '.claude', 'hooks'))), c).toBe(true)
       expect(existsSync(script), script).toBe(true)
     }
     // The run says where it wrote.
@@ -103,12 +106,12 @@ describe('install with CLAUDE_CONFIG_DIR set', () => {
       const event = String(e['hook_event_name'])
       const subject = matcherSubject(e)
       const read = (hooks[event] ?? []).filter((m) => m.matcher === undefined || m.matcher === '' || m.matcher === '*' || subject === null
-        || new RegExp(`^(?:${m.matcher})$`).test(subject)).flatMap((m) => m.hooks.map((h) => h.command.replaceAll(b.home, homedir())))
+        || new RegExp(`^(?:${m.matcher})$`).test(subject)).flatMap((m) => m.hooks.map((h) => h.command.replaceAll(b.home, homedir()).replaceAll(slashed(b.home), slashed(homedir()))))
       expect(read, `${event} ${subject ?? ''}`).toEqual(installedCommandsFor(e))
       if (read.length > 0) fired.add(event)
     }
-    // (Each command with the scratch home spelled as this process's home,
-    // where installedCommandsFor's block names the scripts.)
+    // (Each command with the scratch home spelled as this process's home, in
+    // either slash, where installedCommandsFor's block names the scripts.)
     // The session's own capture events all fire from there.
     for (const ev of ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop', 'SubagentStart', 'SubagentStop']) expect(fired.has(ev), ev).toBe(true)
     expect(existsSync(homeSettings(b))).toBe(false)
