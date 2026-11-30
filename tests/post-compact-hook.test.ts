@@ -110,7 +110,9 @@ describe('PostCompact stages the compaction summary as one row (D1640)', () => {
     chmodSync(db, 0o444)
     try {
       runHook(w, 'post-compact', { ...post, cwd: w.proj }, clockAt(2_050))
-      expect(readPendingLines(db).map((l) => heldEventOfLine(l)).map((e) => [e.door?.hook, e.door?.shape, e.receivedAt])).toEqual([['post-compact', 'whole', 2_050]])
+      // (The second, not the instant: the hook's clock runs on from the receipt, and a loaded
+      // machine reads it a millisecond later.)
+      expect(readPendingLines(db).map((l) => heldEventOfLine(l)).map((e) => [e.door?.hook, e.door?.shape, Math.floor(e.receivedAt)])).toEqual([['post-compact', 'whole', 2_050]])
     } finally { chmodSync(db, 0o600) }
     expect(rowsOfKind(w, COMPACTION_SUMMARY_KIND)).toEqual([])
     await drain(db)

@@ -118,6 +118,8 @@ if (listOnly) {
   // can be as small as one page when the machine holds many (the full suite
   // saw this list arrive short: 133 of 165 lines).
   const list = selected.map((m) => `  ${m.name}  ->  ${targetKey(m)}${lastTime[targetKey(m)] !== undefined ? `  (control ${lastTime[targetKey(m)]} s last time)` : ''}\n`).join('')
+  // (A reader that closes early, `| head`, ends the list quietly.)
+  process.stdout.on('error', () => process.exit(0))
   await new Promise((flushed) => process.stdout.write(list, flushed))
   process.exit(0)
 }
