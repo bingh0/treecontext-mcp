@@ -146,11 +146,11 @@
  {
   "name": "D1615: no supersession preview quotes a fenced row",
   "file": "src/flat-store.ts",
-  "find": "const sel = this.db.prepare(`SELECT content FROM nodes WHERE node_id = ? AND tree_id = ? AND ${clientFenceSql('metadata_json')}`)",
-  "replace": "const sel = this.db.prepare(`SELECT content FROM nodes WHERE node_id = ? AND tree_id = ?`)",
+  "find": "const sel = this.db.prepare(`SELECT content, metadata_json FROM nodes WHERE node_id = ? AND tree_id = ? AND ${clientFenceSql('metadata_json')}`)",
+  "replace": "const sel = this.db.prepare(`SELECT content, metadata_json FROM nodes WHERE node_id = ? AND tree_id = ?`)",
   "test": "tests/client-kinds.test.ts",
   "filter": "no supersession preview quotes it",
-  "note": "fx20-fence, 2026-11-29"
+  "note": "fx20-fence, 2026-11-29; re-aimed in fix round 1 (the select reads metadata for the recovery view)"
  },
  {
   "name": "D1615: a fenced referrer is counted, never quoted",
@@ -245,11 +245,11 @@
  {
   "name": "D1617: an export by id carries its whose line",
   "file": "src/flat-store.ts",
-  "find": "const nodes = rows.map((r) => ({ ...(opts?.nodeId ? withWhose(exportNode(r)) : exportNode(r)), ...(by ? { referencedBy: by } : {}) }))",
+  "find": "const nodes = rows.map((r) => ({ ...(opts?.nodeId ? this.viewed(withWhose(exportNode(r))) : exportNode(r)), ...(by ? { referencedBy: by } : {}) }))",
   "replace": "const nodes = rows.map((r) => ({ ...exportNode(r), ...(by ? { referencedBy: by } : {}) }))",
   "test": "tests/journal/shards/journal-orchestration.test.ts",
   "filter": "side call is kept whole and fenced",
-  "note": "fx20-fence, 2026-11-29"
+  "note": "fx20-fence, 2026-11-29; re-aimed in fix round 1 (the export by id is shown through the recovery view)"
  },
  {
   "name": "D1617: a compaction summary's hit says whose it is, with its date",
