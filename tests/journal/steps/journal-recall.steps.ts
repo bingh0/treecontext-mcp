@@ -513,7 +513,7 @@ export const recallDefiner = (reg: Registry<RecallWorld>): void => {
     const times = [...win!.before, ...win!.after].map((e) => e.createdAt)
     expect([...times].sort((a, b) => a - b)).toEqual(times)
   })
-  reg.define(/^the nearest preceding user message is attached as the anchor$/, (w: RecallWorld) => {
+  reg.define(/^the nearest preceding turn the developer typed is attached as the anchor$/, (w: RecallWorld) => {
     const anchor = w.results![0]!.window!.anchor
     expect(anchor, 'no anchor attached').toBeTruthy()
     // Out of window reach, so the anchor must arrive as a full entry

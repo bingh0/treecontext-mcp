@@ -56,20 +56,20 @@
  {
   "name": "D1175: only a developer turn's slid anchor lies between, never a repeated tool row's",
   "file": "src/flat-store.ts",
-  "find": "           AND n.dedup_class = 'auto' AND json_extract(n.metadata_json, '$.role') = 'user' LIMIT 1`,\n",
+  "find": "           AND n.dedup_class = 'auto' AND ${turnBoundarySql('n.')} LIMIT 1`,\n",
   "replace": "           LIMIT 1`,\n",
   "test": "tests/dedup-rulings.test.ts",
   "filter": "only a developer turn counts",
-  "note": "fx6-done second pass, D1175 (coordinator under D878), 2026-11-26"
+  "note": "fx6-done second pass, D1175 (coordinator under D878), 2026-11-26; re-aimed by fx21-turns 2026-11-30 (D1661: the turn is turnBoundarySql)"
  },
  {
   "name": "D1175: only a captured row of role user is a turn, never a note that reads role user",
   "file": "src/flat-store.ts",
-  "find": "         AND dedup_class = 'auto' AND json_extract(metadata_json, '$.role') = 'user'`,\n",
+  "find": "         AND dedup_class = 'auto' AND ${turnBoundarySql()}`,\n",
   "replace": "         AND json_extract(metadata_json, '$.role') = 'user'`,\n",
   "test": "tests/dedup-rulings.test.ts",
   "filter": "only a developer turn counts",
-  "note": "fx6-done second pass, D1175 (coordinator under D878), 2026-11-26"
+  "note": "fx6-done second pass, D1175 (coordinator under D878), 2026-11-26; re-aimed by fx21-turns 2026-11-30 (D1661: the turn is turnBoundarySql)"
  },
  {
   "name": "D1175: a merge keeps the two replies its source kept apart",

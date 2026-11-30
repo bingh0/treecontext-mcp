@@ -89,7 +89,7 @@ Feature: Journal recall — a cold-started agent recovers prior context
     Given a query hit from the middle of a prior session
     When the query requests a conversation window
     Then the surrounding entries from the same session accompany the hit in order
-    And the nearest preceding user message is attached as the anchor
+    And the nearest preceding turn the developer typed is attached as the anchor
 
   @D6
   Scenario: temporal questions get temporal answers

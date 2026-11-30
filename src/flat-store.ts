@@ -9,7 +9,7 @@
 import { randomUUID } from 'node:crypto'
 import { closeSync, existsSync, fsyncSync, mkdirSync, linkSync, openSync, readdirSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { TURN_PROMPT_KIND } from './persistence/capture-marks.js'
+import { TURN_PROMPT_KIND, turnBoundarySql, developerTurnSql, isCapturedRow, isDeveloperTurn } from './persistence/capture-marks.js'
 import { WorkflowRunCloseRefusedError, isWorkflowRun, isWorkflowRunEnded } from './workflow-run-close.js'
 import { CATCH_ALL_BRIEF_ROLE, BriefRefusedError, builtInReachLine, briefLines as briefLinesOf } from './brief-policy.js'
 import { actOnSessionEnd, sessionGaveWayTo, sessionReadOf } from './session-ends.js'
@@ -333,6 +333,7 @@ interface WindowRow {
   metadata_json: string | null
   index_len: number | null
   preview_len: number | null
+  source_label: string | null
 }
 
 /** W5: head-truncate at `cap`, chars-removed count in the marker. */
@@ -361,6 +362,24 @@ function carriedIn(meta: Record<string, unknown> | null): Record<string, unknown
   return out
 }
 
+/**
+ * D1662: a hit's metadata as the reply shows it: a `role` is the capture's
+ * only on a row the hooks captured in this store (capture-marks.ts
+ * isCapturedRow). On any other row (a note, a row the insert tool wrote
+ * whatever label it claimed, an imported row, a merge's copy) the role its
+ * metadata names is its writer's claim, shown as `claimed_role`, and the
+ * row's `role` reads "note". Read at the read, never stored. A capture's
+ * label on such a row is a claim too, shown as `claimed_source` (review
+ * 13-1 N6).
+ */
+function roleShownOf(sourceLabel: string | null, meta: Record<string, unknown> | null): Record<string, unknown> | null {
+  if (!meta || typeof meta['role'] !== 'string' || isCapturedRow(sourceLabel, meta)) return meta
+  const { role, ...rest } = meta
+  if (rest['source'] !== 'auto-capture') return { ...rest, role: 'note', claimed_role: role }
+  const { source, ...others } = rest
+  return { ...others, role: 'note', claimed_role: role, claimed_source: source }
+}
+
 type ReadView = (decoded: string, meta: Record<string, unknown> | null) => [string, Record<string, unknown> | null]
 
 function toWindowEntry(row: WindowRow, cap: number, view: ReadView): WindowEntry {
@@ -372,10 +391,15 @@ function toWindowEntry(row: WindowRow, cap: number, view: ReadView): WindowEntry
   const decoded = indexViewOf(viewedText, viewedMeta)
   const { content, truncated } = truncateWindowContent(decoded, cap)
   const entry: WindowEntry = { nodeId: row.node_id, content, createdAt: row.created_at, truncated }
-  const role = meta?.['role']
-  if (typeof role === 'string') entry.role = role
-  const toolName = meta?.['tool_name']
-  if (typeof toolName === 'string') entry.toolName = toolName
+  // D1662: a role and a tool are shown as a capture's only for a row the
+  // hooks captured in this store (capture-marks.ts isCapturedRow); any other
+  // row is a note by its writer, whatever its metadata claims.
+  if (isCapturedRow(row.source_label, meta)) {
+    const role = meta?.['role']
+    if (typeof role === 'string') entry.role = role
+    const toolName = meta?.['tool_name']
+    if (typeof toolName === 'string') entry.toolName = toolName
+  } else entry.role = 'note'
   // D1617: a neighbour of a client kind says whose it is.
   const whose = clientKindLine(meta?.['kind'], row.created_at)
   if (whose !== null) entry.whose = whose
@@ -798,7 +822,8 @@ export class FlatStore implements MemoryStore {
   }
 
   /** D1101: whether a developer turn (a prompt, a task notification: an
-   *  auto row of role `user`) of this lane was captured strictly between
+   *  auto row of role `user` the hooks captured, D1661 turnBoundarySql,
+   *  never one the insert tool wrote) of this lane was captured strictly between
    *  two moments of the session, in either order: a row of its own there,
    *  or a prompt folded there into an earlier identical one (its anchor slid
    *  to that moment). Read only where a main agent's reply meets a live
@@ -809,13 +834,13 @@ export class FlatStore implements MemoryStore {
     const hi = Math.max(a, b)
     const rows = this.db.prepare(
       `SELECT metadata_json FROM nodes WHERE tree_id = ? AND session_key = ? AND created_at > ? AND created_at < ?
-         AND dedup_class = 'auto' AND json_extract(metadata_json, '$.role') = 'user'`,
+         AND dedup_class = 'auto' AND ${turnBoundarySql()}`,
     ).iterate(treeId, session, lo, hi) as Iterable<{ metadata_json: string | null }>
     for (const r of rows) if (anchorKeyOf(parseMeta(r.metadata_json)) === laneKey) return true
     const folded = this.db.prepare(
       `SELECT 1 FROM dedup_anchors a JOIN nodes n ON n.node_id = a.node_id
          WHERE a.tree_id = ? AND a.session_key = ? AND a.last_seen > ? AND a.last_seen < ?
-           AND n.dedup_class = 'auto' AND json_extract(n.metadata_json, '$.role') = 'user' LIMIT 1`,
+           AND n.dedup_class = 'auto' AND ${turnBoundarySql('n.')} LIMIT 1`,
     ).get(treeId, laneKey, lo, hi)
     return folded !== undefined
   }
@@ -3602,7 +3627,7 @@ export class FlatStore implements MemoryStore {
     const results: QueryResult[] = []
     // rowid of each hit, needed by the conversation_window neighbor/anchor
     // lookups (tie-break on created_at) — not part of the public QueryResult.
-    const hitInfo = new Map<string, { rowid: number; sessionKey: string | null }>()
+    const hitInfo = new Map<string, { rowid: number; sessionKey: string | null; developerTurn: boolean }>()
     if (hits.length > 0) {
       const placeholders = hits.map(() => '?').join(',')
       const contentRows = this.db
@@ -3625,12 +3650,12 @@ export class FlatStore implements MemoryStore {
           depth: 0,
           isLeaf: true,
           createdAt: h.createdAt,
-          metadata: h.metadata,
+          metadata: roleShownOf(h.sourceLabel, h.metadata),
           ancestorChain: [],
           // D1617: a hit of a client kind says whose it is.
           ...((): { whose?: string } => { const w = clientKindLine(h.metadata?.['kind'], h.createdAt); return w !== null ? { whose: w } : {} })(),
         })
-        hitInfo.set(h.nodeId, { rowid: h.rowid, sessionKey: h.sessionKey })
+        hitInfo.set(h.nodeId, { rowid: h.rowid, sessionKey: h.sessionKey, developerTurn: isDeveloperTurn(h.sourceLabel, h.metadata) })
       }
       // D1140: a hit a subagent wrote while a /branch held its lane, before
       // the lane was taken back, says so.
@@ -3662,7 +3687,7 @@ export class FlatStore implements MemoryStore {
   private attachWindows(
     hits: QueryResult[],
     n: number,
-    hitInfo: Map<string, { rowid: number; sessionKey: string | null }>,
+    hitInfo: Map<string, { rowid: number; sessionKey: string | null; developerTurn: boolean }>,
     scope: { sql: string; params: unknown[] } | null = null,
     fence: string = clientFenceSql('metadata_json'),
   ): void {
@@ -3682,25 +3707,25 @@ export class FlatStore implements MemoryStore {
     const poolLimit = n * (hits.length + 2)
 
     const beforeStmt = this.db.prepare(
-      `SELECT node_id, content, created_at, rowid, metadata_json, index_len, preview_len FROM nodes
+      `SELECT node_id, content, created_at, rowid, metadata_json, index_len, preview_len, source_label FROM nodes
        WHERE tree_id = ?
          AND session_key = ?
          AND (created_at < ? OR (created_at = ? AND rowid < ?))${inScope}
        ORDER BY created_at DESC, rowid DESC LIMIT ?`,
     )
     const afterStmt = this.db.prepare(
-      `SELECT node_id, content, created_at, rowid, metadata_json, index_len, preview_len FROM nodes
+      `SELECT node_id, content, created_at, rowid, metadata_json, index_len, preview_len, source_label FROM nodes
        WHERE tree_id = ?
          AND session_key = ?
          AND (created_at > ? OR (created_at = ? AND rowid > ?))${inScope}
        ORDER BY created_at ASC, rowid ASC LIMIT ?`,
     )
     const anchorStmt = this.db.prepare(
-      `SELECT node_id, content, created_at, rowid, metadata_json, index_len, preview_len FROM nodes
+      `SELECT node_id, content, created_at, rowid, metadata_json, index_len, preview_len, source_label FROM nodes
        WHERE tree_id = ?
          AND session_key = ?
          AND (created_at < ? OR (created_at = ? AND rowid < ?))
-         AND json_extract(metadata_json,'$.role') = 'user'${inScope}
+         AND ${developerTurnSql()}${inScope}
        ORDER BY created_at DESC, rowid DESC LIMIT 1`,
     )
 
@@ -3741,8 +3766,11 @@ export class FlatStore implements MemoryStore {
 
       // W9: anchor rides the same switch, always computed (not a separate
       // knob). A hit that is itself a user message has no directive to
-      // recover.
-      if (hit.metadata?.['role'] === 'user') {
+      // recover. D1662: the anchor is the nearest preceding developer turn
+      // the hooks captured (developerTurnSql), never a row that only says
+      // `role: user` in its metadata (a note, a tool row, an import), and
+      // the hit is one by the same test.
+      if (hitInfo.get(hit.nodeId)!.developerTurn) {
         window.anchor = null
       } else {
         const anchorRow = anchorStmt.get(this.treeId, session, hit.createdAt, hit.createdAt, hitRowid, ...sp) as
@@ -4282,7 +4310,9 @@ export class FlatStore implements MemoryStore {
       trail: {
         exits: tally('$.exit_type', CAPTURED_TOOL_ROW),
         exitsBy,
-        intents: tally('$.intent'),
+        // D1661: the developer's own turns the hooks captured, never a
+        // caller's `intent` on a note nor the client's envelope.
+        intents: tally('$.intent', ` AND ${developerTurnSql()}`),
         previewed: shape.previewed,
         sessions: shape.sessions,
       },

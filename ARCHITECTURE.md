@@ -222,7 +222,7 @@ Charter promises: `journal-capture.feature`; mechanics:
   BM25 ordering with capture-time ordering; serving default 0.25,
   explicit 0 opts out).
 - **Conversation windows**: each hit can carry its same-session
-  neighbors plus the nearest preceding user message — the fabric that
+  neighbors plus the nearest preceding turn the developer typed — the fabric that
   makes single-hit recall readable.
 - **Reliance recording**: single-entry exports bump a monotonic
   `relied_count` (column is the truth; metadata copy heals upward),

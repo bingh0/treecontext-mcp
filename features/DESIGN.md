@@ -175,7 +175,7 @@ ratification. [ruled: D253] The constraints the build must not cross:
   developer turns since the bookmark, each cut to its first line with
   its length, with the omitted count; the one-line chapter reminder.
   About `3000` characters; anything more is the agent's deliberate fetch
-  by id. [ruled: D187, D162, D186, D1570, D1571] The packet rides the hook's
+  by id. [ruled: D187, D162, D186, D1570, D1571, D1663] The packet rides the hook's
   `additionalContext`, the same channel the rehydration text uses today.
   [chosen] Recorded 2026-10-08: the closing line is settled in the code,
   not in a ruling — the packet ends with the one-line chapter
@@ -591,6 +591,29 @@ ratification. [ruled: D253] The constraints the build must not cross:
   the project or absolute; a path spelled any other way (a ./, a ..
   segment, a doubled slash) still imports, and its echo is held, so a
   pasted handoff ahead of .. segments is never shown. [ruled: D1629]
+  Amended 2026-11-30 (the owner's ruling after the second attack): "the
+  developer said it" is the hooks' word alone. The insert tool writes
+  notes: a caller's capture label is dropped and said back, its capture
+  marks with it; a program with no hooks keeps its captures through the
+  library. [ruled: D1660] One predicate says a row the hooks captured in
+  this store: the capture label, in the store's own lanes, never written
+  through the insert tool. A turn boundary is such a row of role user,
+  the client's envelope included (a workflow's turn start, a turn between
+  two replies); a developer turn is one that is no envelope, no door row
+  and no worker's handed prompt (the packet's turns and count, the
+  bookmark ask's rounds, the sidecar's tally). [ruled: D1661] The window's
+  anchor is the nearest preceding developer turn; a window entry or a hit
+  shows a role only for a captured row, any other row reading as a note
+  whose role is its claim. [ruled: D1662] Where the server resolved the
+  caller's session, a session the caller's metadata names is kept as a
+  claim and the row is keyed to the caller's own session. [ruled: D1664]
+  A hit of the client's envelope says Claude Code delivered it.
+  [ruled: D1665] A namespace merge's back-pointer is the store's alone;
+  the predicate reads the label by the store's own ladder, and a hit's
+  role is a claim on every row it does not take. [ruled: D1666, D1667]
+  Open for beta.6, not built: the envelope list by origin, envelope rows
+  out of the user column, and a column-zero cut for a task notification.
+  [ruled: D1668]
   Amended 2026-11-28: on Claude Code a treecontext call's agent is read
   from the call's own record before any time rule. Install wires
   PreToolUse for treecontext's own tools to a hook that writes one file
@@ -1258,4 +1281,5 @@ newest lines had been prepended out of order.*
 - **2026-11-29** — a developer's hook that is not a command (D1540): the install line cites it; D51's merge, carried out where it was not. No constraint changed.
 - **2026-11-29** — the packet's newest turns are the developer's own (D1570): the re-orientation line cites the row that leaves the client's envelopes (a task notification, an Agent-tool subagent's report) out of the turns and the rounds; no constraint changed.
 - **2026-11-29** — the text a session start adds after a compaction (D1571): its "Recent user messages" leaves out the client's envelopes that D1570 marks, as the packet does; cited on the re-orientation line beside D1570; no constraint changed.
+- **2026-11-30** — a subagent's report is cut at its closing tag at column zero (D1663, amending D1570): a report that quotes its own closing tag stays the client's; the re-orientation line cites D1663 beside D1570; no constraint changed.
 - **2026-11-29** — the owner's narrowing of the last held row (D1580, D1581): a run opened in a session the journal never registered reads "not yet known" unless that session's end reaches the journal or this store's own records later name who, the server's notice at its exit open for beta.6 and not owed; a size made smaller with no row is listed for his read, as D693 has every rewording of a literal listed (D1582 is the one the second gate found); the held calls become rows at a capturing server's drain, as the second gate's reader found the build does (D-words-6). One constraint narrowed (D1580, on D1462's), none other changed.

@@ -3,7 +3,7 @@ import { resolveDbPath, writeStaging, parseHookInput, isDirectInvocation, openHo
 import { existsSync } from 'node:fs'
 import { runByPassReportKeyOf } from '../persistence/run-by-notice.js'
 import { forkTellPending } from './fork-quick.js'
-import { mayBeTaskNotification, agentMessageFromOf, AGENT_MESSAGE_CLOSE, TASK_NOTIFICATION_OPEN } from '../door-tools.js'
+import { mayBeTaskNotification, agentMessageFromOf, AGENT_MESSAGE_OPEN, AGENT_MESSAGE_CLOSE, TASK_NOTIFICATION_OPEN } from '../door-tools.js'
 import { fitResultLines } from '../workflow-result-line.js'
 import { dbg } from '../debug.js'
 import { eventNowSec } from './replay-context.js'
@@ -130,39 +130,141 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
  *  reads the same). */
 const TASK_NOTIFICATION_CLOSE = '</task-notification>'
 
-/** The first closing tag of either envelope at or after `from`: the index
- *  just past it, or -1 where none is. */
-function envelopeCloseAfter(prompt: string, from: number): number {
-  const ends = [AGENT_MESSAGE_CLOSE, TASK_NOTIFICATION_CLOSE]
-    .map((t) => { const i = prompt.indexOf(t, from); return i === -1 ? -1 : i + t.length })
-    .filter((i) => i !== -1)
-  return ends.length > 0 ? Math.min(...ends) : -1
-}
+/** D1663 (amending D1570): a subagent's report ends at the closing tag at
+ *  column zero. Claude Code indents every line of a report inside
+ *  `<agent-message>` (its own frame says a frame-like line at column zero
+ *  inside it would be forged; all 25 recorded reports, 2.1.332), so the
+ *  envelope's own closing tag is the one that opens a line, and a closing
+ *  tag the report quotes, indented with it, does not end it. */
+const AGENT_MESSAGE_CLOSE_LINE = `\n${AGENT_MESSAGE_CLOSE}`
+
+/** D1669: a task notification's opening tag at column zero, where the
+ *  client starts every notification it joins into one prompt (D726). It
+ *  bounds a notification only where the developer's text could sit before
+ *  it (`notificationBoundOf`). */
+const TASK_NOTIFICATION_OPEN_LINE = `\n${TASK_NOTIFICATION_OPEN}`
 
 /** D1570: is this prompt wholly the client's, no text the developer typed?
  *  It is when it is a sequence of whole envelopes with nothing but
  *  whitespace between and around them (D726: one message can hold two
- *  results). The prompt is cut after each closing tag of either envelope;
- *  each piece, trimmed, is a subagent's `<agent-message>` report as
- *  agentMessageFromOf reads it (the tag, the hand-back frame, the closing
+ *  results). Each piece, trimmed, is a subagent's `<agent-message>` report
+ *  as agentMessageFromOf reads it (the tag, the hand-back frame, the closing
  *  tag at its end), or a task notification readTaskNotificationOf reads
- *  that ends with its closing tag; what follows the last closing tag is
+ *  that ends with its closing tag; what follows the last piece is
  *  whitespace. `readNote` is that reader, passed in by a caller that has it
  *  loaded; without it no notification is one. Anything else is the
  *  developer's: hiding a developer turn is the worse error, so a prompt
- *  this cannot read whole (text between two envelopes, a report whose own
- *  text quotes a closing tag) stays a turn of the packet. */
+ *  this cannot read whole (text between two envelopes) stays a turn of the
+ *  packet.
+ *
+ *  A piece ends at its own envelope's closing tag, chosen by its opening
+ *  (D1669): a report only at `</agent-message>` at column zero (D1663), so
+ *  whatever tag its indented text quotes does not end it; a notification
+ *  at any of its `</task-notification>` tags after which the rest of the
+ *  prompt reads whole, so a result that quotes the tag (the client's JSON
+ *  does not escape `<` or `/`, and 2.1.327's raw result escapes nothing)
+ *  does not end it either. A notification never reaches past a
+ *  notification opening at column zero that follows its first closing tag
+ *  and then text: the developer's text between two notifications stays a
+ *  turn (`notificationBoundOf`). The reader reads a notification's head, so
+ *  text after a notification that itself ends in the closing tag, or a
+ *  closing tag the developer types before a later notification, is read as
+ *  the client's (D1669's residual).
+ *
+ *  D1671 (review 13-3 B1, N2): the prompt is read in one pass from its
+ *  start, however many pieces it holds: no call deeper per piece, no
+ *  place read twice, its time growing with the prompt's length
+ *  (`envelopesWhole`). */
 export function isClientEnvelope(prompt: unknown, readNote?: (p: unknown) => object | null): boolean {
-  if (typeof prompt !== 'string') return false
+  if (typeof prompt !== 'string' || prompt.trim() === '') return false
+  return envelopesWhole(prompt, readNote)
+}
+
+/** The first character at or after `from` that is not whitespace (the set
+ *  `trim` takes off), or the prompt's length; read in place, no slice. */
+function textAt(prompt: string, from: number): number {
+  const re = /\S/g
+  re.lastIndex = from
+  return re.exec(prompt)?.index ?? prompt.length
+}
+
+/** Where `tag` next occurs at or after `from` in `prompt`, -1 for nowhere.
+ *  One pass asks with `from` only growing, so each tag's last answer is
+ *  kept and the prompt is searched for it again only past that answer: the
+ *  searches for one tag together cross the prompt once. */
+type NextOf = (tag: string, from: number) => number
+function nextOf(prompt: string): NextOf {
+  const kept = new Map<string, { from: number; at: number }>()
+  return (tag, from) => {
+    const k = kept.get(tag)
+    if (k !== undefined && k.from <= from && (k.at === -1 || k.at >= from)) return k.at
+    const at = prompt.indexOf(tag, from)
+    kept.set(tag, { from, at })
+    return at
+  }
+}
+
+/** D1669 (review 13-2 B1): how far a task notification whose first closing
+ *  tag is at `first` may reach. The next notification opening at column
+ *  zero bounds it only where the developer's text could sit before it:
+ *  after the first closing tag, text that is not whitespace, then that
+ *  opening. A raw result (Claude Code 2.1.327 and 2.1.328 carry an
+ *  Agent-tool subagent's report unescaped in `<result>`) or a `<summary>`
+ *  with a line that opens with the tag, and no closing tag before it, does
+ *  not bound its own notification. Text after the first closing tag that
+ *  is whitespace alone holds no other closing tag, so the first one is the
+ *  only one to read. */
+function notificationBoundOf(prompt: string, first: number, next: NextOf): number {
+  const text = textAt(prompt, first + TASK_NOTIFICATION_CLOSE.length)
+  const open = text === prompt.length ? -1 : next(TASK_NOTIFICATION_OPEN_LINE, text)
+  return open === -1 ? prompt.length : open
+}
+
+/** D1671 (review 13-3 B1, N2): whether `prompt` is whole envelopes and
+ *  whitespace, in one pass from its start. A place is reached when the
+ *  text before it reads as whole envelopes and whitespace: the prompt's
+ *  start, the end of a report that a reached place opens, and the end of
+ *  each `</task-notification>` that a notification opened at a reached
+ *  place may end at (after its opening, up to its bound). Places are
+ *  reached in the order they stand, each read once: a report's end is the
+ *  first column-zero closing tag after its opening, so the ends wait in
+ *  order; a notification's ends are every closing tag up to the furthest
+ *  bound of the notifications opened so far, since each closing tag not
+ *  yet read stands after all of them. A notification's head is read once,
+ *  on its text up to its first closing tag (its head ends there or
+ *  before, so every end it may take gives the same reading); a quoted
+ *  opening with no `<task-id>` before that tag opens nothing. The prompt
+ *  is the client's when a reached place has only whitespace after it, and
+ *  the developer's when no place is left to reach. */
+function envelopesWhole(prompt: string, readNote: ((p: unknown) => object | null) | undefined): boolean {
+  const next = nextOf(prompt)
+  const reportEnds: number[] = []
+  let nextReportEnd = 0
+  let reach = -1
+  let close = next(TASK_NOTIFICATION_CLOSE, 0)
   let at = 0
   for (;;) {
-    const end = envelopeCloseAfter(prompt, at)
-    if (end === -1) return prompt.slice(at).trim() === '' && at > 0
-    const piece = prompt.slice(at, end)
-    const whole = agentMessageFromOf(piece) !== null
-      || (readNote !== undefined && mayBeTaskNotification(piece) && piece.endsWith(TASK_NOTIFICATION_CLOSE) && readNote(piece) !== null)
-    if (!whole) return false
-    at = end
+    const start = textAt(prompt, at)
+    if (start === prompt.length) return true
+    if (prompt.startsWith(AGENT_MESSAGE_OPEN, start)) {
+      const i = next(AGENT_MESSAGE_CLOSE_LINE, start)
+      const end = i === -1 ? -1 : i + AGENT_MESSAGE_CLOSE_LINE.length
+      if (end !== -1 && reportEnds.at(-1) !== end && agentMessageFromOf(prompt.slice(start, end)) !== null) reportEnds.push(end)
+    } else if (readNote !== undefined && prompt.startsWith(TASK_NOTIFICATION_OPEN, start)) {
+      const first = next(TASK_NOTIFICATION_CLOSE, start)
+      if (first !== -1 && readNote(prompt.slice(start, first + TASK_NOTIFICATION_CLOSE.length)) !== null) reach = Math.max(reach, notificationBoundOf(prompt, first, next))
+    }
+    const noteEnd = close !== -1 && close + TASK_NOTIFICATION_CLOSE.length <= reach ? close + TASK_NOTIFICATION_CLOSE.length : -1
+    const reportEnd = nextReportEnd < reportEnds.length ? reportEnds[nextReportEnd]! : -1
+    if (noteEnd === -1 && reportEnd === -1) return false
+    if (noteEnd !== -1 && (reportEnd === -1 || noteEnd < reportEnd)) {
+      at = noteEnd
+      close = next(TASK_NOTIFICATION_CLOSE, at)
+    } else {
+      at = reportEnd
+      nextReportEnd++
+      if (close !== -1 && close < at) close = next(TASK_NOTIFICATION_CLOSE, at)
+    }
   }
 }
 

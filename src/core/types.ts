@@ -116,7 +116,7 @@ export interface WindowEntry {
 }
 
 /**
- * W9: the nearest preceding user message in the hit's session — the
+ * W9: the nearest preceding turn the developer typed in the hit's session (D1662) — the
  * "directive" a window of any affordable size cannot reach (calibration:
  * median 177 entries back). `{ ref }` is W7 dedup: the anchor node already
  * appears elsewhere in this reply (as a hit or as another entry's

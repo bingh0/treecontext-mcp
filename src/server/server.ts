@@ -49,6 +49,12 @@ import { DRAIN_CALL_KEYS, STORE_ONLY_SOURCES } from '../persistence/capture-mark
 /** The marks the drain writes on a captured call from staging, never a
  *  caller's to claim (D400, D401, D404). */
 const CAPTURE_MARK_KEYS = ['outcome', 'captured_from', 'tool_use_id', 'exit_type', 'stated_by'] as const
+/** D1664: where a caller's own `session_id` claim is kept when the server
+ *  resolved the caller's session and keyed the row to that one. */
+const CLAIMED_SESSION_KEY = 'claimed_session_id'
+/** D1666: a namespace merge's back-pointer on its copy (flat-store.ts
+ *  mergeFromNamespace), the store's alone. */
+const MERGED_FROM_KEY = '_merged_from_node_id'
 
 /** The `_meta` key Claude Code puts its own id for a tools/call under
  *  (seen live on 2.1.330, D837). */
@@ -808,6 +814,22 @@ export function createServer(
             sourceIgnored = metadataCopy['source']
             delete metadataCopy['source']
           }
+          // D1660 (reversing the allowance this comment once made, that a
+          // caller may label its row a capture): the tools door writes
+          // notes. `auto-capture` is the hooks' label alone, the word every
+          // reader of "the developer said it" trusts (the packet's turns,
+          // the window's anchor, a hit's role, the turn start); a caller's
+          // is dropped and said back, the note kept, as for a store-only
+          // source. A program with no hooks that keeps its own captures
+          // writes them through the library (N10). The capture marks a
+          // caller sent with the label are dropped with it (D400, D401,
+          // D404): what a client's own event said about a call is the
+          // drain's to write from staging.
+          if (metadataCopy['source'] === 'auto-capture') {
+            sourceIgnored = 'auto-capture'
+            delete metadataCopy['source']
+            for (const k of CAPTURE_MARK_KEYS) delete metadataCopy[k]
+          }
           // D1619: the kinds only the store writes (STORE_ONLY_KINDS): the
           // client's own rows (a side call, a compaction summary, the legacy
           // internal summary), a subagent's summary (the stop hook's and the
@@ -819,20 +841,18 @@ export function createServer(
             kindIgnored = metadataCopy['kind']
             delete metadataCopy['kind']
           }
-          // D400, D401, D404: a caller may label its row a capture (a client
-          // with no hooks inserts its own), but what a client's own event
-          // said about a call is the drain's to write from staging: the
-          // capture marks, and the class decided from them, are dropped
-          // from a row that claims to be a capture. On any other row they
+          // On a row that never claimed to be a capture the capture marks
           // are ordinary words (an `outcome` of a decision) and stay.
-          if (metadataCopy['source'] === 'auto-capture') {
-            for (const k of CAPTURE_MARK_KEYS) delete metadataCopy[k]
-          }
           // D1622: the stamps saying a row's text came through the fence
           // are the drain's to write, never a caller's (a forged one would
           // show an old reply's Output as stored).
           delete metadataCopy[ECHO_OUTPUT_FENCED_KEY]
           delete metadataCopy[RECOVERY_QUOTES_FENCED_KEY]
+          // D1666 (attack2 F9): a namespace merge's back-pointer is the
+          // store's: an import takes the id it names as already carried
+          // (flat-store.ts importJson), so a caller's copy would stop a
+          // later import of that id.
+          delete metadataCopy[MERGED_FROM_KEY]
         }
         if (supersedesList.length > 0) opts.supersedes = supersedesList
         // Merge namespace/session tags onto user-provided metadata.
@@ -866,12 +886,30 @@ export function createServer(
         // the worker's own; the row's session is that lane, never a
         // `session_id` the caller's metadata names, which would key the
         // worker's row, and its dedup, to another lane's session. Said back
-        // as session_id_ignored. Other callers' metadata is unchanged.
+        // as session_id_ignored. Any other caller whose session the server
+        // resolved is held to it below (D1664); a caller with none keeps its
+        // `session_id`.
         let sessionIdIgnored: unknown
-        if (((stamp.src === 'declared' && stamp.agentId === WORKER_AGENT_ID) || stamp.src === 'ticket-claim') && ccResolution.ccSessionId !== null
-          && metadataCopy && metadataCopy['session_id'] !== undefined) {
+        // A null or empty `session_id` names no session: where the server
+        // resolved the caller's, it is no claim and is not said back
+        // (review 13-1 N5).
+        if (ccResolution.ccSessionId !== null && metadataCopy && (metadataCopy['session_id'] === null || metadataCopy['session_id'] === '')) delete metadataCopy['session_id']
+        const workerLane = ((stamp.src === 'declared' && stamp.agentId === WORKER_AGENT_ID) || stamp.src === 'ticket-claim') && ccResolution.ccSessionId !== null
+        if (workerLane && metadataCopy && metadataCopy['session_id'] !== undefined) {
           sessionIdIgnored = metadataCopy['session_id']
           delete metadataCopy['session_id']
+        } else if (ccResolution.ccSessionId !== null && metadataCopy && metadataCopy['session_id'] !== undefined
+          && metadataCopy['session_id'] !== ccResolution.ccSessionId) {
+          // D1664 (attack2 F6): where the server resolved the caller's
+          // session, a `session_id` the caller's metadata names is a claim:
+          // it would key the row, and so a chapter or a bookmark, into
+          // another session's chain, to head that session's packet after a
+          // /clear. Kept as `claimed_session_id`, the row keyed to the
+          // resolved session, said back as session_id_ignored. A caller
+          // with no resolved session keeps today's behaviour.
+          sessionIdIgnored = metadataCopy['session_id']
+          metadataCopy[CLAIMED_SESSION_KEY] = metadataCopy['session_id']
+          metadataCopy['session_id'] = ccResolution.ccSessionId
         }
         if (metadataCopy || namespaceTag || sessionIdTag || ccResolution.ccSessionId !== null || stamp.src !== 'unregistered' || recordsWriters) {
           const merged: Record<string, unknown> = { ...metadataCopy }
@@ -1099,12 +1137,17 @@ export function createServer(
         }
         if (sourceIgnored !== undefined) {
           response.source_ignored = sourceIgnored
-          response.source_note = `"${sourceIgnored}" is a source only the store writes (a hole the drain found, or the recovery note it keeps across a compaction), so this insert's label was dropped: the entry is an ordinary one.`
+          response.source_note = sourceIgnored === 'auto-capture'
+            ? '"auto-capture" is the label of what the hooks capture, never an insert\'s, so this insert\'s label was dropped: the entry is an ordinary note.'
+            : `"${sourceIgnored}" is a source only the store writes (a hole the drain found, or the recovery note it keeps across a compaction), so this insert's label was dropped: the entry is an ordinary one.`
         }
         if (sessionIdIgnored !== undefined) {
           response.session_id_ignored = sessionIdIgnored
-          response.session_id_note = `This session is a worker of the ticket door, whose lane is its own session ("${ccResolution.ccSessionId}"), `
-            + 'so the session_id this insert\'s metadata named was ignored: the entry is keyed to that session, never the one named.'
+          response.session_id_note = workerLane
+            ? `This session is a worker of the ticket door, whose lane is its own session ("${ccResolution.ccSessionId}"), `
+              + 'so the session_id this insert\'s metadata named was ignored: the entry is keyed to that session, never the one named.'
+            : `The server knows this call's session ("${ccResolution.ccSessionId}"), so the session_id this insert's metadata named was ignored: `
+              + 'the entry is keyed to that session and keeps the one named as claimed_session_id, never another session\'s chapter, bookmark or turn.'
         }
         if (runReply) response.run = runReply
         // D329, D331: a checkpoint under a run's key is numbered by the
@@ -1305,7 +1348,7 @@ export function createServer(
         'Also return up to N same-session entries before and after each '
         + `hit (0-10, default ${String(DEFAULT_CONVERSATION_WINDOW)}; 0 disables). Neighbors don't count `
         + 'toward top_k and are not scored; each windowed hit also carries '
-        + 'window.anchor — the nearest preceding user message in its '
+        + 'window.anchor — the nearest preceding turn the developer typed in its '
         + 'session. time_range filters hits, not their windows.',
       ),
       }),

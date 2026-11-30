@@ -1,0 +1,353 @@
+[
+ {
+  "name": "D1660: the insert tool keeps a caller's capture label",
+  "file": "src/server/server.ts",
+  "find": "          if (metadataCopy['source'] === 'auto-capture') {\n            sourceIgnored = 'auto-capture'",
+  "replace": "          if (false) {\n            sourceIgnored = 'auto-capture'",
+  "test": "tests/developer-turn-forgery.test.ts",
+  "filter": "dropped and said back",
+  "note": "fx21-turns, 2026-11-30"
+ },
+ {
+  "name": "D1660: the capture marks a caller sends with the label are kept",
+  "file": "src/server/server.ts",
+  "find": "            delete metadataCopy['source']\n            for (const k of CAPTURE_MARK_KEYS) delete metadataCopy[k]\n          }\n          // D1619",
+  "replace": "            delete metadataCopy['source']\n          }\n          // D1619",
+  "test": "tests/developer-turn-forgery.test.ts",
+  "filter": "capture marks a caller sends",
+  "note": "fx21-turns, 2026-11-30"
+ },
+ {
+  "name": "D1660: the scenario: an agent's note labelled a capture keeps the label",
+  "file": "src/server/server.ts",
+  "find": "          if (metadataCopy['source'] === 'auto-capture') {\n            sourceIgnored = 'auto-capture'",
+  "replace": "          if (false) {\n            sourceIgnored = 'auto-capture'",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "an agent cannot make its note a turn the developer typed",
+  "note": "fx21-turns, 2026-11-30"
+ },
+ {
+  "name": "D1661: a row the insert tool wrote is a captured row again",
+  "file": "src/persistence/capture-marks.ts",
+  "find": "    + ` AND COALESCE(json_extract(${m}, '$.${DOOR_META_KEY}'), '') != 'tools')`",
+  "replace": "    + ` AND COALESCE(json_extract(${m}, '$.${DOOR_META_KEY}'), '') != 'tools-x')`",
+  "test": "tests/developer-turn-forgery.test.ts",
+  "filter": "stored before this build",
+  "note": "fx21-turns, 2026-11-30"
+ },
+ {
+  "name": "D1661: a namespace merge's copy is a turn again",
+  "file": "src/persistence/capture-marks.ts",
+  "find": "    + ` AND COALESCE(json_extract(${m}, '$.session_id'), '') NOT LIKE 'handoff:%' AND json_extract(${m}, '$._merge_label') IS NULL`\n    + ` AND COALESCE(json_extract(${m}, '$.${DOOR_META_KEY}'), '') != 'tools')`",
+  "replace": "    + ` AND COALESCE(json_extract(${m}, '$.session_id'), '') NOT LIKE 'handoff:%'`\n    + ` AND COALESCE(json_extract(${m}, '$.${DOOR_META_KEY}'), '') != 'tools')`",
+  "test": "tests/developer-turn-forgery.test.ts",
+  "filter": "a forged turn, a note that says role user",
+  "note": "fx21-turns, 2026-11-30"
+ },
+ {
+  "name": "D1661: an imported row is a turn again",
+  "file": "src/persistence/capture-marks.ts",
+  "find": "    + ` AND COALESCE(json_extract(${m}, '$.session_id'), '') NOT LIKE 'handoff:%' AND json_extract(${m}, '$._merge_label') IS NULL`\n    + ` AND COALESCE(json_extract(${m}, '$.${DOOR_META_KEY}'), '') != 'tools')`",
+  "replace": "    + ` AND json_extract(${m}, '$._merge_label') IS NULL`\n    + ` AND COALESCE(json_extract(${m}, '$.${DOOR_META_KEY}'), '') != 'tools')`",
+  "test": "tests/developer-turn-forgery.test.ts",
+  "filter": "a forged turn, a note that says role user",
+  "note": "fx21-turns, 2026-11-30"
+ },
+ {
+  "name": "D1661: a door's first moment is a developer turn",
+  "file": "src/persistence/capture-marks.ts",
+  "find": "export const NOT_DEVELOPER_TURN_KINDS: readonly string[] = [CLIENT_ENVELOPE_KIND, FIRST_MOMENT_KIND, SEND_BACK_KIND]",
+  "replace": "export const NOT_DEVELOPER_TURN_KINDS: readonly string[] = [CLIENT_ENVELOPE_KIND, SEND_BACK_KIND]",
+  "test": "tests/developer-turn-forgery.test.ts",
+  "filter": "handed prompt are turn boundaries",
+  "note": "fx21-turns, 2026-11-30"
+ },
+ {
+  "name": "D1661: a worker's handed prompt is a developer turn",
+  "file": "src/persistence/capture-marks.ts",
+  "find": "    + ` AND COALESCE(json_extract(${m}, '$.${DOOR_META_KEY}'), '') != 'hooks')`",
+  "replace": "    + ` AND COALESCE(json_extract(${m}, '$.${DOOR_META_KEY}'), '') != 'hooks-x')`",
+  "test": "tests/developer-turn-forgery.test.ts",
+  "filter": "handed prompt are turn boundaries",
+  "note": "fx21-turns, 2026-11-30"
+ },
+ {
+  "name": "D1661: the packet's turns read the label alone again",
+  "file": "src/checkpoints.ts",
+  "find": "const USER_TURN = developerTurnSql()",
+  "replace": "const USER_TURN = `COALESCE(source_label, '') = 'auto-capture' AND json_extract(metadata_json, '$.role') = 'user' AND COALESCE(json_extract(metadata_json, '$.kind'), '') != '${CLIENT_ENVELOPE_KIND}'`",
+  "test": "tests/developer-turn-forgery.test.ts",
+  "filter": "a forged turn, a note that says role user",
+  "note": "fx21-turns, 2026-11-30"
+ },
+ {
+  "name": "D1661: the workflow turn start reads the label alone again",
+  "file": "src/workflow-runs.ts",
+  "find": "AND ${turnBoundarySql()} AND created_at <= ?",
+  "replace": "AND source_label = 'auto-capture' AND json_extract(metadata_json, '$.role') = 'user' AND created_at <= ?",
+  "test": "tests/developer-turn-forgery.test.ts",
+  "filter": "stored before this build",
+  "note": "fx21-turns, 2026-11-30"
+ },
+ {
+  "name": "D1661: the workflow turn start leaves the door's rows out",
+  "file": "src/persistence/capture-marks.ts",
+  "find": "  return `(${capturedRowSql(p)} AND json_extract(${p}metadata_json, '$.role') = 'user')`",
+  "replace": "  return `(${capturedRowSql(p)} AND json_extract(${p}metadata_json, '$.role') = 'user' AND COALESCE(json_extract(${p}metadata_json, '$._door'), '') != 'hooks')`",
+  "test": "tests/developer-turn-forgery.test.ts",
+  "filter": "handed prompt are turn boundaries",
+  "note": "fx21-turns, 2026-11-30"
+ },
+ {
+  "name": "D1661: D1101's turn between two replies reads a stored forgery",
+  "file": "src/flat-store.ts",
+  "find": "         AND dedup_class = 'auto' AND ${turnBoundarySql()}`,",
+  "replace": "         AND dedup_class = 'auto' AND json_extract(metadata_json, '$.role') = 'user'`,",
+  "test": "tests/developer-turn-forgery.test.ts",
+  "filter": "a forgery stored through the tools between two identical replies",
+  "note": "fx21-turns, 2026-11-30"
+ },
+ {
+  "name": "D1661: the sidecar's tally counts every row's intent",
+  "file": "src/flat-store.ts",
+  "find": "        intents: tally('$.intent', ` AND ${developerTurnSql()}`),",
+  "replace": "        intents: tally('$.intent'),",
+  "test": "tests/developer-turn-forgery.test.ts",
+  "filter": "sidecar's tally",
+  "note": "fx21-turns, 2026-11-30"
+ },
+ {
+  "name": "D1661: Recent user messages lists rows staged with no session",
+  "file": "src/hooks/shared.ts",
+  "find": "     WHERE session_id = ? ${held} ${envelope}",
+  "replace": "     WHERE (session_id = ? OR session_id IS NULL) ${held} ${envelope}",
+  "test": "tests/developer-turn-forgery.test.ts",
+  "filter": "never one staged with no session",
+  "note": "fx21-turns, 2026-11-30"
+ },
+ {
+  "name": "D1662: the anchor reads role user on any row",
+  "file": "src/flat-store.ts",
+  "find": "         AND ${developerTurnSql()}${inScope}",
+  "replace": "         AND json_extract(metadata_json,'$.role') = 'user'${inScope}",
+  "test": "tests/developer-turn-forgery.test.ts",
+  "filter": "anchor is the nearest preceding developer turn",
+  "note": "fx21-turns, 2026-11-30"
+ },
+ {
+  "name": "D1662: a captured developer turn's hit gets an anchor",
+  "file": "src/flat-store.ts",
+  "find": "      if (hitInfo.get(hit.nodeId)!.developerTurn) {",
+  "replace": "      if (false) {",
+  "test": "tests/developer-turn-forgery.test.ts",
+  "filter": "captured developer turn gets none",
+  "note": "fx21-turns, 2026-11-30"
+ },
+ {
+  "name": "D1662: a window entry shows any row's role and tool",
+  "file": "src/flat-store.ts",
+  "find": "  if (isCapturedRow(row.source_label, meta)) {",
+  "replace": "  if (true) {",
+  "test": "tests/developer-turn-forgery.test.ts",
+  "filter": "anchor is the nearest preceding developer turn",
+  "note": "fx21-turns, 2026-11-30"
+ },
+ {
+  "name": "D1662: a hit shows any row's role",
+  "file": "src/flat-store.ts",
+  "find": "  if (!meta || typeof meta['role'] !== 'string' || isCapturedRow(sourceLabel, meta)) return meta",
+  "replace": "  if (!meta || typeof meta['role'] !== 'string' || true) return meta",
+  "test": "tests/developer-turn-forgery.test.ts",
+  "filter": "anchor is the nearest preceding developer turn",
+  "note": "fx21-turns, 2026-11-30"
+ },
+ {
+  "name": "D1662: the scenario: a note's role is shown as a capture's",
+  "file": "src/flat-store.ts",
+  "find": "  if (!meta || typeof meta['role'] !== 'string' || isCapturedRow(sourceLabel, meta)) return meta",
+  "replace": "  if (!meta || typeof meta['role'] !== 'string' || true) return meta",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "an agent cannot make its note a turn the developer typed",
+  "note": "fx21-turns, 2026-11-30"
+ },
+ {
+  "name": "D1663: a report is cut at its first closing tag again",
+  "file": "src/hooks/user-prompt-submit.ts",
+  "find": "      const i = next(AGENT_MESSAGE_CLOSE_LINE, start)",
+  "replace": "      const i = next(AGENT_MESSAGE_CLOSE, start)",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "filter": "quotes the closing tag is still the client",
+  "note": "fx21-turns, 2026-11-30; re-aimed at D1669's close by the opening, fix round 1; re-aimed, fix round 3, 2026-11-30 (one pass, review 13-3)"
+ },
+ {
+  "name": "D1663: an indented closing tag ends a report",
+  "file": "src/hooks/user-prompt-submit.ts",
+  "find": "const AGENT_MESSAGE_CLOSE_LINE = `\\n${AGENT_MESSAGE_CLOSE}`",
+  "replace": "const AGENT_MESSAGE_CLOSE_LINE = `\\n  ${AGENT_MESSAGE_CLOSE}`",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "filter": "every recorded <agent-message> prompt",
+  "note": "fx21-turns, 2026-11-30"
+ },
+ {
+  "name": "D1669: a report is cut at a task notification's closing tag too",
+  "file": "src/hooks/user-prompt-submit.ts",
+  "find": "      const i = next(AGENT_MESSAGE_CLOSE_LINE, start)\n      const end = i === -1 ? -1 : i + AGENT_MESSAGE_CLOSE_LINE.length\n",
+  "replace": "      const i = next(AGENT_MESSAGE_CLOSE_LINE, start), j = next(TASK_NOTIFICATION_CLOSE, start)\n      const end = j !== -1 && (i === -1 || j < i) ? j + TASK_NOTIFICATION_CLOSE.length : i === -1 ? -1 : i + AGENT_MESSAGE_CLOSE_LINE.length\n",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "filter": "quotes a task notification's closing tag",
+  "note": "fx21-turns fix round 1, 2026-11-30 (review 13-1 B1); re-aimed, fix round 3, 2026-11-30 (one pass, review 13-3)"
+ },
+ {
+  "name": "D1669: a notification is cut at its first closing tag again",
+  "file": "src/hooks/user-prompt-submit.ts",
+  "find": "reach = Math.max(reach, notificationBoundOf(prompt, first, next))",
+  "replace": "reach = Math.max(reach, first + TASK_NOTIFICATION_CLOSE.length)",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "filter": "result quotes its closing tag",
+  "note": "fx21-turns fix round 1, 2026-11-30 (review 13-1 B2); re-aimed, fix round 2 (the rest is read first, review 13-2 N2); re-aimed, fix round 3, 2026-11-30 (one pass, review 13-3)"
+ },
+ {
+  "name": "D1669: a notification reaches past the next one's opening",
+  "file": "src/hooks/user-prompt-submit.ts",
+  "find": "reach = Math.max(reach, notificationBoundOf(prompt, first, next))",
+  "replace": "reach = prompt.length",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "filter": "result quotes its closing tag",
+  "note": "fx21-turns fix round 1, 2026-11-30 (review 13-1 B2: the developer's text between two notifications); re-aimed, fix round 2 (notificationBoundOf, review 13-2 B1); re-aimed, fix round 3, 2026-11-30 (one pass, review 13-3)"
+ },
+ {
+  "name": "D1664: a resolved caller's session_id keys the row",
+  "file": "src/server/server.ts",
+  "find": "        } else if (ccResolution.ccSessionId !== null && metadataCopy && metadataCopy['session_id'] !== undefined",
+  "replace": "        } else if (false && ccResolution.ccSessionId !== null && metadataCopy && metadataCopy['session_id'] !== undefined",
+  "test": "tests/developer-turn-forgery.test.ts",
+  "filter": "chapter named into another session",
+  "note": "fx21-turns, 2026-11-30"
+ },
+ {
+  "name": "D1664: the caller's session claim is not kept",
+  "file": "src/server/server.ts",
+  "find": "          metadataCopy[CLAIMED_SESSION_KEY] = metadataCopy['session_id']\n",
+  "replace": "          void CLAIMED_SESSION_KEY\n",
+  "test": "tests/developer-turn-forgery.test.ts",
+  "filter": "chapter named into another session",
+  "note": "fx21-turns, 2026-11-30"
+ },
+ {
+  "name": "D1664: a caller with no resolved session is held to a session too",
+  "file": "src/server/server.ts",
+  "find": "        } else if (ccResolution.ccSessionId !== null && metadataCopy && metadataCopy['session_id'] !== undefined",
+  "replace": "        } else if (metadataCopy && metadataCopy['session_id'] !== undefined",
+  "test": "tests/developer-turn-forgery.test.ts",
+  "filter": "no resolved session keeps",
+  "note": "fx21-turns, 2026-11-30"
+ },
+ {
+  "name": "D1664: the scenario: a note names another session's chain",
+  "file": "src/server/server.ts",
+  "find": "        } else if (ccResolution.ccSessionId !== null && metadataCopy && metadataCopy['session_id'] !== undefined",
+  "replace": "        } else if (false && ccResolution.ccSessionId !== null && metadataCopy && metadataCopy['session_id'] !== undefined",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "another session's chain",
+  "note": "fx21-turns, 2026-11-30"
+ },
+ {
+  "name": "D1665: an envelope's hit says nothing of whose it is",
+  "file": "src/persistence/session-registry.ts",
+  "find": "  if (kind === 'client-envelope') return CLIENT_ENVELOPE_LINE",
+  "replace": "  if (kind === 'client-envelope-x') return CLIENT_ENVELOPE_LINE",
+  "test": "tests/developer-turn-forgery.test.ts",
+  "filter": "client-envelope carry the line",
+  "note": "fx21-turns, 2026-11-30"
+ },
+ {
+  "name": "D1666: a caller's merge back-pointer is kept",
+  "file": "src/server/server.ts",
+  "find": "          delete metadataCopy[MERGED_FROM_KEY]",
+  "replace": "          void MERGED_FROM_KEY",
+  "test": "tests/developer-turn-forgery.test.ts",
+  "filter": "_merged_from_node_id",
+  "note": "fx21-turns, 2026-11-30"
+ },
+ {
+  "name": "D1670: a null session_id is kept as a claim and said back",
+  "file": "src/server/server.ts",
+  "find": "(metadataCopy['session_id'] === null || metadataCopy['session_id'] === '')) delete metadataCopy['session_id']",
+  "replace": "false) delete metadataCopy['session_id']",
+  "test": "tests/developer-turn-forgery.test.ts",
+  "filter": "null or empty session_id names no session",
+  "note": "fx21-turns fix round 1, 2026-11-30 (review 13-1 N5)"
+ },
+ {
+  "name": "D1670: a claimed role's hit keeps the capture's label as stored",
+  "file": "src/flat-store.ts",
+  "find": "  if (rest['source'] !== 'auto-capture') return { ...rest, role: 'note', claimed_role: role }",
+  "replace": "  if (true) return { ...rest, role: 'note', claimed_role: role }",
+  "test": "tests/developer-turn-forgery.test.ts",
+  "filter": "a forged row stored before this build",
+  "note": "fx21-turns fix round 1, 2026-11-30 (review 13-1 N6)"
+ },
+ {
+  "name": "D1669: a notification is bounded by any next opening at column zero again",
+  "find": "reach = Math.max(reach, notificationBoundOf(prompt, first, next))",
+  "replace": "reach = Math.max(reach, next(TASK_NOTIFICATION_OPEN_LINE, start) === -1 ? prompt.length : next(TASK_NOTIFICATION_OPEN_LINE, start))",
+  "filter": "raw result or summary opens a line",
+  "file": "src/hooks/user-prompt-submit.ts",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "note": "fx21-turns fix round 2, 2026-11-30 (review 13-2 B1); re-aimed, fix round 3, 2026-11-30 (one pass, review 13-3)"
+ },
+ {
+  "name": "D1669: a closing tag then an opening bounds a notification with no text between",
+  "find": "  const text = textAt(prompt, first + TASK_NOTIFICATION_CLOSE.length)",
+  "replace": "  const text = first + TASK_NOTIFICATION_CLOSE.length",
+  "filter": "raw result or summary opens a line",
+  "file": "src/hooks/user-prompt-submit.ts",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "note": "fx21-turns fix round 2, 2026-11-30 (review 13-2 B1); re-aimed, fix round 3, 2026-11-30 (one pass, review 13-3)"
+ },
+ {
+  "name": "D1671: the reader gives up past a depth and reads the prompt as the developer's",
+  "find": "    if (start === prompt.length) return true\n",
+  "replace": "    if (start === prompt.length) return true\n    if (start > 200_000) return false\n",
+  "filter": "quotes the closing and opening tags thousands of times",
+  "file": "src/hooks/user-prompt-submit.ts",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "note": "fx21-turns fix round 3, 2026-11-30 (one pass, review 13-3): B1, the depth catch of fix round 2 read 6,000 quoted pairs as the developer's"
+ },
+ {
+  "name": "D1671: a prompt of many whole envelopes is read only so far",
+  "find": "    if (start === prompt.length) return true\n",
+  "replace": "    if (start === prompt.length) return true\n    if (start > 200_000) return false\n",
+  "filter": "tens of thousands of whole envelopes",
+  "file": "src/hooks/user-prompt-submit.ts",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "note": "fx21-turns fix round 3, 2026-11-30 (one pass, review 13-3): B1, 50,000 joined notifications"
+ },
+ {
+  "name": "D1671: each search crosses the prompt again from where it is asked",
+  "find": "    if (k !== undefined && k.from <= from && (k.at === -1 || k.at >= from)) return k.at\n",
+  "replace": "    // no answer kept\n",
+  "filter": "read in one pass, well inside",
+  "file": "src/hooks/user-prompt-submit.ts",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "note": "fx21-turns fix round 3, 2026-11-30 (one pass, review 13-3): N2, the time grows with the prompt's length"
+ },
+ {
+  "name": "D1671: a notification is opened without its head read",
+  "find": "readNote(prompt.slice(start, first + TASK_NOTIFICATION_CLOSE.length)) !== null",
+  "replace": "true",
+  "filter": "no task id before its first closing tag",
+  "file": "src/hooks/user-prompt-submit.ts",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "note": "fx21-turns fix round 3, 2026-11-30 (one pass, review 13-3): each notification's own head, read once"
+ },
+ {
+  "name": "D1669: the residual's bound is gone, so a raw result's quoted pairs read as the client's",
+  "find": "reach = Math.max(reach, notificationBoundOf(prompt, first, next))",
+  "replace": "reach = prompt.length",
+  "filter": "named residual, open for the owner",
+  "file": "src/hooks/user-prompt-submit.ts",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "note": "fx21-turns fix round 3, 2026-11-30 (one pass, review 13-3): N1, D1669's named residual held as ruled until the owner rules on the narrower bound"
+ }
+]

@@ -75,7 +75,7 @@ export const SKILL_REFERENCE_BODY: string = [
   'its label), never by the results they returned or the note they inserted.',
   'role_weights tunes the weights per query;',
   'conversation_window returns the entries around each hit, with the',
-  'nearest preceding user message as anchor. Recency fusion is on by',
+  'nearest preceding turn the developer typed as anchor. Recency fusion is on by',
   'default at this surface (recency_weight 0.25) for relevance-ordered',
   'queries: broad orientation queries like "what was I working on" favor the',
   'latest thread over stale lexical twins. Adaptive queries and chronological',

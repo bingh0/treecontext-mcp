@@ -119,10 +119,9 @@ export const flatStoreRoleWeightsDefiner = (reg: Registry<World>): void => {
       await w.server!.close()
       await store.close()
     })
-    w.toolId = parse(await w.client.callTool({
-      name: 'treecontext_insert',
-      arguments: { content: 'shared query term gamma', metadata: TOOL_META },
-    })).node_id
+    // The captured tool row lands through the library (D1660: the insert
+    // tool writes notes); the note through the tool, as an agent writes it.
+    w.toolId = (await store.insert('shared query term gamma', { metadata: TOOL_META })).nodeId
     w.noteId = parse(await w.client.callTool({
       name: 'treecontext_insert',
       arguments: { content: 'shared query term delta', metadata: { type: 'finding' } },
@@ -270,20 +269,11 @@ export const flatStoreRoleWeightsDefiner = (reg: Registry<World>): void => {
       await store.close()
     })
 
-    const userRes = parse(
-      await w.client.callTool({
-        name: 'treecontext_insert',
-        arguments: { content: 'shared query term alpha', metadata: { source: 'auto-capture', role: 'user' } },
-      }),
-    )
-    w.userId = userRes.node_id
-    const assistantRes = parse(
-      await w.client.callTool({
-        name: 'treecontext_insert',
-        arguments: { content: 'shared query term beta', metadata: { source: 'auto-capture', role: 'assistant' } },
-      }),
-    )
-    w.assistantId = assistantRes.node_id
+    // The two captured rows land through the library, the capture door
+    // (D1660: the insert tool writes notes, which a role does not place in
+    // the user or assistant column); the query goes through the tool.
+    w.userId = (await store.insert('shared query term alpha', { metadata: { source: 'auto-capture', role: 'user' } })).nodeId
+    w.assistantId = (await store.insert('shared query term beta', { metadata: { source: 'auto-capture', role: 'assistant' } })).nodeId
   })
 
   reg.define(/^treecontext_query passes role_weights favoring assistant text$/, async (w) => {

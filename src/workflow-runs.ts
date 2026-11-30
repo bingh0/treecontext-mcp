@@ -52,6 +52,7 @@ import { forkLinkOf, movedNow } from './persistence/fork-links.js'
 import { registryChainOf, registrationHeldOf, hasCarrier, heldBySql, CARRIER_COLUMN, SESSION_LINK_PREFIX, hasWorkflowPlacement, hasWorkflowLanes, hasWorkflowCandidates, workflowLaneStateOf, agentStampOf, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle } from './persistence/session-registry.js'
 import { settleLiveLanesOfRun, settleSubagent, NOTICED_BY_CANDIDATE_RUNS_ENDED, unsettleLanesOfRun, noticedByUnlisted, laneNoticerOfUnlisted, readClientFile, runFileCandidates, sessionsContinuing, confinedUnder, PLACED_BY_WORDS, RUN_NOT_YET_KNOWN, RUN_FILE_MAX_BYTES } from './subagent-endings.js'
 import { RUN_OPEN_KIND, FIRST_MOMENT_KIND, SEND_BACK_KIND, SUBAGENT_SUMMARY_KIND, RESUMED_KIND } from './run-kinds.js'
+import { turnBoundarySql } from './persistence/capture-marks.js'
 
 // The writer and run of a workflow subagent's rows are spelled once, in the
 // registry's leaf module, so the tools door's stamp reads them too.
@@ -1301,7 +1302,9 @@ export { workflowLaneStateOf }
  * The moment the session's turn that holds `at` began: its newest prompt
  * at or before `at` (the session's own, staged by the UserPromptSubmit
  * hook, kept a day; or drained), in the session or one it continues. Null
- * when no prompt of the session is held.
+ * when no prompt of the session is held. D1661: a drained prompt is a turn
+ * boundary the hooks captured (capture-marks.ts turnBoundarySql), a task
+ * notification included, never a row the insert tool wrote.
  */
 export function turnStartOf(db: ReadHandle, sessionId: string, at: number): number | null {
   const chain = registryChainOf(db as RegistryHandle, sessionId)
@@ -1315,8 +1318,7 @@ export function turnStartOf(db: ReadHandle, sessionId: string, at: number): numb
   } catch { /* no staging */ }
   try {
     const r = db.prepare(
-      `SELECT MAX(created_at) AS t FROM nodes WHERE session_key IN (${inList(chain.length)}) AND source_label = 'auto-capture'
-          AND json_extract(metadata_json, '$.role') = 'user' AND created_at <= ?`,
+      `SELECT MAX(created_at) AS t FROM nodes WHERE session_key IN (${inList(chain.length)}) AND ${turnBoundarySql()} AND created_at <= ?`,
     ).get(...chain, at) as { t: number | null } | undefined
     if (r?.t != null && (best === null || r.t > best)) best = r.t
   } catch { /* no journal */ }
