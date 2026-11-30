@@ -622,6 +622,8 @@ ratification. [ruled: D253] The constraints the build must not cross:
   an id asked for by its first characters, a status with scope "all"
   that shows a quiet lane's pointers, the scope block on replies with
   scope "all", and the pointer labels. [ruled: D1712]
+  Also open for beta.6: the tests that depend on exact timing under
+  load. [ruled: D1713]
   Amended 2026-11-28: on Claude Code a treecontext call's agent is read
   from the call's own record before any time rule. Install wires
   PreToolUse for treecontext's own tools to a hook that writes one file

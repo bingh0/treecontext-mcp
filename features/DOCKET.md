@@ -9082,3 +9082,10 @@ D1712 2026-11-30 [I]
   serves: N1
   touches: D1668 D372 D242 D158
 # the coordinator's list, for the owner's read: he was told of each item on 2026-11-30 with the recommendation that none holds the release, and his answer of that day accepted the read list and did not speak of these; the last item is note N39 of the ninth review of the fence unit; nothing is built
+
+D1713 2026-11-30 [V]
+  resp:  open for `0.1.0-beta.6`, not built in `beta.5`: the tests that depend on exact timing under load are found and made independent of the machine's load, so a release pack does not need a second run; the two seen at this release, neither in shipped code, are the selection test of the mutation checker, which read a list its script had not finished writing, and the test of a held compaction event, which compared the instant the hook's clock gave and not the second [V]
+  ->     structural
+  serves: N1
+  touches: D1712
+# the owner's ruling of 2026-11-30, in his words, whole: "agree with adding it on the beta.6 to do"; "it" as it was put to him that day: add the tests that depend on exact timing under load to the list for the next beta, since a release pack should not need a rerun; both tests named here were corrected at the release, and the list is for the others
