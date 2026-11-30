@@ -32,7 +32,9 @@ export default defineConfig({
     // orientation scenarios (D266) take ~7 s on a developer machine and
     // crossed 30 s on the hosted Linux runner in the beta.2 matrix
     // (2026-10-11, Node 22 lane) — runner load, not a product path.
-    testTimeout: process.platform === 'win32' ? 600_000 : 120_000,
+    // On a hosted runner of any system, 600 s: the release matrix of
+    // 2026-11-30 saw a 30 s scenario pass 120 s on the Linux runner.
+    testTimeout: process.platform === 'win32' || process.env['CI'] ? 600_000 : 120_000,
     // The merged provider: vitest's V8 collector for the workers, plus the
     // raw V8 coverage of every subprocess the charter suite spawns, folded
     // through the same remapper (scripts/coverage/provider.ts). `npm run

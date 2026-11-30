@@ -82,7 +82,11 @@ async function exportsOfNoImportStore(shape: Shape): Promise<string> {
   const hexes = new Map<string, string>()
   return parts.map((p) => {
     let t = p
-    fixed.forEach((s, i) => { t = t.split(s).join(`<fixed-${i}>`) })
+    // A path is also met as JSON wrote it: on Windows its separators are
+    // backslashes, doubled once for each time the text was made a JSON string.
+    const asJson = (s: string): string => JSON.stringify(s).slice(1, -1)
+    fixed.forEach((s, i) => { for (const form of [asJson(asJson(s)), asJson(s), s]) t = t.split(form).join(`<fixed-${i}>`) })
+    t = t.replace(/(<fixed-\d+>)\\+/g, '$1/')
     return t
       .replace(/"last_heard":\s*"[^"]*"/g, '"last_heard": "<time>"')
       .replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, '<iso>')

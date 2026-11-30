@@ -633,7 +633,10 @@ describe('unit 5 fixes: what the review found the suite did not hold', () => {
       if (facts.pid !== null) expect(o).not.toMatch(new RegExp(`pid\\\\?"\\s*:\\s*${facts.pid}\\b`))
       expect(o).not.toMatch(/proc_start|proc_ns/)
       expect(o).not.toContain(`"host`)
-      if (facts.proc_start !== null) expect(o).not.toContain(String(facts.proc_start))
+      // The start moment as a bare number, where it is not a second of the wall clock: on macOS
+      // it is one (read from the process's start time), and an export's own rows carry moments of
+      // the same second, so there the keys above are the check.
+      if (facts.proc_start !== null && Math.abs(facts.proc_start - Date.now() / 1000) > 86_400) expect(o).not.toContain(String(facts.proc_start))
     }
   }, 180_000)
 })
