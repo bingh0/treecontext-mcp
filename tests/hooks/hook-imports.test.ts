@@ -25,7 +25,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -105,7 +105,7 @@ describe('an ordinary hook fire loads only what an ordinary fire needs (#65)', (
     try {
       const home = join(dir, 'home')
       const proj = join(dir, 'work')
-      for (const d of [home, proj]) spawnSync('mkdir', ['-p', d])
+      for (const d of [home, proj]) mkdirSync(d, { recursive: true })
       const recorder = join(dir, 'recorder.mjs')
       writeFileSync(recorder, RECORDER)
       const fire = (hook: string, payload: Record<string, unknown>, out?: string): void => {
@@ -151,8 +151,11 @@ describe('an ordinary hook fire loads only what an ordinary fire needs (#65)', (
       expect(callRecord).not.toContain('hooks/shared.ts')
       expect(callRecord).not.toContain('persistence/node-sqlite.ts')
       // It really wrote the record (not an early exit), beside the store.
-      const written = spawnSync('find', [home, '-path', `*/call-records.d/${String(search['tool_use_id'])}.json`], { encoding: 'utf8' }).stdout.trim()
-      expect(written, 'the call record was written').toMatch(/call-records\.d/)
+      // (a walk, not Unix find: Windows's find.exe is a text search)
+      const recordName = `${String(search['tool_use_id'])}.json`
+      const written = (readdirSync(home, { recursive: true }) as string[])
+        .filter((p) => p.split(/[\\/]/).slice(-2).join('/') === `call-records.d/${recordName}`)
+      expect(written, 'the call record was written').toHaveLength(1)
     } finally { rmSync(dir, { recursive: true, force: true }) }
   }, 180_000)
 })

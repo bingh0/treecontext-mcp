@@ -73,7 +73,7 @@ describe('the call-record hook, by its CLI dispatch', () => {
     // Nothing of the call's input is kept.
     expect(JSON.stringify(rec)).not.toContain('CSRF')
     // The store it sits beside is the one the event's directory resolves to.
-    expect(dirname(r.recordsDir)).toMatch(/\.treecontext\/stores\//)
+    expect(dirname(r.recordsDir)).toMatch(/\.treecontext[\\/]stores[\\/]/)
   })
 
   it('the main agent\'s record names no agent', () => {

@@ -28,6 +28,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { Client } from '@modelcontextprotocol/client'
 import { openCaptureWorld, drainStaging, type CaptureWorld } from './journal/capture-harness.js'
 import { recordedSession, replayRecordedSession, replayedCwd } from './journal/standins.js'
@@ -148,7 +149,7 @@ describe('the searches of r-search (2.1.332), told by their call records', () =>
 // query calls of subagents and of the main agent alike.
 describe('the client\'s id for a call, in the request (r-search-2, 2.1.332)', () => {
   it('every tools/call carries the tool_use_id of its PreToolUse, the searches among them', () => {
-    const dir = join(dirname(new URL(import.meta.url).pathname), 'fixtures', 'claude-code-hooks', '2.1.332')
+    const dir = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'claude-code-hooks', '2.1.332')
     const requests = readFileSync(join(dir, 'r-search-2.mcp-requests.jsonl'), 'utf8').trim().split('\n')
       .map((l) => JSON.parse(l) as { t: number; request: { method?: string; params?: { name?: string; _meta?: Record<string, unknown> } } })
       .filter((r) => r.request.method === 'tools/call')

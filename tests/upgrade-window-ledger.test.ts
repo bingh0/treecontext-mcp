@@ -10,7 +10,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
 import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { openCaptureWorld, openCaptureSandbox, adoptCaptureStore, runHook, type CaptureWorld } from './journal/capture-harness.js'
 import { homeEnv } from './helpers/home.js'
 import { lockStore, killAndReap } from './journal/run-world.js'
@@ -473,7 +473,7 @@ describe('stores merge refuses a source whose waiting events are not yet replaye
     await d.store!.close()
     const waiting = readPendingLines(w.dbPath!).filter((l) => heldEventOfLine(l).kind === DOOR_EVENT_KIND).length
     expect(waiting).toBeGreaterThan(0)
-    const r = await mergeStores({ src: dirname(w.dbPath!).split('/').at(-1)!, dst: 'merge-dst', storesDir, backup: false, yes: true, repoint: false, log: () => {} })
+    const r = await mergeStores({ src: basename(dirname(w.dbPath!)), dst: 'merge-dst', storesDir, backup: false, yes: true, repoint: false, log: () => {} })
     expect(r).toMatchObject({ status: 'refused' })
     expect((r as { message: string }).message).toContain(`${waiting} event(s) that arrived while it waited for an upgrade are still waiting`)
     // The waiting sessions' marks stay: each one's directory of pending events.
