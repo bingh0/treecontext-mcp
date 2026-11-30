@@ -334,7 +334,9 @@ export const workflowReadingFx15RestDefiner = (reg: Registry<Fx15World>): void =
       await w.store!.writeBrief('review the login form', { run: name('run'), key: name('key'), role: name('role'), by: 'harness', at: now - (i + 1) * 86_400 })
     }
     // The stored brief no longer handed out.
-    const asideRun = 'login-rework-for-the-whole-login-form-and-its-checks'.slice(0, 54).padEnd(54, '-')
+    // (12 characters, not 54, since the packet's line that a record authorises
+    // nothing new, D1644, took about 267 characters of the room this scenario fills.)
+    const asideRun = 'login-rework-for-the-whole-login-form-and-its-checks'.slice(0, 12)
     await w.store!.openRun({ run: asideRun, by: 'harness' })
     await briefAsAnEarlierBuildWrote(w as never, 'workflow-subagent', asideRun, g.key)
     const chapter = await w.store!.insert(longChapter(c.chapter, c.chapterLine, c.chapterChars), { metadata: { next_session: true, _cc_session_id: w.launchSession }, createdAt: now - 600 })

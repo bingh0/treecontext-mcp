@@ -182,7 +182,7 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
   # whole, each referred to by a later note, put the packet over its limit.
   @D539
   Scenario: the lines that never give way stay while the briefs and the named subagents do
-    Given the main lane's chapter summary of 1300 characters whose first line is 128 characters, opening "plan: wire the login form; next: write its tests", and its newest bookmark whose first line is 83 characters, opening "at: CSRF test failing in login.test", each referred to by a later note
+    Given the main lane's chapter summary of 1300 characters whose first line is 213 characters, opening "plan: wire the login form; next: write its tests", and its newest bookmark whose first line is 40 characters, opening "at: CSRF test failing in login.test", each referred to by a later note
     And a finding of the field check not yet said, the run "r5" stopped unfinished since the last session, the run "r6" whose record was completed late, and the brief "login-form" no longer handed out
     And 5 briefs in effect and the workflow run "r7" still open with 2 subagents not yet ended
     And the packet does not fit even with the briefs as one line
