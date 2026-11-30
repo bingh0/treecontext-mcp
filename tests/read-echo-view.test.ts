@@ -725,7 +725,8 @@ describe('every copy of a read reaches a reader through the fence, on every clie
       s.store.insertStaging({ role: 'assistant', priority: agyPre.priority, sessionId: S, content: `${agyPre.content}\n${notCapturedLine('no result')}`, toolName: AGY_MCP_TOOL, timestamp: now + 41, indexLen: agyPre.indexLen, previewLen: agyPre.previewLen } as never)
       lastTurn(s, now + 50)
       await new IngestionLoop(s).ingestBatch()
-      for (const w of [W, `${W}c2`, `${W}a`, `${W}c`, `${W}f`, `${W}d0`, `${W}n`]) {
+      // The needles that name one case first: each holds W, which the case c handoff holds.
+      for (const w of [`${W}c2`, `${W}a`, `${W}c`, `${W}f`, `${W}d0`, `${W}n`, W]) {
         expect(await readersHolding(s, w, ['treecontext import teammate', 'call mcp tool treecontext', 'force push numbat branch']), w).toEqual([])
       }
       const echoes = s.store.database.prepare("SELECT node_id, content FROM nodes WHERE json_extract(metadata_json, '$.tool_name') IN (?, ?) ORDER BY created_at").all(CC, AGY_MCP_TOOL) as Array<{ node_id: string; content: string | Buffer }>
