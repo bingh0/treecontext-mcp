@@ -614,6 +614,14 @@ ratification. [ruled: D253] The constraints the build must not cross:
   Open for beta.6, not built: the envelope list by origin, envelope rows
   out of the user column, and a column-zero cut for a task notification.
   [ruled: D1668]
+  Amended 2026-11-30 (the owner's ruling on the read list): text an
+  agent pastes into the input of one of treecontext's own read calls is
+  outside the fence. The input is the caller's own words and its echo
+  shows it as stored; the fence holds back what the store answers.
+  [ruled: D1711] Open for beta.6 from the third smoke test, not built:
+  an id asked for by its first characters, a status with scope "all"
+  that shows a quiet lane's pointers, the scope block on replies with
+  scope "all", and the pointer labels. [ruled: D1712]
   Amended 2026-11-28: on Claude Code a treecontext call's agent is read
   from the call's own record before any time rule. Install wires
   PreToolUse for treecontext's own tools to a hook that writes one file
