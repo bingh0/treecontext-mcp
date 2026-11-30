@@ -2,7 +2,8 @@ import { afterEach, beforeAll, afterAll, expect, it } from 'vitest'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import { openCaptureWorld, drainStaging, type CaptureWorld } from './journal/capture-harness.js'
 import { recordedSession, installedCommandsFor, hookDispatchOf, hookArgsOf, replayedTranscriptPath } from './journal/standins.js'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
+import { buildSync } from 'esbuild'
 import { readdirSync, readFileSync, mkdtempSync, closeSync, openSync, writeFileSync, copyFileSync, symlinkSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { homeEnv } from './helpers/home.js'
@@ -11,9 +12,12 @@ import { tmpdir } from 'node:os'
 const build = mkdtempSync(join(tmpdir(), 'area-d-cli-'))
 beforeAll(() => {
   const files = readdirSync('src', {recursive:true,encoding:'utf8'}).filter(f => f.endsWith('.ts')).map(f => join('src',f))
-  symlinkSync(resolve('node_modules'), join(build,'node_modules'), 'dir')
+  // A junction on Windows, which needs no privilege a directory symlink does.
+  symlinkSync(resolve('node_modules'), join(build,'node_modules'), process.platform === 'win32' ? 'junction' : 'dir')
   copyFileSync('package.json', join(build,'package.json'))
-  execFileSync(resolve('node_modules/.bin/esbuild'), [...files,'--format=esm','--platform=node','--target=node24','--outbase=src','--outdir=' + join(build,'dist'),'--log-level=error'], {stdio:'inherit'})
+  // esbuild's own API: node_modules/.bin/esbuild is a .cmd shim on Windows,
+  // which execFileSync cannot run by that name.
+  buildSync({ entryPoints: files, format: 'esm', platform: 'node', target: 'node24', outbase: 'src', outdir: join(build, 'dist'), logLevel: 'error' })
 })
 afterAll(() => rmSync(build,{force:true,recursive:true}))
 
