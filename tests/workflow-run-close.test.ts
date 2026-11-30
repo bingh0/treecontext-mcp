@@ -215,9 +215,10 @@ describe('the two signals that a run is a workflow\'s, each alone', () => {
 
 describe('a store that holds a workflow\'s run by import, or beside another namespace\'s (D652, D360)', () => {
   let dir: string
-  const dirs: string[] = []
-  afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }) })
-  const tmp = (): string => { dir = mkdtempSync(join(tmpdir(), 'tc-wrc-')); dirs.push(dir); return dir }
+  // The folder's removal is deferred with the store's close, so the stores
+  // opened in it close first (the defers run newest first): Windows will not
+  // remove a database file a store still holds open.
+  const tmp = (): string => { const d = mkdtempSync(join(tmpdir(), 'tc-wrc-')); dir = d; defers.push(() => rmSync(d, { recursive: true, force: true })); return d }
   const exported = async (w: CaptureWorld, run: string): Promise<string> => {
     const file = join(tmp(), 'run.json')
     const r = exportRun(w.store!, { run, project: 'p', path: 'run.json', abs: file })
@@ -280,8 +281,6 @@ describe('a store that holds a workflow\'s run by import, or beside another name
 })
 
 describe('whether a run has ended is read from its newest launch (D760)', () => {
-  const dirs: string[] = []
-  afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }) })
 
   it('a run closed by an earlier build and launched again is open: the open refusal, byte for byte', async () => {
     const { w, run, session } = await replayed(ALONE, Infinity)
@@ -298,7 +297,8 @@ describe('whether a run has ended is read from its newest launch (D760)', () => 
   it('an imported run that had ended when it was exported, with no launch of it here, gets the short form', async () => {
     const { w, run } = await replayed(ALONE, Infinity)
     const dir = mkdtempSync(join(tmpdir(), 'tc-wrc-'))
-    dirs.push(dir)
+    // Removed after the store below is closed (the defers run newest first).
+    defers.push(() => rmSync(dir, { recursive: true, force: true }))
     const file = join(dir, 'run.json')
     expect(exportRun(w.store!, { run, project: 'p', path: 'run.json', abs: file })).toMatchObject({ status: 'built', written: true })
     const store = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(join(dir, 'b.db'))), retentionInterval: 1_000_000 })
