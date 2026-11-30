@@ -578,8 +578,8 @@
  {
   "name": "D1622: an unstamped read echo is shown through its view (scenario)",
   "file": "src/flat-store.ts",
-  "find": "    if (needsEchoReadView(meta)) {\n      // D1622 (review 12-2 B2): an old read echo, its Output held back.",
-  "replace": "    if (false) {\n      // D1622 (review 12-2 B2): an old read echo, its Output held back.",
+  "find": "    if (needsEchoReadView(meta) || quotesShieldedReply(meta, decoded)) {\n      // D1622 (review 12-2 B2): an old read echo, its Output held back;",
+  "replace": "    if (false) {\n      // D1622 (review 12-2 B2): an old read echo, its Output held back;",
   "test": "tests/journal/shards/journal-orchestration.test.ts",
   "filter": "echo of a search shows none",
   "note": "fx20-fence fix round 2, 2026-11-30"
@@ -587,8 +587,8 @@
  {
   "name": "D1622: an export by id views an unstamped read echo",
   "file": "src/flat-store.ts",
-  "find": "return needsRecoveryReadView(n.metadata) || needsEchoReadView(n.metadata) ?",
-  "replace": "return needsRecoveryReadView(n.metadata) ?",
+  "find": "return needsRecoveryReadView(n.metadata) || needsEchoReadView(n.metadata) || quotesShieldedReply",
+  "replace": "return needsRecoveryReadView(n.metadata) || quotesShieldedReply",
   "test": "tests/read-echo-view.test.ts",
   "filter": "an echo journaled before the fence",
   "note": "fx20-fence fix round 2, 2026-11-30"
@@ -834,6 +834,33 @@
   "replace": "          void metadataCopy[RECOVERY_QUOTES_FENCED_KEY]\n",
   "test": "tests/read-echo-view.test.ts",
   "filter": "the insert door drops both",
+  "note": "fx20-fence fix round 3, 2026-11-30"
+ },
+ {
+  "name": "D1623: a reader holds the Output of a call that read a shielded reply's file",
+  "file": "src/flat-store.ts",
+  "find": "if (needsEchoReadView(meta) || quotesShieldedReply(meta, decoded)) {",
+  "replace": "if (needsEchoReadView(meta)) {",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "shielded to a file",
+  "note": "fx20-fence fix round 3, 2026-11-30"
+ },
+ {
+  "name": "D1623: an export by id holds the Output of a call that read a shielded reply's file",
+  "file": "src/flat-store.ts",
+  "find": "|| needsEchoReadView(n.metadata) || quotesShieldedReply(n.metadata, n.content) ?",
+  "replace": "|| needsEchoReadView(n.metadata) ?",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "shielded to a file",
+  "note": "fx20-fence fix round 3, 2026-11-30"
+ },
+ {
+  "name": "D1623: a shielded reply's file is named by its Input",
+  "file": "src/persistence/echo-index.ts",
+  "find": "const SHIELD_FILE_RE = /treecontext_(?:query|export|status)-\\d+-[0-9a-f]{8}\\.json/",
+  "replace": "const SHIELD_FILE_RE = /treecontext_(?:export|status)-\\d+-[0-9a-f]{8}\\.json/",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "shielded to a file",
   "note": "fx20-fence fix round 3, 2026-11-30"
  }
 ]

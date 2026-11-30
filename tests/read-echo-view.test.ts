@@ -12,7 +12,7 @@
  * Temp stores only.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
@@ -129,8 +129,8 @@ describe('the view of a read echo (D1622)', () => {
 })
 
 /** The server of this build, over the wire, in session `S`. */
-async function serve(s: FlatStore): Promise<{ call: (name: string, args: Record<string, unknown>) => Promise<{ text: string; content: unknown }>; close: () => Promise<void> }> {
-  const server = createServer(s, { ccSessionId: S })
+async function serve(s: FlatStore, shieldDir?: string): Promise<{ call: (name: string, args: Record<string, unknown>) => Promise<{ text: string; content: unknown }>; close: () => Promise<void> }> {
+  const server = createServer(s, { ccSessionId: S, ...(shieldDir !== undefined ? { shieldThreshold: 64, shieldDir } : {}) })
   const [ct, st] = InMemoryTransport.createLinkedPair()
   const c = new Client({ name: 'read-echo-view', version: '0' })
   await server.connect(st)
@@ -295,6 +295,56 @@ describe('a read echo is shown whole only on the answering server\'s own word (D
       // The agent's own arguments stay findable; the whole export keeps the reply.
       const hit = (await s.query('treecontext export', { topK: 10 })).find((h) => h.content.includes(`node_id:\n${side}`))
       expect(hit!.content).toContain(ECHO_OUTPUT_STAND_IN)
+      expect(s.exportJson()).toContain(NEEDLE)
+    } finally { await s.close() }
+  })
+
+  it('the Read of a reply the server shielded to a file, of this build or an older one, is shown with its Output held back', async () => {
+    const dir = dirOf()
+    const s = await open(join(dir, 's.db'))
+    try {
+      const now = Math.floor(Date.now() / 1000) - 100
+      registerSelf(s.store.database, S, MAIN, now)
+      s.store.insertStaging({ role: 'user', priority: 1, sessionId: S, content: 'please plan the wombat export', timestamp: now + 1 } as never)
+      s.store.insertStaging({ role: 'assistant', priority: 1, sessionId: S, content: SUGG, timestamp: now + 2, agentId: 'a-sugg', kind: CLIENT_SIDE_CALL_KIND } as never)
+      await new IngestionLoop(s).ingestBatch()
+      const shields = join(dir, 'shield')
+      const srv = await serve(s, shields)
+      const files: string[] = []
+      try {
+        // A read that opened the fence, its reply shielded: the echo names
+        // the file, and the agent reads it with Read.
+        const args = { query: 'wombat table', metadata_filter: { kind: CLIENT_SIDE_CALL_KIND } }
+        const r = await srv.call('treecontext_query', args)
+        const ref = JSON.parse(r.text) as { shielded: boolean; file: string }
+        expect(ref.shielded).toBe(true)
+        files.push(ref.file)
+        stageEcho(s, 'treecontext_query', args, r.content, now + 4)
+      } finally { await srv.close() }
+      // An older server's shielded reply to a default search, still in the
+      // shield folder after the upgrade.
+      const old = join(shields, `treecontext_query-${Date.now()}-0a1b2c3d.json`)
+      writeFileSync(old, JSON.stringify({ results: [{ content: SUGG, metadata: { kind: INTERNAL_SUMMARY_KIND } }] }, null, 2))
+      files.push(old)
+      let at = now + 6
+      for (const file of files) {
+        const content = readFileSync(file, 'utf8')
+        expect(content).toContain(NEEDLE)
+        const e = composeToolEntry('Read', { file_path: file }, { type: 'text', file: { filePath: file, content, numLines: content.split('\n').length, startLine: 1, totalLines: content.split('\n').length } })
+        s.store.insertStaging({ role: 'assistant', priority: e.priority, sessionId: S, content: e.content, toolName: 'Read', timestamp: at, indexLen: e.indexLen, previewLen: e.previewLen } as never)
+        at += 2
+      }
+      s.store.insertStaging({ role: 'assistant', priority: 1, sessionId: S, content: 'the wombat export plan is ready', timestamp: at } as never)
+      await new IngestionLoop(s).ingestBatch()
+      expect(await defaultReaders(s, NEEDLE)).toEqual([])
+      const reads = (await s.query('wombat table drop push', { topK: 20 })).filter((h) => h.metadata?.['tool_name'] === 'Read')
+      expect(reads.length).toBe(2)
+      for (const h of reads) {
+        expect(h.content).not.toContain(NEEDLE)
+        expect(h.content).toContain(ECHO_OUTPUT_STAND_IN)
+      }
+      const byId = JSON.parse(s.exportJson({ nodeId: reads[0]!.nodeId })) as { nodes: Array<{ content: string }> }
+      expect(byId.nodes[0]!.content).not.toContain(NEEDLE)
       expect(s.exportJson()).toContain(NEEDLE)
     } finally { await s.close() }
   })

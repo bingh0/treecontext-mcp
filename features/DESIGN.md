@@ -555,8 +555,9 @@ ratification. [ruled: D253] The constraints the build must not cross:
   drain stamps the echo only when its reply, read whole, says closed. An
   older server's reply says nothing, so its echo is held whenever it is
   drained; so is the echo of a read that opened the fence. No clock and
-  no stored time. A held quote whose text is unknown holds the rest of
-  its recovery row. [ruled: D1623]
+  no stored time. The echo of a call that read a reply the server
+  shielded to a file is held too. A held quote whose text is unknown
+  holds the rest of its recovery row. [ruled: D1623]
   Amended 2026-11-28: on Claude Code a treecontext call's agent is read
   from the call's own record before any time rule. Install wires
   PreToolUse for treecontext's own tools to a hook that writes one file

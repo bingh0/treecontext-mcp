@@ -143,6 +143,26 @@ export function echoReadView(content: string): string {
   return at === -1 ? `${head}\n${OUTPUT_SECTION_LABEL}\n${ECHO_OUTPUT_STAND_IN}` : `${head}\n${ECHO_OUTPUT_STAND_IN}`
 }
 
+/** The name the server gives a reply it shields to a file
+ *  (shielding.ts `shieldResponse`: `<tool>-<ms>-<8 hex>.json`), for the
+ *  three tools whose reply quotes rows. */
+const SHIELD_FILE_RE = /treecontext_(?:query|export|status)-\d+-[0-9a-f]{8}\.json/
+
+/**
+ * D1623 (round 10 fix round 3, the Read of a shielded reply): the echo of
+ * any other tool call whose Input names a reply the server shielded to a
+ * file (a Read of it, a `cat` of it) holds that reply's text in its
+ * Output, and no reply's own word can be read from a preview. It is shown
+ * through echoReadView, whenever it was journaled. Fail closed: a call
+ * that only names such a file loses its Output from every reader but the
+ * whole export.
+ */
+export function quotesShieldedReply(meta: Record<string, unknown> | null | undefined, content: string): boolean {
+  if (!meta || meta['source'] !== 'auto-capture' || typeof meta['tool_name'] !== 'string' || isTreecontextEcho(meta['tool_name'])) return false
+  const at = content.indexOf(`\n${OUTPUT_SECTION_LABEL}`)
+  return at !== -1 && SHIELD_FILE_RE.test(content.slice(0, at))
+}
+
 /** True when `toolName` names a treecontext tool call's echo. */
 export function isTreecontextEcho(toolName: unknown): toolName is string {
   return echoToolOf(toolName) !== null
