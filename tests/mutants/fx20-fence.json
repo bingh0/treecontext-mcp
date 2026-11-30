@@ -462,7 +462,7 @@
   "name": "D1621: the drain stamps its recovery row as quoted through the fence",
   "file": "src/server/ingestion.ts",
   "find": "[RECOVERY_QUOTES_FENCED_KEY]: true,",
-  "replace": "",
+  "replace": "[RECOVERY_QUOTES_FENCED_KEY]: false,",
   "test": "tests/client-text-recovery.test.ts",
   "filter": "no fenced row reaches the recovery snapshot",
   "note": "fx20-fence fix round 1, 2026-11-30"
@@ -471,7 +471,7 @@
   "name": "D1617 (review 12-1 N1): the drain carries a hit's whose line into the recovery row",
   "file": "src/server/ingestion.ts",
   "find": "...(r.whose ? { whose: r.whose } : {})",
-  "replace": "",
+  "replace": "...({})",
   "test": "tests/client-text-recovery.test.ts",
   "filter": "no fenced row reaches the recovery snapshot",
   "note": "fx20-fence fix round 1, 2026-11-30"
@@ -498,7 +498,7 @@
   "name": "D1619 (review 12-1 N2): an imported side call loses its pending supersession",
   "file": "src/persistence/session-registry.ts",
   "find": "  delete out['_supersedes_pending']\n",
-  "replace": "",
+  "replace": "  void out['_supersedes_pending']\n",
   "test": "tests/client-kinds.test.ts",
   "filter": "a restore .plain import.",
   "note": "fx20-fence fix round 1, 2026-11-30"
