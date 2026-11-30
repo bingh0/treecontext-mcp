@@ -693,10 +693,10 @@
   "note": "fx20-fence fix round 2, 2026-11-30"
  },
  {
-  "name": "D1622: an old row's view is cut at the view's own length (N16)",
+  "name": "D1622: an old row's long view is cut at a recovery row's preview (N16)",
   "file": "src/flat-store.ts",
   "find": "    return [text, { ...meta, ...recoverySnapshotBoundaries(text.length) }]",
-  "replace": "    return [text, meta]",
+  "replace": "    return [text, { ...meta, ...recoverySnapshotBoundaries(text.length), [EXPLICIT_PREVIEW_LEN_KEY]: text.length }]",
   "test": "tests/recovery-old-quotes.test.ts",
   "filter": "longer than a recovery row",
   "note": "fx20-fence fix round 2, 2026-11-30"
