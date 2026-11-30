@@ -33,6 +33,7 @@ import {
   type WorkflowOutageWorld,
 } from './journal/steps/journal-workflow-outage.steps.js'
 import { homeEnv } from './helpers/home.js'
+import { itPosix } from './helpers/platform.js'
 
 const defers: Array<() => unknown> = []
 afterEach(async () => { for (const f of defers.splice(0).reverse()) await f() })
@@ -191,7 +192,8 @@ describe('what tells an outage from a store that takes writes (D564: "locked or 
   for (const [what, make, refusal] of [
     ['locked by a second process', async (w: WorkflowOutageWorld) => { await lockWrites(w) }, /locked/i],
     ['read-only (chmod 0444)', (w: WorkflowOutageWorld) => { chmodSync(w.dbPath!, 0o444); defers.push(() => chmodSync(w.dbPath!, 0o600)) }, /readonly/i],
-    ['unopenable (chmod 000)', (w: WorkflowOutageWorld) => { chmodSync(w.dbPath!, 0o000); defers.push(() => chmodSync(w.dbPath!, 0o600)) }, /unable to open/i],
+    // On Windows chmod sets only the read-only attribute, so a store chmod 000 is a read-only one there.
+    ['unopenable (chmod 000)', (w: WorkflowOutageWorld) => { chmodSync(w.dbPath!, 0o000); defers.push(() => chmodSync(w.dbPath!, 0o600)) }, process.platform === 'win32' ? /readonly/i : /unable to open/i],
   ] as const) {
     it(`through a hook: the main agent's call met by a store ${what} waits whole beside it, marked with the outage, and is not staged`, async () => {
       const w = world()
@@ -243,7 +245,9 @@ function laneOutcome(w: WorkflowOutageWorld, agent: string): Record<string, unkn
     pending: readPendingLines(w.dbPath!),
   }
   // The world's own directories, session and node ids named as such.
-  return JSON.parse(JSON.stringify(outcome).split(w.proj!).join('<project>').split(w.home!).join('<home>').split(w.sessionId!).join('<session>')
+  // A path as JSON spells it: on Windows each backslash is escaped.
+  const inJson = (path: string): string => JSON.stringify(path).slice(1, -1)
+  return JSON.parse(JSON.stringify(outcome).split(inJson(w.proj!)).join('<project>').split(inJson(w.home!)).join('<home>').split(inJson(w.sessionId!)).join('<session>')
     .replace(/\b[0-9a-f]{32}\b/g, '<node>')) as Record<string, unknown>
 }
 
@@ -838,7 +842,10 @@ describe('an outage met first by an event that is not a capture (2.1.328 main-tu
     expect(rowsOf(db, "SELECT node_id FROM nodes WHERE source_label = 'capture-gap'")).toEqual([])
   }, LONG)
 
-  it('#24: a store directory the hook cannot enter is no fresh store: the prompt waits whole in the temp directory, and the drain journals it, no gap', async () => {
+  // chmod 000 on a directory does nothing on Windows (no POSIX modes; NTFS
+  // permissions are ACLs), so the directory the hook cannot enter is made on
+  // Linux and macOS only.
+  itPosix('#24: a store directory the hook cannot enter is no fresh store: the prompt waits whole in the temp directory, and the drain journals it, no gap', async () => {
     const w = cw()
     await openCaptureWorld(w)
     const db = w.dbPath!
