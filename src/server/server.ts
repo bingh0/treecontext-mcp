@@ -2256,7 +2256,7 @@ export function createServer(
         + 'Give path to have the server read the file itself from inside the project directory '
         + '(no size cap, nothing of it enters the conversation), or data with a label for pasted content. '
         + 'Everything new lands; anything already in the store is left alone, and the reply '
-        + 'counts both. Every imported entry is marked as imported from that file by you; the '
+        + 'counts both; an import by path also says from_file: true. Any other argument is refused. Every imported entry is marked as imported from that file by you; the '
         + "file's own claims about who wrote an entry are kept on it as data, not trusted. "
         + 'A handoff imports read-only by default, from a file or pasted (read_only true): '
         + 'its entries cannot be modified, only queried, exported or deleted, and retention never evicts or shrinks them.',

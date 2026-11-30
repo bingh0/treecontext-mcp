@@ -581,6 +581,11 @@ ratification. [ruled: D253] The constraints the build must not cross:
   nothing else, each on one line; every Antigravity CLI call cut at the
   store's cap is held, whatever tool lines its text still holds.
   [ruled: D1627]
+  Amended 2026-11-30 (after review 12-7): an import echo is shown as
+  stored only when its own reply says, at its top level, that the
+  server read the handoff from a file at path; the import refuses any
+  argument it does not know. Every other import echo shows its tool
+  line and a stand-in, its label held with its input. [ruled: D1628]
   Amended 2026-11-28: on Claude Code a treecontext call's agent is read
   from the call's own record before any time rule. Install wires
   PreToolUse for treecontext's own tools to a hook that writes one file
