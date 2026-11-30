@@ -354,7 +354,10 @@ export const killedSession = async (w: WorkflowEndsWorld, client: 'passing' | 'l
   w.weRun = { ...workflowOf(events, lastOfS1), events }
   w.weSessions = { S1: String(events[start]!['session_id']), S2: String(events[next]!['session_id']) }
   const [self] = sql<{ pid: number | null; ended: string | null }>(w, "SELECT pid, ended FROM session_registry WHERE session_id = ? AND agent_id = ''", w.weSessions['S1']!)
-  expect(self?.pid, 'the killed session\'s client process was recorded').not.toBeNull()
+  // Windows records no client process (D528, the shard's WIN32_SKIPS): the
+  // rows that need one to find the session gone are skipped there; the
+  // rest go on from here.
+  expect(self?.pid === null, 'the killed session\'s client process was recorded, wherever one is').toBe(process.platform === 'win32')
   expect(self?.ended).toBeNull()
   expect(sql(w, 'SELECT ended_at, unlisted_at FROM workflow_launches WHERE run = ?', w.weRun.run)).toEqual([{ ended_at: null, unlisted_at: null }])
   expect(sql<{ agent_id: string }>(w, 'SELECT agent_id FROM session_registry WHERE workflow_run = ? AND stopped_at IS NULL AND ended IS NULL', w.weRun.run).map((r) => r.agent_id))
@@ -784,7 +787,10 @@ export const workflowContinuityEndsDefiner = (reg: Registry<WorkflowEndsWorld>):
 
   reg.define(/^an agent that reads the session "S1" sees it live, not gone$/, async (w: WorkflowEndsWorld) => {
     const read = await readSession(w, w.weSessions!['S1']!)
-    expect(read['state']).toBe('live')
+    // Windows records no client process, so live is never read there; the
+    // read says why (the CHANGELOG's limit), and never gone.
+    if (process.platform === 'win32') expect([read['state'], String(read['checked'])]).toEqual(['no end recorded', expect.stringContaining('any session on Windows')])
+    else expect(read['state']).toBe('live')
     expect(read['state']).not.toBe('gone')
     expect(read['noticed_by']).toBeUndefined()
   })

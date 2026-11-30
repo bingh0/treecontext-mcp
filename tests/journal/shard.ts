@@ -29,6 +29,7 @@ const HERE = fileURLToPath(new URL('.', import.meta.url))
 // title and with its reason, never passed hollow: gherkin-node-test has no
 // per-platform tag, and an early return inside a step would be green while
 // proving nothing. An entry that names no scenario of a charter feature fails in tests/feature-guards.test.ts.
+const WIN32_NO_CLIENT_PROCESS = 'win32: no client process is recorded for a session, so a killed session is never found gone (session-ends.ts recordableClientProcess; CHANGELOG, README "Session ends")'
 const WIN32_SKIPS: Record<string, string> = {
   // process-probe.ts reads no process start moment on win32 (startMoment
   // returns null): telling a reused process number from the worker needs
@@ -48,6 +49,20 @@ const WIN32_SKIPS: Record<string, string> = {
   // itself runs here; README, "Headless workers", states the limit (owner,
   // 2026-11-11).
   'a worker taken for a phantom while it ran is set right by its door when it is ended by a signal [2]': 'win32: no signals; a kill from outside reads as an exit with a code (README, Headless workers)',
+  // D528: no client process is recorded for a session on Windows
+  // (session-ends.ts recordableClientProcess: the hook's parent is the
+  // shell that runs it; process-probe.ts reads no start moment), so a
+  // killed session is never found gone there. CHANGELOG (0.1.0-beta.5,
+  // "any session on Windows, where no process is recorded") and README
+  // ("Session ends") state the limit. An exit, which needs no process,
+  // settles there as everywhere: those rows run here.
+  "a killed session's workflow of 3 subagents is settled when the next session's start notices it gone [1]": WIN32_NO_CLIENT_PROCESS,
+  "a killed session's workflow of 3 subagents is settled when the next session's start notices it gone [2]": WIN32_NO_CLIENT_PROCESS,
+  "a workflow's run left open is settled when its session is noticed gone at the next session's start [2]": WIN32_NO_CLIENT_PROCESS,
+  'a workflow\'s run closed with no agent named reads "stopped with its session" after the session "S1" is killed and the next session\'s start notices it [3]': WIN32_NO_CLIENT_PROCESS,
+  'a branch killed with the carried run open is found gone once, as the branch, and the run reads stopped with the branch': WIN32_NO_CLIENT_PROCESS,
+  "a copy that is killed, and the next session started in that checkout finds its process gone while the original's workflow runs stops nothing of the original's [3]": WIN32_NO_CLIENT_PROCESS,
+  "where the client's events never show it over, the leg is settled at the next session start and the next leg recovers": WIN32_NO_CLIENT_PROCESS,
 }
 // D403: the sandbox that numbers its own processes is Linux's, and these
 // scenarios need a real one (the stand-in harness's PID_SANDBOX, a user and

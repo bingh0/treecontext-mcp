@@ -990,8 +990,12 @@ export const workflowContinuityFx8Definer = (reg: Registry<Fx8World>): void => {
     w.fxOld!.started = out.flatMap((r) => r.stdout).join('\n')
     w.fxOld!.newSession = String(events[start]!['session_id'])
     await drainStaging(w)
-    // This build's start did run its pass: it registered its own session with the client's process.
-    expect(sql<{ pid: number | null }>(w, "SELECT pid FROM session_registry WHERE session_id = ? AND agent_id = ''", w.fxOld!.newSession)[0]?.pid, 'the new session has its client process recorded').not.toBeNull()
+    // This build's start did run its pass: it registered its own session
+    // with the client's process (on Windows with none: no client process is
+    // recorded there, and the pass runs all the same).
+    const [own] = sql<{ pid: number | null }>(w, "SELECT pid FROM session_registry WHERE session_id = ? AND agent_id = ''", w.fxOld!.newSession)
+    expect(own, 'the new session is registered').toBeDefined()
+    expect(own!.pid === null, 'the new session has its client process recorded, wherever one is').toBe(process.platform === 'win32')
   })
 
   reg.define(/^an agent that reads each of the (?:40) sessions sees it as having no end recorded, from before 0\.1\.0-beta\.5$/, async (w: Fx8World) => {
