@@ -110,8 +110,8 @@
  {
   "name": "fx19-packet D1570 [13]: a notification closed by the report's tag is read whole",
   "file": "src/hooks/user-prompt-submit.ts",
-  "find": "    const noteEnd = close !== -1 && close + TASK_NOTIFICATION_CLOSE.length <= reach ? close + TASK_NOTIFICATION_CLOSE.length : -1\n",
-  "replace": "    const other = prompt.indexOf(AGENT_MESSAGE_CLOSE, at)\n    if (other !== -1 && other + AGENT_MESSAGE_CLOSE.length <= reach && (close === -1 || other < close)) { at = other + AGENT_MESSAGE_CLOSE.length; continue }\n    const noteEnd = close !== -1 && close + TASK_NOTIFICATION_CLOSE.length <= reach ? close + TASK_NOTIFICATION_CLOSE.length : -1\n",
+  "find": "      const first = next(TASK_NOTIFICATION_CLOSE, start)\n      if (first !== -1 && readNote(prompt.slice(start, first + TASK_NOTIFICATION_CLOSE.length)) !== null) reach = Math.max(reach, notificationBoundOf(prompt, first, next))\n    }\n    const noteEnd = close !== -1 && close + TASK_NOTIFICATION_CLOSE.length <= reach ? close + TASK_NOTIFICATION_CLOSE.length : -1\n",
+  "replace": "      const t = next(TASK_NOTIFICATION_CLOSE, start), a = prompt.indexOf(AGENT_MESSAGE_CLOSE, start)\n      const first = t === -1 ? a : a === -1 ? t : Math.min(t, a)\n      if (first !== -1 && readNote(prompt.slice(start, first + TASK_NOTIFICATION_CLOSE.length)) !== null) reach = Math.max(reach, notificationBoundOf(prompt, first, next))\n    }\n    const other = prompt.indexOf(AGENT_MESSAGE_CLOSE, at)\n    const noteEnd = close !== -1 && close + TASK_NOTIFICATION_CLOSE.length <= reach ? close + TASK_NOTIFICATION_CLOSE.length : other !== -1 && other + AGENT_MESSAGE_CLOSE.length <= reach ? other + AGENT_MESSAGE_CLOSE.length : -1\n",
   "test": "tests/packet-client-envelope-turns.test.ts",
   "filter": "closed by the other envelope",
   "note": "fx19-packet fix round 1, 2026-11-29; each piece ends with its own closing tag; re-aimed at D1669's reading (fx21-turns fix round 1); re-aimed at the one pass (fx21-turns fix round 3)"
