@@ -9,6 +9,8 @@
  */
 import { expect } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { openCaptureWorld, drainStaging, runHook, hookJson } from '../capture-harness.js'
@@ -20,7 +22,8 @@ import { openWorld, mcpNote, clear } from './journal-reorientation.steps.js'
 import type { OrchestrationWorld } from './journal-orchestration.steps.js'
 import { setPragma } from '../../../src/persistence/node-sqlite.js'
 import { buildRecoveryContent, recoverySnapshotBoundaries } from '../../../src/persistence/recovery-snapshot.js'
-import { stampEchoBoundaries } from '../../../src/persistence/echo-index.js'
+import { stampEchoBoundaries, REPLY_FROM_FILE_KEY } from '../../../src/persistence/echo-index.js'
+import { pathNamesFile, resolveProjectPath } from '../../../src/handoff.js'
 import { composeToolEntry, composeToolText } from '../../../src/hooks/post-tool-use.js'
 import { IngestionLoop } from '../../../src/server/ingestion.js'
 import { registerSelf } from '../../../src/persistence/session-registry.js'
@@ -32,12 +35,14 @@ interface Fx20 {
   summaries?: Array<{ nodeId: string; text: string; at: number }>
   sides?: Array<{ nodeId: string; text: string; agent: string }>
 }
-type W = OrchestrationWorld & { fx20?: Fx20; fx20Tools?: Array<{ name: string; description?: string }>; fx20Chapter?: string; fx20Old?: OldRecovery; fx20Echo?: OldEcho; fx20Opened?: OpenedRead }
+type W = OrchestrationWorld & { fx20?: Fx20; fx20Tools?: Array<{ name: string; description?: string }>; fx20Chapter?: string; fx20Old?: OldRecovery; fx20Echo?: OldEcho; fx20Opened?: OpenedRead; fx20Win?: WinImport }
 /** D1621: an earlier treecontext's recovery row and what it quotes. */
 const TURN = 'what was I working on: the wombat export of the ledger'
 interface OldRecovery { recId: string; suggId: string; noteId: string; turnId: string; stored: string; note: string }
 /** D1622: an earlier treecontext's echo of a search and the suggestion its reply quoted. */
 interface OldEcho { echoId: string; sugg: string; input: string; stored: string }
+/** D1725: where the server resolved the handoff file here, and each import's reply. */
+interface WinImport { where: { rel: string; abs: string }; imports: Array<{ path: string; refused: boolean; reply: Record<string, unknown> }> }
 /** D1623: a search this build answered that named a fenced kind, its reply as the client got it. */
 interface OpenedRead { args: Record<string, unknown>; reply: unknown; at: number; sugg: string }
 
@@ -416,6 +421,67 @@ export function postCompactSteps(reg: Registry<W>): void {
       const echo = row.prepare("SELECT node_id, content FROM nodes WHERE json_extract(metadata_json, '$.tool_name') = ?").get(tool) as { node_id: string; content: string | Buffer }
       w.fx20Echo = { echoId: echo.node_id, sugg, input: composeToolText(args), stored: decodeContent(echo.content) }
     } finally { row.close() }
+  })
+  // ── D1725: on Windows, the file's own name in either separator and letter case ──
+  reg.define(/^an orchestrating session whose project holds the handoff file "([^"]+)"$/, async (w: W, file$: unknown) => {
+    await openWorld(w)
+    const file = join(w.proj!, ...String(file$).split('/'))
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(file, JSON.stringify({ format: 'treecontext-handoff', version: 1, exported_by: 'teammate@host', nodes: [
+      { nodeId: 'win-plan-1', content: 'decision: the bandicoot importer reads handoffs by path', createdAt: Math.floor(Date.now() / 1000) - 100, metadata: { source: 'agent', role: 'assistant' } },
+    ] }))
+    // Where the server's path rule resolves the file, on this system.
+    const where = resolveProjectPath(w.proj!, String(file$), 'read')
+    if (!where.ok) throw new Error(where.reason)
+    await mcpOver(w, { ccSessionId: w.sessionId!, projectDir: w.proj! })
+    w.fx20Win = { where, imports: [] }
+  })
+  const importBy = async (w: W, path: string): Promise<void> => {
+    const r = await w.client!.callTool({ name: 'treecontext_import', arguments: { path } }) as { isError?: boolean; content: Array<{ text: string }> }
+    w.fx20Win!.imports.push({ path, refused: r.isError === true, reply: JSON.parse(r.content[0]!.text) as Record<string, unknown> })
+  }
+  reg.define(/^the agent imports the handoff by the path "([^"]+)", and again by its absolute path with forward slashes and every letter in lower case$/, async (w: W, path$: unknown) => {
+    const abs = w.fx20Win!.where.abs
+    const lower = abs.replace(/\\/g, '/').toLowerCase()
+    // The control is a spelling of its own: not the name as the server resolved it.
+    expect(lower).not.toBe(abs)
+    await importBy(w, String(path$))
+    await importBy(w, lower)
+  })
+  reg.define(/^on Windows each import lands the handoff and its reply says "from_file": true, and on Linux and macOS neither reply says it$/, (w: W) => {
+    const { where, imports } = w.fx20Win!
+    expect(imports).toHaveLength(2)
+    if (process.platform === 'win32') {
+      expect(imports[0]!.reply['landed']).toBe(1)
+      for (const i of imports) {
+        expect(i.refused, JSON.stringify(i)).toBe(false)
+        // The first lands the entry; the second finds it present (D164).
+        expect(Number(i.reply['landed']) + Number(i.reply['already_present']), i.path).toBe(1)
+        expect(i.reply[REPLY_FROM_FILE_KEY], i.path).toBe(true)
+      }
+    } else {
+      // Off Windows the server gives neither the word: a `\` is a name
+      // character on Linux and macOS, and the letter case is never folded.
+      for (const i of imports) expect(i.reply[REPLY_FROM_FILE_KEY], i.path).toBeUndefined()
+      // The Windows rule, given the platform, over the names the server
+      // resolved the real file to here (narrowed: the server itself is
+      // proven on the Windows lane).
+      for (const i of imports) expect(pathNamesFile(i.path, where, 'win32'), i.path).toBe(true)
+      for (const i of imports) expect(pathNamesFile(i.path, where, process.platform), i.path).toBe(false)
+    }
+  })
+  reg.define(/^on Windows an import by "([^"]+)" lands the handoff and its reply does not say it$/, async (w: W, path$: unknown) => {
+    const path = String(path$)
+    await importBy(w, path)
+    const i = w.fx20Win!.imports.at(-1)!
+    expect(i.reply[REPLY_FROM_FILE_KEY], path).toBeUndefined()
+    if (process.platform === 'win32') {
+      expect(i.refused, JSON.stringify(i)).toBe(false)
+      // Landed by an earlier import of this scenario: present, not new.
+      expect(Number(i.reply['landed']) + Number(i.reply['already_present']), path).toBe(1)
+    } else {
+      expect(pathNamesFile(path, w.fx20Win!.where, 'win32'), path).toBe(false)
+    }
   })
   reg.define(/^the orchestrator searching "([^"]+)" finds the import's echo, its tool line, and in its input's place the line "([^"]+)"$/, async (w: W, query$: unknown, line$: unknown) => {
     const e = w.fx20Echo!

@@ -8,7 +8,7 @@
  * made by the test as the comment of each says.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { appendFileSync, chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { hostname, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -854,6 +854,37 @@ describe('an outage met first by an event that is not a capture (2.1.328 main-tu
     try {
       fireInstalled(w, events.find((e) => e['hook_event_name'] === 'UserPromptSubmit')!)
     } finally { chmodSync(dirname(db), 0o700) }
+    expect(readPendingLines(db).map((l) => heldEventOfLine(l).door?.hook)).toEqual(['user-prompt-submit'])
+    expect(gapLedgerPaths(db).some((p) => existsSync(p))).toBe(false)
+    await drain(db)
+    expect(rowsOf(db, "SELECT node_id FROM nodes WHERE json_extract(metadata_json, '$.role') = 'user'")).toHaveLength(1)
+    expect(rowsOf(db, "SELECT node_id FROM nodes WHERE source_label = 'capture-gap'")).toEqual([])
+  }, LONG)
+
+  // #24 on every system (D1715, beta.6 u2-windows): the store directory's
+  // place is a file, so no hook can enter it or make it, with no mode or
+  // ACL to set; the error the hook meets is not #24's (a path through a
+  // file, not a refused entry), and the claim is the same: no fresh store,
+  // the prompt waits whole and the drain journals it.
+  it('#24b: a store directory whose place is a file, which no hook can enter, is no fresh store: the prompt waits whole in the temp directory, and the drain journals it, no gap', async () => {
+    const w = cw()
+    await openCaptureWorld(w)
+    const db = w.dbPath!
+    const events = recordedSession('2.1.328', 'main-turn-refused.ndjson')
+    // An open store holds its directory in place on Windows: closed first.
+    await w.store!.close()
+    delete w.store
+    const dir = dirname(db)
+    const aside = `${dir}.aside`
+    renameSync(dir, aside)
+    writeFileSync(dir, 'not a directory')
+    try {
+      fireInstalled(w, events.find((e) => e['hook_event_name'] === 'UserPromptSubmit')!)
+      expect(statSync(dir).isFile(), 'the hook made nothing in the file\'s place').toBe(true)
+    } finally {
+      rmSync(dir, { force: true })
+      renameSync(aside, dir)
+    }
     expect(readPendingLines(db).map((l) => heldEventOfLine(l).door?.hook)).toEqual(['user-prompt-submit'])
     expect(gapLedgerPaths(db).some((p) => existsSync(p))).toBe(false)
     await drain(db)

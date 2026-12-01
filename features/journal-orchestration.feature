@@ -103,6 +103,20 @@ Feature: Orchestration inside one store — lanes that stay their own
     # tests/read-echo-view.test.ts). A file read by another tool is
     # journaled like any file (D1625).
 
+  @D1725
+  Scenario: on Windows, an import naming the handoff's file with other separators or another letter case gets the server's word that it read the file
+    Given an orchestrating session whose project holds the handoff file "handoffs/Plan.json"
+    When the agent imports the handoff by the path "handoffs\plan.JSON", and again by its absolute path with forward slashes and every letter in lower case
+    Then on Windows each import lands the handoff and its reply says "from_file": true, and on Linux and macOS neither reply says it
+    And on Windows an import by "handoffs\.\Plan.json" lands the handoff and its reply does not say it
+    # Only the separators and the letter case are folded, on Windows only
+    # (D1725, amending D1629): a short (8.3) name, a path through a link,
+    # a dot segment or a doubled separator still gets no word, so its echo
+    # is held (D1628). On Linux and macOS the comparison stays exact. Off
+    # Windows this scenario's Windows lines are proven by the comparison
+    # the server uses, given the platform; the Windows lane runs the
+    # server itself (tests/server/handoff-path.test.ts).
+
   @D1619
   Scenario: an agent cannot give its note a kind only the store writes
     Given an orchestrating session in the main checkout

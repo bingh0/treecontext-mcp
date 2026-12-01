@@ -79,7 +79,7 @@ import { LANE_LIST_PARAM, COUNT_LINE_KEY, BREADCRUMBS_KEY, NOTHING_KEY, NOTHING_
 import { OUTCOME_NO_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE } from '../subagent-endings.js'
 import { RUN_READ_PAGE } from '../run-read.js'
 import {
-  INLINE_EXPORT_CAP, SECRETS_WARNING, buildHandoff, exportRun, checkRunForm, importToldMessage, resolveProjectPath, writeHandoffFile,
+  INLINE_EXPORT_CAP, SECRETS_WARNING, buildHandoff, exportRun, checkRunForm, importToldMessage, pathNamesFile, resolveProjectPath, writeHandoffFile,
   type HandoffForm,
 } from '../handoff.js'
 import { DEFAULT_RECENCY_WEIGHT, SHADOW_RECENCY_WEIGHT, recordQueryTelemetry, telemetryEnabled } from './query-telemetry.js'
@@ -2329,7 +2329,8 @@ export function createServer(
         let json: string
         let file: string
         // D1629: the server's word is given only when `path` is the file's
-        // own name, so the echo's Input names that file and nothing more.
+        // own name, so the echo's Input names that file and nothing more;
+        // on Windows, in either separator and letter case (D1725).
         let fileNamed = false
         if (path !== undefined) {
           if (data !== undefined || label !== undefined) {
@@ -2344,7 +2345,7 @@ export function createServer(
           }
           json = readFileSync(where.abs, 'utf8')
           file = where.rel
-          fileNamed = path === where.rel || path === where.abs
+          fileNamed = pathNamesFile(path, where)
         } else {
           if (data === undefined) throw new Error('import needs path (a handoff file in the project) or data (pasted export JSON)')
           if (label === undefined) throw new Error("data needs a label: the handoff file's name, recorded on every imported entry")

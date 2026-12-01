@@ -15,7 +15,7 @@ import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
 import { openNodeSqlite } from '../../src/persistence/node-sqlite.js'
 import { FlatStore } from '../../src/flat-store.js'
 import { createServer } from '../../src/server/server.js'
-import { SECRETS_WARNING, resolveProjectPath } from '../../src/handoff.js'
+import { SECRETS_WARNING, pathNamesFile, resolveProjectPath } from '../../src/handoff.js'
 
 let dir: string
 let project: string
@@ -198,6 +198,62 @@ describe('the import path rule', () => {
     const r = await h.client.callTool({ name: 'treecontext_import', arguments: { path: 'x.json', data: '{"nodes":[]}', label: 'x' } }) as Res
     expect(r.isError).toBe(true)
     await h.close()
+  })
+})
+
+describe("the import path that is the file's own name (D1629; on Windows D1725)", () => {
+  // The names as Windows spells them, given as `resolveProjectPath` gives
+  // them there: `rel` with forward slashes, `abs` the native real path.
+  const win = { rel: 'handoffs/Plan.json', abs: 'C:\\Users\\dev\\proj\\handoffs\\Plan.json' }
+  const posix = { rel: 'handoffs/Plan.json', abs: '/home/dev/proj/handoffs/Plan.json' }
+
+  it('on Windows, the relative or absolute name in either separator and any letter case is the file\'s own name', () => {
+    for (const p of [
+      'handoffs/Plan.json', 'handoffs\\Plan.json', 'HANDOFFS\\plan.JSON', 'handoffs/plan.json',
+      'C:\\Users\\dev\\proj\\handoffs\\Plan.json', 'c:/users/dev/proj/handoffs/plan.json', 'C:/Users/dev/proj\\handoffs/Plan.json',
+    ]) expect(pathNamesFile(p, win, 'win32'), p).toBe(true)
+  })
+
+  it('on Windows, a dot segment, a climb, a doubled separator, a short name, a long-path prefix or text ahead of the name is not', () => {
+    for (const p of [
+      './handoffs/Plan.json', '.\\handoffs\\Plan.json', 'handoffs\\.\\Plan.json', 'handoffs\\..\\handoffs\\Plan.json',
+      'handoffs\\\\Plan.json', 'handoffs//Plan.json', 'HANDOF~1\\Plan.json', 'C:\\Users\\dev\\proj\\HANDOF~1\\Plan.json',
+      '\\\\?\\C:\\Users\\dev\\proj\\handoffs\\Plan.json', 'Plan.json', 'handoffs/Plan.json.', 'handoffs/Plan.json ',
+      `{"nodes": []}\n${'/..'.repeat(2)}/handoffs/Plan.json`,
+    ]) expect(pathNamesFile(p, win, 'win32'), p).toBe(false)
+  })
+
+  it('on Linux and macOS, only the exact relative or absolute name is: no separator or letter case is folded', () => {
+    for (const platform of ['linux', 'darwin'] as const) {
+      expect(pathNamesFile('handoffs/Plan.json', posix, platform)).toBe(true)
+      expect(pathNamesFile('/home/dev/proj/handoffs/Plan.json', posix, platform)).toBe(true)
+      for (const p of ['handoffs/plan.json', 'HANDOFFS/Plan.json', 'handoffs\\Plan.json', '/home/dev/proj/handoffs/plan.json', './handoffs/Plan.json']) {
+        expect(pathNamesFile(p, posix, platform), `${platform} ${p}`).toBe(false)
+      }
+    }
+  })
+
+  it('through the real server on this system: the name as it resolved gives the word, and on Windows its other spelling too', async () => {
+    mkdirSync(join(project, 'handoffs'))
+    writeFileSync(join(project, 'handoffs', 'Plan.json'), JSON.stringify({ exported_by: 'a@host', nodes: [{ nodeId: 'p1', content: 'plan: wire the login form', createdAt: 1_700_000_000 }] }))
+    const h = await harness()
+    const word = async (path: string): Promise<unknown> => {
+      const r = await h.client.callTool({ name: 'treecontext_import', arguments: { path } }) as Res
+      return r.isError ? 'refused' : (JSON.parse(r.content[0]!.text) as Record<string, unknown>)['from_file']
+    }
+    try {
+      expect(await word('handoffs/Plan.json')).toBe(true)
+      expect(await word(join(project, 'handoffs', 'Plan.json'))).toBe(true)
+      expect(await word('./handoffs/Plan.json')).toBeUndefined()
+      // Another spelling: the file on Windows, with the word; no file of that
+      // name on Linux (a `\` is a name character there) and no word on macOS.
+      const other = await word('HANDOFFS\\plan.JSON')
+      if (process.platform === 'win32') expect(other).toBe(true)
+      else expect(other).toBe('refused')
+      const lower = await word(join(project, 'handoffs', 'Plan.json').toLowerCase())
+      if (process.platform === 'win32') expect(lower).toBe(true)
+      else expect(lower).not.toBe(true)
+    } finally { await h.close() }
   })
 })
 
