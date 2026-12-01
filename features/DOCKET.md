@@ -9141,3 +9141,17 @@ D1725 2026-12-01 [I] amends D1629
   serves: N21 N1 N5
   touches: D1629 D1628 D1715 D1718
 # the builder's choice of beta.6 batch 1, unit u2-windows, for the owner's read, amending D1629 (not edited in place): the first of the three items `D1715` left open and `D1718` ratified as open for `0.1.0-beta.6`, on the list docs/beta6-list-2026-12-01.md; the brief named separators and letter case, on Windows only, and kept out a real path of the caller's spelling, short names and links, since folding those again lets text ahead of the name reach the word, the hole `D1629` closed; the comparison is one function given the platform, so the Linux lane proves the Windows rule and the Windows lane proves the server; left for the owner: short names, a real path of the caller's spelling, macOS letter case, and the tool's and the instructions' words, which still say "the file's own name (no ./ or ..)"; built in src/handoff.ts (`pathNamesFile`) and src/server/server.ts (the import's `fileNamed`); held by the D1725 scenario of journal-orchestration.feature, tests/server/handoff-path.test.ts (both rules, and the real server on the system it runs on) and rows of tests/mutants/fx20-fence.json, two D1629 rows re-aimed
+
+D1730 2026-12-01 [I]
+  resp:  the read of a session whose registration holds no client process (registered before `0.1.0-beta.5`, a client this build cannot check, or Windows) also says where the session was registered, from what the registry already holds: the worktree and its branch, or the main checkout, in the words a session's start uses for where it runs (`in the worktree "wt1" on the branch "b"`, `in the main checkout on the branch "b"`); a path is never shown [I]
+  ->     structural
+  serves: N1
+  touches: D1712 D1719 D519 D528 D167 D373
+# from the owner's ruling D1719 (item 5 of D1712: "the worktree's name on the read of a session registered before `beta.5`"); built for the state the item names, the one with no client process on record, and not for the other states of the read (a session found live, gone or ended), which the ruling does not name; the field is `registered`; the words are the ones `selfLines` (the start's first line) shares through `placeInWords`; branch is shown, directory is not, since the repo is public and a path in a reply is the user's
+
+D1731 2026-12-01 [I]
+  resp:  where the registry holds no worktree, no branch and no top level for such a session (the 40 recorded sessions of `0.1.0-beta.4`'s store, which ran where git found no checkout, and any session outside git), the read says so in those words, and does not call it the main checkout or a place outside git [I]
+  ->     structural
+  serves: N1
+  touches: D1730 D1712
+# the second half of item 5 of D1712, "invents nothing": a registration with all three empty cannot tell a session older than the columns from one outside git, so the read says only what the registry holds; the 40 sessions of the recorded `0.1.0-beta.4` store (tests/fixtures/installs/0.1.0-beta.4/sessions-40) are such rows

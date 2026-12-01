@@ -18,7 +18,7 @@
 import type { SqlHandle as DatabaseType } from './persistence/node-sqlite.js'
 import { decodeContent } from './persistence/content-codec.js'
 import { referencedBy, ageText, plural, laneOfRow, summarizeLanes, pointerKindWords, MAIN_LANE, OTHER_LANES_NAMED, type LaneSummary } from './references.js'
-import { MAIN_WRITER, sessionChainWith, clientFenceSql, FENCED_KINDS } from './persistence/session-registry.js'
+import { MAIN_WRITER, placeInWords, sessionChainWith, clientFenceSql, FENCED_KINDS } from './persistence/session-registry.js'
 import { packetRoom } from './packet-limit.js'
 import { placementsOf } from './persistence/lane-scope.js'
 import { replaying } from './hooks/replay-context.js'
@@ -811,10 +811,9 @@ export function selfLines(
   const lines: string[] = []
   const name = self.worktree
   const own = name ? `worktree:${name}` : MAIN_LANE
-  const on = self.branch ? ` on the branch "${self.branch}"` : ''
-  if (name) lines.push(`This session runs in the worktree "${name}"${on}; it re-orients on that worktree's own thread.`)
+  if (name) lines.push(`This session runs ${placeInWords(name, self.branch)}; it re-orients on that worktree's own thread.`)
   else if (self.toplevel === null) lines.push('This session runs outside any git checkout, in the main lane; it re-orients on the main lane\'s own thread.')
-  else lines.push(`This session runs in the main checkout${on}; it re-orients on the main lane's own thread.`)
+  else lines.push(`This session runs ${placeInWords(null, self.branch)}; it re-orients on the main lane's own thread.`)
   const pointers = livePointers(db)
   const mine = pointers.filter((p) => p.laneKey === own)
   const chapterAt = mine.findIndex((p) => p.kind === 'chapter')
