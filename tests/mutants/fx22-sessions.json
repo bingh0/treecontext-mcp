@@ -7,5 +7,14 @@
   "test": "tests/subagent-endings.test.ts",
   "filter": "where the host has no O_NOFOLLOW",
   "note": "fx22-os-sessions, 2026-11-30 (the beta.5 Windows matrix: readClientFile followed a final symlink where O_NOFOLLOW does not exist)"
+ },
+ {
+  "name": "agy --version on Windows: arguments are passed beside the shell again (DEP0190)",
+  "file": "src/server/agy-hooks.ts",
+  "find": "    ? { command: 'agy --version', args: [], shell: true }",
+  "replace": "    ? { command: 'agy', args: ['--version'], shell: true }",
+  "test": "tests/server/agy-hooks.test.ts",
+  "filter": "how `agy --version` is started",
+  "note": "2026-12-01, a beta tester's report on Windows with Node 26.13.0"
  }
 ]

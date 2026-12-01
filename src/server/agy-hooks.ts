@@ -104,6 +104,17 @@ export function parseAgyVersion(stdout: string): string | null {
   return /\b(\d+\.\d+\.\d+)\b/.exec(stdout)?.[1] ?? null
 }
 
+/** How `agy --version` is started on a platform. On Windows agy is a
+ *  `.cmd` shim, which only a shell can run, and a shell is given the whole
+ *  command as one string: Node warns (DEP0190) when arguments are passed
+ *  beside `shell: true`, since it joins them unescaped. The words here are
+ *  fixed, so nothing a caller supplies ever reaches the shell. */
+export function agyVersionCommand(platform: NodeJS.Platform = process.platform): { command: string; args: string[]; shell: boolean } {
+  return platform === 'win32'
+    ? { command: 'agy --version', args: [], shell: true }
+    : { command: 'agy', args: ['--version'], shell: false }
+}
+
 /** The agy on PATH's version (`agy --version`, no model call), or null. */
 export function readAgyVersion(timeoutMs = 5000): Promise<string | null> {
   return new Promise((resolve) => {
@@ -112,7 +123,8 @@ export function readAgyVersion(timeoutMs = 5000): Promise<string | null> {
     const finish = (v: string | null): void => { if (!done) { done = true; resolve(v) } }
     let child: ReturnType<typeof spawn>
     try {
-      child = spawn('agy', ['--version'], { stdio: ['ignore', 'pipe', 'ignore'], shell: process.platform === 'win32' })
+      const how = agyVersionCommand()
+      child = spawn(how.command, how.args, { stdio: ['ignore', 'pipe', 'ignore'], shell: how.shell })
     } catch { finish(null); return }
     const t = setTimeout(() => { child.kill('SIGKILL'); finish(null) }, timeoutMs)
     child.stdout?.on('data', (d: Buffer) => { out += d.toString() })

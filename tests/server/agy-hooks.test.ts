@@ -11,7 +11,7 @@ import { spawnSync } from 'node:child_process'
 import { redirectHome, sandboxedEnv } from '../helpers/home.js'
 import { spawnCli } from '../helpers/cli-spawn.js'
 import { writeFakeAgy } from '../journal/standins.js'
-import { agyHooksBlock, agyHooksPresent, agyBlockState, AGY_HOOK_NAME } from '../../src/server/agy-hooks.js'
+import { agyHooksBlock, agyHooksPresent, agyBlockState, agyVersionCommand, AGY_HOOK_NAME } from '../../src/server/agy-hooks.js'
 import { copiesRunningClaudeScripts, hookScriptContent } from '../../src/server/installer.js'
 
 let home = ''
@@ -90,4 +90,20 @@ describe('uninstall over a hooks file it may not write', () => {
     const args = (JSON.parse(readFileSync(mcp, 'utf8')) as { mcpServers: Record<string, { args: string[] }> }).mcpServers['treecontext']!.args
     expect(args).toContain('--capture')
   }, 120_000)
+})
+
+describe('how `agy --version` is started (DEP0190 on Windows, reported by a beta tester)', () => {
+  it('on Windows the shell is given one fixed command and no arguments beside it', () => {
+    // Node warns when arguments are passed with `shell: true`: it joins them unescaped.
+    expect(agyVersionCommand('win32')).toEqual({ command: 'agy --version', args: [], shell: true })
+  })
+  it('elsewhere agy is started directly, with no shell', () => {
+    for (const platform of ['linux', 'darwin'] as const) expect(agyVersionCommand(platform)).toEqual({ command: 'agy', args: ['--version'], shell: false })
+  })
+  it('never passes arguments beside a shell, on any platform', () => {
+    for (const platform of ['win32', 'linux', 'darwin'] as const) {
+      const how = agyVersionCommand(platform)
+      expect(how.shell && how.args.length > 0, platform).toBe(false)
+    }
+  })
 })
