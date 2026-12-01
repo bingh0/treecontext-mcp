@@ -163,6 +163,7 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
       | place                   | words                                         |
       | the worktree "wt1"      | in the worktree "wt1" on the branch "wt1-br"  |
       | the main checkout       | in the main checkout on the branch "trunk"    |
+      | the main checkout on a detached HEAD | in the main checkout             |
 
   @D1731
   Scenario: a session from before beta.5 whose registration holds no worktree, branch or checkout is read as holding none

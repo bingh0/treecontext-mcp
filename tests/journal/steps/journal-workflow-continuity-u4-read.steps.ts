@@ -6,7 +6,7 @@
  *    where the session was registered, in the words a start uses. The Given
  *    runs the real session-start hook in a real git repository, once in a
  *    linked worktree ("wt1", branch "wt1-br") and once in the main checkout
- *    (branch "trunk"); the hook runs under no recognised client, so no
+ *    (branch "trunk") and once in the main checkout on a detached HEAD; the hook runs under no recognised client, so no
  *    process is recorded (asserted, never set). The Then reads the session
  *    through the export tool's `session`, as an agent does, and asserts no
  *    path of the sandbox appears in the read.
@@ -46,7 +46,7 @@ const readOf = async (w: U4World, session: string): Promise<Record<string, unkno
 }
 
 export const workflowContinuityU4ReadDefiner = (reg: Registry<U4World>): void => {
-  reg.define(/^a session "S5" started in (the worktree "wt1"|the main checkout), registered with no client process on record$/, async (w: U4World, place: unknown) => {
+  reg.define(/^a session "S5" started in (the worktree "wt1"|the main checkout on a detached HEAD|the main checkout), registered with no client process on record$/, async (w: U4World, place: unknown) => {
     openCaptureSandbox(w)
     const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'tc-u4-repo-')))
     w.defer(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }))
@@ -58,6 +58,7 @@ export const workflowContinuityU4ReadDefiner = (reg: Registry<U4World>): void =>
       cwd = join(root, 'wt1')
       execFileSync('git', ['worktree', 'add', '-q', '-b', 'wt1-br', cwd], { cwd: repo, env: GIT_ENV })
     }
+    if (String(place).includes('detached')) execFileSync('git', ['checkout', '-q', '--detach'], { cwd: repo, env: GIT_ENV })
     cwd = realpathSync.native(cwd)
     const session = w.sessionId!
     // The real hook, under no recognised client: it registers the session and records no process.
@@ -71,6 +72,7 @@ export const workflowContinuityU4ReadDefiner = (reg: Registry<U4World>): void =>
     expect(own, 'the session is registered').toBeDefined()
     expect(own!.pid, 'no client process is on record').toBeNull()
     expect(own!.worktree, 'the registration holds the worktree the session started in').toBe(String(place).startsWith('the worktree') ? 'wt1' : null)
+    if (String(place).includes('detached')) expect(own!.branch, 'a detached HEAD holds no branch').toBeNull()
     w.u4 = { session, root, started }
   })
 

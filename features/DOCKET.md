@@ -9136,7 +9136,7 @@ D1730 2026-12-01 [I]
 # from the owner's ruling D1719 (item 5 of D1712: "the worktree's name on the read of a session registered before `beta.5`"); built for the state the item names, the one with no client process on record, and not for the other states of the read (a session found live, gone or ended), which the ruling does not name; the field is `registered`; the words are the ones `selfLines` (the start's first line) shares through `placeInWords`; branch is shown, directory is not, since the repo is public and a path in a reply is the user's
 
 D1731 2026-12-01 [I]
-  resp:  where the registry holds no worktree, no branch and no top level for such a session (every session registered by `0.1.0-beta.4`, whose recorded sessions ran outside a git checkout, and any newer one outside git), the read says so in those words, and does not call it the main checkout or a place outside git [I]
+  resp:  where the registry holds no worktree, no branch and no top level for such a session (the 40 recorded sessions of `0.1.0-beta.4`'s store, which ran where git found no checkout, and any session outside git), the read says so in those words, and does not call it the main checkout or a place outside git [I]
   ->     structural
   serves: N1
   touches: D1730 D1712
