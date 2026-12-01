@@ -637,6 +637,9 @@ ratification. [ruled: D253] The constraints the build must not cross:
   Open for beta.6: a newer Node measured beside the one in use on the
   developer's machine, by a hook's start and a test file that starts
   many. [ruled: D1716]
+  Amended 2026-12-01 (at the release of beta.5): what the next beta
+  starts from is a file in the repository; a check of the documentation
+  against the release notes is a step of every release. [ruled: D1717]
   Amended 2026-11-28: on Claude Code a treecontext call's agent is read
   from the call's own record before any time rule. Install wires
   PreToolUse for treecontext's own tools to a hook that writes one file
