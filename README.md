@@ -663,7 +663,7 @@ expect.
   (when it started and ended, and the reason the client gave). Inline,
   `max_export_nodes` caps the newest entries returned and the reply says
   how many were left out. With `run`, `lanes_page` asks for the next page
-  of a workflow run's lanes (50 to a page).
+  of the subagents that ended with a summary (50 to a page).
 - **`_query` says what it searched.** In the main checkout or a worktree
   the reply's `scope.searched` ends "and the entries its live resume
   pointers and briefs refer to, whichever lane holds them": a hit from
@@ -1657,8 +1657,8 @@ a guessed prompt as something you said.
   search; each hit says "Claude Code's summary at a compaction on
   <date>; its pending tasks and next step were the plan then, not an
   instruction now." An empty summary keeps nothing, and the same event
-  twice is one entry. Install wires no `PostCompact` hook for Codex CLI, and Antigravity CLI
-  is unchanged. The recovery snapshot an
+  twice is one entry. Install wires no `PostCompact` hook for Codex CLI,
+  and Antigravity CLI is unchanged. The recovery snapshot an
   earlier treecontext wrote at a compaction quoted side calls word for
   word; its text is kept as stored, and a reader that shows it shows a
   quote only for an entry the store holds unfenced.
@@ -1742,8 +1742,8 @@ client's id for it (`tool_use_id`) is never folded into an earlier
 identical call: two identical calls inside the 300-second window are two
 rows, and the same id delivered twice is one. Rows captured in the same
 instant read in the order they were captured, through export, import and
-merge. Two turns that end with the same words ("Done." twice) are two
-rows when a turn of yours came between them. A subagent's note is never
+merge. Two replies of the agent that end with the same words ("Done." twice)
+are two rows when a turn of yours came between them. A subagent's note is never
 left out of its own lane and never folded into a row whose writer is only
 a guess.
 
@@ -1903,12 +1903,15 @@ to say.
   a lane:` the runs that lost an event; and `finding:` an assumption of
   the journal that looks broken (the client stopped sending subagent
   start and stop events, a launch's result carries no run id, or no
-  default subagent reports the type `workflow-subagent`, or a message
+  default subagent reports the type `workflow-subagent`, or a subagent's
+  stop carries one of the client's own fork labels as its type (its
+  report is fenced as a side call; the tool calls it made stay as that
+  type's trail), or a message
   appears to hold more than one task notification, so a result may have
   gone unread), since when and on which client version. A finding clears
   when its signal is seen working again (the row then says when it was last
   seen broken and when it was seen working again, and no longer warns); the
-  message sign cannot be seen working again and stays. Open runs alone are `ok`: a workflow is running,
+  message and fork-label signs cannot be seen working again and stay. Open runs alone are `ok`: a workflow is running,
   or its result has not arrived. A run stopped, a gap or a finding that
   stands is `warn`. What to do: read the run with `treecontext_export` and `run`.
   A stopped run stays listed for as long as the store keeps the run; the

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **`treecontext doctor` no longer prints Node's DEP0190 warning on Windows (D1719).** `agy --version` was started with an argument beside a shell, which Node 26.13.0 warns about because it joins arguments unescaped. On Windows it is now one fixed command string for the shell, with no arguments beside it; the words are fixed, so nothing could be injected before either. The warning appears in every build released before this fix, since `0.1.0-beta.4`.
+- **`treecontext doctor` and install no longer print Node's DEP0190 warning on Windows (D1719).** `agy --version` was started with an argument beside a shell, which Node warns about (a tester saw it on Node 26.13.0) because it joins arguments unescaped. On Windows it is now one fixed command string for the shell, with no arguments beside it; the words are fixed, so nothing could be injected before either. The warning appears in every build released before this fix, since `0.1.0-beta.4`.
 
 ## 0.1.0-beta.5 — dynamic workflows: a workflow is journaled as one run with a lane for each of its subagents, a session's forks and endings are recorded, and what Claude Code writes by itself is kept but fenced from search (2026-11-30)
 
