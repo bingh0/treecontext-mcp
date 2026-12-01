@@ -37,7 +37,6 @@
  * starts) and session ids stand behind them.
  */
 import { DatabaseSync } from 'node:sqlite'
-import { MOMENT_SLACK_S } from '../../helpers/platform.js'
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, vi } from 'vitest'
@@ -102,7 +101,11 @@ interface Fk {
 }
 
 const HOOK_CLOCK = new URL('../../helpers/hook-clock.mjs', import.meta.url).href
-const clockAt = (at: number): Record<string, string> => ({ NODE_OPTIONS: `--import=${HOOK_CLOCK}`, TC_HOOK_CLOCK_AT: String(at) })
+// The hook clock frozen at the moment given (D1713): the store holds that
+// moment exactly, however long the hook took. Not for a hook that meets a
+// locked store: it waits for a deadline it reads from Date.now, which a
+// frozen clock never reaches (those use the running clock and MOMENT_SLACK_S).
+const clockAt = (at: number): Record<string, string> => ({ NODE_OPTIONS: `--import=${HOOK_CLOCK}`, TC_HOOK_CLOCK_AT: String(at), TC_HOOK_CLOCK_FROZEN: '1' })
 
 /** A moment of yesterday, local time, in unix seconds. */
 const yesterdayLocal = (hour: number, minute = 0): number => {
@@ -353,8 +356,7 @@ function forkRowOf(w: CaptureWorld, session: string): Record<string, unknown> | 
 function endMomentOf(w: CaptureWorld, session: string, clock: number): number {
   const [e] = sql<{ received_at: number }>(w, "SELECT received_at FROM held_events WHERE kind = 'session-end' AND session_id = ? ORDER BY received_at DESC LIMIT 1", session)
   expect(e, `the store holds no end event of ${session}`).toBeDefined()
-  expect(e!.received_at - clock).toBeGreaterThanOrEqual(0)
-  expect(e!.received_at - clock).toBeLessThan(MOMENT_SLACK_S)
+  expect(e!.received_at).toBe(clock)
   return e!.received_at
 }
 
@@ -607,8 +609,7 @@ export const forksDefiner = (reg: Registry<ForksWorld>): void => {
     const read = await readSession(w, fk.sessions['S1']!)
     expect(read['state']).toBe('ended')
     const [held] = sql<{ received_at: number }>(w, "SELECT received_at FROM held_events WHERE kind = 'session-end' AND session_id = ?", fk.sessions['S1']!)
-    expect(held!.received_at - fk.at['branch']!).toBeGreaterThanOrEqual(0)
-    expect(held!.received_at - fk.at['branch']!).toBeLessThan(MOMENT_SLACK_S)
+    expect(held!.received_at).toBe(fk.at['branch']!)
     expect(read['ended_at']).toBe(new Date(held!.received_at * 1000).toISOString())
     expect(read['reason']).toEqual({ text: 'resume', mark: CLIENT_WORDS_MARK })
     expect(read['branched_to']).toBe(fk.sessions['S2'])
@@ -680,8 +681,7 @@ export const forksDefiner = (reg: Registry<ForksWorld>): void => {
     const fk = fkOf(w)
     const at = fk.at['result']!
     const [launch] = sql<{ session_id: string; ended_at: number | null }>(w, 'SELECT session_id, ended_at FROM workflow_launches WHERE run = ?', fk.run!.run)
-    expect(launch!.ended_at! - at).toBeGreaterThanOrEqual(0)
-    expect(launch!.ended_at! - at).toBeLessThan(MOMENT_SLACK_S)
+    expect(launch!.ended_at!).toBe(at)
     const close = sql<{ session: string; created_at: number }>(w, "SELECT json_extract(metadata_json, '$._cc_session_id') AS session, created_at FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'run-close' AND json_extract(metadata_json, '$.run') = ?", fk.run!.run)
     expect(close).toEqual([{ session: fk.sessions['S2'], created_at: launch!.ended_at }])
   })
@@ -729,8 +729,7 @@ export const forksDefiner = (reg: Registry<ForksWorld>): void => {
     const head = headOf(await readRunAt(w, fk.run!.run, fk.at['result']! + 3600))
     expect(head.facts['state']).toBe('closed')
     const closedAt = Date.parse(String(head.facts['closed_at'])) / 1000
-    expect(closedAt - fk.at['result']!).toBeGreaterThanOrEqual(0)
-    expect(closedAt - fk.at['result']!).toBeLessThan(MOMENT_SLACK_S)
+    expect(closedAt).toBe(fk.at['result']!)
     // D904: a run no link moved reads as before forks: neither fact.
     expect(head.facts['launched_in']).toBeUndefined()
     expect(head.facts['carried_into']).toBeUndefined()
@@ -913,8 +912,7 @@ export const forksDefiner = (reg: Registry<ForksWorld>): void => {
     const at = fk.at['result']!
     const launches = sql<{ ended_at: number | null }>(w, 'SELECT ended_at FROM workflow_launches WHERE run = ?', fk.run!.run)
     expect(launches).toHaveLength(1)
-    expect(launches[0]!.ended_at! - at).toBeGreaterThanOrEqual(0)
-    expect(launches[0]!.ended_at! - at).toBeLessThan(MOMENT_SLACK_S)
+    expect(launches[0]!.ended_at!).toBe(at)
     expect(sql(w, "SELECT json_extract(metadata_json, '$._cc_session_id') AS session, created_at FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'run-close' AND json_extract(metadata_json, '$.run') = ?", fk.run!.run))
       .toEqual([{ session: fk.sessions['S3'], created_at: launches[0]!.ended_at }])
   })
@@ -1369,8 +1367,7 @@ const copiesDefiner = (reg: Registry<ForksWorld>): void => {
     const head = headOf(read)
     expect(head.facts['state']).toBe('closed')
     const closedAt = Date.parse(String(head.facts['closed_at'])) / 1000
-    expect(closedAt - fk.at['result']!).toBeGreaterThanOrEqual(0)
-    expect(closedAt - fk.at['result']!).toBeLessThan(MOMENT_SLACK_S)
+    expect(closedAt).toBe(fk.at['result']!)
     expect(head.facts['carried_into']).toBeUndefined()
     // D904: a run no link moved reads as before forks (no session fact);
     // its session is the launch's row.
@@ -1647,8 +1644,7 @@ const copiesDefiner = (reg: Registry<ForksWorld>): void => {
     const fk = fkOf(w)
     const link = forkRowOf(w, fk.sessions['S2']!)
     expect(link).toMatchObject({ origin: fk.sessions['S1'], kind: 'copy', start: 'seen' })
-    expect(Number(link!['at']) - fk.at['next-event']!).toBeGreaterThanOrEqual(0)
-    expect(Number(link!['at']) - fk.at['next-event']!).toBeLessThan(MOMENT_SLACK_S)
+    expect(Number(link!['at'])).toBe(fk.at['next-event']!)
   })
 
   // ── a transcript naming several sessions (D887) ──────────────────────
@@ -2100,8 +2096,7 @@ const otherForksDefiner = (reg: Registry<ForksWorld>): void => {
     const link = forkRowOf(w, fk.sessions['S2']!)
     expect(link).toMatchObject({ origin: fk.sessions['S1'], kind: 'event', start: 'not seen', followed: 1 })
     expect(String(link!['sign'])).toBe(`its event Stop named the task ${fk.run!.task} (its list of background tasks) of session ${fk.sessions['S1']!}`)
-    expect(Number(link!['at']) - fk.at['linking']!).toBeGreaterThanOrEqual(0)
-    expect(Number(link!['at']) - fk.at['linking']!).toBeLessThan(MOMENT_SLACK_S)
+    expect(Number(link!['at'])).toBe(fk.at['linking']!)
     const [reg2] = sql<{ started_at: number }>(w, "SELECT started_at FROM session_registry WHERE session_id = ? AND agent_id = ''", fk.sessions['S2']!)
     expect(reg2!.started_at).toBe(Number(link!['at']))
     expect(sql(w, "SELECT 1 FROM held_events WHERE session_id = ? AND kind = 'session-start'", fk.sessions['S2']!)).toEqual([])

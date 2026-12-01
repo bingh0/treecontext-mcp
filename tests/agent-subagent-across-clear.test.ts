@@ -61,7 +61,7 @@ describe('an Agent-tool subagent across a /clear (D1261)', () => {
     await drainStaging(w)
     const [r] = rows<{ ended: string | null; noticed_at: number | null; stopped_at: number | null }>(w, 'SELECT ended, noticed_at, stopped_at FROM session_registry WHERE agent_id = ?', a1)
     expect(r).toMatchObject({ ended: 'no-stop', stopped_at: null })
-    expect(r!.noticed_at).toBeCloseTo(t0 + 100, 0)
+    expect(r!.noticed_at).toBe(t0 + 100)
     const db = new DatabaseSync(w.dbPath!, { readOnly: true })
     try { expect(endingOf(db as never, S2, a1)?.outcome).toBe(OUTCOME_NO_STOP) } finally { db.close() }
   })

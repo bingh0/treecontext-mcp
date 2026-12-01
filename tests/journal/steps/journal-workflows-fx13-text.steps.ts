@@ -121,7 +121,7 @@ export const workflowsFx13TextDefiner = (reg: Registry<WorkflowsWorld>): void =>
     await openRunWorld(w)
     await w.store!.openRun({ run: 'login-rework', by: 'harness', at: now - 3700 })
     await briefFor(w, 'reviewer', 'login-rework', String(key), { content: bi.content, checkpointer: 'reviewer', at: now - 3650 })
-    for (let i = 0; i < sessionStart2; i++) replayRecordedSession(w, events, { lines: (l) => l === i, env: hookClockAt(clock[i]!), client: 'passing' })
+    for (let i = 0; i < sessionStart2; i++) replayRecordedSession(w, events, { lines: (l) => l === i, env: { ...hookClockAt(clock[i]!), TC_HOOK_CLOCK_FROZEN: '1' }, client: 'passing' })
     ;(w as KilledWorld).killed = { s1, s2, leg, secondStart: starts[1]!, startClock: clock[sessionStart2]! }
     // Before the next session starts, the killed reviewer reads as live: nothing has said otherwise.
     expect(sql(w, 'SELECT stopped_at, ended FROM session_registry WHERE agent_id = ?', leg)).toEqual([{ stopped_at: null, ended: null }])
@@ -137,7 +137,7 @@ export const workflowsFx13TextDefiner = (reg: Registry<WorkflowsWorld>): void =>
     const x = w as KilledWorld & { killedEvents?: Array<Record<string, unknown>>; killedClock?: number[]; killedFrom?: number }
     let context: string[] = []
     for (let i = x.killedFrom!; i <= k.secondStart; i++) {
-      const fired = replayRecordedSession(w, x.killedEvents!, { lines: (l) => l === i, env: hookClockAt(x.killedClock![i]!) })
+      const fired = replayRecordedSession(w, x.killedEvents!, { lines: (l) => l === i, env: { ...hookClockAt(x.killedClock![i]!), TC_HOOK_CLOCK_FROZEN: '1' } })
       if (i === k.secondStart) context = fired.find((f) => f.line === i)!.stdout
     }
     k.context = context
@@ -149,7 +149,7 @@ export const workflowsFx13TextDefiner = (reg: Registry<WorkflowsWorld>): void =>
     expect(reg1!.ended).toBe(ENDED_NO_STOP)
     expect(OUTCOME_NO_STOP).toBe('ended without a stop event')
     // The moment it was noticed is the next session's start, the one the replay gave that hook; no stop moment of its own.
-    expect(Math.floor(reg1!.noticed_at!)).toBe(k.startClock)
+    expect(reg1!.noticed_at).toBe(k.startClock)
     // What noticed it: the next session's start, which found the killed client's process gone (D528).
     expect(reg1!.noticed_by).toBe(`the start of session ${k.s2}, which found its process gone`)
     expect(reg1!.stopped_at).toBeNull()

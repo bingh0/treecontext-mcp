@@ -623,7 +623,12 @@ ratification. [ruled: D253] The constraints the build must not cross:
   that shows a quiet lane's pointers, the scope block on replies with
   scope "all", and the pointer labels. [ruled: D1712]
   Also open for beta.6: the tests that depend on exact timing under
-  load. [ruled: D1713]
+  load. [ruled: D1713] Their first part (beta.6, tests only): a test
+  that names a hook's moment freezes the hook's clock and asserts the
+  moment exactly; the clock runs, with one shared slack, only where a
+  hook meets a locked store; a file another process writes is read
+  after its rename; racing children say they are ready by a file.
+  [ruled: D1720]
   And: a shorter copy of the record line in the packet, a compaction
   event delivered again late, the index of Antigravity CLI's read
   echoes, the import's strict arguments against real clients, and the

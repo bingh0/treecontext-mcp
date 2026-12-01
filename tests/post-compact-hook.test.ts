@@ -96,7 +96,7 @@ describe('PostCompact stages the compaction summary as one row (D1640)', () => {
     const rows = rowsOfKind(w, COMPACTION_SUMMARY_KIND)
     expect(rows.map((r) => r.text)).toEqual([String(post['compact_summary'])])
     // At the event's moment, the first delivery's.
-    expect(Math.floor(rows[0]!.at)).toBe(1_010)
+    expect(rows[0]!.at).toBe(1_010)
   }, LONG)
 
   it('a store that refuses the write keeps the event whole beside it, and the drain stages the summary at its moment', async () => {
@@ -110,14 +110,13 @@ describe('PostCompact stages the compaction summary as one row (D1640)', () => {
     chmodSync(db, 0o444)
     try {
       runHook(w, 'post-compact', { ...post, cwd: w.proj }, clockAt(2_050))
-      // (The second, not the instant: the hook's clock runs on from the receipt, and a loaded
-      // machine reads it a millisecond later.)
-      expect(readPendingLines(db).map((l) => heldEventOfLine(l)).map((e) => [e.door?.hook, e.door?.shape, Math.floor(e.receivedAt)])).toEqual([['post-compact', 'whole', 2_050]])
+      // The instant itself: the hook's clock is frozen at the moment it was given (D1713).
+      expect(readPendingLines(db).map((l) => heldEventOfLine(l)).map((e) => [e.door?.hook, e.door?.shape, e.receivedAt])).toEqual([['post-compact', 'whole', 2_050]])
     } finally { chmodSync(db, 0o600) }
     expect(rowsOfKind(w, COMPACTION_SUMMARY_KIND)).toEqual([])
     await drain(db)
     const rows = rowsOfKind(w, COMPACTION_SUMMARY_KIND)
-    expect(rows.map((r) => [r.text, Math.floor(r.at), r.meta['_writer']])).toEqual([[String(post['compact_summary']), 2_050, CLIENT_WRITER]])
+    expect(rows.map((r) => [r.text, r.at, r.meta['_writer']])).toEqual([[String(post['compact_summary']), 2_050, CLIENT_WRITER]])
     expect(rawAll(w as never, 'SELECT kind FROM held_events')).toEqual([{ kind: DOOR_EVENT_KIND }])
     expect(rawAll(w as never, "SELECT node_id FROM nodes WHERE source_label = 'capture-gap'")).toEqual([])
   }, LONG)
@@ -132,10 +131,10 @@ describe('PostCompact stages the compaction summary as one row (D1640)', () => {
     // An earlier event of the session waits (its session's mark beside the store).
     markSessionWaiting(w.dbPath!, w.sessionId)
     runHook(w, 'post-compact', { ...post, cwd: w.proj }, clockAt(3_050))
-    expect(readPendingLines(w.dbPath!).map((l) => heldEventOfLine(l)).map((e) => [e.door?.hook, e.door?.shape, Math.floor(e.receivedAt)])).toEqual([['post-compact', 'whole', 3_050]])
+    expect(readPendingLines(w.dbPath!).map((l) => heldEventOfLine(l)).map((e) => [e.door?.hook, e.door?.shape, e.receivedAt])).toEqual([['post-compact', 'whole', 3_050]])
     expect(rawAll(w as never, 'SELECT 1 FROM staging WHERE kind = ?', COMPACTION_SUMMARY_KIND)).toEqual([])
     await drain(w.dbPath!)
-    expect(rowsOfKind(w, COMPACTION_SUMMARY_KIND).map((r) => [r.text, Math.floor(r.at)])).toEqual([[String(post['compact_summary']), 3_050]])
+    expect(rowsOfKind(w, COMPACTION_SUMMARY_KIND).map((r) => [r.text, r.at])).toEqual([[String(post['compact_summary']), 3_050]])
   }, LONG)
 
   it('a refused staging write of the summary is named as the PostCompact hook\'s', () => {

@@ -6,7 +6,6 @@
  * No client event is written here.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { MOMENT_SLACK_S } from './helpers/platform.js'
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import { existsSync, writeFileSync } from 'node:fs'
@@ -25,7 +24,11 @@ const world = (): CaptureWorld => ({ defer: (f) => { defers.push(f) } })
 
 const V = '2.1.330'
 const HOOK_CLOCK = new URL('./helpers/hook-clock.mjs', import.meta.url).href
-const clockAt = (at: number): Record<string, string> => ({ NODE_OPTIONS: `--import=${HOOK_CLOCK}`, TC_HOOK_CLOCK_AT: String(at) })
+// The hook clock frozen at the moment given (D1713): the store holds that
+// moment exactly. Where a hook meets a locked store the clock must run
+// (runningClockAt): the hook gives up at a deadline it reads from Date.now.
+const runningClockAt = (at: number): Record<string, string> => ({ NODE_OPTIONS: `--import=${HOOK_CLOCK}`, TC_HOOK_CLOCK_AT: String(at) })
+const clockAt = (at: number): Record<string, string> => ({ ...runningClockAt(at), TC_HOOK_CLOCK_FROZEN: '1' })
 const base = Math.floor(Date.now() / 1000) - 86_400
 
 const sql = <T>(w: CaptureWorld, q: string, ...p: Array<string | number>): T[] => {
@@ -83,8 +86,7 @@ describe('rec5f under an install from before the fork\'s start was wired', () =>
     const result = events.findIndex((e) => e['hook_event_name'] === 'UserPromptSubmit' && taskNotificationOf(e['prompt'])?.taskId === launch.taskId)
     const [l] = sql<{ session_id: string; ended_at: number | null }>(w, 'SELECT session_id, ended_at FROM workflow_launches WHERE run = ?', launch.run)
     expect(l!.session_id).toBe(s1)
-    expect(l!.ended_at! - (base + result)).toBeGreaterThanOrEqual(0)
-    expect(l!.ended_at! - (base + result)).toBeLessThan(MOMENT_SLACK_S)
+    expect(l!.ended_at!).toBe(base + result)
     const lanes = sql<{ agent_id: string; n: number; session_id: string }>(w, 'SELECT agent_id, COUNT(*) AS n, session_id FROM session_registry WHERE workflow_run = ? GROUP BY agent_id', launch.run)
     expect(lanes.map((x) => [x.n, x.session_id])).toEqual([[1, s1], [1, s1], [1, s1]])
   })
@@ -148,7 +150,7 @@ describe('R-4: a /fork copy whose every later event waits out an outage, its end
       // TEST-MADE from the README's words, as rec5e: the copy's provenance
       // row (via "background") written before its first prompt.
       if (i === prompt) writeFileSync(path, `${JSON.stringify({ type: 'derived-from', v: 1, sessionId: s2, sessions: [{ type: 'claude_code_session', id: s1, via: 'background' }] })}\n`)
-      replayPerSession(w, events, clients, { lines: (l) => l === i, env: clockAt(base + i) })
+      replayPerSession(w, events, clients, { lines: (l) => l === i, env: runningClockAt(base + i) })
     }
     await unlock(w)
     // The end only waited: the markers its replays read stay beside the store.

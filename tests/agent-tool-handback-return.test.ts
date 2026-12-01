@@ -41,16 +41,8 @@ type Row = { content: string; kind: string | null; created_at: number; session_k
 const laneRows = (w: CaptureWorld, agent: string): Row[] => rows<Row>(w,
   "SELECT content, json_extract(metadata_json, '$.kind') AS kind, created_at, session_key FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ? ORDER BY created_at, rowid", agent)
 const summaries = (w: CaptureWorld, agent: string): Row[] => laneRows(w, agent).filter((r) => r.kind === 'subagent-summary')
-/** The moment a hook received a line, held to the clock fire set for that
- *  line: fire's clock runs on from it, so a hook slowed by load lands up to
- *  2 s past it (the tolerance endMomentOf allows); the lines this file
- *  compares are 2 or more apart, so the clock they are held to is never a
- *  neighbour's. Returns the clock when the moment is within it, else the
- *  moment itself (so the comparison shows it). */
-const held = (v: unknown, clock: number): number => {
-  const d = Number(v) - clock
-  return d >= 0 && d < 2 ? clock : Number(v)
-}
+// Every moment below is the one fire gave its hook: fire freezes the hook
+// clock at it (D1713), so each is compared exactly.
 const outcomeOf = (w: CaptureWorld, session: string, agent: string): ReturnType<typeof endingOf> => {
   const db = new DatabaseSync(w.dbPath!, { readOnly: true })
   try { return endingOf(db as never, session, agent) } finally { db.close() }
@@ -79,29 +71,29 @@ describe('an Agent-tool subagent the client sends back to hand back its report (
     fire(w, ev, 0, A.stop1, t0)
     await drainStaging(w)
     expect(summaries(w, a1).map((r) => r.content)).toEqual(['SubagentHandback({message: "agentdone"})'])
-    expect(rows<{ stopped_at: number }>(w, 'SELECT stopped_at FROM session_registry WHERE agent_id = ?', a1).map((r) => held(r.stopped_at, t0 + A.stop1))).toEqual([t0 + A.stop1])
+    expect(rows<{ stopped_at: number }>(w, 'SELECT stopped_at FROM session_registry WHERE agent_id = ?', a1).map((r) => Number(r.stopped_at))).toEqual([t0 + A.stop1])
     // Its hand-back, then its second stop.
     fire(w, ev, A.stop1 + 1, A.stop2, t0 + A.stop1 + 1)
     await drainStaging(w)
     const lane = laneRows(w, a1)
     const sums = lane.filter((r) => r.kind === 'subagent-summary')
     expect(sums.map((r) => r.content), `a1's rows: ${JSON.stringify(lane)}`).toEqual([handedBack])
-    expect(held(sums[0]!.created_at, t0 + A.stop2)).toBe(t0 + A.stop2)
+    expect(Number(sums[0]!.created_at)).toBe(t0 + A.stop2)
     expect(sums[0]!.session_key).toBe(S2)
     // What it said at its first stop is kept, in its lane, as its history.
     const said = lane.filter((r) => r.content === 'SubagentHandback({message: "agentdone"})')
     expect(said).toHaveLength(1)
     expect(said[0]).toMatchObject({ kind: null, session_key: S2 })
-    expect(held(said[0]!.created_at, t0 + A.stop1)).toBe(t0 + A.stop1)
+    expect(Number(said[0]!.created_at)).toBe(t0 + A.stop1)
     // The hand-back call's own row precedes the summary, the last the lane holds.
     expect(lane[lane.length - 1]!.kind).toBe('subagent-summary')
     // Ended once: its one registration, stopped by its own stop event at the
     // stop after its hand-back; nothing settled it; no reply left held.
     const regs = rows<{ stopped_at: number; ended: null; noticed_by: null; reply: null }>(w, 'SELECT stopped_at, ended, noticed_by, reply FROM session_registry WHERE agent_id = ?', a1)
-    expect(regs.map((r) => ({ ...r, stopped_at: held(r.stopped_at, t0 + A.stop2) }))).toEqual([{ stopped_at: t0 + A.stop2, ended: null, noticed_by: null, reply: null }])
+    expect(regs.map((r) => ({ ...r, stopped_at: Number(r.stopped_at) }))).toEqual([{ stopped_at: t0 + A.stop2, ended: null, noticed_by: null, reply: null }])
     const read = outcomeOf(w, S2, a1)
     expect(read).toMatchObject({ outcome: OUTCOME_WITH_SUMMARY, settledBy: 'its stop event' })
-    expect(held(read!.settledAt, t0 + A.stop2)).toBe(t0 + A.stop2)
+    expect(Number(read!.settledAt)).toBe(t0 + A.stop2)
   })
 
   it('replayed with its first stop\'s row still staged at its second stop, still leaves one summary, the hand-back\'s', async () => {
@@ -116,7 +108,7 @@ describe('an Agent-tool subagent the client sends back to hand back its report (
     const handedBack = String((ev[A.handbackPost]!['tool_input'] as Record<string, unknown>)['message'])
     expect(summaries(w, a1).map((r) => r.content)).toEqual([handedBack])
     expect(laneRows(w, a1).filter((r) => r.content.startsWith('SubagentHandback(')).map((r) => r.kind)).toEqual([null])
-    expect(rows<{ stopped_at: number }>(w, 'SELECT stopped_at FROM session_registry WHERE agent_id = ?', a1).map((r) => held(r.stopped_at, t0 + A.stop2))).toEqual([t0 + A.stop2])
+    expect(rows<{ stopped_at: number }>(w, 'SELECT stopped_at FROM session_registry WHERE agent_id = ?', a1).map((r) => Number(r.stopped_at))).toEqual([t0 + A.stop2])
   })
 })
 
@@ -145,10 +137,10 @@ describe('an Agent-tool subagent sent back to hand back the words it closed with
     const S2 = String(ev[B.stop1]!['session_id'])
     expect(sums[0]!.session_key).toBe(S2)
     const regs = rows<{ stopped_at: number; ended: null; noticed_by: null; reply: null }>(w, 'SELECT stopped_at, ended, noticed_by, reply FROM session_registry WHERE agent_id = ?', a)
-    expect(regs.map((r) => ({ ...r, stopped_at: held(r.stopped_at, t0 + B.stop2) }))).toEqual([{ stopped_at: t0 + B.stop2, ended: null, noticed_by: null, reply: null }])
+    expect(regs.map((r) => ({ ...r, stopped_at: Number(r.stopped_at) }))).toEqual([{ stopped_at: t0 + B.stop2, ended: null, noticed_by: null, reply: null }])
     const read = outcomeOf(w, S2, a)
     expect(read).toMatchObject({ outcome: OUTCOME_WITH_SUMMARY, settledBy: 'its stop event' })
-    expect(held(read!.settledAt, t0 + B.stop2)).toBe(t0 + B.stop2)
+    expect(Number(read!.settledAt)).toBe(t0 + B.stop2)
   }
 
   it('drained between its stops: the first stop\'s row stays its one summary, and it ends once, at the stop after its hand-back', async () => {
@@ -207,7 +199,7 @@ describe('the subagents whose stops come after their hand-back, or that really e
       expect(ev.indexOf(handback)).toBeLessThan(stopsOf[0]!.i)
       expect(summaries(w, id).map((r) => r.content), id).toEqual([String((handback['tool_input'] as Record<string, unknown>)['message'])])
       const [reg] = rows<{ stopped_at: number }>(w, 'SELECT stopped_at FROM session_registry WHERE agent_id = ?', id)
-      expect(held(reg!.stopped_at, t0 + stopsOf[0]!.i), id).toBe(t0 + stopsOf[0]!.i)
+      expect(Number(reg!.stopped_at), id).toBe(t0 + stopsOf[0]!.i)
     }
   })
 
@@ -233,7 +225,7 @@ describe('the subagents whose stops come after their hand-back, or that really e
     await drainStaging(w)
     expect(summaries(w, id).map((r) => r.content), JSON.stringify(laneRows(w, id))).toEqual([String((ev[handback]!['tool_input'] as Record<string, unknown>)['message'])])
     const [reg] = rows<{ stopped_at: number; ended: string | null; noticed_by: string | null; workflow_run: string | null }>(w, 'SELECT stopped_at, ended, noticed_by, workflow_run FROM session_registry WHERE agent_id = ?', id)
-    expect({ ...reg, stopped_at: held(reg!.stopped_at, t0 + stops[0]!.i) }).toEqual({ stopped_at: t0 + stops[0]!.i, ended: null, noticed_by: null, workflow_run: null })
+    expect({ ...reg, stopped_at: Number(reg!.stopped_at) }).toEqual({ stopped_at: t0 + stops[0]!.i, ended: null, noticed_by: null, workflow_run: null })
   })
 
   it('agent-tool-background-return (2.1.327): a final message with no hand-back after it stays the summary', async () => {
@@ -248,7 +240,7 @@ describe('the subagents whose stops come after their hand-back, or that really e
     fire(w, ev, 0, ev.length - 1, t0)
     await drainStaging(w)
     expect(summaries(w, id).map((r) => r.content)).toEqual(['gamma'])
-    expect(rows<{ stopped_at: number }>(w, 'SELECT stopped_at FROM session_registry WHERE agent_id = ?', id).map((r) => held(r.stopped_at, t0 + stop))).toEqual([t0 + stop])
+    expect(rows<{ stopped_at: number }>(w, 'SELECT stopped_at FROM session_registry WHERE agent_id = ?', id).map((r) => Number(r.stopped_at))).toEqual([t0 + stop])
   })
 })
 
