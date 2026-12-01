@@ -9150,8 +9150,23 @@ D1730 2026-12-01 [I]
 # from the owner's ruling D1719 (item 5 of D1712: "the worktree's name on the read of a session registered before `beta.5`"); built for the state the item names, the one with no client process on record, and not for the other states of the read (a session found live, gone or ended), which the ruling does not name; the field is `registered`; the words are the ones `selfLines` (the start's first line) shares through `placeInWords`; branch is shown, directory is not, since the repo is public and a path in a reply is the user's
 
 D1731 2026-12-01 [I]
-  resp:  where the registry holds no worktree, no branch and no top level for such a session (the 40 recorded sessions of `0.1.0-beta.4`'s store, which ran where git found no checkout, and any session outside git), the read says so in those words, and does not call it the main checkout or a place outside git [I]
+  resp:  where the registry holds no worktree, no branch and no top level for such a session (the {40 recorded} sessions of `0.1.0-beta.4`'s store, which ran where git found no checkout, and any session outside git), the read says so in those words, and does not call it the main checkout or a place outside git [I]
   ->     structural
   serves: N1
   touches: D1730 D1712
 # the second half of item 5 of D1712, "invents nothing": a registration with all three empty cannot tell a session older than the columns from one outside git, so the read says only what the registry holds; the 40 sessions of the recorded `0.1.0-beta.4` store (tests/fixtures/installs/0.1.0-beta.4/sessions-40) are such rows
+
+D1733 2026-12-01 [V]
+  resp:  whether Codex CLI or Antigravity CLI becomes a supported main client beside Claude Code is decided by how far its hooks and its MCP support overlap Claude Code's in behaviour, not in names: where the overlap is high the client is raised to first-tier support, Codex CLI first; where the client differs substantially, or behaves differently under hooks of the same name, it stays a headless worker; `0.1.0-beta.6` holds the evaluation by driven recordings and no promise of the raise [V]
+  ->     structural
+  serves: N1 N21
+  touches: D1717
+# the owner's words of 2026-12-01, whole: "i think for beta.6 i had deferred the idea that codex and agy would be primary clients, but the idea is to re-visit and see how good hook & mcp support are compared to claude code - if the overlap is high, then it sshould be a relatively simple lift to bump them to tier 1 support, with a slightly preference towards codex only because it's by far the second most popular tui out there (although i don't use it). on the other hand, if they differ substantially from claude code, or the behavior is quite different despite having similarly named hooks, they might remain relegated to primarily headless workers."; this reopens, as an evaluation, the work on those clients as main clients that his words of 2026-11-18 deferred; the first evaluation of that day by driven sessions (Codex CLI 0.172.0, Antigravity CLI 1.5.20; the coordinator's reading, not ruled): Codex CLI high overlap, Antigravity CLI low
+
+D1734 2026-12-01 [V]
+  resp:  the skills that hand one task to a headless worker of another vendor (Codex CLI, Antigravity CLI, opencode) are offered from this repository as an opt-in plugin marketplace, never installed unasked and holding nothing of one user's machine or accounts; an agent may call them, not only the developer; a worker of a client with no working file sandbox of its own (Antigravity CLI, opencode) runs inside bubblewrap by default on Linux, and Codex CLI runs in its own sandbox; open for `0.1.0-beta.6`, not built in this repository [V]
+  ->     structural
+  serves: N1 N21
+  touches: D1733
+# the owner's words: 2026-11-29, "1 yes, they have to be opt in. many users may have no need for them. 2 they *must* be general and not my host/machine/switchyward specific in any way. 3 maybe a skill marketplace in the treecontext repo?"; 2026-12-01, on that plan, "ok, that's still acceptable (obviously have to sanitize the skills and make them generic)"; on the gate that let only the developer start them, "yes, remove the human gate and apply the dispatcher fixes"; and "yes, add bwrap as the default for agy on linux (and opencode). codex is sandboxed already. the skill needs to tell the agent how to properly call agy since it's so tricky"; a probe of that day found that Antigravity CLI's own terminal sandbox cannot start on the developer's Linux machine while bubblewrap can, and that a refused action ended an Antigravity CLI worker with no report; the marketplace needs its own short scope before it is built
+
