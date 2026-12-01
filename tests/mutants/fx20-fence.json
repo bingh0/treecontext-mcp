@@ -1054,20 +1054,56 @@
  },
  {
   "name": "D1629: the word is given only when path is the file's own name, so a pasted handoff ahead of .. segments gives none (B15, probes 18 a, b, e, g)",
-  "file": "src/server/server.ts",
-  "find": "fileNamed = path === where.rel || path === where.abs",
-  "replace": "fileNamed = true",
+  "file": "src/handoff.ts",
+  "find": "return asked === fold(where.rel) || asked === fold(where.abs)",
+  "replace": "return true",
   "test": "tests/read-echo-view.test.ts",
   "filter": "says the server read the handoff from a file",
-  "note": "fx20-fence fix round 8, 2026-11-30"
+  "note": "fx20-fence fix round 8, 2026-11-30; re-aimed beta.6 u2-windows (D1725: the comparison moved to handoff.ts pathNamesFile)"
  },
  {
   "name": "D1629: the file's absolute path is its own name too (the control)",
-  "file": "src/server/server.ts",
-  "find": "fileNamed = path === where.rel || path === where.abs",
-  "replace": "fileNamed = path === where.rel",
+  "file": "src/handoff.ts",
+  "find": "return asked === fold(where.rel) || asked === fold(where.abs)",
+  "replace": "return asked === fold(where.rel)",
   "test": "tests/read-echo-view.test.ts",
   "filter": "says the server read the handoff from a file",
-  "note": "fx20-fence fix round 8, 2026-11-30"
+  "note": "fx20-fence fix round 8, 2026-11-30; re-aimed beta.6 u2-windows (D1725: the comparison moved to handoff.ts pathNamesFile)"
+ },
+ {
+  "name": "D1725: on Windows the separators and the letter case are folded",
+  "file": "src/handoff.ts",
+  "find": "const fold = platform === 'win32' ?",
+  "replace": "const fold = false ?",
+  "test": "tests/server/handoff-path.test.ts",
+  "filter": "the import path that is the file's own name",
+  "note": "beta.6 u2-windows, 2026-12-01"
+ },
+ {
+  "name": "D1725: on Windows the separators are folded, not the letter case alone",
+  "file": "src/handoff.ts",
+  "find": "(p: string): string => p.replace(/\\\\/g, '/').toLowerCase() :",
+  "replace": "(p: string): string => p.toLowerCase() :",
+  "test": "tests/server/handoff-path.test.ts",
+  "filter": "the import path that is the file's own name",
+  "note": "beta.6 u2-windows, 2026-12-01"
+ },
+ {
+  "name": "D1725: on Windows the letter case is folded, not the separators alone",
+  "file": "src/handoff.ts",
+  "find": "(p: string): string => p.replace(/\\\\/g, '/').toLowerCase() :",
+  "replace": "(p: string): string => p.replace(/\\\\/g, '/') :",
+  "test": "tests/server/handoff-path.test.ts",
+  "filter": "the import path that is the file's own name",
+  "note": "beta.6 u2-windows, 2026-12-01"
+ },
+ {
+  "name": "D1725: on Linux and macOS nothing is folded",
+  "file": "src/handoff.ts",
+  "find": "const fold = platform === 'win32' ?",
+  "replace": "const fold = true ?",
+  "test": "tests/server/handoff-path.test.ts",
+  "filter": "the import path that is the file's own name",
+  "note": "beta.6 u2-windows, 2026-12-01"
  }
 ]

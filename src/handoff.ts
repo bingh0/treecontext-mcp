@@ -621,6 +621,24 @@ export function resolveProjectPath(projectDir: string, requested: string, purpos
   return { ok: true, abs: real, rel: segments.join('/'), root }
 }
 
+/**
+ * Whether the `path` an agent sent names the file `resolveProjectPath`
+ * resolved it to by the file's own name and nothing more (D1629): the
+ * project-relative path or the absolute real path. On Windows (D1725) the
+ * name is compared with its separators made one and its letters in one
+ * case, since the system takes `docs\plan.json` and `DOCS/Plan.json` for
+ * the file `docs/plan.json`; nothing else is folded, so a `.` or `..`
+ * segment, a doubled separator, a short (8.3) name or a path through a
+ * link still names more than the file and gets no word. Elsewhere the
+ * comparison is exact. `platform` is an argument so that every system's
+ * tests prove both rules.
+ */
+export function pathNamesFile(path: string, where: { rel: string; abs: string }, platform: NodeJS.Platform = process.platform): boolean {
+  const fold = platform === 'win32' ? (p: string): string => p.replace(/\\/g, '/').toLowerCase() : (p: string): string => p
+  const asked = fold(path)
+  return asked === fold(where.rel) || asked === fold(where.abs)
+}
+
 /** True when the file at `abs` reads as a treecontext handoff: a JSON
  *  object whose head carries `form` and `exported_by`. */
 export function isHandoffFile(abs: string): boolean {
