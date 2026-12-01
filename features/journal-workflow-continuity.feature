@@ -13,7 +13,7 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
   room, summaries are archived last; when the client changes what it
   sends, the journal says so.
 
-  Rulings D489, D490, D515, D516, D518, D519, D520, D524, D528, D540, D542, D543, D548, D563, D564, D565, D570, D571, D572, D574, D579, D587, D588, D592, D603, D604, D607, D610, D616, D637, D632, D645, D648, D649, D650, D652 of the beta.5 interview, 2026-11-15 to 2026-11-18.
+  Rulings D489, D490, D515, D516, D518, D519, D520, D524, D528, D540, D542, D543, D548, D563, D564, D565, D570, D571, D572, D574, D579, D587, D588, D592, D603, D604, D607, D610, D616, D637, D632, D645, D648, D649, D650, D652 of the beta.5 interview, 2026-11-15 to 2026-11-18, and D1730, D1731 of the beta.6 batch 1.
   Every Then here reads the store, a hook's emitted context, or a tool's or a command's reply, never a live reply.
 
   # ---- a /clear while a workflow runs (D489, D490)
@@ -151,6 +151,24 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
     When 0.1.0-beta.5 first starts a session on that store
     Then an agent that reads each of the 40 sessions sees it as having no end recorded, from before 0.1.0-beta.5
     And a reader of the store by plain SQL finds 0 of the 40 sessions recorded as noticed gone at that start
+
+  # ---- where a session with no client process on record was registered (D1730, D1731; D1719, item 5 of D1712)
+
+  @D1730
+  Scenario Outline: a session registered with no client process on record is read with where it was registered
+    Given a session "S5" started in <place>, registered with no client process on record
+    Then an agent that reads the session "S5" sees it registered <words>, in the words a session's start uses, and no path
+
+    Examples:
+      | place                   | words                                         |
+      | the worktree "wt1"      | in the worktree "wt1" on the branch "wt1-br"  |
+      | the main checkout       | in the main checkout on the branch "trunk"    |
+
+  @D1731
+  Scenario: a session from before beta.5 whose registration holds no worktree, branch or checkout is read as holding none
+    Given a store written before 0.1.0-beta.5 holding 40 sessions with no end recorded
+    When 0.1.0-beta.5 first starts a session on that store
+    Then an agent that reads each of the 40 sessions is told that the registry holds no worktree, branch or checkout for it, and is told no place
 
   @D649
   Scenario Outline: a session that ends with the reason <reason> while its workflow's run is open leaves the run open

@@ -344,6 +344,14 @@ export function worktreeLaneName(db: RegistryHandle, self: GitSelf): string | nu
   return `${self.worktree}@${createHash('sha1').update(self.toplevel).digest('hex').slice(0, 6)}`
 }
 
+/** Where a session runs, in the words a session's start and a session's read
+ *  share (D167, D373, D1730): in a linked worktree under its registered name,
+ *  or in the main checkout, each with its branch where one is known. */
+export function placeInWords(worktree: string | null, branch: string | null): string {
+  const on = branch ? ` on the branch "${branch}"` : ''
+  return worktree ? `in the worktree "${worktree}"${on}` : `in the main checkout${on}`
+}
+
 /** Whether the registry holds a session placed in the main checkout (D378):
  *  a self row (empty agent id) with no worktree, D235's spelling, never a
  *  ticket door worker's registration (a worker is no session's self,

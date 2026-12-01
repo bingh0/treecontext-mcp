@@ -70,7 +70,7 @@
 import { execFileSync } from 'node:child_process'
 import { readFileSync, readlinkSync } from 'node:fs'
 import { hostProbe, processReadings, sameProcessStart, type ProcessProbe } from './persistence/process-probe.js'
-import { hasRegistry, hasCarrier, heldBySql, carryHeldWork, registryChainOf, registryHasColumn, retireAllSubagents, CARRIER_COLUMN, PROC_FROM_COLUMN, SESSION_LINK_PREFIX, type RegistryHandle } from './persistence/session-registry.js'
+import { hasRegistry, hasCarrier, heldBySql, carryHeldWork, registryChainOf, registryHasColumn, placeInWords, retireAllSubagents, CARRIER_COLUMN, PROC_FROM_COLUMN, SESSION_LINK_PREFIX, type RegistryHandle } from './persistence/session-registry.js'
 import { settleLiveLanesOfRun, unlistedByOfSessionStop } from './subagent-endings.js'
 import { forgetDefaultAgents } from './field-check-marks.js'
 import { neverIdentifiedRunRowsOfSession, releaseRunByPassReportOf } from './persistence/run-by-names.js'
@@ -836,7 +836,7 @@ export function sessionReadOf(db: RegistryHandle, sessionId: string, o: { probe?
   }
   if (row.pid == null) {
     return {
-      ...base, state: SESSION_STATE_NO_END,
+      ...base, ...registeredPlaceOf(db, sessionId), state: SESSION_STATE_NO_END,
       checked: `${CANNOT_BE_CHECKED}: no client process was recorded for it (a session registered before 0.1.0-beta.5, a client this build cannot check, or any session on Windows, where the hook's parent is the shell that runs it, not the client), so it is never found gone`,
     }
   }
@@ -850,6 +850,22 @@ export function sessionReadOf(db: RegistryHandle, sessionId: string, o: { probe?
     unknown: `this machine cannot say whether process ${row.pid} exists`,
   }
   return { ...base, ...taken, state: SESSION_STATE_NO_END, checked: `${CANNOT_BE_CHECKED}: ${why[v as Exclude<Undecided, 'waiting'>]}` }
+}
+
+/** D1730: where a session with no client process on record was registered,
+ *  from what its registration holds: the worktree and branch in the words a
+ *  session's start uses (placeInWords), the main checkout where it holds a
+ *  top level and no worktree, and where it holds none of the three, the word
+ *  that it holds none. Nothing is inferred and a path is never shown. */
+function registeredPlaceOf(db: RegistryHandle, sessionId: string): Record<string, string> {
+  const col = (c: string): string => (registryHasColumn(db, c) ? c : 'NULL')
+  try {
+    const r = db.prepare(`SELECT ${col('worktree')} AS worktree, ${col('branch')} AS branch, ${col('toplevel')} IS NULL AS no_top FROM session_registry WHERE session_id = ? AND agent_id = ''`)
+      .get(sessionId) as { worktree: string | null; branch: string | null; no_top: number } | undefined
+    if (!r) return {}
+    if (r.worktree == null && r.branch == null && r.no_top) return { registered: 'the registry holds no worktree, branch or checkout for it' }
+    return { registered: placeInWords(r.worktree, r.branch) }
+  } catch { return {} }
 }
 
 /** What a session read says of a client process taken at a /clear (D967). */

@@ -9127,3 +9127,17 @@ D1719 2026-12-01 [V] ratifies D1712
   resp:  open for `0.1.0-beta.6`, not built in `beta.5`: an id asked for by its first characters; a status with scope "all" that shows a quiet lane's pointers; the block saying what was searched on a reply with scope "all"; the label of a pointer that holds a ruling; the worktree's name on the read of a session registered before `beta.5`; the name of `other_lanes`; and whether Antigravity CLI can send an outer field that an import's echo would show, as `D1712` has it [V]
   touches: D1712
 # the owner's ruling of 2026-12-01, in his words, whole: "accept d1712, fix rides in beta 6, clear the old worktrees"; the first clause answers the coordinator's question whether his "accept all 6" of that day, which matched the six items of `D1715`, also took the seven of `D1712`; the second clause is on the warning a beta tester saw on Windows where `agy --version` was started with an argument beside a shell: its fix, already on the branch that opens the next beta, is released with that beta and no release is made for it alone
+
+D1730 2026-12-01 [I]
+  resp:  the read of a session whose registration holds no client process (registered before `0.1.0-beta.5`, a client this build cannot check, or Windows) also says where the session was registered, from what the registry already holds: the worktree and its branch, or the main checkout, in the words a session's start uses for where it runs (`in the worktree "wt1" on the branch "b"`, `in the main checkout on the branch "b"`); a path is never shown [I]
+  ->     structural
+  serves: N1
+  touches: D1712 D1719 D519 D528 D167 D373
+# from the owner's ruling D1719 (item 5 of D1712: "the worktree's name on the read of a session registered before `beta.5`"); built for the state the item names, the one with no client process on record, and not for the other states of the read (a session found live, gone or ended), which the ruling does not name; the field is `registered`; the words are the ones `selfLines` (the start's first line) shares through `placeInWords`; branch is shown, directory is not, since the repo is public and a path in a reply is the user's
+
+D1731 2026-12-01 [I]
+  resp:  where the registry holds no worktree, no branch and no top level for such a session (every session registered by `0.1.0-beta.4`, whose recorded sessions ran outside a git checkout, and any newer one outside git), the read says so in those words, and does not call it the main checkout or a place outside git [I]
+  ->     structural
+  serves: N1
+  touches: D1730 D1712
+# the second half of item 5 of D1712, "invents nothing": a registration with all three empty cannot tell a session older than the columns from one outside git, so the read says only what the registry holds; the 40 sessions of the recorded `0.1.0-beta.4` store (tests/fixtures/installs/0.1.0-beta.4/sessions-40) are such rows

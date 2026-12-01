@@ -1,0 +1,26 @@
+[
+ {
+  "name": "u4: the read of a session with no process names no place",
+  "file": "src/session-ends.ts",
+  "find": "      ...base, ...registeredPlaceOf(db, sessionId), state: SESSION_STATE_NO_END,",
+  "replace": "      ...base, state: SESSION_STATE_NO_END,",
+  "test": "tests/session-read-place.test.ts",
+  "note": "D1730, from the owner's ruling D1719 (item 5 of D1712); beta.6 batch 1, unit u4"
+ },
+ {
+  "name": "u4: a registration holding nothing is read as the main checkout",
+  "file": "src/session-ends.ts",
+  "find": "    if (r.worktree == null && r.branch == null && r.no_top) return",
+  "replace": "    if (false) return",
+  "test": "tests/session-read-place.test.ts",
+  "note": "D1731 (invents nothing): a registration with no worktree, branch or top level is not a place"
+ },
+ {
+  "name": "u4: the worktree's name is left out of the words",
+  "file": "src/persistence/session-registry.ts",
+  "find": "  return worktree ? `in the worktree \"${worktree}\"${on}` : `in the main checkout${on}`",
+  "replace": "  return `in the main checkout${on}`",
+  "test": "tests/session-read-place.test.ts",
+  "note": "D1730: the words a start and a read share name the worktree"
+ }
+]
