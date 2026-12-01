@@ -9,11 +9,15 @@
 // With TC_HOOK_CLOCK_FROZEN=1 the clock reads TC_HOOK_CLOCK_AT exactly from
 // the receipt on and does not run: a binding that names two moments as the
 // same instant (a field-check finding seen broken and working at once) gets
-// that instant, not one a few milliseconds after it. Every test that names
-// a moment uses it (D1713, D1720), so the moment is exact under any load.
-// A frozen clock never reaches a deadline: a hook that meets a locked store
-// waits on it for as long as the lock is held, so such a test keeps the
-// running clock.
+// that instant, not one a few milliseconds after it. The tests that name a
+// moment use it (D1713, D1720), so the moment is exact under any load,
+// except where a hook meets a locked store: a frozen clock never reaches a
+// deadline, so such a hook would wait on the lock for as long as it is
+// held, however short its budget. Those tests keep the running clock and
+// assert the moment within the shared MOMENT_SLACK_S (platform.ts): the
+// outage steps and run-by-pass's two hooks-against-a-held-store cases. The
+// forks recordings' R-4 (an outage too) and stop-across-clear also run the
+// clock, and assert no moment.
 import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 

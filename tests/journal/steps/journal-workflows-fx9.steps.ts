@@ -67,7 +67,7 @@ export function replayClocked(w: WorkflowsWorld, from: number, to: number): Repl
   const base = yesterdayAt('10:00:00')
   const out: ReplayedEvent[] = []
   for (let i = from; i < to && i < wf.events.length; i++) {
-    out.push(...replayRecordedSession(w, wf.events, { lines: (l) => l === i, env: hookClockAt(base + i) }))
+    out.push(...replayRecordedSession(w, wf.events, { lines: (l) => l === i, env: { ...hookClockAt(base + i), TC_HOOK_CLOCK_FROZEN: '1' } }))
   }
   w.fired = [...(w.fired ?? []), ...out]
   return out
@@ -319,7 +319,7 @@ export const workflowsFx9Definer = (reg: Registry<WorkflowsWorld>): void => {
     await mcpOver(w, { ccSessionId: session, projectDir: w.proj! })
     const inserts = new Set(insertLines(wf))
     for (let i = 0; i < wf.events.length; i++) {
-      replayRecordedSession(w, wf.events, { lines: (l) => l === i, insertReplies: state.replies, ...(at !== null ? { env: hookClockAt(at(i)) } : {}) })
+      replayRecordedSession(w, wf.events, { lines: (l) => l === i, insertReplies: state.replies, ...(at !== null ? { env: { ...hookClockAt(at(i)), TC_HOOK_CLOCK_FROZEN: '1' } } : {}) })
       if (inserts.has(i)) {
         const pre = wf.events[i]!
         const res = await w.client!.callTool({ name: 'treecontext_insert', arguments: pre['tool_input'] as Record<string, unknown> }) as { content: Array<{ text: string }> }
@@ -556,7 +556,7 @@ export const workflowsFx9Definer = (reg: Registry<WorkflowsWorld>): void => {
     expect([bi.metadata['run'], bi.metadata['key'], bi.metadata['checkpointer']]).toEqual([String(run), String(key), 'builder'])
     await briefFor(w, 'builder', String(run), String(key), { content: bi.content, checkpointer: 'builder', at: startAt - 300 })
     for (const i of [0, 1, launch, start, launched, callPre, callPost]) {
-      replayRecordedSession(w, events, { lines: (l) => l === i, env: i in at ? hookClockAt(at[i]!) : hookClockAt(startAt - 400 + i) })
+      replayRecordedSession(w, events, { lines: (l) => l === i, env: { ...hookClockAt(i in at ? at[i]! : startAt - 400 + i), TC_HOOK_CLOCK_FROZEN: '1' } })
     }
     await drainStaging(w)
     ;(w as WorkflowsWorld & { leg?: { agent: string; startAt: number; lastAt: number; run: string; key: string } }).leg = { agent, startAt, lastAt, run: String(run), key: String(key) }
@@ -571,13 +571,13 @@ export const workflowsFx9Definer = (reg: Registry<WorkflowsWorld>): void => {
     const l = (w as WorkflowsWorld & { lookup?: { legs: Array<{ agentId: string; state: string; startedAt: number; lastWriteAt: number | null }>; facts: { asOf: number } } }).lookup!
     const found = l.legs.filter((g) => g.agentId === leg.agent)
     expect(found, 'the builder leg is one of the run\'s legs').toHaveLength(1)
-    expect([found[0]!.state, Math.floor(found[0]!.startedAt), Math.floor(found[0]!.lastWriteAt!)]).toEqual(['live', leg.startAt, leg.lastAt])
+    expect([found[0]!.state, found[0]!.startedAt, found[0]!.lastWriteAt]).toEqual(['live', leg.startAt, leg.lastAt])
     expect(Math.abs(l.facts.asOf - found[0]!.startedAt - Number(hours) * 3600)).toBeLessThan(60)
     expect(Math.abs(l.facts.asOf - found[0]!.lastWriteAt! - Number(minutes) * 60)).toBeLessThan(60)
     // The file: no stop, no ending, and the lane's newest row is the call the client made 90 minutes ago.
     const [r] = sql<{ started_at: number; stopped_at: number | null; ended: string | null }>(w, 'SELECT started_at, stopped_at, ended FROM session_registry WHERE agent_id = ?', leg.agent)
-    expect([Math.floor(r!.started_at), r!.stopped_at, r!.ended]).toEqual([leg.startAt, null, null])
-    expect(Math.floor(sql<{ t: number }>(w, "SELECT MAX(created_at) AS t FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ?", leg.agent)[0]!.t)).toBe(leg.lastAt)
+    expect([r!.started_at, r!.stopped_at, r!.ended]).toEqual([leg.startAt, null, null])
+    expect(sql<{ t: number }>(w, "SELECT MAX(created_at) AS t FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ?", leg.agent)[0]!.t).toBe(leg.lastAt)
   })
 }
 

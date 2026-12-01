@@ -1057,7 +1057,7 @@ export const workflowsDefiner = (reg: Registry<WorkflowsWorld>): void => {
     const drainAt = yesterdayAt(String(stored))
     expect(at + (events.length - 1 - line), 'the session ends before the stored moment').toBeLessThan(drainAt)
     await openCaptureWorld(w)
-    for (let i = 0; i < events.length; i++) replayRecordedSession(w, events, { lines: (l) => l === i, env: hookClockAt(at + (i - line)) })
+    for (let i = 0; i < events.length; i++) replayRecordedSession(w, events, { lines: (l) => l === i, env: { ...hookClockAt(at + (i - line)), TC_HOOK_CLOCK_FROZEN: '1' } })
     // Behind: nothing of the session is in the journal yet; the call waits
     // in staging with the moment its hook received it.
     expect(sql(w, "SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.tool_use_id') = ?", w.timedCall)).toEqual([])
@@ -1083,7 +1083,7 @@ export const workflowsDefiner = (reg: Registry<WorkflowsWorld>): void => {
     // Its time is the event's, to the second the hook received it on (the
     // journal claims no finer time than that, D653), never the drain's.
     expect(timeOfDay(r.created_at)).toBe(String(received))
-    expect(Math.floor(r.created_at)).toBe(yesterdayAt(String(received)))
+    expect(r.created_at).toBe(yesterdayAt(String(received)))
     expect(r.stored).not.toBeNull()
     expect(timeOfDay(r.stored!)).toBe(String(stored))
   })
@@ -1743,7 +1743,7 @@ export const workflowsDefiner = (reg: Registry<WorkflowsWorld>): void => {
       }
       if (r.use !== null && r.tool !== 'Workflow') {
         // The time its event happened (to the second the hook received it), never the moment it was stored.
-        expect(Math.floor(r.at), `${name}: ${r.use}`).toBe(at(r.use))
+        expect(r.at, `${name}: ${r.use}`).toBe(at(r.use))
         expect(r.stored, `${name}: stored`).not.toBeNull()
         expect(r.stored!, `${name}: stored late`).toBeGreaterThan(r.at + 3000)
       }
@@ -1751,7 +1751,7 @@ export const workflowsDefiner = (reg: Registry<WorkflowsWorld>): void => {
     // A summary row carries the moment of its subagent's stop.
     for (const name of Object.keys(w.named!)) {
       const stop = wf.events.findIndex((e) => e['hook_event_name'] === 'SubagentStop' && e['agent_id'] === w.named![name])
-      expect(Math.floor(w.hist![name]!.at(-1)!.at), name).toBe(w.clock![stop])
+      expect(w.hist![name]!.at(-1)!.at, name).toBe(w.clock![stop])
     }
   })
 

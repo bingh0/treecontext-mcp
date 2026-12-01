@@ -38,6 +38,7 @@ import { DoorReplayer } from '../src/hooks/door-replay.js'
 import { passNoticeOf, PASS_NOTICE_TAKE_MS } from '../src/hooks/user-prompt-submit.js'
 import { DOOR_EVENT_KIND } from '../src/persistence/held-events.js'
 import { TS_ROOT } from './journal/proc.js'
+import { MOMENT_SLACK_S } from './helpers/platform.js'
 import { FlatStore } from '../src/flat-store.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { BY_NEVER_IDENTIFIED, BY_RECORDS, WHY_LIBRARY_NAMED_NO_ONE, WHY_IMPORTED_UNNAMED, WHY_OLDER_SERVER_UNNAMED, WHY_SESSION_ENDED, runByWordingOf } from '../src/run-by.js'
@@ -355,12 +356,13 @@ describe('the pass\'s cost and a hook met during it', () => {
     const session = String(events[bash]!['session_id'])
     const at = Math.floor(Date.now() / 1000) - 3600
     const t0 = Date.now()
-    // A store released inside the budget: the hook clock is frozen at the
-    // moment (D1713), so the store holds that moment exactly. A store held
-    // past the budget: the clock must run, since the hook gives up at a
-    // deadline it reads from Date.now, and a frozen clock never reaches it.
-    const frozen = releaseAfterMs !== null ? { TC_HOOK_CLOCK_FROZEN: '1' } : {}
-    replayRecordedSession(w, events, { lines: (l) => l === prompt || l === bash, env: { NODE_OPTIONS: `--import=${HOOK_CLOCK}`, TC_HOOK_CLOCK_AT: String(at), ...frozen } })
+    // The hook's clock runs here (not TC_HOOK_CLOCK_FROZEN), in both cases:
+    // the hook meets a locked store, and it gives up on the lock at a
+    // deadline it reads from Date.now. A frozen clock never reaches that
+    // deadline, so the hook would wait out any release, however short its
+    // budget, and neither case could tell a budget from no budget (D1720).
+    // So the moment is asserted with the shared slack (MOMENT_SLACK_S).
+    replayRecordedSession(w, events, { lines: (l) => l === prompt || l === bash, env: { NODE_OPTIONS: `--import=${HOOK_CLOCK}`, TC_HOOK_CLOCK_AT: String(at) } })
     const ms = Date.now() - t0
     const heldWhole = readPendingLines(w.dbPath!).length
     await killAndReap(locker)
@@ -382,7 +384,10 @@ describe('the pass\'s cost and a hook met during it', () => {
   it('a store released inside the hooks\' budget: the prompt and the call are stored once, at their moment, no gap, nothing held', async () => {
     const r = await hookAgainstHeldStore(2000)
     expect([r.calls.length, r.prompts, r.gaps, r.pending, r.heldWhole]).toEqual([1, 1, 0, 0, 0])
-    expect(r.calls[0]!.created_at).toBe(r.at)
+    // The running clock (above): not earlier than the moment given, and
+    // within the shared slack after it.
+    expect(r.calls[0]!.created_at).toBeGreaterThanOrEqual(r.at)
+    expect(r.calls[0]!.created_at).toBeLessThan(r.at + MOMENT_SLACK_S)
   }, 120_000)
 
   it('a store held past the hooks\' budget (an upgrade\'s long pass): both events wait whole, and after the open and a drain are stored once at their moment, no gap, nothing left pending', async () => {
@@ -390,11 +395,10 @@ describe('the pass\'s cost and a hook met during it', () => {
     // Held whole beside the store, not dropped as gaps.
     expect(r.heldWhole).toBe(2)
     expect([r.calls.length, r.prompts, r.gaps, r.pending]).toEqual([1, 1, 0, 0])
-    // The running clock (above): the moment is the receipt's, read a little
-    // later. Not earlier than the moment given, and within the 5 s this test
-    // always allowed (the shared MOMENT_SLACK_S is wider on a runner).
+    // The running clock (above): not earlier than the moment given, and
+    // within the shared slack after it.
     expect(r.calls[0]!.created_at).toBeGreaterThanOrEqual(r.at)
-    expect(r.calls[0]!.created_at).toBeLessThan(r.at + 5)
+    expect(r.calls[0]!.created_at).toBeLessThan(r.at + MOMENT_SLACK_S)
   }, 120_000)
 
   it('smoke: a real pass over a composed 5,000-run store with a hook fired during it loses nothing', async () => {
