@@ -18,7 +18,6 @@
  * its whole output.
  */
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { MOMENT_SLACK_S } from '../../helpers/platform.js'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect } from 'vitest'
@@ -570,7 +569,7 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
     const t0 = stageOf()
     const at = (line: number): number => (line <= clearAt ? t0 : line < lastCall ? t0 + 600 : t0 + 1200)
     for (let line = 0; line <= lastCall; line++) {
-      replayRecordedSession(w, events, { lines: (l) => l === line, env: { NODE_OPTIONS: `--import=${HOOK_CLOCK}`, TC_HOOK_CLOCK_AT: String(at(line)) } })
+      replayRecordedSession(w, events, { lines: (l) => l === line, env: { NODE_OPTIONS: `--import=${HOOK_CLOCK}`, TC_HOOK_CLOCK_AT: String(at(line)), TC_HOOK_CLOCK_FROZEN: '1' } })
     }
     await drainStaging(w)
     w.lastCallAt = t0 + 1200
@@ -1180,7 +1179,8 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
   // 15:10. The clock is the test's (the hook receives the recorded payload
   // as it is); every other event of the recording is a second after the one
   // before it.
-  const clockAt = (at: number): Record<string, string> => ({ NODE_OPTIONS: `--import=${HOOK_CLOCK}`, TC_HOOK_CLOCK_AT: String(at) })
+  // Frozen at the moment given (D1713), so the store holds it exactly.
+  const clockAt = (at: number): Record<string, string> => ({ NODE_OPTIONS: `--import=${HOOK_CLOCK}`, TC_HOOK_CLOCK_AT: String(at), TC_HOOK_CLOCK_FROZEN: '1' })
   const yesterday = (h: number, m: number): number => {
     const d = new Date(Date.now() - 86_400_000)
     return new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m, 0).getTime() / 1000
@@ -1228,7 +1228,7 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
     const at = new Date(m![1]!)
     // 14:02 local, to the minute, the moment the launch's result reached the hook
     expect([at.getHours(), at.getMinutes()]).toEqual([14, 2])
-    expect(Math.abs(at.getTime() / 1000 - opened)).toBeLessThan(MOMENT_SLACK_S)
+    expect(at.getTime() / 1000).toBe(opened)
   })
 
   // ── D573: what the journal saw of each subagent, with a capture gap ──

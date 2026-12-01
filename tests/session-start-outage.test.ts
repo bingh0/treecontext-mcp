@@ -226,7 +226,9 @@ async function startUnderAClient(w: WorkflowOutageWorld, payload: Record<string,
   writeFileSync(script, `const { spawnSync } = require('node:child_process'); const fs = require('node:fs')
 const [node, args, input, out, env, cwd] = process.argv.slice(2)
 const r = spawnSync(node, JSON.parse(args), { input: fs.readFileSync(input), env: JSON.parse(env), cwd, encoding: 'utf8', timeout: 30000 })
-fs.writeFileSync(out, JSON.stringify({ status: r.status, stdout: r.stdout || '', stderr: r.stderr || '' }))
+// Through a temporary file and a rename, so the test's poll never reads half a file.
+fs.writeFileSync(out + '.tmp', JSON.stringify({ status: r.status, stdout: r.stdout || '', stderr: r.stderr || '' }))
+fs.renameSync(out + '.tmp', out)
 setInterval(() => {}, 1000)
 `)
   const env = sandboxedSpawnEnv(w.home!, { TREECONTEXT_BINDINGS_FILE: join(w.home!, '.treecontext', 'bindings.json'), ...extraEnv })

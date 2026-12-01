@@ -355,7 +355,12 @@ describe('the pass\'s cost and a hook met during it', () => {
     const session = String(events[bash]!['session_id'])
     const at = Math.floor(Date.now() / 1000) - 3600
     const t0 = Date.now()
-    replayRecordedSession(w, events, { lines: (l) => l === prompt || l === bash, env: { NODE_OPTIONS: `--import=${HOOK_CLOCK}`, TC_HOOK_CLOCK_AT: String(at) } })
+    // A store released inside the budget: the hook clock is frozen at the
+    // moment (D1713), so the store holds that moment exactly. A store held
+    // past the budget: the clock must run, since the hook gives up at a
+    // deadline it reads from Date.now, and a frozen clock never reaches it.
+    const frozen = releaseAfterMs !== null ? { TC_HOOK_CLOCK_FROZEN: '1' } : {}
+    replayRecordedSession(w, events, { lines: (l) => l === prompt || l === bash, env: { NODE_OPTIONS: `--import=${HOOK_CLOCK}`, TC_HOOK_CLOCK_AT: String(at), ...frozen } })
     const ms = Date.now() - t0
     const heldWhole = readPendingLines(w.dbPath!).length
     await killAndReap(locker)
@@ -377,7 +382,7 @@ describe('the pass\'s cost and a hook met during it', () => {
   it('a store released inside the hooks\' budget: the prompt and the call are stored once, at their moment, no gap, nothing held', async () => {
     const r = await hookAgainstHeldStore(2000)
     expect([r.calls.length, r.prompts, r.gaps, r.pending, r.heldWhole]).toEqual([1, 1, 0, 0, 0])
-    expect(Math.abs(r.calls[0]!.created_at - r.at)).toBeLessThan(5)
+    expect(r.calls[0]!.created_at).toBe(r.at)
   }, 120_000)
 
   it('a store held past the hooks\' budget (an upgrade\'s long pass): both events wait whole, and after the open and a drain are stored once at their moment, no gap, nothing left pending', async () => {
@@ -385,7 +390,11 @@ describe('the pass\'s cost and a hook met during it', () => {
     // Held whole beside the store, not dropped as gaps.
     expect(r.heldWhole).toBe(2)
     expect([r.calls.length, r.prompts, r.gaps, r.pending]).toEqual([1, 1, 0, 0])
-    expect(Math.abs(r.calls[0]!.created_at - r.at)).toBeLessThan(5)
+    // The running clock (above): the moment is the receipt's, read a little
+    // later. Not earlier than the moment given, and within the 5 s this test
+    // always allowed (the shared MOMENT_SLACK_S is wider on a runner).
+    expect(r.calls[0]!.created_at).toBeGreaterThanOrEqual(r.at)
+    expect(r.calls[0]!.created_at).toBeLessThan(r.at + 5)
   }, 120_000)
 
   it('smoke: a real pass over a composed 5,000-run store with a hook fired during it loses nothing', async () => {

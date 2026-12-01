@@ -23,10 +23,15 @@ export const describePosix: typeof describe.skip = isWin ? describe.skip : descr
 export const itPosix: typeof it.skip = isWin ? it.skip : it
 
 /** How many seconds after the moment a test gave a hook the store may hold
- *  for it. A hook's test clock starts at that moment and runs on at the real
- *  pace, so what the store holds is later by the time the hook took to start:
- *  under two seconds on a developer's machine, and seen past two on a hosted
+ *  for it, where the hook's clock must run (TC_HOOK_CLOCK_AT without
+ *  TC_HOOK_CLOCK_FROZEN). A test that names a moment freezes the hook clock
+ *  and asserts the moment exactly (D1713); the running clock stays only
+ *  where a hook meets a locked store, because a hook waits on a lock until a
+ *  deadline it reads from Date.now, and a frozen clock never reaches it. A
+ *  running clock reads later by the time the hook took from its receipt:
+ *  under a second on a developer's machine, and seen past two on a hosted
  *  runner (the release matrix of 2026-11-30: 2.3 s on Windows, 1.005 s where
  *  one was allowed on macOS). A moment written at the wrong time is off by
- *  minutes or hours, so the wider bound on a runner still tells it. */
-export const MOMENT_SLACK_S = process.env['CI'] ? 8 : 2
+ *  minutes or hours, so the wider bound on a runner still tells it. One
+ *  shared value: the outage steps' own copy (1 s, 8 s on a runner) is this. */
+export const MOMENT_SLACK_S = process.env['CI'] ? 8 : 1

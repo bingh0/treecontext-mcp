@@ -9,7 +9,11 @@
 // With TC_HOOK_CLOCK_FROZEN=1 the clock reads TC_HOOK_CLOCK_AT exactly from
 // the receipt on and does not run: a binding that names two moments as the
 // same instant (a field-check finding seen broken and working at once) gets
-// that instant, not one a few milliseconds after it.
+// that instant, not one a few milliseconds after it. Every test that names
+// a moment uses it (D1713, D1720), so the moment is exact under any load.
+// A frozen clock never reaches a deadline: a hook that meets a locked store
+// waits on it for as long as the lock is held, so such a test keeps the
+// running clock.
 import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 

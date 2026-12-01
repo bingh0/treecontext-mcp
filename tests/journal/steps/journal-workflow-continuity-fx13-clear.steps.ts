@@ -125,7 +125,7 @@ export const workflowContinuityFx13ClearDefiner = (reg: Registry<Fx13ClearWorld>
     expect(reg$).toMatchObject({ ended: null, noticed_by: null })
     // D1360: the stop after its hand-back (line 21) is the one that ends it;
     // its first stop (line 15) came before it handed back its report.
-    expect(Math.floor(reg$!.stopped_at!)).toBe(f.t0 + L.stop2)
+    expect(reg$!.stopped_at).toBe(f.t0 + L.stop2)
   })
 
   reg.define(/^the context the session-start hook emits after the restart carries no re-orientation packet$/, (w: Fx8World) => {

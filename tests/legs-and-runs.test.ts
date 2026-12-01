@@ -10,7 +10,7 @@
  * handle.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawn } from 'node:child_process'
@@ -30,6 +30,7 @@ import { MACHINE_PID_NAMESPACE, type ProcessProbe, type NamespaceLook } from '..
 import { RUN_ROWS_SQL, briefsInEffect, inEffectLine } from '../src/runs.js'
 import { parseToolResult } from './helpers/mcp-result.js'
 import { TS_ROOT, tsxArgv } from './journal/proc.js'
+import { goWhenReady } from './helpers/barrier.js'
 
 let tmpDir: string
 beforeEach(() => { tmpDir = mkdtempSync(join(tmpdir(), 'tc-legs-')) })
@@ -83,8 +84,7 @@ describe('checkpoint numbering (D329)', () => {
     })
     const a = run('builder')
     const b = run('reviewer')
-    await new Promise((r) => setTimeout(r, 1500))
-    writeFileSync(join(barrier, 'go'), '')
+    await goWhenReady(barrier, 2, Promise.race([a, b]))
     const [na, nb] = await Promise.all([a, b])
     const all = [...na, ...nb].sort((x, y) => x - y)
     expect(all).toEqual(Array.from({ length: 50 }, (_, i) => i + 1))
@@ -533,8 +533,7 @@ describe('the run opens once, however many first legs register at once (D302)', 
     })
     const a = run('a')
     const b = run('b')
-    await new Promise((r) => setTimeout(r, 1500))
-    writeFileSync(join(barrier, 'go'), '')
+    await goWhenReady(barrier, 2, Promise.race([a, b]))
     await Promise.all([a, b])
     const opens = raw<{ run: string; n: number }>(
       "SELECT json_extract(metadata_json, '$.run') AS run, COUNT(*) AS n FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'run-open' GROUP BY run ORDER BY run")

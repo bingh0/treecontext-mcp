@@ -10,12 +10,13 @@
  */
 import { describe, it, expect } from 'vitest'
 import { spawn } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import { openNodeSqlite } from '../../src/persistence/node-sqlite.js'
 import { TS_ROOT, tsxArgv } from '../journal/proc.js'
+import { goWhenReady } from '../helpers/barrier.js'
 
 const OPENERS = 6
 const ROUNDS = 8
@@ -36,8 +37,7 @@ describe('simultaneous opens of one store from several processes', () => {
           child.stderr.on('data', (d) => { err += String(d) })
           child.on('exit', (code) => resolve(code === 0 ? null : (err || `exit ${code}`)))
         }))
-        await new Promise((r) => setTimeout(r, 1500)) // let every child finish booting
-        writeFileSync(join(barrier, 'go'), '')
+        await goWhenReady(barrier, OPENERS, Promise.race(runs))
         const failures = (await Promise.all(runs)).filter((r) => r !== null)
         expect(failures, `round ${round}`).toEqual([])
       }

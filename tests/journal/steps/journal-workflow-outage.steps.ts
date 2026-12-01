@@ -49,6 +49,7 @@ import { UNAVAILABLE_RESULT_LINE } from '../../../src/hooks/workflow-result.js'
 import { ARCHIVED_RUN_KEY } from '../../../src/run-kinds.js'
 import { decodeContent } from '../../../src/persistence/content-codec.js'
 import { readRunByStep } from './journal-workflow-continuity-run-by.steps.js'
+import { MOMENT_SLACK_S } from '../../helpers/platform.js'
 
 type Events = Array<Record<string, unknown>>
 
@@ -56,13 +57,12 @@ const HOOK_CLOCK = new URL('../../helpers/hook-clock.mjs', import.meta.url).href
 
 /** A moment the scenario names, on yesterday's date (localMoment), and the
  *  check that a moment the store holds is the one the hook was given: the
- *  clock runs on at the real pace from the receipt, so within a second. */
+ *  clock runs on at the real pace from the receipt, so within the shared
+ *  slack (MOMENT_SLACK_S). The slack stays here, where the other tests that
+ *  name a moment freeze the hook clock (D1713): these hooks meet a locked
+ *  store, and a hook waits on a lock until its deadline by Date.now, so a
+ *  frozen clock would keep it waiting for as long as the lock is held. */
 export const at = (hhmm: string): number => localMoment(`${hhmm}:00`, 1)
-/** How long after the receipt a hook may read its clock: a second on a
- *  developer's machine, more on a hosted runner, where a hook process was
- *  seen to take over a second to start (the release matrix of 2026-11-30,
- *  macOS). A moment replayed at the wrong time is off by hours, not seconds. */
-const MOMENT_SLACK_S = process.env['CI'] ? 8 : 1
 export const expectMoment = (got: number, want: number, what: string): void => {
   expect(got, `${what}: ${new Date(got * 1000).toISOString()} for ${new Date(want * 1000).toISOString()}`).toBeGreaterThanOrEqual(want - 0.001)
   expect(got, what).toBeLessThan(want + MOMENT_SLACK_S)

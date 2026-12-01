@@ -32,7 +32,6 @@
  *    second time (36, 42): not part of this row.
  */
 import { expect } from 'vitest'
-import { MOMENT_SLACK_S } from '../../helpers/platform.js'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { openCaptureWorld, drainStaging } from '../capture-harness.js'
 import { OUTCOME_NO_STOP } from '../../../src/subagent-endings.js'
@@ -185,8 +184,7 @@ export const workflowContinuityFx9Definer = (reg: Registry<Fx9World>): void => {
     await drainStaging(w)
     const [launch] = sql<{ unlisted_at: number | null }>(w, 'SELECT unlisted_at FROM workflow_launches WHERE run = ?', w.weRun!.run)
     expect(launch!.unlisted_at, 'the launch was dropped at the list').toBeTypeOf('number')
-    expect(launch!.unlisted_at! - momentOf(list), 'the moment is the list\'s').toBeGreaterThanOrEqual(0)
-    expect(launch!.unlisted_at! - momentOf(list)).toBeLessThan(MOMENT_SLACK_S)
+    expect(launch!.unlisted_at!, 'the moment is the list\'s').toBe(momentOf(list))
     w.weAt = { ...w.weAt, noticed: launch!.unlisted_at! }
   })
 
@@ -209,8 +207,7 @@ export const workflowContinuityFx9Definer = (reg: Registry<Fx9World>): void => {
     const stopped = await stateOf(w, momentOf(list) + 600)
     expect(stopped.state).toBe('stopped before finishing')
     const noticedAt = Date.parse(String(stopped.noticed)) / 1000
-    expect(noticedAt - momentOf(list), 'noticed at the list\'s moment').toBeGreaterThanOrEqual(0)
-    expect(noticedAt - momentOf(list)).toBeLessThan(MOMENT_SLACK_S)
+    expect(noticedAt, 'noticed at the list\'s moment').toBe(momentOf(list))
     expect(sql(w, 'SELECT task_id, ended_at FROM workflow_launches WHERE run = ?', f9.run)).toEqual([{ task_id: expect.any(String), ended_at: null }])
   })
 
@@ -295,8 +292,7 @@ export const workflowContinuityFx9Definer = (reg: Registry<Fx9World>): void => {
     fire(w, events, relaunch, lastStart, momentOf(relaunch))
     await drainStaging(w)
     const [, launch] = sql<{ launched_at: number }>(w, 'SELECT launched_at FROM workflow_launches WHERE run = ? ORDER BY launched_at, rowid', first!.run)
-    expect(launch!.launched_at - momentOf(second!.line), 'the relaunch\'s launch is at its line\'s moment').toBeGreaterThanOrEqual(0)
-    expect(launch!.launched_at - momentOf(second!.line)).toBeLessThan(MOMENT_SLACK_S)
+    expect(launch!.launched_at, 'the relaunch\'s launch is at its line\'s moment').toBe(momentOf(second!.line))
     w.fxAt!['relaunch'] = launch!.launched_at
   })
 }

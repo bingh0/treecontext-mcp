@@ -60,7 +60,6 @@
  * the n-th subagent the recording starts.
  */
 import { DatabaseSync } from 'node:sqlite'
-import { MOMENT_SLACK_S } from '../../helpers/platform.js'
 import { expect, vi } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { mcpOver, parseTool } from '../world.js'
@@ -94,7 +93,11 @@ export interface WorkflowEndsWorld extends CaptureWorld {
 }
 
 const HOOK_CLOCK = new URL('../../helpers/hook-clock.mjs', import.meta.url).href
-export const clockAt = (at: number): Record<string, string> => ({ NODE_OPTIONS: `--import=${HOOK_CLOCK}`, TC_HOOK_CLOCK_AT: String(at) })
+// The hook clock frozen at the moment given (D1713): the store holds that
+// moment exactly, however long the hook took. Not for a hook that meets a
+// locked store: it waits for a deadline it reads from Date.now, which a
+// frozen clock never reaches (those use the running clock and MOMENT_SLACK_S).
+export const clockAt = (at: number): Record<string, string> => ({ NODE_OPTIONS: `--import=${HOOK_CLOCK}`, TC_HOOK_CLOCK_AT: String(at), TC_HOOK_CLOCK_FROZEN: '1' })
 
 /** A moment of yesterday, local time, in unix seconds. */
 export const yesterdayLocal = (hour: number, minute = 0): number => {
@@ -129,8 +132,7 @@ async function readSession(w: CaptureWorld, session: string): Promise<Record<str
 export function endMomentOf(w: CaptureWorld, session: string, clock: number): number {
   const [e] = sql<{ received_at: number }>(w, "SELECT received_at FROM held_events WHERE kind = 'session-end' AND session_id = ?", session)
   expect(e, `the store holds no end event of ${session}`).toBeDefined()
-  expect(e!.received_at - clock).toBeGreaterThanOrEqual(0)
-  expect(e!.received_at - clock).toBeLessThan(MOMENT_SLACK_S)
+  expect(e!.received_at).toBe(clock)
   return e!.received_at
 }
 
@@ -139,8 +141,7 @@ export function endMomentOf(w: CaptureWorld, session: string, clock: number): nu
 export function startMomentOf(w: CaptureWorld, session: string, clock: number): number {
   const [r] = sql<{ started_at: number }>(w, "SELECT started_at FROM session_registry WHERE session_id = ? AND agent_id = ''", session)
   expect(r, `${session} has no registration`).toBeDefined()
-  expect(r!.started_at - clock).toBeGreaterThanOrEqual(0)
-  expect(r!.started_at - clock).toBeLessThan(MOMENT_SLACK_S)
+  expect(r!.started_at).toBe(clock)
   return r!.started_at
 }
 
@@ -492,8 +493,7 @@ export const workflowContinuityEndsDefiner = (reg: Registry<WorkflowEndsWorld>):
     const at = w.weAt!['result']!
     const [launch] = sql<{ session_id: string; ended_at: number | null }>(w, 'SELECT session_id, ended_at FROM workflow_launches WHERE run = ?', w.weRun!.run)
     expect(launch!.session_id).toBe(w.weSessions!['S1'])
-    expect(launch!.ended_at! - at).toBeGreaterThanOrEqual(0)
-    expect(launch!.ended_at! - at).toBeLessThan(MOMENT_SLACK_S)
+    expect(launch!.ended_at!).toBe(at)
     const rows = (kind: string): Array<{ session_key: string; created_at: number }> => sql(w, "SELECT session_key, created_at FROM nodes WHERE json_extract(metadata_json, '$.kind') = ? AND json_extract(metadata_json, '$.run') = ?", kind, w.weRun!.run)
     expect(rows('run-open').map((r) => r.session_key)).toEqual([w.weSessions!['S1']])
     const close = rows('run-close')

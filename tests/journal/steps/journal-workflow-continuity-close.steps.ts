@@ -61,7 +61,11 @@ export interface WorkflowCloseWorld extends CaptureWorld {
 }
 
 const HOOK_CLOCK = new URL('../../helpers/hook-clock.mjs', import.meta.url).href
-const clockAt = (at: number): Record<string, string> => ({ NODE_OPTIONS: `--import=${HOOK_CLOCK}`, TC_HOOK_CLOCK_AT: String(at) })
+// The hook clock frozen at the moment given (D1713): the store holds that
+// moment exactly, however long the hook took. Not for a hook that meets a
+// locked store: it waits for a deadline it reads from Date.now, which a
+// frozen clock never reaches (those use the running clock and MOMENT_SLACK_S).
+const clockAt = (at: number): Record<string, string> => ({ NODE_OPTIONS: `--import=${HOOK_CLOCK}`, TC_HOOK_CLOCK_AT: String(at), TC_HOOK_CLOCK_FROZEN: '1' })
 
 /** A moment of yesterday, local time (the packet and the read say a moment
  *  in the reader's own time), in unix seconds. */
@@ -310,7 +314,7 @@ export const workflowContinuityCloseDefiner = (reg: Registry<WorkflowCloseWorld>
     const call = other.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && e['agent_id'] === undefined && e['tool_name'] === 'Bash')
     replayRecordedSession(w, other, { sessionId: String(r.events[0]!['session_id']), lines: (l) => l === call, env: clockAt(yesterdayLocal(10, 20)) })
     await drainStaging(w)
-    expect(Math.floor(sql<{ t: number }>(w, "SELECT MAX(created_at) AS t FROM nodes WHERE json_extract(metadata_json, '$.tool_name') = 'Bash' AND json_extract(metadata_json, '$._writer_agent_id') IS NULL")[0]!.t), 'a later event of the main agent is in the store').toBe(yesterdayLocal(10, 20))
+    expect(sql<{ t: number }>(w, "SELECT MAX(created_at) AS t FROM nodes WHERE json_extract(metadata_json, '$.tool_name') = 'Bash' AND json_extract(metadata_json, '$._writer_agent_id') IS NULL")[0]!.t, 'a later event of the main agent is in the store').toBe(yesterdayLocal(10, 20))
     w.wclRun = { ...r, version: ALONGSIDE.version, file: ALONGSIDE.file }
     const [launch] = sql<{ ended_at: number | null; unlisted_at: number | null }>(w, 'SELECT ended_at, unlisted_at FROM workflow_launches WHERE run = ?', r.run)
     expect(launch, 'the journal saw the launch').toBeDefined()
