@@ -701,13 +701,14 @@ function writeThroughDanglingLink(link: string, content: string, mode?: number):
   }
   let code: string | null = null
   try {
-    const dir = dirname(target)
-    if (!statSync(dir).isDirectory()) code = 'ENOTDIR'
-    else accessSync(dir, fsConstants.W_OK)
+    if (!statSync(dirname(target)).isDirectory()) code = 'ENOTDIR'
   } catch (err) {
-    code = (err as NodeJS.ErrnoException).code ?? 'EACCES'
+    code = (err as NodeJS.ErrnoException).code ?? 'ENOENT'
   }
   if (code === null) {
+    // The directory can be written when the temporary file beside the target
+    // can be made: asked by doing it, as no mode alone says (a read-only mount,
+    // an ACL), and nothing is left behind when it fails.
     try { writeReplacing(target, content, mode); return } catch (err) {
       code = (err as NodeJS.ErrnoException).code ?? 'EACCES'
       if (code !== 'EACCES' && code !== 'EPERM' && code !== 'EROFS' && code !== 'ENOENT') throw err

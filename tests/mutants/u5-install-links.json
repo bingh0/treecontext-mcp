@@ -27,13 +27,13 @@
   "note": "u5-install-links, 2026-12-03; the link branch follows every link"
  },
  {
-  "name": "u5-install-links D1740 [4]: a link not made yet, in a missing directory, is written into it",
+  "name": "u5-install-links D1740 [4]: a directory that cannot be written fails the install instead of replacing the link",
   "file": "src/server/installer.ts",
-  "find": "    if (!statSync(dir).isDirectory()) code = 'ENOTDIR'\n    else accessSync(dir, fsConstants.W_OK)",
-  "replace": "    if (!statSync(dir).isDirectory()) code = 'ENOTDIR'\n    else accessSync(dir, fsConstants.F_OK)",
+  "find": "      if (code !== 'EACCES' && code !== 'EPERM' && code !== 'EROFS' && code !== 'ENOENT') throw err",
+  "replace": "      throw err",
   "test": "tests/server/claude-config-dir.test.ts",
   "filter": "in a directory that cannot be written, is replaced by a plain file",
-  "note": "u5-install-links, 2026-12-03; the directory's write permission is asked (skipped as root and on Windows)"
+  "note": "u5-install-links, 2026-12-03; an unwritable directory is the replace-and-say case (skipped as root and on Windows)"
  },
  {
   "name": "u5-install-links D1741 [1]: install takes treecontext's out of ~/.claude/settings.json where nothing is seen to read it",
