@@ -2813,6 +2813,7 @@ describe('treecontext-reference skill (AC3.3/AC3.4)', () => {
     expect(installClaudeSkill(false).status).toBe('updated')
     expect(readFileSync(skillPath(), 'utf8')).toBe(skillFileContent())
     expect(readdirSync(replaced)).toEqual([stamp])
+    expect(readdirSync(join(replaced, stamp!))).toEqual(['treecontext-reference-SKILL.md'])
   })
 
   it('D1762: a dry run keeps nothing and writes no record', () => {

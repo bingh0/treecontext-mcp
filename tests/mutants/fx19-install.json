@@ -104,7 +104,7 @@
   "find": "&& mcpEntryNamesTreecontext(homeMcp)\n          && !recordedClaude.some(",
   "replace": "&& mcpEntryNamesTreecontext(homeMcp) && false\n          && !recordedClaude.some(",
   "test": "tests/server/install-beside-developer-hooks.test.ts",
-  "filter": "with no record (an install from before it)",
+  "filter": "with no record",
   "note": "fx19-install, 2026-11-29, fix round 1; review R1, the line about ~/.claude.json; re-aimed 2026-12-03 by u9-install-record (the line is said where the record does not name the entry)"
  },
  {

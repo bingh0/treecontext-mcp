@@ -50,7 +50,7 @@
   "find": "detail: state === 'no-record' ? \"removed without an edit check",
   "replace": "detail: state === 'never' ? \"removed without an edit check",
   "test": "tests/server/install-beside-developer-hooks.test.ts",
-  "filter": "an install from before the record (it names no file)",
+  "filter": "an install from before the record",
   "note": "u9-install-record, 2026-12-03; W8, no record: as today, and said"
  },
  {
