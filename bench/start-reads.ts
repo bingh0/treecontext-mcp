@@ -58,7 +58,10 @@ import { ORIENTATION_QUERY } from './fixtures/mature-journal/shape.js'
 import { buildMatureJournal, scratchFile, type BuildOptions } from './fixtures/mature-journal/index.js'
 import { MAIN_WRITER, WORKTREE_WRITER_PREFIX } from '../src/persistence/session-registry.js'
 import { placementsOf } from '../src/persistence/lane-scope.js'
-import { laneOfRow, MAIN_LANE } from '../src/references.js'
+import { laneOfRow, laneWriterOf, MAIN_LANE } from '../src/references.js'
+import { checkpointKindOf } from '../src/checkpoints.js'
+import { parseMeta } from '../src/dedup-identity.js'
+import { clientFenceSql } from '../src/persistence/session-registry.js'
 import { agentMessageFromOf } from '../src/door-tools.js'
 import { readTaskNotificationOf } from '../src/workflow-runs.js'
 import { SUBAGENT_SUMMARY_KIND } from '../src/run-kinds.js'
@@ -231,6 +234,28 @@ export async function measureCopy(file: string, nowSec: number): Promise<StartRe
   }
 }
 
+interface LivePointer { nodeId: string; kind: string; createdAt: number; metadata: Record<string, unknown> | null }
+
+/** Every live pointer of one lane, newest first, with no cap: `status` cuts its list to 20 (MAX_RESUME_POINTERS),
+ *  which would hide the count and any older chapter. The same rows and order as status reads. */
+function livePointersOf(raw: DatabaseSync, lane: PlacedLane): LivePointer[] {
+  const rows = raw.prepare(
+    `SELECT node_id, created_at, metadata_json, session_key FROM nodes
+      WHERE (json_extract(metadata_json, '$.next_session') = 1 OR json_extract(metadata_json, '$.status') = 'active')
+        AND ${clientFenceSql('metadata_json')}
+      ORDER BY created_at DESC, rowid DESC`,
+  ).all() as unknown as Array<{ node_id: string; created_at: number; metadata_json: string | null; session_key: string | null }>
+  const placed = placementsOf(raw as never, rows.map((r) => r.session_key))
+  const own = laneWriterOf({ _writer: lane })
+  const out: LivePointer[] = []
+  for (const r of rows) {
+    const meta = parseMeta(r.metadata_json)
+    if (laneOfRow(meta, placed.get(r.session_key ?? '')) !== own) continue
+    out.push({ nodeId: r.node_id, kind: checkpointKindOf(meta), createdAt: r.created_at, metadata: meta })
+  }
+  return out
+}
+
 function count(raw: DatabaseSync, sql: string, ...p: Array<string | number>): number {
   return Number((raw.prepare(sql).get(...p) as { c: number }).c)
 }
@@ -272,8 +297,7 @@ async function measure(store: FlatStore, raw: DatabaseSync, file: string, nowSec
   const lanes: LaneReading[] = []
   let allBytes: number | null = null
   for (const [lane, self] of laneSessions) {
-    const status = store.status({ lane })
-    const pointers = status.resumePointers ?? []
+    const pointers = livePointersOf(raw, lane)
     // The seat's target: the newest live pointer that is not a bookmark (C1).
     const at = pointers.findIndex((p) => p.kind !== 'bookmark')
     const targetPtr = at >= 0 ? pointers[at]! : null

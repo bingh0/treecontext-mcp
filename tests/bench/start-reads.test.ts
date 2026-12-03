@@ -12,6 +12,7 @@ import type { QueryResult } from '../../src/core/types.js'
 import {
   ACCEPT, acceptanceOf, doubledOn, measureCopy, measureStartReads, renderReport, spreadOf, type StartReadsReport,
 } from '../../bench/start-reads.js'
+import { ORIENTATION_QUERY } from '../../bench/fixtures/mature-journal/shape.js'
 import { buildMatureJournal, scratchFile } from '../../bench/fixtures/mature-journal/index.js'
 import { tsxArgv } from '../journal/proc.js'
 import { sandboxedSpawnEnv } from '../helpers/cli-spawn.js'
@@ -86,6 +87,8 @@ describe('the start-reads instrument on a generated store', () => {
     expect(main.livePointers).toBe(3)
     // The target is the newest live pointer that is not a bookmark: the decision, with an older chapter behind it.
     expect(main.target).toMatchObject({ kind: 'decision', olderChapterLike: true })
+    // The decision shares words with the orientation query ('retention' aside): its rank is a position, onPage a boolean read from the page.
+    expect(main.target!.onPage).toBe(main.page.length > 0 && main.target!.rank !== null && main.target!.rank <= 3)
     expect(main.target!.ageDays).toBeGreaterThanOrEqual(1.9)
     expect(main.target!.ageDays).toBeLessThanOrEqual(2.1)
     expect(main.page.length).toBeGreaterThan(0)
@@ -139,6 +142,82 @@ describe('the start-reads instrument on a generated store', () => {
     const forced = (onPage: boolean): StartReadsReport => ({ ...r, lanes: r.lanes.map((l) => ({ ...l, target: l.target ? { ...l.target, onPage } : null })) })
     expect(line(forced(false), "the seat's pointer")).toBe('FAIL')
     expect(line(forced(true), "the seat's pointer")).toBe('PASS')
+  })
+})
+
+/** A store of one main lane built from `fill`, for the measurement's edges. */
+async function smallStore(fill: (store: FlatStore, at: (d: number) => number) => Promise<void>): Promise<string> {
+  const dir = mkdtempSync(join(tmpdir(), 'tc-sr-small-'))
+  dirs.push(dir)
+  const file = join(dir, 'treecontext.db')
+  const store = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(file)), ownsDatabase: true, retentionInterval: 1_000_000 })
+  const raw = new DatabaseSync(file)
+  registerSelf(raw as never, 's-main', MAIN, 1000)
+  // Sessions of the same checkout, so that a session's newer bookmark does not supersede its own older one.
+  for (let i = 0; i < 25; i++) registerSelf(raw as never, `s-b${i}`, MAIN, 900 + i)
+  raw.close()
+  const now = Math.floor(Date.now() / 1000)
+  await fill(store, (d) => now - Math.round(d * 86400))
+  await store.close()
+  return file
+}
+
+describe('the seat target, on and off the page', () => {
+  it('reads rank and onPage: a target that shares the orientation words is ranked and on the page, one that shares none is neither', async () => {
+    const ranked = await smallStore(async (store, at) => {
+      await store.insert(ORIENTATION_QUERY, { createdAt: at(1), metadata: { session_id: 's-main', next_session: true, kind: 'chapter' } })
+    })
+    const on = (await measureStartReads(ranked)).lanes[0]!.target!
+    expect(on.onPage).toBe(true)
+    expect(on.rank).toBe(1)
+    const unranked = await smallStore(async (store, at) => {
+      await store.insert('zqxvmark', { createdAt: at(1), metadata: { session_id: 's-main', next_session: true, kind: 'chapter' } })
+      // Newer entries that match the orientation words fill the page of three.
+      for (let i = 0; i < 6; i++) {
+        await store.insert(`${ORIENTATION_QUERY} ${letters(i)}`, { createdAt: at(0.5 - i / 100), metadata: { session_id: 's-main', next_session: true, kind: 'decision' } })
+      }
+    })
+    const lane = (await measureStartReads(unranked)).lanes[0]!
+    // The newest non-bookmark pointer is a decision; its rank is a position behind or on the page, and onPage says which.
+    expect(lane.target!.kind).toBe('decision')
+    expect(lane.target!.onPage).toBe(lane.target!.rank !== null && lane.target!.rank <= 3)
+    const off = await smallStore(async (store, at) => {
+      for (let i = 0; i < 6; i++) {
+        await store.insert(`${ORIENTATION_QUERY} ${letters(i)}`, { createdAt: at(2 + i / 100), metadata: { session_id: 's-main' } })
+      }
+      await store.insert('zzqq unrelated vocabulary only', { createdAt: at(0.1), metadata: { session_id: 's-main', next_session: true, kind: 'chapter' } })
+    })
+    const t = (await measureStartReads(off)).lanes[0]!.target!
+    expect(t.onPage).toBe(false)
+    expect(t.rank).toBeNull()
+  })
+})
+
+describe('pointers past the cap of twenty that status shows', () => {
+  it('counts every live pointer and finds an older chapter behind more than twenty newer ones', async () => {
+    const file = await smallStore(async (store, at) => {
+      await store.insert('the old chapter', { createdAt: at(30), metadata: { session_id: 's-main', next_session: true } })
+      for (let i = 0; i < 21; i++) {
+        await store.insert(`finding ${letters(i)}`, { createdAt: at(20 - i / 10), metadata: { session_id: 's-main', next_session: true, kind: 'finding' } })
+      }
+    })
+    const lane = (await measureStartReads(file)).lanes[0]!
+    expect(lane.livePointers).toBe(22)
+    expect(lane.target!.kind).toBe('finding')
+    expect(lane.target!.olderChapterLike).toBe(true)
+  })
+
+  it('finds the target behind twenty-five newer bookmarks', async () => {
+    const file = await smallStore(async (store, at) => {
+      await store.insert('the decision', { createdAt: at(30), metadata: { session_id: 's-main', next_session: true, kind: 'decision' } })
+      for (let i = 0; i < 25; i++) {
+        await store.insert(`bookmark ${letters(i)}`, { createdAt: at(20 - i / 10), metadata: { session_id: `s-b${i}`, next_session: true, kind: 'bookmark' } })
+      }
+    })
+    const lane = (await measureStartReads(file)).lanes[0]!
+    expect(lane.livePointers).toBe(26)
+    expect(lane.target).not.toBeNull()
+    expect(lane.target!.kind).toBe('decision')
   })
 })
 

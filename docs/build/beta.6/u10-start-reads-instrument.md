@@ -41,26 +41,26 @@ Checked for entry text, ids, paths and names before pasting: the output holds no
 
 ```
 start-reads: counts only (no entry text, no id, no path)
-store: 21798 entries, 37 live pointers, 2 placed lanes, 91 sessions
-lane main: 20 live pointers
+store: 21921 entries, 37 live pointers, 2 placed lanes, 91 sessions
+lane main: 36 live pointers
   seat target: kind chapter, 0 days old, rank 4, off the page of 3; an older pointer with no kind or kind chapter: no
   page of 3: note:decision 6.2d, note:bookmark 30.2d, note:decision 11d; doubled reports: 0
-  status: 25155 bytes; startup packet: 2369 chars
+  status: 25156 bytes; startup packet: 2369 chars
 lane worktree#a2fa8d: 1 live pointers
   seat target: kind chapter, 30.2 days old, rank 1, on the page of 3; an older pointer with no kind or kind chapter: no
   page of 3: note:chapter 30.2d; doubled reports: 0
   status: 2680 bytes; startup packet: 975 chars
-status with scope "all": 24708 bytes
+status with scope "all": 24709 bytes
 prompts: 80 sampled; own row at 1: 51, on the page of 3: 65; pages with a doubled report: 0
-clear packet, 65 chains: n 65, min 408, median 410, p90 873, max 1751, over 3000: 0
-clear packet, chains with open runs: n 1, min 1751, median 1751, p90 1751, max 1751, over 3000: 0
-subagent lanes: 630 listed, 5 not yet ended; of those, from before beta.5 by C7: 1, since: 4; of a session with no started_schema: 1
+clear packet, 65 chains: n 65, min 408, median 410, p90 873, max 1607, over 3000: 0
+clear packet, chains with open runs: n 1, min 1607, median 1607, p90 1607, max 1607, over 3000: 0
+subagent lanes: 632 listed, 3 not yet ended; of those, from before beta.5 by C7: 1, since: 2; of a session with no started_schema: 1
 acceptance:
   FAIL: the seat's pointer is on the page in every checkout (1 of 2 lanes with a target show it on the page of 3)
   PASS: no page shows one report twice (0 doubled report(s) over 2 orientation pages and 80 prompt pages)
   UNMEASURED: no more than 2 of 80 sampled prompts drop off their page (no baseline given; this run is the baseline: own row on the page of 3 65 of 80, at 1 51)
-  FAIL: status in the main checkout at most 10 KB (25155 bytes)
-  UNMEASURED: status in the main checkout at most 40% of today's size (no baseline given; this run's 25155 bytes is the baseline)
+  FAIL: status in the main checkout at most 10 KB (25156 bytes)
+  UNMEASURED: status in the main checkout at most 40% of today's size (no baseline given; this run's 25156 bytes is the baseline)
 ```
 
 The counts moved between two runs minutes apart (21965 then 21798 entries, 626 then 630 lanes) because a live session
@@ -173,10 +173,37 @@ vacuous 0 / narrowed 0 / unlit 0 / absent 0 / mirror 0. The tests are plain vite
 
 1. "Drop off their page" and "40% of today's size" need an earlier run to compare with. I made them UNMEASURED without
    one and gave the tool `--json` and `--baseline`. Recommendation: keep it; the desktop's numbers above are the
-   baseline (65 of 80 on the page, 25155 bytes), and the laptop's run should save its JSON the same way.
+   baseline (65 of 80 on the page, 25156 bytes), and the laptop's run should save its JSON the same way.
 2. The synthetic arm's hand-back is an Agent-tool subagent's, not a workflow's. Recommendation: accept; a workflow leg
    would need a fake client run directory, and the real-store run is the measure at scale (as the design says).
 3. D1763 has no DESIGN.md citation, so docketry reports `[not-in-design]` for it. Recommendation: leave the row as an
    internal instrument row, or cite it in the design where the measurement is promised.
 4. On the desktop the main lane fails the seat acceptance today (the chapter of the day is off the page of three) and
    the status is 2.5 times the 10 KB line: the baseline the later units are built to move.
+
+## Fix round
+
+By a new agent, from the review (`docs/build/beta.6/review-u10-start-reads-instrument.md`).
+
+- FIX FIRST 1 (done): `livePointersOf` in `bench/start-reads.ts` reads the lane's live pointers uncapped (the SQL of
+  `status`, the client fence, the lane from `placementsOf` and `laneOfRow`), not through `status`'s 20-pointer cap. The
+  desktop's main lane has 36, as the reviewer found; the "20" in the first baseline was the cap, and my claim that
+  "the other 16 sit somewhere I did not look" was wrong: they are in the main lane. The seat's target and the
+  older-chapter answer now scan all of them. Tests: 22 pointers with the only no-kind one 22nd (count 22,
+  `olderChapterLike` true); the target behind 25 newer bookmarks (count 26, target found). Revert check: cutting the
+  list to 20 fails both.
+- FIX FIRST 2 (done): the generated-store test asserts `onPage` against the page and `rank`; a new test has an exact
+  match (`rank` 1, `onPage` true) and a lane whose newest non-bookmark pointer shares no word with the orientation query
+  (`rank` null, `onPage` false). Revert checks: `onPage: true` and `rank: 1` each fail two tests.
+- The desktop baseline was re-taken (above, replacing the first); D1763's `#` comment carries the new counts.
+- NOTE 3 (not done): I did not try the workflow leg. The stated reason ("a workflow's report reaches the store from the
+  client's run files") is doubtful, as the reviewer says: the stop hook takes the workflow path from the lane's
+  registration and `workflowRunOfTranscriptPath` reads only the payload's path string. The reason in this hand-over and in
+  D1763 is therefore unverified. For the owner: a follow-up unit should build one workflow leg from the recorded
+  `workflow-*.ndjson` shapes; until then the synthetic arm cannot see the laptop's doubling.
+- NOTE 4 (not done in code): the R9 re-run must compare the same frozen snapshot with the base build and the new build.
+  Live stores move between runs (21965, 21798, 21921 entries here), so before and after of a live store are two stores.
+  Recommendation: add `--keep-copy <dir>` in R9's brief. No code change in this unit.
+- NOTE 5: read and left as is; the target is the newest non-bookmark pointer of the lane, as the brief says.
+
+Tests: `tests/bench/start-reads.test.ts` 16 of 16; typecheck held at 0; lint 0; release-scan clean; docketry lint 135 findings (as before the fix).
