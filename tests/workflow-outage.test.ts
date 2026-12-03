@@ -36,7 +36,10 @@ import { homeEnv } from './helpers/home.js'
 import { itPosix } from './helpers/platform.js'
 
 const defers: Array<() => unknown> = []
-afterEach(async () => { for (const f of defers.splice(0).reverse()) await f() })
+// The cleanup kills a child that holds the store's lock and closes the store; on a
+// loaded Windows runner it passed vitest's default 10 s hook limit twice running
+// (matrix 47176806567), at well under 1 s on Linux. A load-timing limit (D1713), not a fault.
+afterEach(async () => { for (const f of defers.splice(0).reverse()) await f() }, 60_000)
 const world = (): WorkflowOutageWorld => ({ defer: (f) => { defers.push(f) } })
 
 const LONG = 180_000
