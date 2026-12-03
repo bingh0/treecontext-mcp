@@ -76,7 +76,7 @@ behaviour). Mutant rows: see below.
 
 ## Mutant rows
 
-`tests/mutants/u13-install-fixes.json`, 5 rows; result recorded in the commit message of the last commit / below.
+`tests/mutants/u13-install-fixes.json`, 5 rows, all RED. Row D1768 [2] first survived (its mutant, a no-op rm of the file, was equivalent because the recursive folder removal took the file anyway); re-aimed at `samePath` becoming `resolve`, now RED.
 
 ## Binding counts (new steps)
 
