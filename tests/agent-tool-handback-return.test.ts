@@ -24,7 +24,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
 import { openCaptureWorld, drainStaging, type CaptureWorld } from './journal/capture-harness.js'
-import { recordedSession } from './journal/standins.js'
+import { recordedSession, replayRecordedSession } from './journal/standins.js'
 import { fire } from './journal/steps/journal-workflow-continuity-ends.steps.js'
 import { endingOf, OUTCOME_WITH_SUMMARY, recordReply } from '../src/subagent-endings.js'
 import { registerSubagent } from '../src/persistence/session-registry.js'
@@ -338,6 +338,33 @@ describe('a briefed leg the client sends back to hand back its report (D1765)', 
     await l.upTo(l.stop2)
     const lane = laneOf(w, l.reviewer)
     expect(lane.filter((r) => r.content === 'done').map((r) => [r.node_id, r.kind]), JSON.stringify(lane)).toEqual([[before.node_id, 'subagent-summary']])
+    expect(registrationsOf(w, l.reviewer).map((r) => [r.ended, Number(r.stopped_at), r.reply])).toEqual([['retired', firstStop, null]])
+  })
+
+  // The review's N1. No recording holds this path: a further hand-back
+  // after the leg's second stop with no resume between (a resume clears
+  // `ended`, so a resumed leg leaves recordReply's leg clause). The plain
+  // recording is replayed to its exit, then a third hand-back is held by
+  // the product's recordReply (the review's probe) and the recorded second
+  // stop's payload is fired once more, unchanged, through the install wires.
+  it('a further hand-back after the second stop (no recording; recordReply, then the recorded second stop fired again): it is the one summary, the second stop\'s row made history, the end still the first stop\'s', async () => {
+    const w = sbWorld()
+    const l = await openSentback(w, 'plain')
+    await l.upTo(l.stop1)
+    const firstStop = Number(registrationsOf(w, l.reviewer)[0]!.stopped_at)
+    await l.upTo(l.events.length - 1)
+    const second = endedOnceWithItsReport(w, firstStop)
+    const db = new DatabaseSync(w.dbPath!)
+    try {
+      const at = Math.max(Date.now() / 1000, Number(second.created_at) + 0.001)
+      expect(recordReply(db as never, { sessionId: l.last, agentId: l.reviewer }, { tool: 'SubagentHandback', text: 'THIRD-REPORT', cut: null }, at)).toBe(true)
+    } finally { db.close() }
+    replayRecordedSession(w as never as CaptureWorld, l.events, { lines: (n) => n === l.stop2 })
+    await drainStaging(w as never as CaptureWorld)
+    const lane = laneOf(w, l.reviewer)
+    expect(lane.filter((r) => r.kind === 'subagent-summary').map((r) => r.content), JSON.stringify(lane).slice(0, 1200)).toEqual(['THIRD-REPORT'])
+    expect(lane.filter((r) => r.content === HANDED).map((r) => [r.node_id, r.kind])).toEqual([[second.node_id, null]])
+    expect(lane.filter((r) => r.content === SAID).map((r) => r.kind)).toEqual([null])
     expect(registrationsOf(w, l.reviewer).map((r) => [r.ended, Number(r.stopped_at), r.reply])).toEqual([['retired', firstStop, null]])
   })
 

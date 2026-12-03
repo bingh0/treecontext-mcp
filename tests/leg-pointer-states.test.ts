@@ -13,7 +13,8 @@
  * client sent back, holding the hand-back it made after that stop
  * (recordReply's leg clause): its summary, these words, is written at its
  * stop; a settled leg's hand-back is still refused, and a second hand-back
- * on a leg already holding one.
+ * on a leg already holding one (the review's N2), and a hand-back after the
+ * stop of a leg in a workflow run (N3).
  * The line names no row id in any of them.
  */
 import { afterEach, describe, expect, it } from 'vitest'
@@ -98,6 +99,40 @@ describe('D1765: a leg its own first stop retired, sent back to hand back its re
       expect([r.stopped_at, r.ended, JSON.parse(r.reply).text]).toEqual([130, 'retired', REPORT.text])
     })
     expect(line).toBe(`treecontext: ${WHO} handed back this report after its first stop and has not stopped again: its summary row, these words, is not written yet; it is written at its stop (${AT}); fetch it then with treecontext_export.`)
+  })
+
+  // The review's N2: the leg clause's `reply IS NULL`. A leg holding the
+  // hand-back it made after its first stop keeps that one: a second
+  // hand-back before its second stop is refused (C4 of the notes, "whose
+  // reply is empty"). Unlike a plain subagent before its one stop, whose
+  // later hand-back replaces the earlier (the clause before D1765's).
+  it('a second hand-back before the leg\'s second stop is refused: the first one held is the one its stop reads', async () => {
+    const line = await lineFor((db) => {
+      expect(retireLeg(db as never, { sessionId: 'S1', agentId: 'a-builder' }, 'retired', 130)).toBe(true)
+      expect(recordReply(db as never, { sessionId: 'S1', agentId: 'a-builder' }, REPORT, 140)).toBe(true)
+      expect(recordReply(db as never, { sessionId: 'S1', agentId: 'a-builder' }, { ...REPORT, text: 'a second report' }, 145)).toBe(false)
+      const r = db.prepare("SELECT reply, reply_at FROM session_registry WHERE session_id = 'S1' AND agent_id = 'a-builder'").get() as { reply: string; reply_at: number }
+      expect([JSON.parse(r.reply).text, r.reply_at]).toEqual([REPORT.text, 140])
+    })
+    expect(line).toContain('handed back this report after its first stop and has not stopped again')
+  })
+
+  // The review's N3: the leg clause's "of no workflow". A workflow's lane
+  // whose own stop retired it is never sent back to a reader of its
+  // hand-back (T5: subagent-stop takes the after-hand-back path only for a
+  // lane of no workflow), so its hand-back after that stop is refused, as
+  // is a lane that waits to learn whether it is a workflow's.
+  it('a leg in a workflow run, or waiting to learn whether it is a workflow\'s, refuses a hand-back after its own stop', async () => {
+    for (const place of ["workflow_run = 'wf-1'", 'workflow_wait = 1']) {
+      const line = await lineFor((db) => {
+        expect(retireLeg(db as never, { sessionId: 'S1', agentId: 'a-builder' }, 'retired', 130)).toBe(true)
+        db.prepare(`UPDATE session_registry SET ${place} WHERE session_id = 'S1' AND agent_id = 'a-builder'`).run()
+        expect(recordReply(db as never, { sessionId: 'S1', agentId: 'a-builder' }, REPORT, 140), place).toBe(false)
+        const r = db.prepare("SELECT reply, ended FROM session_registry WHERE session_id = 'S1' AND agent_id = 'a-builder'").get() as { reply: string | null; ended: string }
+        expect([r.reply, r.ended], place).toEqual([null, 'retired'])
+      })
+      expect(line, place).not.toContain('handed back this report')
+    }
   })
 
   it('a structured reply after a leg\'s stop is still refused (the hand-back tool alone)', async () => {

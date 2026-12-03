@@ -18,6 +18,12 @@
  *    reviewer runs a pause between its two stops: the first stop under the
  *    first session's id, the hand-back, the report and the second stop under
  *    the new one's, the agent id unchanged;
+ *  - sentback-leg-with-checkpoint: as the plain one, but the reviewer first
+ *    writes a checkpoint under the brief's run and key (through this build's
+ *    server at its recorded place, as the brief), then stops with its
+ *    closing sentence; read for the key lookup's pointer to the leg's
+ *    return, which starts from a checkpoint the leg wrote (key-lookup.ts
+ *    legReturnOf), and for nothing else;
  *  - sentback-leg-plain DERIVED (recordedSessionWithText, the stand-ins'
  *    table): the equal-text case no recording holds, the reviewer's two texts
  *    each replaced by "done" wherever they occur (its first stop's message,
@@ -31,7 +37,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { drainStaging, type CaptureWorld } from '../capture-harness.js'
 import { openRunWorld, type RunWorld } from '../run-world.js'
-import { mcpOver } from '../world.js'
+import { mcpOver, parseTool } from '../world.js'
 import { recordedSession, recordedSessionWithText, replayRecordedSession, type ReplayedEvent } from '../standins.js'
 
 type Events = Array<Record<string, unknown>>
@@ -42,7 +48,7 @@ const INSERT_TOOL = 'mcp__treecontext__treecontext_insert'
 export const SAID = 'Review finished, nothing to report.'
 export const HANDED = 'REPORT-TEXT: login looks fine.'
 
-export type SentbackCase = 'plain' | 'across-clear' | 'plain-equal-text'
+export type SentbackCase = 'plain' | 'across-clear' | 'plain-equal-text' | 'with-checkpoint'
 
 export interface Sentback {
   events: Events
@@ -60,6 +66,9 @@ export interface Sentback {
   handed: string
   fired: ReplayedEvent[]
   upTo: (to: number) => Promise<void>
+  /** The main agent's MCP client on this build's server (the first
+   *  session's), the one the recorded inserts are made through. */
+  client: Awaited<ReturnType<typeof mcpOver>>
 }
 
 export interface SentbackWorld extends RunWorld {
@@ -72,7 +81,8 @@ function eventsOf(c: SentbackCase): { events: Events; said: string; handed: stri
     // DERIVED: only the reviewer's two texts, each to "done" (D1362 for legs).
     return { events: recordedSessionWithText(VERSION, 'sentback-leg-plain.ndjson', [{ from: SAID, to: 'done' }, { from: HANDED, to: 'done' }]), said: 'done', handed: 'done' }
   }
-  return { events: recordedSession(VERSION, c === 'plain' ? 'sentback-leg-plain.ndjson' : 'sentback-leg-across-clear.ndjson'), said: SAID, handed: HANDED }
+  const file = c === 'plain' ? 'sentback-leg-plain.ndjson' : c === 'with-checkpoint' ? 'sentback-leg-with-checkpoint.ndjson' : 'sentback-leg-across-clear.ndjson'
+  return { events: recordedSession(VERSION, file), said: SAID, handed: HANDED }
 }
 
 /** A case opened in a run world with this build's server for its one
@@ -99,7 +109,16 @@ export async function openSentback(w: SentbackWorld, c: SentbackCase): Promise<S
   expect(report).toBeLessThan(stop2)
   const inserts = events.flatMap((e, i) => (e['hook_event_name'] === 'PreToolUse' && e['tool_name'] === INSERT_TOOL ? [i] : []))
   const briefs = inserts.map((i) => (events[i]!['tool_input'] as { metadata?: Record<string, unknown> }).metadata)
-  expect(briefs.map((m) => [m?.['kind'], m?.['brief_for'], m?.['run'], m?.['key'], m?.['checkpointer']])).toEqual([['brief', 'reviewer', 'login-rework', 'review', 'reviewer']])
+  expect(briefs.map((m) => [m?.['kind'], m?.['brief_for'], m?.['run'], m?.['key'], m?.['checkpointer']])).toEqual([
+    ['brief', 'reviewer', 'login-rework', 'review', 'reviewer'],
+    // The reviewer's own checkpoint under the brief's run and key, before
+    // its first stop (sentback-leg-with-checkpoint only).
+    ...(c === 'with-checkpoint' ? [['checkpoint', undefined, 'login-rework', 'review', undefined]] : []),
+  ])
+  if (c === 'with-checkpoint') {
+    const cp = inserts[1]!
+    expect([events[cp]!['agent_id'], cp < stop1]).toEqual([reviewer, true])
+  }
   const first = String(events[0]!['session_id'])
   const last = String(events[stop2]!['session_id'])
   await openRunWorld(w, { sessionStart: false })
@@ -126,7 +145,7 @@ export async function openSentback(w: SentbackWorld, c: SentbackCase): Promise<S
     replay(to)
     await drainStaging(w as never as CaptureWorld)
   }
-  w.sb = { events, first, last, reviewer, stop1, handback, report, stop2, said, handed, fired, upTo }
+  w.sb = { events, first, last, reviewer, stop1, handback, report, stop2, said, handed, fired, upTo, client }
   return w.sb
 }
 
@@ -187,40 +206,67 @@ export function endedOnceWithItsReport(w: SentbackWorld, firstStop: number): Lan
   return sums[0]!
 }
 
-/** The run's skeleton by plain SQL: its summary rows (the kind the key
- *  lookup's pointer to a leg's return reads, key-lookup.ts legReturnOf). */
-const runSummaries = (w: SentbackWorld): Array<{ node_id: string; agent: string }> => sql(w,
-  "SELECT node_id, json_extract(metadata_json, '$._writer_agent_id') AS agent FROM nodes WHERE json_extract(metadata_json, '$.run') = 'login-rework' AND json_extract(metadata_json, '$.kind') = 'subagent-summary'")
+/** The second world of the first scenario: sentback-leg-with-checkpoint,
+ *  replayed beside the plain recording, step for step (see that scenario's
+ *  key-lookup step). Its own home, project, store and hooks. */
+const checkpointed = (w: SentbackWorld): SentbackWorld => w.facts!['with-checkpoint'] as SentbackWorld
 
 // ── journal-legs (D1765) ─────────────────────────────────────────────
 
 export const legsU11SentbackDefiner = (reg: Registry<SentbackWorld>): void => {
+  // Two recordings, replayed step for step in two worlds: the plain one,
+  // which is the Given word for word, binds every clause but the key
+  // lookup's; the one where the reviewer also wrote a checkpoint before its
+  // first stop binds the key lookup's (its own step says why).
   reg.define(/^a reviewer leg under the run "login-rework" and the key "review" that stops with a closing sentence and no hand-back$/, async (w: SentbackWorld) => {
     const l = await openSentback(w, 'plain')
     await l.upTo(l.stop1)
     w.facts!['firstStop'] = firstStopHeld(w)
+    const ck = { defer: w.defer } as unknown as SentbackWorld
+    const c = await openSentback(ck, 'with-checkpoint')
+    await c.upTo(c.stop1)
+    ck.facts!['firstStop'] = firstStopHeld(ck)
+    w.facts!['with-checkpoint'] = ck
   })
 
   reg.define(/^the client sends it back, and it hands back its report and stops again$/, async (w: SentbackWorld) => {
     const l = w.sb!
     await l.upTo(l.stop2)
+    const ck = checkpointed(w)
+    await ck.sb!.upTo(ck.sb!.stop2)
   })
 
   reg.define(/^the store holds one summary row for the leg, the report it handed back, and its first stop's text as its history$/, (w: SentbackWorld) => {
     endedOnceWithItsReport(w, Number(w.facts!['firstStop']))
   })
 
-  // The key lookup's pointer to a leg's return is the newest summary-kind
-  // row of the leg's lane, read at the lookup (key-lookup.ts legReturnOf):
-  // read here as that query reads it, by plain SQL, since the recorded leg
-  // wrote no checkpoint for a lookup to start from (the hand-over, "narrowed").
-  reg.define(/^the key lookup's pointer to the leg's return names that summary row, and the leg ended once$/, (w: SentbackWorld) => {
-    const l = w.sb!
-    const sum = endedOnceWithItsReport(w, Number(w.facts!['firstStop']))
-    const newest = sql<{ node_id: string }>(w,
-      "SELECT node_id FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') = ? AND json_extract(metadata_json, '$.kind') = 'subagent-summary' ORDER BY created_at DESC, rowid DESC LIMIT 1", l.reviewer)
-    expect(newest.map((r) => r.node_id)).toEqual([sum.node_id])
-    expect(runSummaries(w).filter((r) => r.agent === l.reviewer).map((r) => r.node_id)).toEqual([sum.node_id])
+  // The key lookup points to a leg's return only from a checkpoint the leg
+  // wrote (key-lookup.ts legReturnOf, reached through a checkpoint in
+  // effect): the plain recording's reviewer wrote none, so this clause is
+  // read on sentback-leg-with-checkpoint, the same leg sent back the same
+  // way, its checkpoint written before its first stop. The checkpoint is
+  // the setup the lookup needs, not a part of the leg's return; the
+  // scenario's words stay as ruled. The lookup is the real one: the query
+  // tool's key_lookup mode, through this build's server, as the main agent
+  // asks it once the recording has ended.
+  reg.define(/^the key lookup's pointer to the leg's return names that summary row, and the leg ended once$/, async (w: SentbackWorld) => {
+    const ck = checkpointed(w)
+    const c = ck.sb!
+    await c.upTo(c.events.length - 1)
+    // The same outcome as the plain recording's, in this world too.
+    const sum = endedOnceWithItsReport(ck, Number(ck.facts!['firstStop']))
+    const lookup = parseTool(await c.client.callTool({ name: 'treecontext_query', arguments: { key_lookup: { run: 'login-rework', key: 'review' } } })) as {
+      checkpoints: Array<{ number: number; writer: string; content: string; return: { summary_node_id: string | null; line: string; leg: { agent_id: string; role: string | null; state: string } | null } }>
+      legs: Array<Record<string, unknown>>
+    }
+    expect(lookup.checkpoints.map((cp) => [cp.number, cp.writer, cp.content]), JSON.stringify(lookup).slice(0, 1500)).toEqual([[1, 'reviewer', 'CHECKPOINT: login.ts read, one place left to check.']])
+    const ret = lookup.checkpoints[0]!.return
+    expect(ret.summary_node_id).toBe(sum.node_id)
+    expect(ret.line).toContain(`the summary row ${sum.node_id} (writer "reviewer", run "login-rework"`)
+    // Ended once: one leg of the reviewer's in the lookup, ended at its
+    // first stop and never live again (W9).
+    expect(ret.leg).toMatchObject({ agent_id: c.reviewer, role: 'reviewer', state: 'retired' })
+    expect(lookup.legs.filter((g) => g['agent_id'] === c.reviewer).map((g) => [g['state'], g['stopped_at']])).toEqual([['retired', Number(ck.facts!['firstStop'])]])
   })
 
   reg.define(/^a reviewer leg that stopped with a closing sentence and no hand-back, sent back, that has handed back its report$/, async (w: SentbackWorld) => {

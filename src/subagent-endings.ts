@@ -1034,7 +1034,7 @@ const retiredByOwnStop = (r: { ended: string | null; kind?: string | null; notic
  * stop's own and the lane's). Returns how many rows were made history.
  */
 export function endAfterHandback(
-  db: RegistryHandle, ref: { sessionId: string; agentId: string }, o: { earlierStop: number; at: number; sessions: readonly string[]; keepSummary?: boolean },
+  db: RegistryHandle, ref: { sessionId: string; agentId: string }, o: { earlierStop: number; at: number; sessions: readonly string[]; keepSummary?: boolean; summariesUpTo?: number },
 ): number {
   if (!hasRegistry(db) || !hasEndingColumns(db)) return 0
   // D1765: across a /clear between its two stops, its registration is the
@@ -1048,7 +1048,9 @@ export function endAfterHandback(
   // D1362: the hand-back said what its first stop said (the store's own
   // identity of text, contentFingerprint): that row already holds the
   // hand-back's words and stays the summary; nothing was staged beside it.
-  if (o.keepSummary !== true) made = demoteEarlierSummary(db, ref.agentId, { sessions, marks, life: life.life, earlierStop: o.earlierStop, at: o.at })
+  // The rows made history are the summaries written up to the hand-back
+  // (replyAtStopOf's summariesUpTo; the earlier stop where none is given).
+  if (o.keepSummary !== true) made = demoteEarlierSummary(db, ref.agentId, { sessions, marks, life: life.life, earlierStop: o.summariesUpTo ?? o.earlierStop, at: o.at })
   // D1765 (W9): a leg its own first stop retired keeps that stop as its
   // end (`ended` set, so this moves nothing): a leg a reader has seen
   // ended never reads live again, and it ended once.
@@ -1130,8 +1132,8 @@ export function replyOf(db: RegistryHandle, ref: { sessionId: string; agentId: s
  *  where it is a hand-back made after the subagent's own stop (D1360,
  *  recordReply), that earlier stop's moment and the start of its latest
  *  life (D1362's read, earlierSummaryTextsOf); read in one statement. */
-export function replyAtStopOf(db: RegistryHandle, ref: { sessionId: string; agentId: string }, registeredAt?: string): { reply: HeldReply | null; stopBeforeHandback: number | null; life: number | null } {
-  const none = { reply: null, stopBeforeHandback: null, life: null }
+export function replyAtStopOf(db: RegistryHandle, ref: { sessionId: string; agentId: string }, registeredAt?: string): { reply: HeldReply | null; stopBeforeHandback: number | null; summariesUpTo: number | null; life: number | null } {
+  const none = { reply: null, stopBeforeHandback: null, summariesUpTo: null, life: null }
   if (!hasRegistry(db) || !hasEndingColumns(db)) return none
   // The stop's guard read hands in the session it found the registration at
   // (subagent-stop.ts atStopOn, along the /clear chain for a stopped one,
@@ -1148,7 +1150,15 @@ export function replyAtStopOf(db: RegistryHandle, ref: { sessionId: string; agen
     // D1360, and D1765 for a leg its own first stop retired (recordReply
     // held its hand-back after that stop).
     const after = v.tool === HANDBACK_TOOL_NAME && r.stopped_at !== null && (r.ended === null || retiredByOwnStop(r)) && r.reply_at >= r.stopped_at ? r.stopped_at : null
-    return { reply, stopBeforeHandback: after, life: r.resumed_at ?? r.started_at }
+    // D1765, the review's N1: a leg keeps its first stop as its end (W9),
+    // so where it hands back again after its second stop (no resume
+    // between), the summary row that second stop wrote lies after
+    // `stopped_at`. The summaries this stop reads and makes history are
+    // those written up to the hand-back it holds, not up to the first stop:
+    // else that row would stay a summary beside the new one. A plain
+    // subagent's stop moves `stopped_at` (D1360), so its bound stays it.
+    const summariesUpTo = after === null ? null : r.ended === null ? after : r.reply_at
+    return { reply, stopBeforeHandback: after, summariesUpTo, life: r.resumed_at ?? r.started_at }
   } catch { return none }
 }
 

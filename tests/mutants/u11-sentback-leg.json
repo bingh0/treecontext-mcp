@@ -88,5 +88,41 @@
   "test": "tests/agent-tool-handback-return.test.ts",
   "filter": "sentback-leg-across-clear: the hand-back and the second stop",
   "note": "u11-sentback-leg, 2026-12-03"
+ },
+ {
+  "name": "u11 D1765 [11]: recordReply's leg clause takes a second hand-back over the one held (N2: reply IS NULL dropped)",
+  "file": "src/subagent-endings.ts",
+  "find": "    ? ` OR (ended = 'retired' AND kind = 'subagent' AND noticed_at IS NULL AND reply IS NULL AND stopped_at <= ? AND ${ofNoWorkflow})`",
+  "replace": "    ? ` OR (ended = 'retired' AND kind = 'subagent' AND noticed_at IS NULL AND stopped_at <= ? AND ${ofNoWorkflow})`",
+  "test": "tests/leg-pointer-states.test.ts",
+  "filter": "a second hand-back before the leg's second stop is refused",
+  "note": "u11 fix round, 2026-12-03"
+ },
+ {
+  "name": "u11 D1765 [12]: recordReply's leg clause holds a hand-back for a leg in a workflow (N3: of-no-workflow dropped)",
+  "file": "src/subagent-endings.ts",
+  "find": "    ? ` OR (ended = 'retired' AND kind = 'subagent' AND noticed_at IS NULL AND reply IS NULL AND stopped_at <= ? AND ${ofNoWorkflow})`",
+  "replace": "    ? ` OR (ended = 'retired' AND kind = 'subagent' AND noticed_at IS NULL AND reply IS NULL AND stopped_at <= ?)`",
+  "test": "tests/leg-pointer-states.test.ts",
+  "filter": "a leg in a workflow run, or waiting to learn",
+  "note": "u11 fix round, 2026-12-03"
+ },
+ {
+  "name": "u11 D1765 [13]: a retired leg's summaries are read up to its first stop, not its hand-back (N1)",
+  "file": "src/subagent-endings.ts",
+  "find": "    const summariesUpTo = after === null ? null : r.ended === null ? after : r.reply_at",
+  "replace": "    const summariesUpTo = after",
+  "test": "tests/agent-tool-handback-return.test.ts",
+  "filter": "a further hand-back after the second stop",
+  "note": "u11 fix round, 2026-12-03"
+ },
+ {
+  "name": "u11 D1765 [14]: the stop after a further hand-back makes history only up to the first stop (N1, endAfterHandback ignores summariesUpTo)",
+  "file": "src/subagent-endings.ts",
+  "find": "earlierStop: o.summariesUpTo ?? o.earlierStop, at: o.at })",
+  "replace": "earlierStop: o.earlierStop, at: o.at })",
+  "test": "tests/agent-tool-handback-return.test.ts",
+  "filter": "a further hand-back after the second stop",
+  "note": "u11 fix round, 2026-12-03"
  }
 ]
