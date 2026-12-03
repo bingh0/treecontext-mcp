@@ -93,7 +93,7 @@
   "name": "u14 D1774 [5]: text on the head's last line is the client's",
   "file": "src/door-tools.ts",
   "find": "  if (rest !== '' && !rest.startsWith('\\n')) return null\n",
-  "replace": "",
+  "replace": "  // mutant: the head's last line is not checked\n",
   "test": "tests/client-tag-catalogue.test.ts",
   "filter": "D1774",
   "note": "u14-journal-fixes, 2026-12-03"
