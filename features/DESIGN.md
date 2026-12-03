@@ -639,11 +639,12 @@ ratification. [ruled: D253] The constraints the build must not cross:
   On Windows no client process is recorded and the shared temp place
   is not checked; the import's word for a path spelled another way on
   Windows is open for beta.6. [ruled: D1715]
-  The read of a session with no client process on record also says
-  where it was registered, in the words a start uses (the worktree and
-  its branch, or the main checkout, never a path). [ruled: D1730] Where
-  the registry holds none of these, it says so and names no place.
-  [ruled: D1731]
+  The read of a session also says where it was registered, in the
+  words a start uses (the worktree and its branch, or the main
+  checkout, never a path), in every state: found live, gone or ended,
+  or with no client process on record. [ruled: D1730, D1739, D1748] Where the
+  registry holds none of these, it says so and names no place.
+  [ruled: D1731, D1749]
   Open for beta.6: a newer Node measured beside the one in use on the
   developer's machine, by a hook's start and a test file that starts
   many. [ruled: D1716]
