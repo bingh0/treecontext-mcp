@@ -166,7 +166,9 @@ describe('the release notes say what the build does (gate 2, D-words)', () => {
     expect(readme).toContain('A TOML file install writes (Codex CLI\'s `config.toml`, treecontext\'s own `config.toml`) that is a link is written where it points too; where that file cannot be written, install refuses the write and says why.')
   })
 
-  it('12. the hand-back promise is fenced where it does not reach (A2-1, B2-2, B2-3, D1583)', () => {
+  it('12. the hand-back promise is said as far as it reaches, and fenced where it does not (A2-1, B2-2, B2-3, D1583, D1765)', () => {
+    // beta.5's own notes stay what beta.5 did: the promise stopped short of
+    // a briefed leg and of a /clear between the two stops (D1583).
     const s = beta5()
     expect(entry(s, 'An Agent-tool subagent that Claude Code sends back')).toContain('where it is not a briefed leg (D1360, D1362).**')
     expect(entry(s, 'An Agent-tool subagent that Claude Code sends back')).toContain('A briefed leg sent back so, and a subagent with a `/clear` between its two stops, are not changed')
@@ -175,9 +177,28 @@ describe('the release notes say what the build does (gate 2, D-words)', () => {
     expect(fence).toContain('the pointer beside its report names the first stop\'s row')
     expect(fence).toContain('leaves its hand-back unheld, and its lane ends at the first stop')
     expect(fence).toContain('is open for beta.6, bound from one driven recording')
-    const deferred = mdSection(read('features/OUT-OF-SCOPE.md'), 'Deferred')
-    expect(oneLine(deferred)).toContain('**An Agent-tool subagent sent back to hand back its report, when it is a briefed leg or a /clear comes between its two stops**')
-    expect(deferred).toContain('(D1583, D1360, D1363,')
+    // beta.6 built it (D1765): the deferral is a road not taken now, never
+    // back under Deferred.
+    const oos = read('features/OUT-OF-SCOPE.md')
+    expect(oneLine(mdSection(oos, 'Deferred')), 'D1583\'s fence entry is back under Deferred').not.toContain('sent back to hand back its report')
+    expect(mdSection(oos, 'Deferred')).not.toContain('(D1583,')
+    const road = oneLine(mdSection(oos, 'Roads not taken'))
+    expect(road).toContain('a deferral taken up, an Agent-tool subagent sent back to hand back its report when it is a briefed leg or a /clear comes between its two stops')
+    expect(road).toContain('(D1583 reversed by D1765, 2026-12-03)')
+    // The next release's notes say how far it reaches, and no further: the
+    // hand-back is held only for a leg its own stop retired, of no workflow
+    // (recordReply's leg clause), and the notes name what it misses.
+    const clause = read('src/subagent-endings.ts')
+    expect(clause).toContain("OR (ended = 'retired' AND kind = 'subagent' AND noticed_at IS NULL AND reply IS NULL AND stopped_at <= ? AND ${ofNoWorkflow})")
+    expect(clause).toContain("'workflow_run IS NULL AND COALESCE(workflow_wait, 0) = 0'")
+    const c = read('CHANGELOG.md')
+    const next = c.slice(c.indexOf('## Unreleased'), c.indexOf('\n## 0.1.0-beta.5'))
+    const built = oneLine(entry(next, 'A briefed leg that Claude Code sends back to hand back its report, and an Agent-tool subagent with a `/clear` between its two stops'))
+    expect(built).toContain('have that report as their one summary (D1765, ending D1583\'s deferral).**')
+    expect(built).toContain('The leg ended once, at its first stop')
+    expect(built).toContain('Across a `/clear` between the two stops the same holds for a leg and for a plain subagent')
+    expect(built, 'the notes over-promise: the fence of what the hold misses is gone').toContain('The hand-back is still not held for a leg that ended otherwise than by its own stop (a run\'s close, a session\'s settle, a cut, a phantom pass), nor for a subagent in a workflow\'s run or one that waits to learn whether it is in one: there its first stop\'s text stays its summary and the report it hands back is not made its one summary, as in `0.1.0-beta.5`.')
+    expect(next, 'the notes over-promise: every subagent sent back').not.toMatch(/every (Agent-tool )?subagent (that Claude Code )?sen[dt]s? back/i)
   })
 
   it('13. the first gate\'s two notes are said in the notes (B2-5: D1-4, D1-5)', () => {

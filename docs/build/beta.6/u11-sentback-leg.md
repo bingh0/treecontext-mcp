@@ -303,3 +303,106 @@ in those quotes. The review's N2 reproduction was against a file that does not h
    leave the latest report out of the summary. No recording shows the path.
 2. Earlier items 2 and 3 stand as written. Item 1 is settled by the recording: the Then keeps its ruled words and
    is bound to the real lookup.
+
+## Suite round
+
+A new agent. Branch `b6/u11-suite`, base `beta.6/scoping` (u11 and its fix round merged). Brief:
+`docs/build/beta.6/batch3/u11-suite.md`. The full suite on the merge failed two tests outside u11's named list;
+both were tests that read the source and the papers, not product behaviour. No product code changed, and no
+docket row was needed. The third failure (the continuity shard's doctor-on-an-old-install scenario, timed out at
+120 s under load) is D1713's known class and was not touched.
+
+### 1. `tests/release-notes-words.test.ts` check 12
+
+What it guards: the release notes' words about the hand-back promise (D1360) must not say more than the build does,
+and the papers must fence what it does not reach. Before u11, the fence was the beta.5 "Not in this build yet"
+entry plus D1583's entry under Deferred in `features/OUT-OF-SCOPE.md`. u11 moved that entry to the roads not taken,
+so the check failed.
+
+What changed:
+
+- `CHANGELOG.md`, Unreleased: a new entry, "A briefed leg that Claude Code sends back to hand back its report, and
+  an Agent-tool subagent with a `/clear` between its two stops, have that report as their one summary (D1765,
+  ending D1583's deferral)". It says what D1765 built, in D1765's terms. It ends by saying what is still not held.
+- The beta.5 section is unchanged. It describes the build that shipped on 2026-11-30, and what it says is still
+  true of that build.
+- Check 12 (renamed "...is said as far as it reaches, and fenced where it does not (..., D1765)") now does four
+  things:
+  - It keeps every beta.5 assertion.
+  - It asserts that D1583's entry is NOT under Deferred (by its title words and by `(D1583,`). It also asserts
+    that the entry IS under Roads not taken, with "(D1583 reversed by D1765, 2026-12-03)".
+  - It pins the two source clauses the promise's limit rests on: `recordReply`'s leg clause and its
+    no-workflow condition.
+  - It asserts that the Unreleased entry carries its title, "ended once, at its first stop", the `/clear` sentence,
+    and the whole sentence of what remains fenced. It also asserts that the Unreleased notes never say "every
+    subagent sent back".
+
+The promise that remains fenced (from `recordReply`, `src/subagent-endings.ts:982`, its leg clause at :1000, and
+the N3, settle and cut cases in `tests/leg-pointer-states.test.ts`):
+
+- The hand-back is not held for a leg that ended other than by its own stop: a run's close or a session's settle
+  (`no-stop` with a noticer), a cut, or a phantom pass.
+- It is not held for a subagent in a workflow's run, or one waiting to learn whether it is in one.
+
+There, the first stop's text stays the summary, as in beta.5. A structured reply (StructuredOutput) is not a
+hand-back, so it is still refused. I left it out of the notes because beta.5's entry never promised it.
+
+Revert checks (probe edits, each restored from a scratch copy; `git status` was clean of them afterwards):
+- Dropped the "still not held" sentence from the Unreleased entry: red ("the notes over-promise: the fence of what
+  the hold misses is gone").
+- Put an entry titled "An Agent-tool subagent sent back to hand back its report, when it is a briefed leg" with
+  `(D1583, ...` back under Deferred: red ("D1583's fence entry is back under Deferred").
+- Added an Unreleased entry "Every subagent sent back now has its report as summary.": red ("the notes
+  over-promise: every subagent sent back").
+
+### 2. `tests/hooks/session-start-chain.test.ts`, the D396 guard
+
+The per-statement verdict (the statement verdict test, `stoppedAtVerdict`, already passed: no new statement
+writes `stopped_at` to a moment). Each line the allowlist did not cover:
+
+| Statement | Reads or sets `stopped_at` | Can it set a self's? |
+|---|---|---|
+| `post-tool-door.ts:146` `SELECT reply_at, stopped_at ... AND reply IS NOT NULL` (`sentBackHolding`) | reads | no, it is a SELECT |
+| `post-tool-door.ts:147` the same read's type | neither (type) | no |
+| `post-tool-door.ts:148` `return ... r.reply_at >= r.stopped_at` | reads | no |
+| `session-registry.ts:1057` `SELECT stopped_at, ended, kind, noticed_at, workflow_run, workflow_wait` (`stoppedRegistrationAlongChain`) | reads | no. The function returns null for the self's agent id (`SELF_AGENT_ID`) before it reads, and never answers the event's own session |
+| `session-registry.ts:1059` `type Raw = { stopped_at ... }` | neither (type) | no |
+| `session-registry.ts:1066` `return r.stopped_at !== null && ofNoWorkflow && ownStop ? s : null` | reads | no |
+| `subagent-endings.ts:1000` the leg clause `` ? ` OR (ended = 'retired' AND kind = 'subagent' ... stopped_at <= ? ...` `` | reads (a WHERE fragment) | no. It is part of the reply UPDATE's WHERE, which sets only `reply` and `reply_at` |
+| `subagent-endings.ts:1003` `AND ((ended IS NULL AND (stopped_at IS NULL${afterStop}))${legAfterStop})` | reads (the WHERE's second line) | no. The statement sets `reply` and `reply_at`, and its first line has `agent_id != ''` |
+| `subagent-endings.ts:1143` `SELECT reply, reply_at, started_at, resumed_at, stopped_at, ended, kind, noticed_at` | reads | no, it is a SELECT |
+
+The two unused entries were u11's changes to lines that already existed:
+- The reply UPDATE's WHERE moved to a second line, so the `UPDATE ... SET reply = ?, reply_at = ?` line no longer
+  names `stopped_at`. Its entry was replaced by the entry for the second line (:1003), with the reason carried over.
+- The stop's read gained `kind, noticed_at`. Its entry was replaced by the widened prefix.
+
+One statement that sets `stopped_at` was unchanged in text but changed in reach. It is the D1360 move of a
+subagent's stop (`subagent-endings.ts:1057`, `UPDATE ... SET stopped_at = ? WHERE ... AND agent_id != '' AND
+stopped_at = ? AND ended IS NULL`). Since D1765, its session may be one found along the `/clear` chain
+(`handbackRegistrationOf`). Its agent id is still the subagent's, and `agent_id != ''` still excludes the self. I
+added this to the entry's reason. **No statement can set `stopped_at` on a self, so there is no FIX FIRST.**
+
+Revert check: the suite log is the red; with the allowlist as it stood at base, the same test fails on these nine
+unlisted lines and two unused entries. The guard's own `sneaky` and verdict pins are unchanged and pass.
+
+### Tests run (one command at a time, foreground, with a timeout)
+
+- `tests/release-notes-words.test.ts`: 15 passed.
+- `tests/hooks/session-start-chain.test.ts`: 5 passed.
+- `tests/feature-guards.test.ts`: 20 passed.
+- `npm run typecheck`: held (ratchet 0). `npm run lint`: clean. `npm run release-scan`: clean (1330 tracked files).
+
+### Counts
+
+No new bindings (no scenario was touched): hollow 0 / half-lit 0 / vacuous 0 / narrowed 0 / unlit 0 / absent 0 /
+mirror 0. One thing a reviewer may count as a mirror: check 12 pins two source strings of `recordReply`, the same
+way check 1 pins `takeCall(`. I added them so that a change to the clause's limits makes the notes be read again.
+They do not stand in for a behaviour test; `tests/leg-pointer-states.test.ts` holds the behaviour.
+
+### For the owner
+
+1. **The Unreleased entry's wording of what is still not held** (a leg ended other than by its own stop, and a
+   subagent in or waiting on a workflow's run). It is the narrowest true statement I could read from the code and
+   tests. Recommendation: keep it. The alternative is to leave the remainder out of the notes, but then the check
+   could not tell an over-promise from an honest note.
