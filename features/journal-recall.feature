@@ -250,6 +250,33 @@ Feature: Journal recall — a cold-started agent recovers prior context
     Then the old plan is no longer a resume pointer
     But it remains fully queryable as history
 
+  @D1750 @D1712 @D186
+  Scenario: an entry asked for by the first eight characters of its id is found, and the reply names the whole id
+    Given an entry the journal holds that another entry refers to, and no other entry whose id starts with the same eight characters
+    When an agent fetches an entry by the first eight characters of that id
+    Then it receives that entry whole, with what refers to it, as a fetch by the whole id shows
+    And the reply names the characters it was given and the entry's whole id
+    And the entry is counted as relied on once, as a fetch by the whole id counts it
+    # D1750, amending D1712 item 1: the server resolves the characters
+    # before it reads, so the count and what refers to the entry are a
+    # fetch by the whole id's.
+
+  @D1750 @D1712
+  Scenario: an id's first characters that fit several entries are never guessed
+    Given two entries whose ids start with the same eight characters
+    When an agent fetches an entry by those eight characters
+    Then it receives no entry, and neither entry is counted as relied on
+    And the reply lists both entries by whole id, kind and age, and asks for more characters
+
+  @D1750 @D1712 @D2
+  Scenario: a delete never takes the first characters of an id
+    Given an entry the journal holds
+    When an agent deletes by the first eight characters of its id
+    Then the entry is still there
+    # Found while building: a delete of an id that is not there answers
+    # `deleted: true` today, by prefix or by any other missing id; D1750
+    # leaves that as it is (hand-over, "For the owner").
+
   @D5
   Scenario: recall needs no embedding model
     Given a store on a machine with no ONNX runtime or model download

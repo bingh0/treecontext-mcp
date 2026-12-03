@@ -77,6 +77,7 @@ import { type Fx18RuleWorld, workflowContinuityFx18RuleDefiner } from './journal
 import { workflowContinuityFx18FixtureDefiner } from './journal-workflow-continuity-fx18-fixture.steps.js'
 import { workflowContinuityFx18ImportDefiner } from './journal-workflow-continuity-fx18-import.steps.js'
 import { workflowContinuityU4ReadDefiner } from './journal-workflow-continuity-u4-read.steps.js'
+import { workflowContinuityU7PrefixDefiner } from './journal-workflow-continuity-u7-prefix.steps.js'
 
 type HookBlock = Record<string, Array<{ matcher?: string; hooks: Array<{ command: string; timeout?: number }> }>>
 
@@ -431,6 +432,7 @@ export const workflowContinuityDefiner = (reg: Registry<WorkflowContinuityWorld>
   workflowContinuityFx18FixtureDefiner(reg as never)
   workflowContinuityFx18ImportDefiner(reg as never)
   workflowContinuityU4ReadDefiner(reg as never)
+  workflowContinuityU7PrefixDefiner(reg as never)
   reg.define(/^a fresh install of (\S+)$/, async (w: WorkflowContinuityWorld, release: unknown) => {
     const r = isThisRelease(String(release))
     expect(r.ok, `this build is not cut for ${String(release)}: ${r.why}`).toBe(true)

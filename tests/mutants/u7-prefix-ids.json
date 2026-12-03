@@ -1,0 +1,74 @@
+[
+ {
+  "name": "u7 D1750 [1]: the minimum of eight characters is lowered to four",
+  "file": "src/id-prefix.ts",
+  "find": "export const PREFIX_MIN_CHARS = 8",
+  "replace": "export const PREFIX_MIN_CHARS = 4",
+  "test": "tests/server/export-prefix.test.ts",
+  "filter": "which characters may be a prefix",
+  "note": "u7-prefix-ids, 2026-12-03"
+ },
+ {
+  "name": "u7 D1750 [2]: several matches are taken for one (the first is read)",
+  "file": "src/id-prefix.ts",
+  "find": "  if (rows.length === 1) return { outcome: 'one', id: rows[0]!.node_id }",
+  "replace": "  if (rows.length >= 1) return { outcome: 'one', id: rows[0]!.node_id }",
+  "test": "tests/journal/shards/journal-recall.test.ts",
+  "filter": "an id's first characters that fit several entries are never guessed",
+  "note": "u7-prefix-ids, 2026-12-03"
+ },
+ {
+  "name": "u7 D1750 [3]: a whole id that exists no longer wins over a longer id it begins",
+  "file": "src/id-prefix.ts",
+  "find": "WHERE node_id = ? AND tree_id = ?').get(given, treeId) !== undefined) return { outcome: 'as-given' }",
+  "replace": "WHERE node_id = ? AND tree_id = ?').get(given, treeId) === null) return { outcome: 'as-given' }",
+  "test": "tests/server/export-prefix.test.ts",
+  "filter": "a whole id that exists wins",
+  "note": "u7-prefix-ids, 2026-12-03"
+ },
+ {
+  "name": "u7 D1750 [4]: the server reads with the characters given, not the id they resolved to",
+  "file": "src/server/server.ts",
+  "find": "            nodeId: wholeId,",
+  "replace": "            nodeId: node_id,",
+  "test": "tests/journal/shards/journal-recall.test.ts",
+  "filter": "an entry asked for by the first eight characters of its id is found",
+  "note": "u7-prefix-ids, 2026-12-03"
+ },
+ {
+  "name": "u7 D1750 [5]: the reply no longer names the characters given",
+  "file": "src/server/server.ts",
+  "find": "JSON.stringify({ ...(JSON.parse(exported) as Record<string, unknown>), resolved_from: resolvedFrom })",
+  "replace": "exported",
+  "test": "tests/journal/shards/journal-recall.test.ts",
+  "filter": "an entry asked for by the first eight characters of its id is found",
+  "note": "u7-prefix-ids, 2026-12-03"
+ },
+ {
+  "name": "u7 D1750 [6]: the lookup of an entry no longer holds +tree_id, so it scans the tree",
+  "file": "src/id-prefix.ts",
+  "find": "WHERE +tree_id = ? AND node_id GLOB ? ORDER BY created_at DESC, rowid DESC LIMIT ?\"",
+  "replace": "WHERE tree_id = ? AND node_id GLOB ? ORDER BY created_at DESC, rowid DESC LIMIT ?\"",
+  "test": "tests/server/export-prefix.test.ts",
+  "filter": "the plan of the lookup",
+  "note": "u7-prefix-ids, 2026-12-03"
+ },
+ {
+  "name": "u7 D1750 [7]: a worker's client sessions are no longer searched",
+  "file": "src/id-prefix.ts",
+  "find": "  if (registryHasColumn(db, 'client_sessions')) {",
+  "replace": "  if (false as boolean && registryHasColumn(db, 'client_sessions')) {",
+  "test": "tests/journal/shards/journal-workers.test.ts",
+  "filter": "a worker's client session is found by the first characters of its id",
+  "note": "u7-prefix-ids, 2026-12-03"
+ },
+ {
+  "name": "u7 D1750 [8]: a session prefix that fits several is taken for one",
+  "file": "src/id-prefix.ts",
+  "find": "  if (all.length === 1) return { outcome: 'one', id: all[0]![0] }",
+  "replace": "  if (all.length >= 1) return { outcome: 'one', id: all[0]![0] }",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "a Codex CLI session asked for by the first characters it shares with others",
+  "note": "u7-prefix-ids, 2026-12-03"
+ }
+]

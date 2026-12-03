@@ -1482,6 +1482,23 @@ export function ticketDoorSteps(define: (re: RegExp, fn: (w: WorkersWorld, ...ca
     }
   })
 
+  // D1750: the worker's Codex session, asked for by its first thirteen characters
+  // through the export tool's `session`, as an agent asks. The reply is checked
+  // against a read by the whole id.
+  define(/^an agent that reads the session by the first thirteen characters of its Codex session's id sees it as the worker of its run, as a read by the whole id does$/, async (w) => {
+    const codex = w.facts!['codex-session'] as string
+    const given = codex.slice(0, 13)
+    const client = await mcpOver(w, { ccSessionId: w.sessionId! })
+    const byWhole = parseTool(await client.callTool({ name: 'treecontext_export', arguments: { session: codex } }))
+    const byPrefix = parseTool(await client.callTool({ name: 'treecontext_export', arguments: { session: given } }))
+    const whole = byWhole['session_read'] as Record<string, unknown>
+    expect(whole, 'a read by the whole id finds the worker').toBeDefined()
+    expect(whole['state']).toBe('worker')
+    expect(byPrefix['resolved_from']).toBe(given)
+    expect(byPrefix['session_read']).toEqual(whole)
+    expect((whole['worker'] as Record<string, unknown>)['lane']).toBe(outOf(w).sessionId)
+  })
+
   define(/^the worker's registration sits in its own lane with every field the door could read, each unreadable field marked absent, and the raw ticket text kept$/, (w) => {
     const raw = w.facts!['raw'] as string
     const read = readTicket(raw)
