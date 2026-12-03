@@ -39,11 +39,15 @@ describe('D1768: a file of the developer\'s beside the reference skill', () => {
     const dir = join(home, '.claude', 'skills', SKILL)
     expect(existsSync(join(dir, 'SKILL.md'))).toBe(true)
     writeFileSync(join(dir, 'notes.md'), 'mine\n')
+    writeFileSync(join(dir, 'todo.md'), 'mine too\n')
     const r = run(home, proj, ['uninstall', '--yes'], null)
     expect(r.status, r.out).toBe(0)
     expect(existsSync(join(dir, 'SKILL.md'))).toBe(false)
     expect(readFileSync(join(dir, 'notes.md'), 'utf8')).toBe('mine\n')
-    expect(r.out).toContain(`kept ${join(dir, 'notes.md')} beside the skill`)
+    expect(readFileSync(join(dir, 'todo.md'), 'utf8')).toBe('mine too\n')
+    expect(r.out).toContain(`${join(dir, 'notes.md')}`)
+    // Two files: the line says "files", not "a file".
+    expect(r.out).toMatch(/beside the skill: not files install wrote, and the folder stays/)
   }, 180_000)
 
   it('with nothing else in it, the folder goes with the file; a dry run removes nothing and says what it would do', () => {

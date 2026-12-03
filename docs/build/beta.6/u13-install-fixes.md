@@ -117,3 +117,15 @@ Reviewer's verdict was FIX FIRST (review-u13-install-fixes.md). Fixed by a new a
 
 Tests run: `uninstall-skill-folder` 7/7, `journal-install` shard 110/110, `feature-guards` + `claude-config-dir` +
 `release-notes-words` 59/59, typecheck, lint, release-scan clean. Mutant row D1761 [6] run alone, see commit message.
+
+## Fix round 2
+
+Fixes the round-2 review (`review-u13-install-fixes-2.md`).
+
+- R2-F1: D1769's `resp:` quote has no square brackets now (install's result line for the script, status `skipped`, with
+  the words quoted). `npx docketry lint features/DOCKET.md --corpus features`: 134 findings, none for D1768 or D1769.
+- R2-N1: CHANGELOG reads "whose name starts `cbm-` (a prefix install has cleaned up since the first release)".
+- R2-N2: the first D1768 case in `tests/server/uninstall-skill-folder.test.ts` keeps two files (`notes.md`, `todo.md`)
+  and asserts the plural line "not files install wrote".
+- R2-N3: the `cbm-notes` step counts lines naming the path alone (must be 1) and then asserts that line carries the
+  kept words, so the old bare `kept <path>: ...` duplicate would fail it.
