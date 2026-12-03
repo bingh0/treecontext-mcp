@@ -193,6 +193,7 @@
 {"file":"features/journal-install.feature","title":"a client below the version its capture was verified at gets tools, not capture hooks [2]","status":"passed"}
 {"file":"features/journal-install.feature","title":"a client that honors the key but has no /config row is told the settings line alone","status":"passed"}
 {"file":"features/journal-install.feature","title":"a corrupt config file is backed up, not destroyed","status":"passed"}
+{"file":"features/journal-install.feature","title":"a file install wrote whole and the developer edited since is kept by uninstall, and said","status":"passed"}
 {"file":"features/journal-install.feature","title":"a forced reinstall rewrites only the agent it names","status":"passed"}
 {"file":"features/journal-install.feature","title":"a hook the developer added after install keeps its words, and the developer is told when Codex will ask to trust it again","status":"passed"}
 {"file":"features/journal-install.feature","title":"a named hook the developer switched off stays off through a reinstall","status":"passed"}
@@ -201,13 +202,18 @@
 {"file":"features/journal-install.feature","title":"a reinstall converges Codex CLI's entry and keeps what the developer added [1]","status":"passed"}
 {"file":"features/journal-install.feature","title":"a reinstall converges Codex CLI's entry and keeps what the developer added [2]","status":"passed"}
 {"file":"features/journal-install.feature","title":"a reinstall converges the named hook an earlier build wrote and keeps the developer's","status":"passed"}
+{"file":"features/journal-install.feature","title":"a reinstall over a file the developer edited keeps the edited copy and says where","status":"passed"}
 {"file":"features/journal-install.feature","title":"a reinstall turns the copy an earlier build wrote into Codex's own block","status":"passed"}
 {"file":"features/journal-install.feature","title":"a reinstall where an upgrade moved the Node interpreter the hook scripts name leaves every hook's command as it was [2]","status":"passed"}
 {"file":"features/journal-install.feature","title":"a reinstall where nothing changed leaves every hook's command as it was [1]","status":"passed"}
 {"file":"features/journal-install.feature","title":"a reinstall where the directory holding the hook scripts moved names each hook Codex will ask to trust again [3]","status":"passed"}
+{"file":"features/journal-install.feature","title":"a script of the developer's own whose name starts like treecontext's is never removed","status":"passed"}
+{"file":"features/journal-install.feature","title":"a settings file that links into a directory that is not there is replaced by a plain file, and install says so","status":"passed"}
+{"file":"features/journal-install.feature","title":"a settings file that links to a file not made yet is written where the link points, and stays a link","status":"passed"}
 {"file":"features/journal-install.feature","title":"an Antigravity CLI below 1.5.3 has the named hook an earlier install wrote taken back","status":"passed"}
 {"file":"features/journal-install.feature","title":"an install told not to approve writes no approval, and a later install keeps it that way","status":"passed"}
 {"file":"features/journal-install.feature","title":"an interpreter that cannot run this package is reported, not tolerated","status":"passed"}
+{"file":"features/journal-install.feature","title":"an uninstall from a shell without the profile's folder set takes back everything install wrote for that profile","status":"passed"}
 {"file":"features/journal-install.feature","title":"an unwritable agent config fails loudly and changes nothing","status":"passed"}
 {"file":"features/journal-install.feature","title":"doctor holds the package to one Node floor","status":"passed"}
 {"file":"features/journal-install.feature","title":"doctor names a staging row retried past ten times the ceiling and who spins on it","status":"passed"}
@@ -274,11 +280,14 @@
 {"file":"features/journal-install.feature","title":"turning tool approvals off and on again in Antigravity CLI touches only what install wrote [3]","status":"passed"}
 {"file":"features/journal-install.feature","title":"turning tool approvals off and on again in Claude Code touches only what install wrote [1]","status":"passed"}
 {"file":"features/journal-install.feature","title":"turning tool approvals off and on again in Codex CLI touches only what install wrote [2]","status":"passed"}
+{"file":"features/journal-install.feature","title":"two profiles whose skills folder is one shared folder read as one file to uninstall","status":"passed"}
 {"file":"features/journal-install.feature","title":"uninstall removes everything install wrote and nothing else","status":"passed"}
 {"file":"features/journal-install.feature","title":"uninstall sweeps what an earlier install wrote for Gemini CLI and keeps the developer's own keys","status":"passed"}
 {"file":"features/journal-install.feature","title":"uninstall takes back the hooks install wrote for Codex CLI and keeps the developer's, install's record naming its hooks [1]","status":"passed"}
 {"file":"features/journal-install.feature","title":"uninstall takes back the hooks install wrote for Codex CLI and keeps the developer's, no record naming them [2]","status":"passed"}
 {"file":"features/journal-install.feature","title":"uninstall takes back the named hook install wrote and nothing else","status":"passed"}
+{"file":"features/journal-install.feature","title":"uninstall takes treecontext's hooks out of both settings files","status":"passed"}
+{"file":"features/journal-install.feature","title":"with CLAUDE_CONFIG_DIR set, install keeps the block in ~/.claude/settings.json current, whatever else is found on the machine","status":"passed"}
 {"file":"features/journal-install.feature","title":"with install's own record lost, uninstall knows treecontext's named hook by its commands and keeps the file","status":"passed"}
 {"file":"features/journal-legs.feature","title":"a Codex CLI subagent is registered, retired and summarised, and is never a leg","status":"passed"}
 {"file":"features/journal-legs.feature","title":"a checkpoint of 1 characters is accepted on its first write and accepted on the second [1]","status":"passed"}
@@ -412,6 +421,7 @@
 {"file":"features/journal-orchestration.feature","title":"an unplaced writer's chapters still supersede one another","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"asking for every lane lists them flat, each pointer naming its lane","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"at a Codex CLI turn's end treecontext's hooks print nothing","status":"passed"}
+{"file":"features/journal-orchestration.feature","title":"on Windows, an import naming the handoff's file with other separators or another letter case gets the server's word that it read the file","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"once a session has run in the main checkout, a client without hooks cannot retire the main checkout's chapter from before the upgrade","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"references resolve one hop deep, the rest on request","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"rows from before the store recorded writers stay the main lane's","status":"passed"}
@@ -441,6 +451,7 @@
 {"file":"features/journal-policy.feature","title":"reliance bookkeeping is a full-trust write a contributor export never makes","status":"passed"}
 {"file":"features/journal-recall.feature","title":"a broad \"what was I working on\" query surfaces the latest thread","status":"passed"}
 {"file":"features/journal-recall.feature","title":"a cold-started agent finds the active plan without knowing any IDs","status":"passed"}
+{"file":"features/journal-recall.feature","title":"a delete never takes the first characters of an id","status":"passed"}
 {"file":"features/journal-recall.feature","title":"a hit can be read in its conversational context","status":"passed"}
 {"file":"features/journal-recall.feature","title":"a hit on a recovery snapshot is a bounded preview, like a tool event's","status":"passed"}
 {"file":"features/journal-recall.feature","title":"a hit on an oversized tool event returns a preview with an honest marker","status":"passed"}
@@ -453,6 +464,8 @@
 {"file":"features/journal-recall.feature","title":"a tool event's searchable reach extends past its displayed preview","status":"passed"}
 {"file":"features/journal-recall.feature","title":"a treecontext echo is found by its arguments, never by its results","status":"passed"}
 {"file":"features/journal-recall.feature","title":"a very long conversational message is findable by any of its words","status":"passed"}
+{"file":"features/journal-recall.feature","title":"an entry asked for by the first eight characters of its id is found, and the reply names the whole id","status":"passed"}
+{"file":"features/journal-recall.feature","title":"an id's first characters that fit several entries are never guessed","status":"passed"}
 {"file":"features/journal-recall.feature","title":"an import echo is found by its label and tool name, never by the handoff it carried","status":"passed"}
 {"file":"features/journal-recall.feature","title":"bounding the indexed view is a configuration choice, not the default","status":"passed"}
 {"file":"features/journal-recall.feature","title":"echoes a store already holds are re-indexed when a newer treecontext opens it","status":"passed"}
@@ -474,12 +487,16 @@
 {"file":"features/journal-reorientation.feature","title":"a developer with no checkpoint is re-oriented from recent entries and nudged once a day","status":"passed"}
 {"file":"features/journal-reorientation.feature","title":"a fresh checkpoint of either kind lets the agent stop","status":"passed"}
 {"file":"features/journal-reorientation.feature","title":"a new bookmark supersedes the previous one","status":"passed"}
+{"file":"features/journal-reorientation.feature","title":"a notification Claude Code builds with another last section is never a turn the developer typed [1]","status":"passed"}
+{"file":"features/journal-reorientation.feature","title":"a notification Claude Code builds with another last section is never a turn the developer typed [2]","status":"passed"}
+{"file":"features/journal-reorientation.feature","title":"a notification Claude Code builds with another last section is never a turn the developer typed [3]","status":"passed"}
 {"file":"features/journal-reorientation.feature","title":"a pasted log shows as its first line and its length","status":"passed"}
 {"file":"features/journal-reorientation.feature","title":"a retracted chapter summary stays findable by search","status":"passed"}
 {"file":"features/journal-reorientation.feature","title":"a retraction becomes the live pointer and the chapter it names is superseded","status":"passed"}
 {"file":"features/journal-reorientation.feature","title":"a session that is not being journaled says so","status":"passed"}
 {"file":"features/journal-reorientation.feature","title":"a sprint that pushes the store past its byte budget asks nothing of the developer","status":"passed"}
 {"file":"features/journal-reorientation.feature","title":"a superseded bookmark stays searchable","status":"passed"}
+{"file":"features/journal-reorientation.feature","title":"a task notification whose report quotes its own tags is never a turn the developer typed","status":"passed"}
 {"file":"features/journal-reorientation.feature","title":"an interval of 0 rounds is echoed back as off [1]","status":"passed"}
 {"file":"features/journal-reorientation.feature","title":"an interval of 1 round is echoed back as a bookmark at every stop [3]","status":"passed"}
 {"file":"features/journal-reorientation.feature","title":"an interval of 1000 rounds and 1 week is echoed back as honored, which is effectively off [4]","status":"passed"}
@@ -501,6 +518,7 @@
 {"file":"features/journal-reorientation.feature","title":"the tail keeps its shape with 10000 turns since the bookmark [4]","status":"passed"}
 {"file":"features/journal-reorientation.feature","title":"the tail keeps its shape with 5 turns since the bookmark [2]","status":"passed"}
 {"file":"features/journal-reorientation.feature","title":"the tail keeps its shape with 6 turns since the bookmark [3]","status":"passed"}
+{"file":"features/journal-reorientation.feature","title":"what the developer types after a task notification stays the developer's, whatever tags it holds","status":"passed"}
 {"file":"features/journal-runs.feature","title":"a checkpoint by the named checkpointer comes back with no flag","status":"passed"}
 {"file":"features/journal-runs.feature","title":"a harness may open a run explicitly before any leg","status":"passed"}
 {"file":"features/journal-runs.feature","title":"a hooks-door leg that ran on another machine comes back into the run by the handoff, its return found in its handoff lane","status":"passed"}
@@ -688,6 +706,7 @@
 {"file":"features/journal-workers.feature","title":"a worker whose ticket names another role as checkpointer is never sent back","status":"passed"}
 {"file":"features/journal-workers.feature","title":"a worker whose ticket still named its run is listed under that run; one that named neither is reachable only by its exit line and parent","status":"passed"}
 {"file":"features/journal-workers.feature","title":"a worker with a damaged ticket taken for a phantom while it ran is set right when its one row lands","status":"passed"}
+{"file":"features/journal-workers.feature","title":"a worker's client session is found by the first characters of its id","status":"passed"}
 {"file":"features/journal-workers.feature","title":"a worker's first message carries both checkpoints when two are in effect","status":"passed"}
 {"file":"features/journal-workers.feature","title":"a worker's re-run for its missing checkpoint is the same leg in the same lane","status":"passed"}
 {"file":"features/journal-workers.feature","title":"a worker's registration carries every field its ticket declared and the facts the door read","status":"passed"}
@@ -754,6 +773,7 @@
 {"file":"features/journal-workflow-continuity.feature","title":"a /clear does not end the subagents still working, split their lanes, or hide the workflow from the new session","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a /restart is not read as an unrelated conversation","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a /restart that reports the same session id afterwards is the same conversation going on","status":"passed"}
+{"file":"features/journal-workflow-continuity.feature","title":"a Codex CLI session asked for by the first characters it shares with others is listed, never guessed","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a client release that stops sending subagent events for workflows does not go unseen by the developer","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a compaction while a workflow runs leaves the run's lanes and counts as they were","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a finding clears once its signal is seen working again, and the doctor says when it was last seen broken and when it was seen working","status":"passed"}
@@ -784,7 +804,14 @@
 {"file":"features/journal-workflow-continuity.feature","title":"a run whose session ends without being identified reads \"never identified\", with why","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a run's opener and closer read \"not yet known\" until the journal learns which session it was","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a session ended by a /clear stops no workflow","status":"passed"}
+{"file":"features/journal-workflow-continuity.feature","title":"a session found ended is read with where it was registered, in the same words [3]","status":"passed"}
+{"file":"features/journal-workflow-continuity.feature","title":"a session found gone is read with where it was registered, in the same words [2]","status":"passed"}
+{"file":"features/journal-workflow-continuity.feature","title":"a session found live is read with where it was registered, in the same words [1]","status":"passed"}
+{"file":"features/journal-workflow-continuity.feature","title":"a session from before beta.5 whose registration holds no worktree, branch or checkout is read as holding none","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a session registered on another machine is left as it is and a reader is told it cannot be checked from here","status":"passed"}
+{"file":"features/journal-workflow-continuity.feature","title":"a session registered with no client process on record is read with where it was registered [1]","status":"passed"}
+{"file":"features/journal-workflow-continuity.feature","title":"a session registered with no client process on record is read with where it was registered [2]","status":"passed"}
+{"file":"features/journal-workflow-continuity.feature","title":"a session registered with no client process on record is read with where it was registered [3]","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a session still running in another terminal of the same checkout is left open with its workflow","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a session that ends with the reason \"logout\" while its workflow's run is open leaves the run open [2]","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a session that ends with the reason \"resume\" while its workflow's run is open leaves the run open [1]","status":"passed"}
