@@ -149,7 +149,7 @@
   "find": "  const entry: WrittenFile = { real: samePath(path), shown: path,",
   "replace": "  const entry: WrittenFile = { real: path, shown: path,",
   "test": "tests/journal/shards/journal-install.test.ts",
-  "filter": "two profiles whose skills folder links to one shared folder read as one file to uninstall",
+  "filter": "two profiles whose skills folder is one shared folder read as one file to uninstall",
   "note": "u9-install-record, 2026-12-03; W6 at the charter tier"
  }
 ]
