@@ -74,13 +74,14 @@ both in one of these:
   and start the agent from the WSL2 shell. treecontext then behaves exactly
   as on Linux. Keep your repositories in the distribution's own filesystem
   (under `~`), not under `/mnt/c`.
-- **A Linux dev container** (Docker Desktop with its WSL2 backend). Run the
-  agent and treecontext both inside the container. Keep `~/.treecontext`
-  and the agent's own folder (`~/.claude`) on a Docker volume, so the
-  journal survives the container. Never put `~/.treecontext` on a folder
-  mounted from Windows: the journal's database needs the file locking a
-  Linux filesystem gives, and a Windows folder mounted into a container
-  does not give it reliably.
+- **A Linux dev container on Docker Desktop**, with either of its Linux
+  engines: Docker VMM (Docker Desktop 4.101 and later; no administrator
+  rights needed, and fast with large repositories) or WSL2. Run the agent
+  and treecontext both inside the container. Your repository can be a
+  folder mounted from Windows. Keep `~/.treecontext` and the agent's own
+  folder (`~/.claude`) on a Docker volume instead, so the journal survives
+  the container: the journal's database needs the file locking a Linux
+  filesystem gives, and a folder mounted from Windows is not one.
 
 Native Windows (the agent started from PowerShell or cmd) is still
 supported and tested on every release. It is the setup most likely to meet
@@ -1401,8 +1402,8 @@ for Antigravity CLI, and treecontext no longer wires it.
 Claude Code in VS Code (the Claude extension, not Copilot) is Claude Code:
 same configuration, nothing extra to do. Linux, macOS and Windows are all
 supported targets. On Windows the recommended setup is the agent and
-treecontext together in WSL2 or a Linux dev container (section 2, "Windows:
-the recommended setup").
+treecontext together in WSL2, or in a Linux dev container on Docker Desktop
+(Docker VMM or WSL2) (section 2, "Windows: the recommended setup").
 
 **`install` will not write capture hooks for a platform we haven't
 verified.** MCP tools are registered anywhere the agent speaks MCP —
