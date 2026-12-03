@@ -144,3 +144,4 @@ New agent, from `docs/build/beta.6/review-u5-install-links.md` (FIX FIRST).
 - N2, N3: hand-over text corrected (no home path; the notes were not read, said so). N4: left as is, as the review says.
 - Mutant rows [7] (loop check dropped) and [8] (no realpath) added to `tests/mutants/u5-install-links.json`.
 - Run: `claude-config-dir.test.ts` 23/23, typecheck held, lint clean, release-scan clean. Mutant results below.
+- Mutants [7], [8]: both RED, no survivor.
