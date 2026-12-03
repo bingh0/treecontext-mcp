@@ -697,7 +697,11 @@ function writeThroughDanglingLink(link: string, content: string, mode?: number):
   for (let hops = 0; hops < 40; hops++) {
     let next: string
     try { if (!lstatSync(target).isSymbolicLink()) break; next = readlinkSync(target) } catch { break }
-    target = resolve(dirname(target), next)
+    // A relative link is read from the real directory it sits in, as the
+    // kernel reads it, not by the spelling of a path that may pass a link.
+    let from = dirname(target)
+    try { from = realpathSync(from) } catch { /* the directory is gone: the spelling stands */ }
+    target = resolve(from, next)
   }
   let code: string | null = null
   try {
@@ -705,16 +709,19 @@ function writeThroughDanglingLink(link: string, content: string, mode?: number):
   } catch (err) {
     code = (err as NodeJS.ErrnoException).code ?? 'ENOENT'
   }
+  // A chain that still ends at a link after the last hop is a loop: nothing
+  // may be renamed over it, so it goes to the replace-and-say branch.
+  try { if (lstatSync(target).isSymbolicLink()) code = 'ELOOP' } catch { /* not there: the usual end */ }
   if (code === null) {
     // The directory can be written when the temporary file beside the target
     // can be made: asked by doing it, as no mode alone says (a read-only mount,
     // an ACL), and nothing is left behind when it fails.
-    try { writeReplacing(target, content, mode); return } catch (err) {
+    try { writeReplacing(target, content, mode ?? (ownerOnlyWhenNew(link) ? 0o600 : undefined)); return } catch (err) {
       code = (err as NodeJS.ErrnoException).code ?? 'EACCES'
       if (code !== 'EACCES' && code !== 'EPERM' && code !== 'EROFS' && code !== 'ENOENT') throw err
     }
   }
-  writeReplacing(link, content, mode)
+  writeReplacing(link, content, mode ?? (ownerOnlyWhenNew(link) ? 0o600 : undefined))
   console.error(`[warn] ${link} was a link to ${target}, which does not exist and cannot be created there (${code}): the link is replaced by a plain file holding the merged content`)
 }
 

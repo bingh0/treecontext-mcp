@@ -79,10 +79,9 @@ new tests (the others are the same function; none re-proved one by one).
 
 ## Wrong claims of the notes
 
-The notes (`~/scratch/tc-beta6-prep`) were not read beyond the brief; the brief's own locations were checked and right,
-with one correction: the "branch near line 4145" is in the `agent.hooks.format === 'claude-settings'` block, and the
-`claudeCodeArtifactsIn` it names lives in `src/server/agents.ts:504`, not `installer.ts`, as the brief said. Nothing wrong
-that I built on.
+The coordinator's notes were NOT read, so this list is empty by default, not checked. The brief's own locations were
+checked and right; the "branch near line 4145" is in the `agent.hooks.format === 'claude-settings'` block, and
+`claudeCodeArtifactsIn` is in `src/server/agents.ts:504` as the brief said. Nothing built rests on the notes.
 
 ## Tests run (one at a time, foreground)
 
@@ -130,3 +129,18 @@ of D1740 is bound in the scenario through a missing directory only; the mode cas
    wording at the release.
 3. `writeTarget` (Codex) and `writeThroughDanglingLink` now both follow link chains. Recommendation: one shared helper in
    a later unit, once the Codex file's "refuse" and Claude's "replace and say" are settled as one policy.
+
+## Fix round
+
+New agent, from `docs/build/beta.6/review-u5-install-links.md` (FIX FIRST).
+
+- F1 (link loop replaced unsaid): after the hop loop, `writeThroughDanglingLink` lstats the end of the chain; a link still
+  there sets the code `ELOOP`, so the replace-and-say branch runs. Unit test "a link to itself". The earlier hand-over
+  claim that a loop "fails the write and is said" was wrong; the rename succeeded.
+- F2 (relative link through a linked directory): each hop is resolved from `realpathSync(dirname(target))` (the spelling
+  stands if that directory is gone). Unit test with `CLAUDE_CONFIG_DIR` naming a link to the real profile.
+- N1: a new agy file reached through a link now gets 0600 (`mode ?? (ownerOnlyWhenNew(link) ? 0o600 : undefined)`), on both
+  the write-through and the replace. Not separately tested (agy paths cannot be the target of the Claude-settings tests).
+- N2, N3: hand-over text corrected (no home path; the notes were not read, said so). N4: left as is, as the review says.
+- Mutant rows [7] (loop check dropped) and [8] (no realpath) added to `tests/mutants/u5-install-links.json`.
+- Run: `claude-config-dir.test.ts` 23/23, typecheck held, lint clean, release-scan clean. Mutant results below.

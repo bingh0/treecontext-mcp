@@ -177,6 +177,33 @@ describe('install with CLAUDE_CONFIG_DIR set', () => {
     expect(run.out).toContain(`${cfgSettings(b)} was a link to ${target}, which does not exist and cannot be created there (ENOENT)`)
   }, 180_000)
 
+  it('a settings.json that is a link to itself is replaced by a plain file, and install says so (D1740)', () => {
+    const b = box()
+    symlinkSync(cfgSettings(b), cfgSettings(b))
+    const run = tc(b, ['install', '--yes'])
+    expect(run.status, run.out).toBe(0)
+    expect(lstatSync(cfgSettings(b)).isSymbolicLink()).toBe(false)
+    expect(tcCommands(cfgSettings(b)).length).toBeGreaterThan(0)
+    expect(run.out).toContain(`${cfgSettings(b)} was a link to ${cfgSettings(b)}, which does not exist and cannot be created there (ELOOP)`)
+  }, 180_000)
+
+  it('a relative link inside a directory reached through a link is read from the real directory, as the kernel reads it (D1740)', () => {
+    const b = box()
+    const real = join(b.home, 'real', 'profile-a')
+    mkdirSync(real, { recursive: true })
+    mkdirSync(join(real, 'projects'))
+    mkdirSync(join(b.home, 'real', 'shared'))
+    mkdirSync(join(b.home, 'shared'))
+    symlinkSync('../shared/settings.json', join(real, 'settings.json'))
+    rmSync(b.cfg, { recursive: true, force: true })
+    symlinkSync(real, b.cfg)
+    const run = tc(b, ['install', '--yes'])
+    expect(run.status, run.out).toBe(0)
+    expect(lstatSync(join(real, 'settings.json')).isSymbolicLink()).toBe(true)
+    expect(tcCommands(join(b.home, 'real', 'shared', 'settings.json')).length).toBeGreaterThan(0)
+    expect(existsSync(join(b.home, 'shared', 'settings.json'))).toBe(false)
+  }, 180_000)
+
   // Modes do not bind for root, and Windows links and modes are another matter.
   it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('a settings.json that links to a file not made yet, in a directory that cannot be written, is replaced by a plain file, and install says so (D1740)', () => {
     const b = box()

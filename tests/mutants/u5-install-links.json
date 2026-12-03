@@ -70,5 +70,23 @@
   "test": "tests/journal/shards/journal-install.test.ts",
   "filter": "links into a directory that is not there",
   "note": "u5-install-links, 2026-12-03; the said line, scenario"
+ },
+ {
+  "name": "u5-install-links D1740 [7]: a link loop is not seen and the link is renamed over",
+  "file": "src/server/installer.ts",
+  "find": "if (lstatSync(target).isSymbolicLink()) code = 'ELOOP'",
+  "replace": "if (false) code = 'ELOOP'",
+  "test": "tests/server/claude-config-dir.test.ts",
+  "filter": "a link to itself",
+  "note": "u5-install-links fix round, review F1"
+ },
+ {
+  "name": "u5-install-links D1740 [8]: a relative link is resolved by spelling, not from the real directory",
+  "file": "src/server/installer.ts",
+  "find": "try { from = realpathSync(from) } catch",
+  "replace": "try { from = from } catch",
+  "test": "tests/server/claude-config-dir.test.ts",
+  "filter": "read from the real directory",
+  "note": "u5-install-links fix round, review F2"
  }
 ]
