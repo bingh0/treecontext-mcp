@@ -1,12 +1,14 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import {
   mkdtempSync, writeFileSync, readFileSync, rmSync, existsSync,
-  mkdirSync, symlinkSync, readdirSync, chmodSync,
+  mkdirSync, symlinkSync, readdirSync, chmodSync, realpathSync,
 } from 'node:fs'
 import { join, basename, isAbsolute } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { execSync, execFileSync, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { recordWritten } from '../../src/server/install-state.js'
 import { parse as parseToml } from 'smol-toml'
 import type { AgentDefinition } from '../../src/server/agents.js'
 
@@ -2665,6 +2667,30 @@ describe('agent hook wrappers (vscode/codex/cursor; gemini\'s swept only)', () =
     }
   })
 
+  it('D1761: the sweep takes a script that carries install\'s marker and keeps, naming it, one that does not or that install recorded and was edited since', () => {
+    const home = mkdtempSync(join(tmpdir(), 'tc-sweep-marker-'))
+    const restore = redirectHome(home)
+    try {
+      installClaudeHookScripts(false)
+      const hooksDir = join(home, '.claude', 'hooks')
+      writeFileSync(join(hooksDir, 'tc-notes'), '#!/bin/bash\necho mine\n', { mode: 0o755 })
+      writeFileSync(join(hooksDir, 'cbm-own'), '#!/bin/bash\necho mine too\n', { mode: 0o755 })
+      writeFileSync(join(hooksDir, 'tc-old-name'), '#!/bin/bash\n# treecontext: old\n# Installed by: treecontext install\nexit 0\n', { mode: 0o755 })
+      const stop = join(hooksDir, 'tc-stop')
+      writeFileSync(stop, `${readFileSync(stop, 'utf8')}# mine\n`)
+      const results = removeClaudeHookScripts(false)
+      expect(readdirSync(hooksDir).sort()).toEqual(['cbm-own', 'tc-notes', 'tc-stop'])
+      const kept = results.filter((r) => r.status === 'skipped')
+      expect(kept.map((r) => basename(r.path)).sort()).toEqual(['cbm-own', 'tc-notes', 'tc-stop'])
+      expect(kept.find((r) => basename(r.path) === 'tc-notes')!.detail).toContain('Installed by: treecontext install')
+      expect(kept.find((r) => basename(r.path) === 'tc-stop')!.detail).toBe('kept: you edited it after install wrote it')
+      expect(results.filter((r) => r.status === 'updated').map((r) => basename(r.path))).toContain('tc-old-name')
+    } finally {
+      restore()
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+
   it("uninstalling claude spares the other agents' wrappers; each agent's removal takes exactly its own", () => {
     // The coupling that shipped broken in the first draft of this change:
     // `uninstall claude` swept every tc-* file, deleting wrappers a
@@ -2747,6 +2773,54 @@ describe('treecontext-reference skill (AC3.3/AC3.4)', () => {
 
   it('remove returns null when never installed', () => {
     expect(removeClaudeSkill(false)).toBeNull()
+  })
+
+  it('D1761: an edited skill the record names is kept by remove; one it does not name goes, and says it was not checked', () => {
+    installClaudeSkill(false)
+    const asWritten = readFileSync(skillPath(), 'utf8')
+    writeFileSync(skillPath(), `${asWritten}\nmy own line\n`)
+    const kept = removeClaudeSkill(false)
+    expect(kept).toMatchObject({ status: 'skipped' })
+    expect(kept!.detail).toMatch(/^kept: you edited it/)
+    expect(readFileSync(skillPath(), 'utf8')).toContain('my own line')
+    // The record no longer names it (as an install from before the record): removed, unchecked.
+    rmSync(join(dir, '.treecontext'), { recursive: true, force: true })
+    const gone = removeClaudeSkill(false)
+    expect(gone).toMatchObject({ status: 'updated' })
+    expect(gone!.detail).toBe("removed without an edit check: install's record does not name it")
+    expect(existsSync(join(dir, '.claude', 'skills', SKILL_REFERENCE_NAME))).toBe(false)
+  })
+
+  it('D1762: a reinstall keeps an edited copy under the store home, in a folder dated by the UTC moment, and says where in the result', () => {
+    installClaudeSkill(false)
+    writeFileSync(skillPath(), 'edited by the developer\n')
+    const r = installClaudeSkill(false)
+    expect(r.status).toBe('updated')
+    expect(readFileSync(skillPath(), 'utf8')).toBe(skillFileContent())
+    const replaced = join(dir, '.treecontext', 'replaced')
+    const [stamp] = readdirSync(replaced)
+    expect(stamp).toMatch(/^\d{8}T\d{6}Z$/)
+    const copy = join(replaced, stamp!, 'treecontext-reference-SKILL.md')
+    expect(readFileSync(copy, 'utf8')).toBe('edited by the developer\n')
+    expect(r.detail).toContain(copy)
+    // Nothing edited, nothing kept: also where the file is as an earlier build wrote it (the record's
+    // fingerprint matches) and differs from this build's text, as on every upgrade.
+    installClaudeSkill(false)
+    expect(readdirSync(replaced)).toEqual([stamp])
+    const older = '---\nname: treecontext-reference\ndescription: an earlier build\n---\nearlier body\n'
+    writeFileSync(skillPath(), older)
+    recordWritten([{ real: realpathSync(skillPath()), shown: skillPath(), client: 'claude', profile: join(dir, '.claude'), what: 'whole-file', sha256: createHash('sha256').update(older).digest('hex') }])
+    expect(installClaudeSkill(false).status).toBe('updated')
+    expect(readFileSync(skillPath(), 'utf8')).toBe(skillFileContent())
+    expect(readdirSync(replaced)).toEqual([stamp])
+  })
+
+  it('D1762: a dry run keeps nothing and writes no record', () => {
+    installClaudeSkill(false)
+    writeFileSync(skillPath(), 'edited by the developer\n')
+    expect(installClaudeSkill(true).status).toBe('dry-run')
+    expect(existsSync(join(dir, '.treecontext', 'replaced'))).toBe(false)
+    expect(readFileSync(skillPath(), 'utf8')).toBe('edited by the developer\n')
   })
 
   it('frontmatter is valid: name matches directory, description has trigger phrases (AC3.4)', () => {

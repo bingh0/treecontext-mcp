@@ -47,11 +47,11 @@
  {
   "name": "fx19-install D1542 [1]: uninstall skips the files install's record names",
   "file": "src/server/installer.ts",
-  "find": "          for (const file of Object.keys(writtenApprovals('claude'))) {\n            if (done.has(samePath(file))) continue",
-  "replace": "          for (const file of Object.keys(writtenApprovals('claude'))) {\n            if (done.has(samePath(file)) || true) continue",
+  "find": "          for (const file of files) {\n            if (done.has(samePath(file))) continue",
+  "replace": "          for (const file of files) {\n            if (done.has(samePath(file)) || true) continue",
   "test": "tests/server/install-beside-developer-hooks.test.ts",
   "filter": "installed with CLAUDE_CONFIG_DIR set, uninstalled without it",
-  "note": "fx19-install, 2026-11-29; C-3 the record's files"
+  "note": "fx19-install, 2026-11-29; C-3 the record's files; re-aimed 2026-12-03 by u9-install-record (the loop runs over the record's files too)"
  },
  {
   "name": "fx19-install D1542 [2]: the line about the MCP entry left is not said",
@@ -65,11 +65,11 @@
  {
   "name": "fx19-install D1542 [3]: the line leaves out the profile's skill",
   "file": "src/server/installer.ts",
-  "find": "samePath(profileSkill) !== samePath(dirname(skillFilePath())) && existsSync(join(profileSkill, 'SKILL.md'))",
-  "replace": "samePath(profileSkill) !== samePath(dirname(skillFilePath())) && existsSync(join(profileSkill, 'SKILL.md')) && false",
+  "find": "!named(join(profileSkill, 'SKILL.md')) && existsSync(join(profileSkill, 'SKILL.md'))",
+  "replace": "!named(join(profileSkill, 'SKILL.md')) && existsSync(join(profileSkill, 'SKILL.md')) && false",
   "test": "tests/server/install-beside-developer-hooks.test.ts",
-  "filter": "installed with CLAUDE_CONFIG_DIR set, uninstalled without it",
-  "note": "fx19-install, 2026-11-29; C-3 the limit said in the run (the skill)"
+  "filter": "an install from before the record",
+  "note": "fx19-install, 2026-11-29; C-3 the limit said in the run (the skill); re-aimed 2026-12-03 by u9-install-record (the line is said for what the record does not name)"
  },
  {
   "name": "fx19-install D1543 [1]: the home file's line says the variable was set",
@@ -101,11 +101,11 @@
  {
   "name": "fx19-install D1543 [3]: the MCP entry left in ~/.claude.json is not said",
   "file": "src/server/installer.ts",
-  "find": "&& samePath(homeMcp) !== samePath(configPath ?? '') && mcpEntryNamesTreecontext(homeMcp)) {",
-  "replace": "&& samePath(homeMcp) !== samePath(configPath ?? '') && mcpEntryNamesTreecontext(homeMcp) && false) {",
+  "find": "&& mcpEntryNamesTreecontext(homeMcp)\n          && !recordedClaude.some(",
+  "replace": "&& mcpEntryNamesTreecontext(homeMcp) && false\n          && !recordedClaude.some(",
   "test": "tests/server/install-beside-developer-hooks.test.ts",
-  "filter": "the other way round",
-  "note": "fx19-install, 2026-11-29, fix round 1; review R1, the line about ~/.claude.json"
+  "filter": "with no record (an install from before it)",
+  "note": "fx19-install, 2026-11-29, fix round 1; review R1, the line about ~/.claude.json; re-aimed 2026-12-03 by u9-install-record (the line is said where the record does not name the entry)"
  },
  {
   "name": "fx19-install D1544 [1]: the remover knows only this build's command form",

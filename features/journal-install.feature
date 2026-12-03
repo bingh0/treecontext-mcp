@@ -364,6 +364,47 @@ Feature: Journal install — setup is auditable, reversible, and honest
     # The journals outlive the tool: uninstall reverses the wiring, never
     # the record. Deleting stores is a separate, manual act (README §7).
 
+  @D1758 @D1542
+  Scenario: an uninstall from a shell without the profile's folder set takes back everything install wrote for that profile
+    Given treecontext installed for a Claude Code profile kept in a folder of its own
+    When the developer runs uninstall from a shell where that folder is not set
+    Then the profile's MCP entry, hooks, approvals and reference skill are gone
+    And uninstall names each file it changed, and the journal stores are untouched
+    # D1542 said a profile's MCP entry and skill were left, and said so,
+    # since the record named only the settings file. The record now names
+    # every file install wrote, by real path and by what went there, so the
+    # shell's variable no longer decides what uninstall reaches.
+
+  @D1761 @D1760 @D51
+  Scenario: a file install wrote whole and the developer edited since is kept by uninstall, and said
+    Given treecontext installed, and the developer has since edited the reference skill
+    When uninstall runs
+    Then the edited skill is still there, unchanged, and uninstall says it was kept because it was edited
+
+  @D1758 @D1761
+  Scenario: two profiles whose skills folder is one shared folder read as one file to uninstall
+    Given two Claude Code profiles whose skills folder links to one shared folder, treecontext installed for both, then reinstalled from one
+    When uninstall runs for both
+    Then the reference skill is gone, and uninstall does not call it edited
+    # The record is keyed by real path: two profiles reaching one file are
+    # one entry, with one fingerprint, visited once.
+
+  @D1761 @D51
+  Scenario: a script of the developer's own whose name starts like treecontext's is never removed
+    Given a script of the developer's named "tc-notes" in the folder that holds treecontext's hook scripts
+    When uninstall runs
+    Then "tc-notes" is still there, and uninstall names it as kept
+    # A name with an owned prefix is not enough: the script must carry the
+    # line install writes into every script, "Installed by: treecontext
+    # install", among its first lines.
+
+  @D1762 @D361
+  Scenario: a reinstall over a file the developer edited keeps the edited copy and says where
+    Given treecontext installed, and the developer has since edited the reference skill
+    When install is run again over what it wrote
+    Then the reference skill is as this build writes it
+    And the edited copy is kept in a dated folder under the store's home, and install says where
+
   @D51
   Scenario: hooks-only uninstall keeps the launcher its MCP registration points at
     Given a machine with treecontext installed for the reference agent

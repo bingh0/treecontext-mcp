@@ -1,0 +1,146 @@
+[
+ {
+  "name": "u9-install-record D1761 [1]: the hooks-folder sweep takes a script that carries no marker",
+  "file": "src/server/installer.ts",
+  "find": "  if (!carriesInstallMarker(scriptPath)) return",
+  "replace": "  if (false) return",
+  "test": "tests/server/install-beside-developer-hooks.test.ts",
+  "filter": "a script of the developer's whose name starts like treecontext's",
+  "note": "u9-install-record, 2026-12-03; W7, the marker rule (unit test of the sweep: tests/server/installer.test.ts)"
+ },
+ {
+  "name": "u9-install-record D1761 [2]: the same, aimed at the charter scenario",
+  "file": "src/server/installer.ts",
+  "find": "  if (!carriesInstallMarker(scriptPath)) return",
+  "replace": "  if (false) return",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "a script of the developer's own whose name starts like treecontext's is never removed",
+  "note": "u9-install-record, 2026-12-03; W7 at the charter tier"
+ },
+ {
+  "name": "u9-install-record D1761 [3]: a script install recorded and the developer edited is deleted",
+  "file": "src/server/installer.ts",
+  "find": "  if (wholeFileState(scriptPath, written) === 'edited') return 'you edited it after install wrote it'",
+  "replace": "  if (wholeFileState(scriptPath, written) === 'edited' && false) return 'you edited it after install wrote it'",
+  "test": "tests/server/install-beside-developer-hooks.test.ts",
+  "filter": "a script of the developer's whose name starts like treecontext's",
+  "note": "u9-install-record, 2026-12-03; whole files by hash, the sweep"
+ },
+ {
+  "name": "u9-install-record D1761 [4]: an edited skill is deleted by uninstall",
+  "file": "src/server/installer.ts",
+  "find": "  if (state === 'edited') {\n    return { type: 'skill'",
+  "replace": "  if (state === 'edited' && false) {\n    return { type: 'skill'",
+  "test": "tests/server/install-beside-developer-hooks.test.ts",
+  "filter": "a skill the developer edited since install wrote it is kept by uninstall",
+  "note": "u9-install-record, 2026-12-03; whole files by hash, the skill"
+ },
+ {
+  "name": "u9-install-record D1761 [5]: the same, aimed at the charter scenario",
+  "file": "src/server/installer.ts",
+  "find": "  if (state === 'edited') {\n    return { type: 'skill'",
+  "replace": "  if (state === 'edited' && false) {\n    return { type: 'skill'",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "a file install wrote whole and the developer edited since is kept by uninstall",
+  "note": "u9-install-record, 2026-12-03; whole files by hash, the skill, at the charter tier"
+ },
+ {
+  "name": "u9-install-record D1761 [6]: a skill the record does not name goes without the words that it was not checked",
+  "file": "src/server/installer.ts",
+  "find": "detail: state === 'no-record' ? \"removed without an edit check",
+  "replace": "detail: state === 'never' ? \"removed without an edit check",
+  "test": "tests/server/install-beside-developer-hooks.test.ts",
+  "filter": "an install from before the record (it names no file)",
+  "note": "u9-install-record, 2026-12-03; W8, no record: as today, and said"
+ },
+ {
+  "name": "u9-install-record D1762 [1]: a reinstall over an edited file keeps no copy",
+  "file": "src/server/installer.ts",
+  "find": "  if (sha256Of(current) === rec.sha256 || current.toString('utf8') === content) return null",
+  "replace": "  if (true) return null",
+  "test": "tests/server/install-beside-developer-hooks.test.ts",
+  "filter": "a reinstall over an edited skill replaces it",
+  "note": "u9-install-record, 2026-12-03; the edited copy"
+ },
+ {
+  "name": "u9-install-record D1762 [2]: the same, aimed at the charter scenario",
+  "file": "src/server/installer.ts",
+  "find": "  if (sha256Of(current) === rec.sha256 || current.toString('utf8') === content) return null",
+  "replace": "  if (true) return null",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "a reinstall over a file the developer edited keeps the edited copy and says where",
+  "note": "u9-install-record, 2026-12-03; the edited copy at the charter tier"
+ },
+ {
+  "name": "u9-install-record D1762 [3]: a reinstall keeps a copy of a file nobody edited",
+  "file": "src/server/installer.ts",
+  "find": "  if (sha256Of(current) === rec.sha256 || current.toString('utf8') === content) return null",
+  "replace": "  if (current.toString('utf8') === content) return null",
+  "test": "tests/server/installer.test.ts",
+  "filter": "D1762: a reinstall keeps an edited copy",
+  "note": "u9-install-record, 2026-12-03; nothing edited, nothing kept (a file as install wrote it that differs from the new content, as after an upgrade)"
+ },
+ {
+  "name": "u9-install-record D1758 [1]: uninstall visits only the places it computes, not the record's",
+  "file": "src/server/installer.ts",
+  "find": "      for (const w of recordedClaude) {\n        const path = existsSync(w.shown)",
+  "replace": "      for (const w of [] as typeof recordedClaude) {\n        const path = existsSync(w.shown)",
+  "test": "tests/server/install-beside-developer-hooks.test.ts",
+  "filter": "everything install wrote for the profile is taken back by its record",
+  "note": "u9-install-record, 2026-12-03; the union of the computed places and the record's"
+ },
+ {
+  "name": "u9-install-record D1758 [2]: the same, aimed at the charter scenario",
+  "file": "src/server/installer.ts",
+  "find": "      for (const w of recordedClaude) {\n        const path = existsSync(w.shown)",
+  "replace": "      for (const w of [] as typeof recordedClaude) {\n        const path = existsSync(w.shown)",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "an uninstall from a shell without the profile's folder set takes back everything install wrote for that profile",
+  "note": "u9-install-record, 2026-12-03; the union at the charter tier"
+ },
+ {
+  "name": "u9-install-record D1759 [1]: the MCP entry in ~/.claude.json an unset install wrote is left, by the record",
+  "file": "src/server/installer.ts",
+  "find": "      for (const w of recordedClaude) {\n        const path = existsSync(w.shown)",
+  "replace": "      for (const w of [] as typeof recordedClaude) {\n        const path = existsSync(w.shown)",
+  "test": "tests/server/install-beside-developer-hooks.test.ts",
+  "filter": "the record takes the MCP entry in ~/.claude.json out",
+  "note": "u9-install-record, 2026-12-03; D1543's second half, by the record"
+ },
+ {
+  "name": "u9-install-record D1758 [3]: the record is keyed by the path install reached the file by, not its real path",
+  "file": "src/server/installer.ts",
+  "find": "  const entry: WrittenFile = { real: samePath(path), shown: path,",
+  "replace": "  const entry: WrittenFile = { real: path, shown: path,",
+  "test": "tests/server/install-beside-developer-hooks.test.ts",
+  "filter": "two profiles whose skills folder is one shared folder",
+  "note": "u9-install-record, 2026-12-03; W6, one entry for one real file"
+ },
+ {
+  "name": "u9-install-record D1758 [4]: an install made with --no-tool-approvals names no agent to uninstall from another shell",
+  "file": "src/server/installer.ts",
+  "find": "|| recordedClients.has(a.slug)",
+  "replace": "|| false",
+  "test": "tests/server/install-beside-developer-hooks.test.ts",
+  "filter": "an install made with --no-tool-approvals is taken back from any shell too",
+  "note": "u9-install-record, 2026-12-03; the record, not the approvals, names the profile"
+ },
+ {
+  "name": "u9-install-record D1758 [5]: uninstall leaves what it took back in the record",
+  "file": "src/server/installer.ts",
+  "find": "  if (!opts.dryRun) forgetWritten(w => !entryStillWritten(w))",
+  "replace": "  if (false) forgetWritten(w => !entryStillWritten(w))",
+  "test": "tests/server/install-beside-developer-hooks.test.ts",
+  "filter": "everything install wrote for the profile is taken back by its record",
+  "note": "u9-install-record, 2026-12-03; the record names nothing of what was taken back"
+ },
+ {
+  "name": "u9-install-record D1758 [6]: a record entry replaces nothing, so a second record of one file doubles it",
+  "file": "src/server/install-state.ts",
+  "find": "(Array.isArray(state.written) ? state.written : []).filter((w) => !entries.some((e) => sameWritten(e, w)))",
+  "replace": "(Array.isArray(state.written) ? state.written : [])",
+  "test": "tests/server/install-state.test.ts",
+  "filter": "one entry for a real path, what and client",
+  "note": "u9-install-record, 2026-12-03; one fingerprint per real file"
+ }
+]

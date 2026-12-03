@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, test } from 'vitest'
-import { writeAtomic } from '../../src/server/install-state.js'
+import { forgetWritten, readWritten, recordWritten, writeAtomic, type WrittenFile } from '../../src/server/install-state.js'
 import { nodeTsArgs, sandboxedSpawnEnv, spawnCli } from '../helpers/cli-spawn.js'
 import { markClaudeCodeInstalled, redirectHome } from '../helpers/home.js'
 import { corruptRecord, corruptRecordRow, legacyRecordPath, readRecord, recordMarkPath, recordPath, writeRecord } from '../helpers/install-record.js'
@@ -517,5 +517,49 @@ describe('no hook reaches the record', () => {
     }
     expect(seen.has('src/server/bindings.ts')).toBe(true)
     expect([...seen].filter((f) => f === 'src/server/install-state.ts')).toEqual([])
+  })
+})
+
+describe('the files install wrote (D1758)', () => {
+  const entry = (real: string, what: 'mcp-entry' | 'hooks-block' | 'whole-file', extra: Record<string, string> = {}): WrittenFile =>
+    ({ real, shown: real, client: 'claude', profile: '', what, ...extra })
+
+  test('one entry for a real path, what and client: a second record replaces the first; another what on the same file is another entry', () => {
+    const home = dir()
+    const restore = redirectHome(home)
+    try {
+      expect(readWritten()).toEqual([])
+      recordWritten([entry('/p/a/settings.json', 'hooks-block'), entry('/p/a/skill', 'whole-file', { sha256: 'aa' })])
+      recordWritten([entry('/p/a/skill', 'whole-file', { shown: '/p/b/skills/skill', profile: '/p/b', sha256: 'bb' }), entry('/p/a/settings.json', 'mcp-entry')])
+      const now = readWritten()
+      expect(now.map((w) => `${w.what} ${w.real}`).sort()).toEqual(['hooks-block /p/a/settings.json', 'mcp-entry /p/a/settings.json', 'whole-file /p/a/skill'])
+      expect(now.find((w) => w.what === 'whole-file')).toMatchObject({ shown: '/p/b/skills/skill', sha256: 'bb' })
+      // The record is install's own document: its other keys are untouched, and no store is touched.
+      expect(Object.keys(readRecord(home)!).sort()).toEqual(['written'])
+    } finally { restore() }
+  })
+
+  test('forgetting removes what the predicate names, and the key with the last entry', () => {
+    const home = dir()
+    const restore = redirectHome(home)
+    try {
+      recordWritten([entry('/p/a', 'whole-file', { sha256: 'aa' }), entry('/p/b', 'whole-file', { sha256: 'bb' })])
+      forgetWritten((w) => w.real === '/p/a')
+      expect(readWritten().map((w) => w.real)).toEqual(['/p/b'])
+      forgetWritten((w) => w.real === '/p/b')
+      expect(readWritten()).toEqual([])
+      expect('written' in readRecord(home)!).toBe(false)
+    } finally { restore() }
+  })
+
+  test('a record from before this build, with no written list, reads as naming no file, and a record that cannot be read names none and is not written by the read', () => {
+    const home = dir()
+    const restore = redirectHome(home)
+    try {
+      writeRecord(home, { createdFiles: { '/x': { at: 'now' } } })
+      expect(readWritten()).toEqual([])
+      corruptRecord(home)
+      expect(readWritten()).toEqual([])
+    } finally { restore() }
   })
 })
