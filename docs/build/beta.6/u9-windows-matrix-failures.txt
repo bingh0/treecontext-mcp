@@ -1,0 +1,97 @@
+8:07:37.1233712Z  FAIL  tests/server/install-beside-developer-hooks.test.ts > D1542, D1758: installed with CLAUDE_CONFIG_DIR set, uninstalled without it > everything install wrote for the profile is taken back by its record, from a shell without the variable; a profile the record does not name is untouched
+8:07:37.1241336Z AssertionError: expected [ 'approvals settings.json', …(3) ] to deeply equal [ 'approvals settings.json', …(3) ]
+8:07:37.1242210Z 
+8:07:37.1242519Z - Expected
+8:07:37.1243031Z + Received
+8:07:37.1243306Z 
+8:07:37.1243529Z   [
+8:07:37.1244096Z     "approvals settings.json",
+8:07:37.1244779Z     "hooks-block settings.json",
+8:07:37.1245499Z     "mcp-entry .claude.json",
+8:07:37.1246324Z -   "whole-file skills/treecontext-reference/SKILL.md",
+8:07:37.1247300Z +   "whole-file skills\\treecontext-reference\\SKILL.md",
+8:07:37.1248001Z   ]
+8:07:37.1248228Z 
+8:07:37.1249000Z  ❯ tests/server/install-beside-developer-hooks.test.ts:201:82
+8:07:37.1384647Z     199|     // The record names the profile's files by real path and by what w…
+8:07:37.1386039Z     200|     const named = (recordIn(home).written ?? []).filter((w) => w.real.…
+8:07:37.1387381Z     201|     expect(named.map((w) => `${w.what} ${w.real.slice(cfg.length + 1)}…
+8:07:37.1388652Z        |                                                                                  ^
+8:07:37.1389945Z     202|       'approvals settings.json', 'hooks-block settings.json', 'mcp-ent…
+8:07:37.1390976Z     203|     ])
+8:07:37.1391332Z 
+8:07:37.1391828Z ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+8:07:37.1392276Z 
+8:07:37.1394964Z  FAIL  tests/server/install-beside-developer-hooks.test.ts > D1761, D1762: whole files install wrote > a script of the developer's whose name starts like treecontext's is kept and named; a script that carries install's marker goes; an edited script install recorded is kept
+8:07:37.1398597Z AssertionError: expected 'treecontext uninstall v0.1.0-beta.5\n…' to contain 'kept C:\Users\runner\AppData\Local\…'
+8:07:37.1399625Z 
+8:07:37.1399992Z - Expected
+8:07:37.1400966Z + Received
+8:07:37.1401318Z 
+8:07:37.1402576Z - kept C:\Users\runner\AppData\Local\Temp\tc-fx19-home-HnR7EE\.claude\hooks\tc-stop: you edited it after install wrote it
+8:07:37.1404370Z + treecontext uninstall v0.1.0-beta.5
+8:07:37.1404996Z +
+8:07:37.1406132Z + Claude Code: mcp removed from C:\Users\runner\AppData\Local\Temp\tc-fx19-home-HnR7EE\.claude.json
+8:07:37.1408428Z + kept C:\Users\runner\AppData\Local\Temp\tc-fx19-home-HnR7EE\.claude\hooks\tc-notes: it has no "Installed by: treecontext install" line, so install did not write it
+8:07:37.1411022Z + kept C:\Users\runner\AppData\Local\Temp\tc-fx19-home-HnR7EE\.claude\hooks\tc-stop: it has no "Installed by: treecontext install" line, so install did not write it
+8:07:37.1412577Z + Claude Code: hooks removed
+8:07:37.1415520Z + Claude Code: tool approvals install wrote (mcp__treecontext__treecontext_status, mcp__treecontext__treecontext_query, mcp__treecontext__treecontext_export and mcp__treecontext__treecontext_insert) removed from C:\Users\runner\AppData\Local\Temp\tc-fx19-home-HnR7EE\.claude\settings.json
+8:07:37.1418962Z + Claude Code: skill removed from C:\Users\runner\AppData\Local\Temp\tc-fx19-home-HnR7EE\.claude\skills\treecontext-reference
+8:07:37.1420180Z +
+8:07:37.1420766Z + Uninstall complete.
+8:07:37.1421409Z +
+8:07:37.1423028Z + [treecontext:dbg +145ms] [config] loading {"path":"C:\\Users\\runner\\AppData\\Local\\Temp\\tc-fx19-home-HnR7EE\\.treecontext\\config.toml"}
+8:07:37.1425165Z + [treecontext] Config: C:\Users\runner\AppData\Local\Temp\tc-fx19-home-HnR7EE\.treecontext\config.toml
+8:07:37.1426215Z +
+8:07:37.1426479Z 
+8:07:37.1427205Z  ❯ tests/server/install-beside-developer-hooks.test.ts:456:19
+8:07:37.1428729Z     454|     expect(existsSync(join(hooks, 'tc-retired-hook'))).toBe(false)
+8:07:37.1430475Z     455|     expect(existsSync(join(hooks, 'tc-stop'))).toBe(true)
+8:07:37.1431866Z     456|     expect(r.out).toContain(`kept ${join(hooks, 'tc-stop')}: you edite…
+8:07:37.1432658Z        |                   ^
+8:07:37.1433996Z     457|     expect(readdirSync(hooks).sort()).toEqual(['tc-notes', 'tc-stop'])
+8:07:37.1435150Z     458|   }, 180_000)
+8:07:37.1435489Z 
+8:07:37.1436114Z ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+8:07:37.1436447Z 
+8:07:37.1438723Z  FAIL  tests/server/installer.test.ts > agent hook wrappers (vscode/codex/cursor; gemini's swept only) > D1761: the sweep takes a script that carries install's marker and keeps, naming it, one that does not or that install recorded and was edited since
+8:07:37.1442552Z Error: ENOENT: no such file or directory, open 'C:\Users\runner\AppData\Local\Temp\tc-sweep-marker-QmEyQn\.claude\hooks\tc-stop'
+8:07:37.1444243Z  ❯ tests/server/installer.test.ts:2680:30
+8:07:37.1445382Z     2678|       writeFileSync(join(hooksDir, 'tc-old-name'), '#!/bin/bash\n# tre…
+8:07:37.1446336Z     2679|       const stop = join(hooksDir, 'tc-stop')
+8:07:37.1447321Z     2680|       writeFileSync(stop, `${readFileSync(stop, 'utf8')}# mine\n`)
+8:07:37.1448310Z        |                              ^
+8:07:37.1449243Z     2681|       const results = removeClaudeHookScripts(false)
+8:07:37.1450875Z     2682|       expect(readdirSync(hooksDir).sort()).toEqual(['cbm-own', 'tc-not…
+8:07:37.1451530Z 
+8:07:37.1451956Z ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+8:07:37.1452282Z 
+8:07:37.1452309Z 
+8:07:37.1453208Z  Test Files  2 failed | 304 passed | 13 skipped (319)
+8:07:37.1491484Z       Tests  3 failed | 5034 passed | 295 skipped (5332)
+8:07:37.1496486Z Type Errors  no errors
+8:07:37.1497171Z    Start at  06:49:39
+8:07:37.1507138Z    Duration  4678.04s (tests 99%, import 1%)
+8:07:37.1527960Z 
+8:07:37.1529817Z     Isolate  319 workers spawned · ~145ms startup each (spawn + environment, per file)
+8:07:37.1531736Z              at least ~15.30s faster with isolate: false — reuses workers across files instead of one per file
+8:07:37.1532637Z 
+8:07:37.2083366Z gherkin-node-test: run manifest not written for features: 21 tests were skipped by the test file itself (first: "Forks — a session the client starts as a fork of another, linked by evidence :: a branch killed with the carried run open is found gone once, as the branch, and the run reads stopped with the branch [host skip: win32: no client process is recorded for a session, so a killed session is never found gone (session-ends.ts recordableClientProcess; CHANGELOG, README "Session ends")]"); a manifest needs every scenario's outcome; it can only be refreshed by a full run on a host that runs every scenario
+8:07:37.6725632Z ##[error]Process completed with exit code 1.
+8:07:37.7018714Z Post job cleanup.
+8:07:37.9059851Z [command]"C:\Program Files\Git\bin\git.exe" version
+8:07:37.9405675Z git version 2.56.1.windows.1
+8:07:37.9472637Z Temporarily overriding HOME='D:\a\_temp\36a40d71-4fc2-4e60-a634-73629ae4d7c4' before making global git config changes
+8:07:37.9473994Z Adding repository directory to the temporary git global config as a safe directory
+8:07:37.9484229Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\treecontext-mcp\treecontext-mcp
+8:07:37.9862374Z Removing SSH command configuration
+8:07:37.9873225Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+8:07:38.0267879Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+8:07:38.6166045Z Removing HTTP extra header
+8:07:38.6176330Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+8:07:38.6548919Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+8:07:39.2614641Z Removing includeIf entries pointing to credentials config files
+8:07:39.2625610Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+8:07:39.2955121Z includeif.gitdir:D:/a/treecontext-mcp/treecontext-mcp/.git.path
+8:07:39.2956059Z includeif.gitdir:D:/a/treecontext-mcp/treecontext-mcp/.git/worktrees/*.path
+8:07:39.2957188Z includeif.gitdir:/github/workspace/.git.path
