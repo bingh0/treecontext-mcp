@@ -18,10 +18,10 @@
   "note": "u13-install-fixes, 2026-12-03; removeClaudeSkill"
  },
  {
-  "name": "u13 D1768 [2]: a skill folder that is a link is removed as the link only, the file stays",
+  "name": "u13 D1768 [2]: a skill folder that is a link is taken as the link only, the shared folder stays",
   "file": "src/server/installer.ts",
-  "find": "  const realFile = join(realDir, basename(path))",
-  "replace": "  const realFile = join(skillDir, `${basename(path)}.none`)",
+  "find": "  const realDir = samePath(skillDir)\n  const realFile",
+  "replace": "  const realDir = resolve(skillDir)\n  const realFile",
   "test": "tests/server/uninstall-skill-folder.test.ts",
   "filter": "shared by two profiles as a link",
   "note": "u13-install-fixes, 2026-12-03; review u9 N2, removeClaudeSkill follows the link to the file"
