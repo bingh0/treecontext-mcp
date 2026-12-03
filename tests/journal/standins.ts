@@ -1199,6 +1199,49 @@ export function clientRunFilesBeside(w: CaptureWorld, version: string, file: str
   return left
 }
 
+/** D1754, D1755: the task notifications Claude Code builds that no recording
+ *  holds, CITED, not recorded: each is built as the Claude Code 2.1.333
+ *  binary's builder writes it (read by a string search, recs-turns F1, in
+ *  the coordinator's notes; the log watch's call checked against the binary
+ *  in the fix round), so the provenance of each is "cited". The
+ *  wrapper writes
+ *    <task-notification>\n[<task-id>..</task-id>\n][<tool-use-id>..</tool-use-id>\n][<task-type>..</task-type>\n][<output-file>..</output-file>\n][<status>..</status>\n]<summary>..</summary>BODY\n</task-notification>
+ *  where each bracketed field is written only when the caller of `ca` sets it
+ *  (the wrapper always ends it with "\n</task-notification>"). The agent
+ *  shapes here carry task id, tool-use id, output file and status and no
+ *  task-type (the binary writes one only for callers that pass it; each
+ *  caller was not checked). A log watch's call passes only a task id and a
+ *  summary, and its shape here is exactly that. An
+ *  agent's BODY is `\n<note>..</note>${result}${usage}${worktree}${inPlace}`:
+ *    usage    = <usage><subagent_tokens>..</subagent_tokens><tool_uses>..</tool_uses><duration_ms>..</duration_ms></usage>
+ *    worktree = \n<worktree><worktreePath>..</worktreePath><worktreeBranch>..</worktreeBranch></worktree>   (after usage)
+ *    inPlace  = \n<inPlace>..</inPlace>                                                                    (after usage)
+ *    note     = <note>${text}${R === undefined ? "" : "\n" + R}</note>                                     (may span lines)
+ *  A log watch's (Monitor) event is `ca({taskId, summary: 'Monitor event: "..."', body: V(..)})`,
+ *  V = `\n<event>${s}</event>${o}`, o empty or the sentence that tells the
+ *  model to send a PushNotification for an event the user would act on.
+ *  The binary's version is a note of where the shapes were read, never a
+ *  requirement on the client the journal runs beside. */
+export const BUILT_NOTIFICATIONS_READ_FROM = '2.1.333'
+export function builtTaskNotifications(): Record<string, string> {
+  const head = (summary: string, task = 'a1b2c3d4e5f60718', status = 'completed'): string => `<task-notification>\n<task-id>${task}</task-id>\n<tool-use-id>toolu_01ABCDEFGHIJKLMNOPQRSTUV</tool-use-id>\n<output-file>/tmp/probe/tasks/${task}.output</output-file>\n<status>${status}</status>\n<summary>${summary}</summary>`
+  // The log watch's call is ca({taskId, summary, body}): no tool-use id, output file or status.
+  const watchHead = (summary: string, task: string): string => `<task-notification>\n<task-id>${task}</task-id>\n<summary>${summary}</summary>`
+  const usage = '<usage><subagent_tokens>14392</subagent_tokens><tool_uses>1</tool_uses><duration_ms>10062</duration_ms></usage>'
+  const close = '\n</task-notification>'
+  const note = 'A task-notification fires each time this agent stops with no live background children of its own.'
+  const push = '\nIf this event is something the user would act on now, send a PushNotification so they see it.'
+  return {
+    'an agent that ran in its own worktree': `${head('Agent "w" finished')}\n<note>${note}</note>\n<result>done</result>\n${usage}\n<worktree><worktreePath>/probe/work/.claude/worktrees/w</worktreePath><worktreeBranch>worktree-w</worktreeBranch></worktree>${close}`,
+    'an agent that ran in place': `${head('Agent "p" finished')}\n<note>${note}</note>\n<result>done</result>\n${usage}\n<inPlace>the agent worked in the main checkout</inPlace>${close}`,
+    'an agent whose note runs over two lines': `${head('Agent "n" finished')}\n<note>${note}\nSecond line of the note.</note>\n<result>done</result>\n${usage}${close}`,
+    'a failed agent whose summary runs over two lines': `${head('Agent "f" failed: the first line of the error\nthe second line of the error', 'a1b2c3d4e5f60718', 'failed')}\n<note>${note}</note>${close}`,
+    'an agent with no usage line': `${head('Agent "u" finished')}\n<note>${note}</note>\n<result>done</result>${close}`,
+    'a log watch\'s event': `${watchHead('Monitor event: "watch the log"', 'm1b2c3d4e')}\n<event>ERROR connection refused</event>${close}`,
+    'a log watch\'s event that carries the push sentence': `${watchHead('Monitor event: "watch the log"', 'm1b2c3d4e')}\n<event>ERROR connection refused</event>${push}${close}`,
+  }
+}
+
 /** One recorded session, line by line, each payload exactly as the client
  *  wrote it: Claude Code's by default, Codex CLI's with `'codex'`, each read
  *  from that client's own fixture directory and branded with its client. */
