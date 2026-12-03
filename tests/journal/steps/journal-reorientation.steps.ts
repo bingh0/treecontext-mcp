@@ -18,9 +18,10 @@ import { TS_ROOT, tsxArgv, killAndWait } from '../proc.js'
 import { spawnCli, sandboxedSpawnEnv, type CliSpawnResult } from '../../helpers/cli-spawn.js'
 import {
   type CaptureWorld, type HookRun, openCaptureSandbox, runHook, hookJson, writeTranscript,
-  expectBookmarkAsked, expectAgentMayStop, seedCheckpointAge, spawnHooksInBatches, drainStaging,
+  expectBookmarkAsked, expectAgentMayStop, seedCheckpointAge, spawnHooksInBatches, drainStaging, rawJournal,
 } from '../capture-harness.js'
 import { copyMatureJournalTo, rawOutranking } from '../../helpers/mature-journal.js'
+import { recordedSession, builtTaskNotifications } from '../standins.js'
 
 // ── journal-reorientation ───────────────────────────────────────────────
 //
@@ -80,6 +81,9 @@ export interface ReorientationWorld extends CaptureWorld {
   lastQuery?: string
   /** A `claude -p` child's scenario: its needles, ticket and packet. */
   childFacts?: Record<string, string>
+  /** D1754: the prompt the last Given typed or Claude Code delivered, and the notification in it. */
+  sentPrompt?: string
+  sentNotification?: string
 }
 
 const LOCKER = fileURLToPath(new URL('../../helpers/store-locker.cjs', import.meta.url))
@@ -1191,5 +1195,65 @@ export const reorientationDefiner = (reg: Registry<ReorientationWorld>): void =>
     // The needle can fire: the note's full text is in the store verbatim.
     expect(rawAll(w, 'SELECT 1 FROM nodes WHERE node_id = ?', w.nodeId)).toHaveLength(1)
     expect(w.store!.exportJson({ nodeId: w.nodeId!, recordReliance: false })).toContain(rest!)
+  })
+
+  // ── D1754 (amending D1669): a task notification ends at its closing line ──
+  //
+  // The prompts go through the real UserPromptSubmit hook as Claude Code
+  // sends them (a recorded notification, or one cited from the 2.1.333
+  // binary's builders: standins.ts), drained by the production loop; the
+  // Thens read the packet the session start emits after a /clear.
+  const sendPrompt = async (w: ReorientationWorld, prompt: string): Promise<void> => {
+    runHook(w, 'user-prompt-submit', { hook_event_name: 'UserPromptSubmit', transcript_path: join(w.proj!, 'transcript.jsonl'), prompt })
+    await drainStaging(w)
+    w.sentPrompt = prompt
+  }
+  const recordedWorkflowNotification = (): string =>
+    String(recordedSession('2.1.332', 'headless-remark-reply.ndjson').find((e) => e['hook_event_name'] === 'UserPromptSubmit' && String(e['prompt']).startsWith('<task-notification>'))!['prompt'])
+  reg.define(/^a session in which the developer typed "([^"]+)"$/, async (w, text$) => {
+    await openWorld(w)
+    await sendPrompt(w, String(text$))
+    w.turnTexts = [String(text$)]
+  })
+  reg.define(/^the developer's next prompt holds a recorded task notification, then the line "([^"]+)"$/, async (w, line$) => {
+    const note = recordedWorkflowNotification()
+    expect(note.trimEnd().endsWith('</task-notification>'), 'the recording is a whole notification').toBe(true)
+    w.sentNotification = note
+    await sendPrompt(w, `${note}\n${String(line$)}`)
+  })
+  reg.define(/^Claude Code then delivers a recorded Claude Code 2\.1\.327 notification, its raw result edited to quote "<\/task-notification>" in a line of text and then "<task-notification>" at the start of a line$/, async (w) => {
+    // The head and tail are recorded; the result between them is written here (edited).
+    const raw = String(recordedSession('2.1.327', 'agent-tool-background-return.ndjson').find((e) => e['hook_event_name'] === 'UserPromptSubmit' && String(e['prompt']).includes('<result>gamma</result>'))!['prompt'])
+    const note = raw.replace('<result>gamma</result>', '<result>The reader stops at </task-notification> and then\n<task-notification> opens the next.</result>')
+    expect(note).not.toBe(raw)
+    w.sentNotification = note
+    await sendPrompt(w, note)
+  })
+  reg.define(/^Claude Code then delivers a task notification as Claude Code 2\.1\.333 builds it for (.+)$/, async (w, what$) => {
+    const note = builtTaskNotifications()[String(what$)]
+    expect(note, `no built notification for ${String(what$)}`).toBeDefined()
+    w.sentNotification = note!
+    await sendPrompt(w, note!)
+  })
+  reg.define(/^the packet counts (\d+) turns? of the developer's own$/, (w, n$) => {
+    const n = Number(n$)
+    expect(w.packet!, 'the packet states the turns it lists').toContain(`Your newest ${n} of ${n} turn${n === 1 ? '' : 's'}`)
+  })
+  reg.define(/^the newest turn the packet lists is that prompt, cut to its first line with its character count$/, (w) => {
+    const prompt = w.sentPrompt!
+    expect(listed(w.packet!).at(-1)).toBe(`  - "${prompt.split('\n')[0]!}" (${prompt.length} characters)`)
+  })
+  reg.define(/^the packet lists none of that notification's text among the developer's turns$/, (w) => {
+    const note = w.sentNotification!
+    const taskId = /<task-id>([^<]+)<\/task-id>/.exec(note)![1]!
+    expect(listed(w.packet!), 'only the developer\'s typed turn is listed').toEqual([`  - "${w.turnTexts![0]!}" (${w.turnTexts![0]!.length} characters)`])
+    // The needles are real: the journal holds this notification's row, with both in it.
+    const row = rawJournal(w).find((r) => r.content === note)
+    expect(row, 'the notification is a row of the journal, its words there to be listed').toBeDefined()
+    expect(row!.content).toContain('<task-notification>')
+    expect(row!.content).toContain(taskId)
+    // step-lint: allow unearned-absence -- the journal's row of this notification holds the needle, asserted above
+    expect(w.packet!).not.toContain('<task-notification>')
+    expect(w.packet!).not.toContain(taskId)
   })
 }

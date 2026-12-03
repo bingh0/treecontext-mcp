@@ -247,3 +247,38 @@ Feature: Re-orientation after a clear — the first reply carries the thread
     When a `claude -p` process starts in that checkout and its session-start hook fires
     Then the packet handed to it carries the builder's brief and checkpoint number 3
     And the packet carries no chapter summary, no bookmark and no recent turns of the checkout's main session
+
+  # D1754 (amending D1669), the owner's ruling of 2026-12-02: a task
+  # notification ends at its own closing line, so what follows it is read
+  # on its own. The packet lists a turn cut to its first line, so the count
+  # the packet states and the line it lists are what shows whose a prompt is.
+
+  @D1754
+  Scenario: what the developer types after a task notification stays the developer's, whatever tags it holds
+    Given a session in which the developer typed "wire the login form"
+    And the developer's next prompt holds a recorded task notification, then the line "why does it end with </task-notification>"
+    When the developer types /clear and sends the next prompt
+    Then the packet counts 2 turns of the developer's own
+    And the newest turn the packet lists is that prompt, cut to its first line with its character count
+
+  @D1754
+  Scenario: a task notification whose report quotes its own tags is never a turn the developer typed
+    Given a session in which the developer typed "wire the login form"
+    And Claude Code then delivers a recorded Claude Code 2.1.327 notification, its raw result edited to quote "</task-notification>" in a line of text and then "<task-notification>" at the start of a line
+    When the developer types /clear and sends the next prompt
+    Then the packet counts 1 turn of the developer's own
+    And the packet lists none of that notification's text among the developer's turns
+
+  @D1754
+  Scenario Outline: a notification Claude Code builds with another last section is never a turn the developer typed
+    Given a session in which the developer typed "wire the login form"
+    And Claude Code then delivers a task notification as Claude Code 2.1.333 builds it for <what>
+    When the developer types /clear and sends the next prompt
+    Then the packet counts 1 turn of the developer's own
+    And the packet lists none of that notification's text among the developer's turns
+
+    Examples:
+      | what                                         |
+      | an agent that ran in its own worktree        |
+      | a log watch's event                          |
+      | an agent whose note runs over two lines      |

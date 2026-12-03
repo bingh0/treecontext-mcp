@@ -611,8 +611,12 @@ ratification. [ruled: D253] The constraints the build must not cross:
   [ruled: D1665] A namespace merge's back-pointer is the store's alone;
   the predicate reads the label by the store's own ladder, and a hit's
   role is a claim on every row it does not take. [ruled: D1666, D1667]
-  Open for beta.6, not built: the envelope list by origin, envelope rows
-  out of the user column, and a column-zero cut for a task notification.
+  A task notification ends at the first closing tag alone at the start of
+  a line, and what follows it is read on its own, so what the developer
+  types after it stays his turn; the client's tags are catalogued as a
+  test over every recorded prompt and over shapes cited from the
+  client's builders. [ruled: D1754, D1755] Open for beta.6, not built:
+  the envelope list by origin and envelope rows out of the user column.
   [ruled: D1668]
   Amended 2026-11-30 (the owner's ruling on the read list): text an
   agent pastes into the input of one of treecontext's own read calls is
@@ -1320,3 +1324,4 @@ newest lines had been prepended out of order.*
 - **2026-11-29** — the text a session start adds after a compaction (D1571): its "Recent user messages" leaves out the client's envelopes that D1570 marks, as the packet does; cited on the re-orientation line beside D1570; no constraint changed.
 - **2026-11-30** — a subagent's report is cut at its closing tag at column zero (D1663, amending D1570): a report that quotes its own closing tag stays the client's; the re-orientation line cites D1663 beside D1570; no constraint changed.
 - **2026-11-29** — the owner's narrowing of the last held row (D1580, D1581): a run opened in a session the journal never registered reads "not yet known" unless that session's end reaches the journal or this store's own records later name who, the server's notice at its exit open for beta.6 and not owed; a size made smaller with no row is listed for his read, as D693 has every rewording of a literal listed (D1582 is the one the second gate found); the held calls become rows at a capturing server's drain, as the second gate's reader found the build does (D-words-6). One constraint narrowed (D1580, on D1462's), none other changed.
+- **2026-12-03** — a task notification ends at its closing line (D1754, amending D1669) and the client's tags are catalogued as a test (D1755): the envelope constraint in the journal's capture section says so; no other constraint changed.
