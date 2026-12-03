@@ -290,6 +290,9 @@
 {"file":"features/journal-install.feature","title":"with CLAUDE_CONFIG_DIR set, install keeps the block in ~/.claude/settings.json current, whatever else is found on the machine","status":"passed"}
 {"file":"features/journal-install.feature","title":"with install's own record lost, uninstall knows treecontext's named hook by its commands and keeps the file","status":"passed"}
 {"file":"features/journal-legs.feature","title":"a Codex CLI subagent is registered, retired and summarised, and is never a leg","status":"passed"}
+{"file":"features/journal-legs.feature","title":"a briefed leg sent back to hand back its report has that report as its one summary","status":"passed"}
+{"file":"features/journal-legs.feature","title":"a briefed leg whose report says what its first stop said keeps one summary","status":"passed"}
+{"file":"features/journal-legs.feature","title":"a briefed leg's report that reaches the main agent before its second stop is told it is written at that stop","status":"passed"}
 {"file":"features/journal-legs.feature","title":"a checkpoint of 1 characters is accepted on its first write and accepted on the second [1]","status":"passed"}
 {"file":"features/journal-legs.feature","title":"a checkpoint of 16000 characters is accepted on its first write and accepted on the second [2]","status":"passed"}
 {"file":"features/journal-legs.feature","title":"a checkpoint of 16001 characters is refused with the reason and the shape asked for on its first write and accepted and marked over the cap on the second [3]","status":"passed"}
@@ -770,6 +773,7 @@
 {"file":"features/journal-workflow-briefs.feature","title":"the status names every brief in effect, one written 64 days ago and last handed out 9 days ago [5]","status":"passed"}
 {"file":"features/journal-workflow-briefs.feature","title":"the status names every brief in effect, one written 9 days ago and last handed out 9 days ago [2]","status":"passed"}
 {"file":"features/journal-workflow-briefs.feature","title":"the workflow's run closes at its result while a worker is still going","status":"passed"}
+{"file":"features/journal-workflow-continuity.feature","title":"a /clear between a briefed leg's two stops keeps its report as its summary in its one lane","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a /clear does not end the subagents still working, split their lanes, or hide the workflow from the new session","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a /restart is not read as an unrelated conversation","status":"passed"}
 {"file":"features/journal-workflow-continuity.feature","title":"a /restart that reports the same session id afterwards is the same conversation going on","status":"passed"}
