@@ -9170,3 +9170,60 @@ D1734 2026-12-01 [V]
   touches: D1733
 # the owner's words: 2026-11-29, "1 yes, they have to be opt in. many users may have no need for them. 2 they *must* be general and not my host/machine/switchyward specific in any way. 3 maybe a skill marketplace in the treecontext repo?"; 2026-12-01, on that plan, "ok, that's still acceptable (obviously have to sanitize the skills and make them generic)"; on the gate that let only the developer start them, "yes, remove the human gate and apply the dispatcher fixes"; and "yes, add bwrap as the default for agy on linux (and opencode). codex is sandboxed already. the skill needs to tell the agent how to properly call agy since it's so tricky"; a probe of that day found that Antigravity CLI's own terminal sandbox cannot start on the developer's Linux machine while bubblewrap can, and that a refused action ended an Antigravity CLI worker with no report; the marketplace needs its own short scope before it is built
 
+
+D1735 2026-12-02 [V] ratifies D1720
+  resp:  a test that names the moment a hook received its event freezes the hook's clock and asserts the stored moment exactly, and a hook that meets a locked store keeps a running clock with one shared slack, as `D1720` has it [V]
+  touches: D1720
+# the owner's ruling of 2026-12-02, by a structured question that put `D1720`, `D1725`, `D1730` and `D1731` to him in plain words: the option he chose, "Ratify all four", in the coordinator's wording; this row is his ratification of one of them
+
+D1736 2026-12-02 [V] ratifies D1725
+  resp:  on Windows the import's `path` names the file when it is the file's project-relative path or its absolute real path in either separator and any letter case, and nothing else is folded, as `D1725` has it, amending `D1629` [V]
+  touches: D1725 D1629
+# the owner's ruling of 2026-12-02, the same structured question as `D1735`; the Windows job of the release matrix passed on the commit that holds the unit
+
+D1737 2026-12-02 [V] ratifies D1730
+  resp:  the read of a session with no client process on record says where the session was registered, the worktree and its branch or the main checkout, under the key `registered`, and never a path, as `D1730` has it [V]
+  touches: D1730
+# the owner's ruling of 2026-12-02, the same structured question as `D1735`; the key's name and the choice to show a branch and no directory were named in the question and are accepted with it
+
+D1738 2026-12-02 [V] ratifies D1731
+  resp:  where the registry holds no worktree, no branch and no top level for a session, the read says so and names no place, as `D1731` has it [V]
+  touches: D1731
+# the owner's ruling of 2026-12-02, the same structured question as `D1735`
+
+D1739 2026-12-02 [V] amends D1730
+  resp:  `D1730` as it stands, with the place a session was registered said in every state of the read, a session found live, gone or ended as well as one with no client process on record, in the same words and under the same key [V]
+  ->     structural
+  serves: N1
+  touches: D1730 D1731 D1719
+# the owner's ruling of 2026-12-02, by a structured question: the option he chose, "Every state", in the coordinator's wording; the choice the builder of beta.6 batch 1, unit u4-session-read, left for him (docs/build/beta.6, the unit's hand-over, "For the owner", item 1), since `D1719` named only the state with no client process; why: a session on Windows named its place while a session on Linux with a recorded process did not; not built at this row's date
+
+D1740 2026-12-02 [V] amends D1441
+  resp:  `D1441` as it stands, with a settings file that is a link to a file that does not exist yet written where the link points, the file created there and the link kept, where that directory exists and can be written; where it cannot, install replaces the link with a plain file holding the merged content and says so, naming the link and where it pointed; install never replaces a link without that line [V]
+  ->     structural
+  sib:   none -- an install that cuts a profile off from a settings file it shares with others, and says nothing, is what this prevents, not a behaviour
+  serves: N9
+  touches: D1441 D1440
+# the owner's ruling of 2026-12-02, by a structured question: the option he chose, "Create the target file", in the coordinator's wording; from a field report of that day on the published `0.1.0-beta.5`: with `CLAUDE_CONFIG_DIR` set and the profile's `settings.json` a link to a file not yet made, in a directory the user can write, install replaced the link with a plain file and printed only the hooks line; `atomicWrite` (src/server/installer.ts) reads a link that resolves nowhere as no link, the behaviour from before `D1440`, and `D1441` named only a target that cannot be written; a launcher that shares one settings file among profiles by link leaves such a link for a new user and does not link a plain file again; no test held the case; not a regression, and held for `0.1.0-beta.6` on the owner's question whether it needed a release of its own; not built at this row's date
+
+D1741 2026-12-02 [V] amends D1441
+  resp:  `D1441` as it stands, with one rule changed: with `CLAUDE_CONFIG_DIR` set, install never takes treecontext's hooks out of `~/.claude/settings.json`; where that file holds them, install writes this build's block there and says so, whatever else is found on the machine; uninstall takes them out of both files, as before [V]
+  ->     structural
+  sib:   none -- an install that edits a settings file another program keeps in step with the one Claude Code reads, on a guess that nothing reads it, is what this prevents, not a behaviour
+  serves: N9
+  touches: D1441 D1440 D154
+# the owner's ruling of 2026-12-02, by a structured question: the option he chose, "Never take them out", in the coordinator's wording, over a way for a launcher to declare itself and over leaving it to the launcher; from the same field report as `D1740`: install decides that nothing reads `~/.claude/settings.json` from a Claude Code profile of its own there (`claudeCodeArtifactsIn`: sessions, a sign-in, a key of the developer's in that file) and from Cursor or VS Code being detected (`claudeHomeSettings`), and a launcher that merges that file into the one Claude Code reads is in neither; `D1441`'s reason holds for the kept block: Claude Code runs a handler that is in two of its settings files once, and a block kept current never fires beside a different text; whether the launcher's merge reports a conflict when the block is taken out of one side was not run; not built at this row's date
+
+D1742 2026-12-02 [V]
+  resp:  the commands an agent may grant a headless worker on its own are the ones a file committed in the project lists, one command prefix to a line; the file is empty or absent by default, which grants none; a flag of the dispatcher adds a command for one run; a command the file does not list waits for the developer's word; no list is kept for the whole machine [V]
+  ->     structural
+  serves: N1 N21
+  touches: D1734
+# the owner's ruling of 2026-12-02, by a structured question: the option he chose, "Per-project file", in the coordinator's wording, over one list for the machine (it would grant those commands in every repository) and over asking him each time; the file's name is not ruled (the probe's example: `.treecontext/worker-commands`); belongs to the marketplace's short scope of `D1734`; not built in this repository
+
+D1743 2026-12-02 [V] amends D1716
+  resp:  `D1716`'s measurement is made and the developer's machine stays on the Node it has: the newer Node showed no gain there on the test file that starts a hook for each event, nor on the hook's start; the package's lowest supported Node and the matrix job on it stay as they are [V]
+  ->     structural
+  serves: N1
+  touches: D1716 D1713
+# the owner's ruling of 2026-12-02, by a structured question that offered "no move to a newer Node, since last night's measurement showed no gain" in a group he accepted whole; the measurement of 2026-12-01, the coordinator's, on a quiet machine, tests/hooks/hook-budget-locked.test.ts, three runs of each, interleaved: Node 24.22.3 wall 97.1, 96.8 and 97.1 s, the hook's baseline median 127 ms (n=39); Node 26.14.0 wall 100.8, 97.0 and 97.0 s, median 130 ms; not measured: Node 24.16.0, the slow job of the matrix, whose cause stays unconfirmed; a second Node could not sit beside the first on that machine without changing which Node new shells start
