@@ -152,6 +152,72 @@ export const PROMPT_TAGS: readonly PromptTag[] = [
   { tag: 'cross-session-message', origin: 'peer', open: CROSS_SESSION_MESSAGE_OPEN, end: 'close-at-column-zero', frames: [] },
 ]
 
+/** D1774: the task types Claude Code gives a notification it builds with no
+ *  task id, cited from the 2.1.333 binary (its builder `ca`, which writes
+ *  `<task-notification>`, then each field its caller sets, in the order
+ *  task-id, tool-use-id, task-type, output-file, status, summary, each on a
+ *  line of its own, then the body, then `\n</task-notification>`; the same
+ *  builder in 2.1.336): the artifact room's view (`artifact-room-view`, the
+ *  prefix the client tests its own notices by), an artifact watch's notices
+ *  (`artifact-watch-lifecycle`), an artifact's auto-replies and changes
+ *  (`artifact-auto-react`, `artifact-changed`), the queued remote
+ *  notifications (`queued-remote-notifications`) and the result of a call
+ *  that went on running in the background (`tool_call`, which carries a
+ *  tool-use id and no task id). A notification with another task type and
+ *  no task id stays the developer's: visible, never hidden. A reference,
+ *  not a pin of any client version. */
+export const TASK_TYPES_WITHOUT_TASK_ID: readonly string[] = [
+  'artifact-room-view', 'artifact-watch-lifecycle', 'artifact-auto-react', 'artifact-changed', 'queued-remote-notifications', 'tool_call',
+]
+
+/** D1774: how a log watch's (Monitor) event summary opens (2.1.333:
+ *  `summary: \`${'Monitor event:'} "${description}"\``); the call passes
+ *  a task id only when the watch has an id. */
+export const MONITOR_SUMMARY_LEAD = 'Monitor event: "'
+
+/** The builder's fields after the opening tag, in its order, with no task
+ *  id: each optional, each on a line of its own; a summary may run over
+ *  lines (a failed agent's), a field's value holds no `<`. */
+const NO_TASK_ID_HEAD = /^<task-notification>(?:\n<tool-use-id>([^<\n]*)<\/tool-use-id>)?(?:\n<task-type>([^<\n]*)<\/task-type>)?(?:\n<output-file>([^<\n]*)<\/output-file>)?(?:\n<status>([^<\n]*)<\/status>)?(?:\n<summary>([^<]*)<\/summary>)?/
+const NOTIFICATION_CLOSE_LINE = '\n</task-notification>'
+/** D1774: a head field on the line after the matched head is a field out
+ *  of the builder's order (every body the builder writes opens otherwise:
+ *  `<event>`, `<result>`, the tool-use prefix, free text or the queued
+ *  notices' sentence), so the prompt is the developer's. */
+const HEAD_FIELD_AFTER_HEAD = /^\n<(?:task-id|tool-use-id|task-type|output-file|status|summary)>/
+
+/**
+ * D1774 (amending D1754): a task notification Claude Code builds with no
+ * task id, read whole, or null. `piece` is what the prompt scan cut (it ends
+ * at the notification's closing line). It is the client's only in the
+ * shapes its builder writes: the head is the builder's fields in its order
+ * with no task id, and
+ *  - it carries a task type of TASK_TYPES_WITHOUT_TASK_ID, or
+ *  - it is a log watch's event: a summary alone, opening with
+ *    MONITOR_SUMMARY_LEAD and ending with `"`, and a body that holds the
+ *    event (`<event>...</event>`);
+ * and what follows the head, before the closing line, is nothing or opens
+ * on a new line, as every builder's body does, and does not open with a
+ * head field (one out of the builder's order). Anything else is null, so
+ * the prompt is the developer's (D1570: hiding a developer turn is the
+ * worse error). A developer who types a whole notification in one of these
+ * shapes is read as the client, as D1754 accepts for one with a task id.
+ */
+export function clientNotificationWithoutTaskIdOf(piece: unknown): { taskType: string | null } | null {
+  if (typeof piece !== 'string' || !piece.endsWith(NOTIFICATION_CLOSE_LINE)) return null
+  const head = NO_TASK_ID_HEAD.exec(piece)
+  if (head === null) return null
+  const [whole, toolUseId, taskType, outputFile, status, summary] = head
+  const rest = piece.slice(whole.length, piece.length - NOTIFICATION_CLOSE_LINE.length)
+  if (rest !== '' && !rest.startsWith('\n')) return null
+  if (HEAD_FIELD_AFTER_HEAD.test(rest)) return null
+  if (taskType !== undefined) return TASK_TYPES_WITHOUT_TASK_ID.includes(taskType) ? { taskType } : null
+  const monitor = toolUseId === undefined && outputFile === undefined && status === undefined
+    && summary !== undefined && summary.startsWith(MONITOR_SUMMARY_LEAD) && summary.endsWith('"') && summary.length > MONITOR_SUMMARY_LEAD.length
+    && /<event>[\s\S]*<\/event>/.test(rest)
+  return monitor ? { taskType: null } : null
+}
+
 /** D1665, D1767: the line a returned hit or window entry of a prompt read
  *  whole by the table carries, by whose it is. */
 export const PROMPT_ORIGIN_LINES: Readonly<Record<PromptTagOrigin, string>> = {
@@ -177,6 +243,11 @@ export function crossSessionMessageOf(piece: unknown): { fromName: string; body:
   if (head === null) return null
   return { fromName: head[1]!, body: piece.slice(head[0].length, piece.length - CROSS_SESSION_CLOSE_LINE.length) }
 }
+
+/** D1767: the heading under which the packet (checkpoints.ts) and the
+ *  session start's text after a compaction (hooks/shared.ts, D1773) list
+ *  the messages other Claude sessions sent, apart from the developer's. */
+export const PEER_MESSAGES_HEADING = 'Messages from other sessions and teammates (not the developer)'
 
 /** D1767: a stored peer message as the packet lists it, the sender's name
  *  and the body, read from the head alone (a row cut at the store's safety

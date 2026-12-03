@@ -483,9 +483,11 @@ export class Persistence {
 
   /** Delete node and cascade the subtree via FK. Cleans FTS for removed
    *  rows. Row delete and FTS unindex commit together (savepoint when
-   *  nested) — a crash between them must not desync the index. */
-  deleteNode(nodeId: string): void {
-    this.db.transaction(() => {
+   *  nested) — a crash between them must not desync the index. Returns
+   *  whether the store held the row (D1772: a delete of an id it does not
+   *  hold deletes nothing and says so), read in the same transaction. */
+  deleteNode(nodeId: string): boolean {
+    return this.db.transaction(() => {
       // Collect subtree rowids + decoded contents + metadata BEFORE the
       // cascade removes them, so the FTS unindex uses the exact text that was
       // originally indexed (C2 recompute constraint).
@@ -500,6 +502,7 @@ export class Persistence {
         this.getDeleteFtsStmt().run(entry.rowid, ...ftsColumnValues(col, indexTextFor(entry.content, entry.metadata)))
         this.rowidCache.delete(entry.nodeId)
       }
+      return subtree.length > 0
     })
   }
 

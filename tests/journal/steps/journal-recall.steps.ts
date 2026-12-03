@@ -776,9 +776,12 @@ export const recallDefiner = (reg: Registry<RecallWorld>): void => {
   reg.define(/^an agent deletes by the first eight characters of its id$/, async (w: RecallWorld) => {
     w.mcpResponse = parseTool(await w.client!.callTool({ name: 'treecontext_delete', arguments: { node_id: first8(w.nodeId!) } }))
   })
-  reg.define(/^the entry is still there$/, (w: RecallWorld) => {
-    // Read raw: the delete's reply is not a witness (a missing id answers `deleted: true` too).
+  reg.define(/^the entry is still there and the reply says the id was not found$/, (w: RecallWorld) => {
+    // Read raw: the store is the witness that nothing was deleted.
     expect(rawAll<{ n: number }>(w, 'SELECT COUNT(*) AS n FROM nodes WHERE node_id = ?', w.nodeId!)[0]!.n).toBe(1)
+    // D1772: the reply names the characters given as not found, never `deleted: true`.
+    expect(w.mcpResponse!['deleted']).toBeUndefined()
+    expect(w.mcpResponse!['error']).toBe(`Node ${first8(w.nodeId!)} not found`)
   })
 
   // ── a very long conversational message is findable by any of its words ─

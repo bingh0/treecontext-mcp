@@ -316,12 +316,12 @@
  },
  {
   "name": "D1754: a notification is opened without its head read",
-  "find": "    case 'task-notification': return readNote !== undefined && readNote(piece) !== null\n",
+  "find": "    case 'task-notification': return readNote !== undefined && (readNote(piece) !== null || clientNotificationWithoutTaskIdOf(piece) !== null)\n",
   "replace": "    case 'task-notification': return readNote !== undefined\n",
   "filter": "no task id before its first closing tag",
   "file": "src/hooks/user-prompt-submit.ts",
   "test": "tests/packet-client-envelope-turns.test.ts",
-  "note": "b6/u8-notification-end, 2026-12-03 (D1754: one forward scan); re-aimed at the table-driven scan, b6/u12-peer-messages, 2026-12-03 (D1767)"
+  "note": "b6/u8-notification-end, 2026-12-03 (D1754: one forward scan); re-aimed at the table-driven scan, b6/u12-peer-messages, 2026-12-03 (D1767); re-aimed at the no-task-id read (D1774) and the peer message left out (D1773), b6/u14-journal-fixes, 2026-12-03"
  },
  {
   "name": "D1754: each closing line searched again crosses the prompt again",

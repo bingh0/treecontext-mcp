@@ -283,6 +283,27 @@ Feature: Re-orientation after a clear — the first reply carries the thread
       | a log watch's event                          |
       | an agent whose note runs over two lines      |
 
+  # D1774 (amending D1754), the owner's ruling of 2026-12-03: Claude Code
+  # builds some notifications with no task id (a log watch that has no
+  # watch id, the artifact room's notices, a call left running on its own).
+  # They are the client's in the shapes its builders write them: the
+  # builder's fields in its own order, a task type it gives or a log
+  # watch's summary, and the closing line. Cited from the 2.1.333 binary.
+
+  @D1774
+  Scenario Outline: a notification Claude Code builds with no task id is never a turn the developer typed
+    Given a session in which the developer typed "wire the login form"
+    And Claude Code then delivers a task notification as Claude Code 2.1.333 builds it for <what>
+    When the developer types /clear and sends the next prompt
+    Then the packet counts 1 turn of the developer's own
+    And the packet lists none of that notification's text among the developer's turns
+
+    Examples:
+      | what                                             |
+      | a log watch's event with no watch id             |
+      | an artifact watch that ended                     |
+      | a call that went on running in the background    |
+
   # D1767, the owner's ruling of 2026-12-02: a message another Claude
   # session sends this one (SendMessage between sessions) is that session's,
   # never the developer's. Recorded on Claude Code 2.1.335; the recording's
@@ -296,3 +317,14 @@ Feature: Re-orientation after a clear — the first reply carries the thread
     Then the packet lists "run the import check" among the messages from other sessions and teammates
     And the packet lists none of that message among the developer's turns
     And the orchestrator searching for "run the import check" finds it, saying that another Claude session or a teammate sent it and the developer did not type it
+
+  # D1773 (amending D1571), the owner's ruling of 2026-12-03: the text the
+  # session start adds after a compaction lists such a message in a group of
+  # its own, as the packet does, and never under "Recent user messages".
+
+  @D1773
+  Scenario: after a compaction, a message another Claude session sent is listed apart from the developer's messages
+    Given the recorded session "2.1.335/cross-session-message-receiver", in which another Claude session sends this session the message "run the import check"
+    When the session's context is compacted and the session starts again
+    Then the text the session start adds lists "run the import check" among the messages from other sessions and teammates
+    And it lists none of that message among the recent user messages

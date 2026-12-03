@@ -1,4 +1,5 @@
-import { AGY_CALL_MARK, CLIENT_ENVELOPE_KIND } from '../persistence/capture-marks.js'
+import { AGY_CALL_MARK, CLIENT_ENVELOPE_KIND, PEER_MESSAGE_KIND } from '../persistence/capture-marks.js'
+import { peerMessageShownOf, PEER_MESSAGES_HEADING } from '../door-tools.js'
 import { packetRoom } from '../packet-limit.js'
 import * as fs from 'fs'
 import { fileURLToPath } from 'node:url'
@@ -832,9 +833,10 @@ export function getRecentStaging(
   const held = cols.has('tool_use_id') ? `AND (captured_from IS NULL OR captured_from <> 'pre-tool-use')` : ''
   // D1570: a prompt that is wholly the client's envelope (a subagent's
   // report, a task notification) is no message of the developer's, so
-  // "Recent user messages" leaves it out as the packet does. A store below
-  // 027 has no kind and is read as before.
-  const envelope = cols.has('kind') ? `AND COALESCE(kind, '') <> '${CLIENT_ENVELOPE_KIND}'` : ''
+  // "Recent user messages" leaves it out as the packet does. D1773: nor is
+  // a message another Claude session sent (D1767), listed apart by
+  // getRecentPeerMessages. A store below 027 has no kind and is read as before.
+  const envelope = cols.has('kind') ? `AND COALESCE(kind, '') NOT IN ('${CLIENT_ENVELOPE_KIND}', '${PEER_MESSAGE_KIND}')` : ''
   // D1661 (attack2 F8): the session's own rows only. A staged row with no
   // session (a hook that could not read its payload's session) is no
   // message of this session's, and was listed in every session's start.
@@ -845,6 +847,35 @@ export function getRecentStaging(
      ORDER BY timestamp DESC, id DESC
      LIMIT ?`
   ).all(sessionId, limit) as Array<{ role: string; content: string; toolName: string | null; timestamp: number }>
+}
+
+/** D1773: the newest messages other Claude sessions sent this session
+ *  (kind `peer-message`, D1767), staged, newest first; none on a store
+ *  below 027, which has no kind. */
+export function getRecentPeerMessages(
+  db: DatabaseType,
+  sessionId: string,
+  limit: number,
+): Array<{ content: string; timestamp: number }> {
+  const cols = new Set((db.prepare('PRAGMA table_info(staging)').all() as Array<{ name: string }>).map((c) => c.name))
+  if (!cols.has('kind')) return []
+  return db.prepare(
+    `SELECT content, timestamp
+     FROM staging
+     WHERE session_id = ? AND role = 'user' AND kind = '${PEER_MESSAGE_KIND}'
+     ORDER BY timestamp DESC, id DESC
+     LIMIT ?`
+  ).all(sessionId, limit) as Array<{ content: string; timestamp: number }>
+}
+
+/** D1773: one line of the group of messages other sessions sent, as the
+ *  packet shows one (D1767): the sender's name and the body's first line;
+ *  the raw text, clipped, where no peer message's head reads. */
+export function peerMessageLine(content: string): string {
+  const shown = peerMessageShownOf(content.trimStart())
+  if (shown === null) return `- ${content.substring(0, 200)}`
+  const first = shown.body.split('\n', 1)[0] ?? ''
+  return `- from "${shown.fromName.substring(0, 20)}": ${first.substring(0, 200)}`
 }
 
 export function buildRehydrationPayload(
@@ -917,6 +948,25 @@ export function buildRehydrationPayload(
         parts.push(`- ${msg.toolName}: ${msg.content.substring(0, 150)}`)
       }
     }
+  }
+
+  // D1773: a message another Claude session sent is not the developer's
+  // (D1767): it is listed in a group of its own under the packet's heading,
+  // after the user messages and the tool activity, as many as the user
+  // messages, newest first, each as the sender's name and the body's first
+  // line. The builder's choices, marked (u14-journal-fixes): the group is
+  // read from the session's staged rows of that kind, not cut to the window
+  // the lists above read, and comes after the tool activity, as the packet's
+  // comes after the developer's turns.
+  const peers = getRecentPeerMessages(db, sessionId, source === 'startup' ? 5 : 3)
+  if (peers.length > 0) {
+    // The continuation line above is pushed only for a non-empty window;
+    // a group that stands alone takes it too (review N4, u14 fix round 2).
+    if (staging.length === 0 && (source === 'clear' || source === 'compact' || source === 'unknown')) {
+      parts.push('[Continuation from prior context]')
+    }
+    parts.push(`${PEER_MESSAGES_HEADING}:`)
+    for (const msg of peers) parts.push(peerMessageLine(msg.content))
   }
 
   if (source === 'compact') {

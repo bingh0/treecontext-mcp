@@ -180,8 +180,9 @@ export async function drainedDeleteEcho(w: CaptureWorld): Promise<DrainedEcho> {
     name: 'treecontext_insert', arguments: { content: 'scratch entry the agent removes again', metadata: { type: 'scratch' } },
   }))['node_id'])
   const { payload, response } = await callEchoed(w, client, 'treecontext_delete', { node_id: victim })
-  // A real delete: the row the call named existed and is gone (the server
-  // answers `deleted: true` for any id, so the row itself is the proof).
+  // A real delete: the row the call named existed and is gone (the reply
+  // says `deleted: true`, and since D1772 only for an id the store held;
+  // the row is read too, so the proof does not rest on the reply alone).
   const gone = new DatabaseSync(w.dbPath!, { readOnly: true })
   try {
     if (response['deleted'] !== true || gone.prepare('SELECT 1 FROM nodes WHERE node_id = ?').get(victim) !== undefined) {

@@ -3877,7 +3877,11 @@ export class FlatStore implements MemoryStore {
     // No content decode, no anchor bookkeeping (G2): the curated index
     // entry vanishes with the row, and the FK cascade takes the window
     // anchors — structural, not a calling convention.
-    this.persistence.deleteNode(nodeId)
+    // D1772: an id the store does not hold is said to be not found, never
+    // `deleted: true`. "Holds" is the store's, not the caller's tree: the
+    // narrowest reading (the builder's, marked; a delete by whole id of an
+    // entry in another tree of the same file is left as it was).
+    if (!this.persistence.deleteNode(nodeId)) throw new NodeNotFoundError(`Node ${nodeId} not found`)
   }
 
   // ── Status / resume pointers ────────────────────────────────────────

@@ -20,7 +20,7 @@ import { decodeContent } from './persistence/content-codec.js'
 import { referencedBy, ageText, plural, laneOfRow, summarizeLanes, pointerKindWords, MAIN_LANE, OTHER_LANES_NAMED, type LaneSummary } from './references.js'
 import { MAIN_WRITER, placeInWords, sessionChainWith, clientFenceSql, FENCED_KINDS } from './persistence/session-registry.js'
 import { packetRoom } from './packet-limit.js'
-import { peerMessageShownOf } from './door-tools.js'
+import { peerMessageShownOf, PEER_MESSAGES_HEADING } from './door-tools.js'
 import { placementsOf } from './persistence/lane-scope.js'
 import { replaying } from './hooks/replay-context.js'
 import { PRE_TOOL_USE_MARK, AGY_CALL_MARK, UNRESOLVED_CALL_MARKS, CLIENT_ENVELOPE_KIND, PEER_MESSAGE_KIND, resolvedCallEntrySql, developerTurnSql, turnOpenerSql, turnBoundarySql } from './persistence/capture-marks.js'
@@ -591,8 +591,9 @@ function turnLines(turns: UserTurn[]): string[] {
 }
 
 /** D1767: the heading of the packet's group of messages from other
- *  sessions, ahead of its count. */
-export const PEER_MESSAGES_HEADING = 'Messages from other sessions and teammates (not the developer)'
+ *  sessions, ahead of its count (door-tools.ts holds it, so the session
+ *  start's text after a compaction, D1773, says the same words). */
+export { PEER_MESSAGES_HEADING }
 
 /** D1767: the packet's group of messages other Claude sessions sent, after
  *  the developer's turns: a heading with the count, then each message as

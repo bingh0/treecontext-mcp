@@ -3,7 +3,7 @@ import { resolveDbPath, writeStaging, parseHookInput, isDirectInvocation, openHo
 import { existsSync } from 'node:fs'
 import { runByPassReportKeyOf } from '../persistence/run-by-notice.js'
 import { forkTellPending } from './fork-quick.js'
-import { mayBeTaskNotification, agentMessageFromOf, crossSessionMessageOf, PROMPT_TAGS, TASK_NOTIFICATION_OPEN, type PromptTag, type PromptTagOrigin } from '../door-tools.js'
+import { mayBeTaskNotification, agentMessageFromOf, crossSessionMessageOf, clientNotificationWithoutTaskIdOf, PROMPT_TAGS, TASK_NOTIFICATION_OPEN, type PromptTag, type PromptTagOrigin } from '../door-tools.js'
 import { fitResultLines } from '../workflow-result-line.js'
 import { dbg } from '../debug.js'
 import { eventNowSec } from './replay-context.js'
@@ -197,8 +197,11 @@ function readsWhole(tag: string, piece: string, readNote?: (p: unknown) => objec
     // closing tag at the latest (D1671, HEAD_ENDS): an opening with no
     // task id before that tag opens nothing, so `<task-notification>why?
     // </task-notification>` typed before a whole notification stays the
-    // developer's.
-    case 'task-notification': return readNote !== undefined && readNote(piece) !== null
+    // developer's. D1774: a notification Claude Code builds with no task id
+    // is read whole only in its builder's shapes
+    // (door-tools.ts clientNotificationWithoutTaskIdOf); like one with a
+    // task id, only where the caller loaded the notification's reader.
+    case 'task-notification': return readNote !== undefined && (readNote(piece) !== null || clientNotificationWithoutTaskIdOf(piece) !== null)
     case 'cross-session-message': return crossSessionMessageOf(piece) !== null
     default: return false
   }

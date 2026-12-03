@@ -128,11 +128,11 @@
  {
   "name": "fx19-packet D1570 [15]: the text after a compaction lists the client's envelopes again",
   "file": "src/hooks/shared.ts",
-  "find": "  const envelope = cols.has('kind') ? `AND COALESCE(kind, '') <> '${CLIENT_ENVELOPE_KIND}'` : ''\n",
+  "find": "  const envelope = cols.has('kind') ? `AND COALESCE(kind, '') NOT IN ('${CLIENT_ENVELOPE_KIND}', '${PEER_MESSAGE_KIND}')` : ''\n",
   "replace": "  const envelope = ''\n",
   "test": "tests/packet-client-envelope-turns.test.ts",
   "filter": "after a compaction",
-  "note": "fx19-packet fix round 1, 2026-11-29; coordinator's ruling: Recent user messages leaves marked envelopes out"
+  "note": "fx19-packet fix round 1, 2026-11-29; coordinator's ruling: Recent user messages leaves marked envelopes out; re-aimed at the no-task-id read (D1774) and the peer message left out (D1773), b6/u14-journal-fixes, 2026-12-03"
  },
  {
   "name": "fx19-packet D1570 [16]: the text after a compaction fails on a staging table with no kind",

@@ -1246,7 +1246,8 @@ export const reorientationDefiner = (reg: Registry<ReorientationWorld>): void =>
   })
   reg.define(/^the packet lists none of that notification's text among the developer's turns$/, (w) => {
     const note = w.sentNotification!
-    const taskId = /<task-id>([^<]+)<\/task-id>/.exec(note)![1]!
+    // The second needle: its task id, or (D1774) where it has none, its summary.
+    const taskId = (/<task-id>([^<]+)<\/task-id>/.exec(note) ?? /<summary>([^<]+)<\/summary>/.exec(note))![1]!
     expect(listed(w.packet!), 'only the developer\'s typed turn is listed').toEqual([`  - "${w.turnTexts![0]!}" (${w.turnTexts![0]!.length} characters)`])
     // The needles are real: the journal holds this notification's row, with both in it.
     const row = rawJournal(w).find((r) => r.content === note)
@@ -1311,5 +1312,38 @@ export const reorientationDefiner = (reg: Registry<ReorientationWorld>): void =>
     const hit = hits.find((h) => h.content === w.sentPrompt)
     expect(hit, 'the search finds the message').toBeDefined()
     expect(hit!.whose).toBe('Another Claude session or a teammate sent this; the developer did not type it.')
+  })
+
+  // ── D1773 (amending D1571): the text a session start adds after a compaction ──
+  //
+  // The same replayed recording; the session start runs as the client runs
+  // it after a compaction (source `compact`, the same session), and the
+  // Thens read the text it adds.
+  reg.define(/^the session's context is compacted and the session starts again$/, (w) => {
+    const run = runHook(w, 'session-start', {
+      hook_event_name: 'SessionStart', session_id: w.sessionId!, source: 'compact', transcript_path: join(w.proj!, 'transcript.jsonl'),
+    })
+    w.packet = String((hookJson(run.stdout)?.['hookSpecificOutput'] as Record<string, unknown> | undefined)?.['additionalContext'] ?? '')
+  })
+  const groupAfter = (text: string, heading: string): string[] => {
+    const ls = lines(text)
+    const g = ls.indexOf(heading)
+    expect(g, `the text has the heading "${heading}"`).toBeGreaterThanOrEqual(0)
+    const out: string[] = []
+    for (const l of ls.slice(g + 1)) { if (!l.startsWith('- ')) break; out.push(l) }
+    return out
+  }
+  reg.define(/^the text the session start adds lists "([^"]+)" among the messages from other sessions and teammates$/, (w, text$) => {
+    expect(groupAfter(w.packet!, 'Messages from other sessions and teammates (not the developer):')).toContain(`- from "recay": ${String(text$)}`)
+  })
+  reg.define(/^it lists none of that message among the recent user messages$/, (w) => {
+    const typed = w.turnTexts![0]!
+    // The recent user messages are listed, and are the developer's one typed prompt alone.
+    expect(groupAfter(w.packet!, 'Recent user messages:')).toEqual([`- ${typed.substring(0, 200)}`])
+    // The needle is real: the message is a staged row of the session, kind peer-message.
+    const staged = rawAll<{ kind: string | null }>(w, 'SELECT kind FROM staging WHERE session_id = ? AND content = ?', w.sessionId!, w.sentPrompt!)
+    expect(staged.map((r) => r.kind)).toEqual([PEER_MESSAGE_KIND])
+    // step-lint: allow unearned-absence -- the session's staged row of this message holds the needle, asserted above
+    expect(w.packet!).not.toContain('<cross-session-message')
   })
 }
