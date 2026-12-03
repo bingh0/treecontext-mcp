@@ -166,3 +166,44 @@ equal to the source's table: a check that the two agree, and each is checked on 
    in as "2.1.335/cross-session-message-receiver".
 5. The ruling's quoted wording in D1767 is Part 1 item 2's title of the notes, not necessarily the option's label as you
    saw it. Please check it.
+
+## Fix round
+
+A new agent fixed the gate's three FIX FIRST items (`gate-batch3-u12-peer-messages.md`, "Why FIX FIRST"): review notes
+N1, N2 and N4. Nothing else was changed. N3 goes to the owner (item 2 of the gate's list), and N5 stays as written above.
+
+- **N1.** D1767's `touches` now names `D1662 D1571`
+  (features/DOCKET.md, the D1767 row). Its comment now says three things:
+  - D1662's anchor, "the nearest preceding developer turn of `D1661`", now reads "the nearest preceding developer
+    turn of `D1661` or message another session sent" (`turnOpenerSql`).
+  - "A hit that is one has no anchor" holds for both. I checked this in `src/flat-store.ts`: the hit's `turnOpener`
+    flag comes from `isTurnOpener`.
+  - D1571 stays as it is until the owner rules (item 3 above).
+  - Docket lint: 134 findings, the same as the base.
+- **N2.** I added the test "with a section on runs, the group gives way where it fits only without the lines that never
+  give way" to tests/packet-client-envelope-turns.test.ts. How it works:
+  - It first builds the packet with no runs, and checks that the group is listed whole and the packet is under the
+    budget.
+  - It then adds one line that never gives way, with its length sized from that packet: the group listed whole now
+    passes `PACKET_BUDGET_CHARS` by 50, and the group's one line fits. It also adds a stand-in `runs` placement: one
+    line, and briefs of size 0.
+  - It asserts that the group gave way to its one line, that the five turns are whole, and that the packet is within
+    `PACKET_BUDGET_CHARS`.
+  - The stand-in is hand-written, as the other budget cases are.
+  - New mutant row in tests/mutants/fx21-turns.json, "D1767: the group's give-way forgets the runs path's lines that
+    never give way". It deletes the runs-path term. Result: RED, with the control GREEN.
+- **N4.** The packet now calls `peerMessageShownOf(m.content.trimStart())` (src/checkpoints.ts, `peerMessageLines`).
+  - New test: "a stored message that opens with whitespace still shows its sender". It expects
+    `  - from "recay": "run the import check" (20 characters)`.
+  - Revert check: I undid the `trimStart()` and the test went red, then I restored it. I added no mutant row; the
+    gate asked only for a test.
+
+Tests run, one at a time, in the foreground:
+- tests/packet-client-envelope-turns.test.ts and tests/feature-guards.test.ts: 78 passed.
+- `npm run typecheck`: held.
+- `npm run lint`: clean.
+- The docket lint: 134.
+- The new mutant row: RED.
+- `npm run release-scan`: 1336 files clean.
+
+Binding counts are unchanged. The two new cases are unit tests, not bindings.
