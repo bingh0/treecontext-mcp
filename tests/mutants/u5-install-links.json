@@ -1,0 +1,74 @@
+[
+ {
+  "name": "u5-install-links D1740 [1]: a link to a file not made yet is read as no link and replaced",
+  "file": "src/server/installer.ts",
+  "find": "catch { writeThroughDanglingLink(filePath, content, mode); return }",
+  "replace": "catch { /* mutant: read as no link */ }",
+  "test": "tests/server/claude-config-dir.test.ts",
+  "filter": "not made yet, in a directory that can be written, is written there",
+  "note": "u5-install-links, 2026-12-03; the link branch of atomicWrite"
+ },
+ {
+  "name": "u5-install-links D1740 [2]: the link is replaced and nothing is said",
+  "file": "src/server/installer.ts",
+  "find": "  console.error(`[warn] ${link} was a link to ${target}, which does not exist",
+  "replace": "  void (`[warn] ${link} was a link to ${target}, which does not exist",
+  "test": "tests/server/claude-config-dir.test.ts",
+  "filter": "links into a directory that is not there",
+  "note": "u5-install-links, 2026-12-03; install never replaces a link without that line"
+ },
+ {
+  "name": "u5-install-links D1740 [3]: the chain of links is not followed to its end",
+  "file": "src/server/installer.ts",
+  "find": "    try { if (!lstatSync(target).isSymbolicLink()) break; next = readlinkSync(target) } catch { break }",
+  "replace": "    try { if (hops > 0 || !lstatSync(target).isSymbolicLink()) break; next = readlinkSync(target) } catch { break }",
+  "test": "tests/server/claude-config-dir.test.ts",
+  "filter": "a chain of links that ends at a file not made yet",
+  "note": "u5-install-links, 2026-12-03; the link branch follows every link"
+ },
+ {
+  "name": "u5-install-links D1740 [4]: a link not made yet, in a missing directory, is written into it",
+  "file": "src/server/installer.ts",
+  "find": "    if (!statSync(dir).isDirectory()) code = 'ENOTDIR'\n    else accessSync(dir, fsConstants.W_OK)",
+  "replace": "    if (!statSync(dir).isDirectory()) code = 'ENOTDIR'\n    else accessSync(dir, fsConstants.F_OK)",
+  "test": "tests/server/claude-config-dir.test.ts",
+  "filter": "in a directory that cannot be written, is replaced by a plain file",
+  "note": "u5-install-links, 2026-12-03; the directory's write permission is asked (skipped as root and on Windows)"
+ },
+ {
+  "name": "u5-install-links D1741 [1]: install takes treecontext's out of ~/.claude/settings.json where nothing is seen to read it",
+  "file": "src/server/installer.ts",
+  "find": "          if (home && (home.hooks || home.clients.length > 0)) {\n            // D1541",
+  "replace": "          if (home && home.hooks && home.readers.length === 0) {\n            const gone = removeClaudeSettingsHooks(home.path, opts.dryRun)\n            if (gone) agentResult.actions.push(gone)\n          } else if (home && (home.hooks || home.clients.length > 0)) {\n            // D1541",
+  "test": "tests/server/claude-config-dir.test.ts",
+  "filter": "D1741",
+  "note": "u5-install-links, 2026-12-03; the keep-the-block rule, unit test"
+ },
+ {
+  "name": "u5-install-links D1741 [2]: the same, aimed at the scenario",
+  "file": "src/server/installer.ts",
+  "find": "          if (home && (home.hooks || home.clients.length > 0)) {\n            // D1541",
+  "replace": "          if (home && home.hooks && home.readers.length === 0) {\n            const gone = removeClaudeSettingsHooks(home.path, opts.dryRun)\n            if (gone) agentResult.actions.push(gone)\n          } else if (home && (home.hooks || home.clients.length > 0)) {\n            // D1541",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "keeps the block in ~/.claude/settings.json current",
+  "note": "u5-install-links, 2026-12-03; the keep-the-block rule, scenario"
+ },
+ {
+  "name": "u5-install-links D1740 [5]: the link's replacement, aimed at the scenario",
+  "file": "src/server/installer.ts",
+  "find": "catch { writeThroughDanglingLink(filePath, content, mode); return }",
+  "replace": "catch { /* mutant: read as no link */ }",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "links to a file not made yet is written where the link points",
+  "note": "u5-install-links, 2026-12-03; the link branch, scenario"
+ },
+ {
+  "name": "u5-install-links D1740 [6]: the said line, aimed at the scenario",
+  "file": "src/server/installer.ts",
+  "find": "  console.error(`[warn] ${link} was a link to ${target}, which does not exist",
+  "replace": "  void (`[warn] ${link} was a link to ${target}, which does not exist",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "links into a directory that is not there",
+  "note": "u5-install-links, 2026-12-03; the said line, scenario"
+ }
+]

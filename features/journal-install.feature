@@ -823,3 +823,44 @@ Feature: Journal install — setup is auditable, reversible, and honest
     # D402's guard for a second client. agy has six events and none for a
     # prompt, a subagent, a compaction or a failed call: the list is where
     # each of those absences is written down beside what it costs.
+
+  @D1740 @D1441
+  Scenario: a settings file that links to a file not made yet is written where the link points, and stays a link
+    Given a Claude Code profile named by CLAUDE_CONFIG_DIR whose settings.json links to a file not made yet, in a directory that exists and can be written
+    When install runs
+    Then the file the link points to holds the hooks block this build writes
+    And settings.json is still a link to it
+    # The field report on 0.1.0-beta.5: a launcher that shares one settings
+    # file among profiles leaves exactly this link for a new user, and
+    # install cut the profile off from the shared file with a plain copy and
+    # printed only the hooks line.
+
+  @D1740 @D1441
+  Scenario: a settings file that links into a directory that is not there is replaced by a plain file, and install says so
+    Given a Claude Code profile named by CLAUDE_CONFIG_DIR whose settings.json links to a file in a directory that does not exist
+    When install runs
+    Then settings.json is a plain file holding the hooks block this build writes
+    And install says settings.json was a link, naming where it pointed
+    And the directory the link pointed into is still not there
+    # The other half of the row: a link is never replaced without that line.
+    # A directory that is missing is the case every host and every user can
+    # make; the same branch takes a directory that cannot be written, which
+    # tests/server/claude-config-dir.test.ts holds where modes bind.
+
+  @D1741 @D1441
+  Scenario: with CLAUDE_CONFIG_DIR set, install keeps the block in ~/.claude/settings.json current, whatever else is found on the machine
+    Given a Claude Code profile named by CLAUDE_CONFIG_DIR, and ~/.claude/settings.json holding treecontext's hooks block as an older build wrote it, with nothing on the machine that reads that file
+    When install runs
+    Then ~/.claude/settings.json holds the same hooks block as the profile's settings.json, as this build writes it
+    And install says treecontext's block is kept in ~/.claude/settings.json
+    # Nothing install can see shows that a launcher merges this file into
+    # the one Claude Code reads, so install no longer decides that nothing
+    # does: it used to take the block out here, and a launcher's merge then
+    # had nothing to merge.
+
+  @D1741 @D1441
+  Scenario: uninstall takes treecontext's hooks out of both settings files
+    Given a Claude Code profile named by CLAUDE_CONFIG_DIR, and ~/.claude/settings.json holding treecontext's hooks block as an older build wrote it, with nothing on the machine that reads that file
+    And install has run
+    When uninstall runs
+    Then neither settings file holds any hook of treecontext's
