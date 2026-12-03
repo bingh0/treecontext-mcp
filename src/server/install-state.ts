@@ -54,7 +54,30 @@ export interface ToolApprovalsState {
   written?: Record<string, Record<string, WrittenApprovals>>
 }
 
+/** What install put into a file (D1758). */
+export type WrittenWhat = 'mcp-entry' | 'hooks-block' | 'instructions-block' | 'approvals' | 'whole-file'
+
+/**
+ * One real file install wrote into (D1758). `real` is the path as the file
+ * system resolves it, links followed, so profile folders whose `skills` or
+ * `settings.json` link to one shared file are one entry and uninstall visits
+ * that file once; `shown` is the path install reached it by. `sha256` is a
+ * whole file's fingerprint as install wrote it, and only a whole file has one.
+ */
+export interface WrittenFile {
+  real: string
+  shown: string
+  /** The client slug the file belongs to; `shared` for a file every client's entry uses (the launcher). */
+  client: string
+  /** The profile folder Claude Code read it from (CLAUDE_CONFIG_DIR, or `~/.claude`); empty for a file that is not a profile's. */
+  profile: string
+  what: WrittenWhat
+  sha256?: string
+}
+
 export interface InstallState {
+  /** Every file install wrote, by real path and what it put there (D1758): so uninstall reaches a place from any shell. */
+  written?: WrittenFile[]
   idleCompaction?: Record<string, { value: false; at: string }>
   toolApprovals?: ToolApprovalsState
   /** Client files install created where none was (Antigravity CLI's): uninstall deletes one it leaves empty, never a file the developer had. */
@@ -636,6 +659,37 @@ export function forgetCreatedFile(file: string): void {
     delete files[file]
     if (Object.keys(files).length > 0) state.createdFiles = files
     else delete state.createdFiles
+    return state
+  })
+}
+
+const sameWritten = (a: WrittenFile, b: WrittenFile): boolean => a.real === b.real && a.what === b.what && a.client === b.client
+
+/** Every file install's record says it wrote (D1758): empty where the record names none or cannot be read. */
+export function readWritten(): WrittenFile[] {
+  const written = readInstallState().written
+  return Array.isArray(written) ? written : []
+}
+
+/** Record files install wrote: one entry for a real path, what and client, the newest kept. One transaction. */
+export function recordWritten(entries: readonly WrittenFile[]): void {
+  if (entries.length === 0) return
+  updateInstallState((state) => {
+    const kept = (Array.isArray(state.written) ? state.written : []).filter((w) => !entries.some((e) => sameWritten(e, w)))
+    const next = [...kept, ...entries]
+    if (JSON.stringify(next) === JSON.stringify(state.written)) return false
+    state.written = next
+    return state
+  })
+}
+
+/** Forget the entries `gone` names, in one transaction: a file uninstall took back. */
+export function forgetWritten(gone: (entry: WrittenFile) => boolean): void {
+  if (!readWritten().some(gone)) return
+  updateInstallState((state) => {
+    const rest = (Array.isArray(state.written) ? state.written : []).filter((w) => !gone(w))
+    if (rest.length > 0) state.written = rest
+    else delete state.written
     return state
   })
 }

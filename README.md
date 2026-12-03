@@ -404,7 +404,7 @@ This detects your installed agents and wires treecontext into them. Add
 | `~/.gemini/antigravity-cli/settings.json` | where Antigravity CLI is detected (or on its own with `--agent agy`): `permissions.allow` gets `mcp(treecontext/<tool>)` for status, query, export and insert |
 | `~/.gemini/GEMINI.md` | the instruction block of Antigravity CLI |
 | `~/.treecontext/config.toml` | treecontext's own settings |
-| `~/.treecontext/install-state.db` | install's record, a small SQLite database (an older build's `install-state.json` is imported once and left as it was): the `idleCompaction` key it wrote and in which settings file, the tool approvals it wrote in each client's file, your choice to turn them off, and the files it created (Antigravity CLI's), so uninstall and `config tool-approvals` remove only what install wrote |
+| `~/.treecontext/install-state.db` | install's record, a small SQLite database (an older build's `install-state.json` is imported once and left as it was): the `idleCompaction` key it wrote and in which settings file, the tool approvals it wrote in each client's file, your choice to turn them off, and the files it created (Antigravity CLI's), and every file it wrote, by real path, with what went there (an MCP entry, a hooks block, an instruction block, approval rules, or a whole file and its SHA-256), so uninstall and `config tool-approvals` remove only what install wrote, from any shell. A whole file you edited after install wrote it (the reference skill, a hook script) is kept by uninstall, which names it; a reinstall replaces it and keeps your edited copy under `~/.treecontext/replaced/`, in a folder named by the UTC moment, and says where. A script in `~/.claude/hooks` is removed only if its name starts `tc-` and its first lines carry `Installed by: treecontext install`; one of yours that starts `tc-` is kept, and named |
 
 For each other agent it detects (or the one `--agent` names) install
 writes that client's MCP entry; Codex CLI's, in `~/.codex/config.toml`, also
@@ -472,21 +472,16 @@ variable, whatever VS Code's own Claude-hooks setting says; a Claude Code
 session that does start without it then runs treecontext's hooks with no
 treecontext tools (doctor run without the variable says MCP is not
 configured), until `treecontext install --force --agent claude` is run
-without the variable too. Run `uninstall` with the variable set as your
-sessions set it, as `install`: one run without it still takes the hooks
-out of every settings file install's record names (the files the tool
-approvals went into), but the record names neither the profile's
-`.claude.json` nor its skill, so it leaves that profile's MCP entry and
-skill, and says so, until `uninstall` is run again with the variable set.
-The record names a settings file only where install wrote a tool approval
-into it. Where it wrote none, an uninstall without the variable says
-nothing of that profile: it leaves the profile's hooks too (an install run
-with `--no-tool-approvals`, or into a profile whose settings already
-approved the tools), or, where the profile's settings file is a link to
-one another profile's install approved, takes the hooks out with that file
-and leaves the MCP entry and the skill unsaid. The other way round, an
-uninstall with the variable set after an install without it leaves the MCP
-entry in `~/.claude.json`, and says so.
+without the variable too. Install's record names every file install wrote,
+by its real path (a link followed) and by what went there, so `uninstall`
+takes a profile's hooks, tool approvals, MCP entry and reference skill back
+from any shell, with the variable set or not, and says which files it
+changed; two profiles whose `skills` folder is one shared folder are one file
+to it. Where the record names nothing of a profile (an install from before
+the record was kept: run `treecontext install --force` once to write it),
+`uninstall` behaves as it did, and leaves that profile's MCP entry and skill,
+saying so, until it is run again with the variable set as that profile's
+sessions set it.
 
 **Idle compaction.** `treecontext install` turns Claude Code's idle
 compaction off, by writing `"idleCompaction": false` into

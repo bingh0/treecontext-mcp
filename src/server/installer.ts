@@ -15,6 +15,7 @@ import {
   copyFileSync, constants as fsConstants, accessSync,
 } from 'node:fs'
 import { execFileSync, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { homedir, hostname } from 'node:os'
 import { join, dirname, basename, resolve, isAbsolute, sep } from 'node:path'
@@ -48,7 +49,7 @@ import {
   codexToolsOnlyLine, codexHooksPath, codexHookReport, codexHooksPresent, writeTarget, unwritableFile, otherWiredCodexLine, CODEX_INSTALL_PROBE_TIMEOUT_MS, type CodexHooksOutcome,
 } from './codex-hooks.js'
 import { codexHome, codexHomeNote } from './codex-home.js'
-import { forgetCreatedFile, installCreated, installStateLocked, installStateMarkPath, installStateUnreadable, recordCreatedFile, repairInstallState } from './install-state.js'
+import { forgetCreatedFile, forgetWritten, installCreated, installStateLocked, installStateMarkPath, installStateUnreadable, readWritten, recordCreatedFile, recordWritten, repairInstallState, type WrittenFile, type WrittenWhat } from './install-state.js'
 import {
   type AgentDefinition, type Platform,
   AGENTS, claudeCodePresent, detectAgents, geminiSettingsPath, getAgent, getConfigPath,
@@ -1293,6 +1294,89 @@ export function removeTomlMcp(path: string, dryRun: boolean): ActionResult | nul
   }
 }
 
+// ── Install's record of the files it wrote (D1758) ─────────────────
+
+/** The line every script install writes carries in its first lines (every published build, D1761). */
+const INSTALLED_BY_MARKER = 'Installed by: treecontext install'
+
+const sha256Of = (bytes: string | Buffer): string => createHash('sha256').update(bytes).digest('hex')
+
+/**
+ * One entry of install's record for a file install wrote: the real path (links
+ * followed, so linked profile folders are one file), the path it was reached
+ * by, the client and profile, and what install put there. A whole file carries
+ * the fingerprint of its bytes as install left them; a file that cannot be
+ * read back has no entry. `profile` is the folder Claude Code read the file
+ * from, for Claude Code's own files, else empty.
+ */
+function writtenEntry(path: string, client: string, what: WrittenWhat, profile = ''): WrittenFile | null {
+  const entry: WrittenFile = { real: samePath(path), shown: path, client, profile, what }
+  if (what === 'whole-file') {
+    try { entry.sha256 = sha256Of(readFileSync(path)) } catch { return null }
+  }
+  return entry
+}
+
+/** Record the files an install step wrote (never in a dry run), in one transaction. */
+function recordInstalled(dryRun: boolean, entries: ReadonlyArray<WrittenFile | null>): void {
+  if (dryRun) return
+  recordWritten(entries.filter((e): e is WrittenFile => e !== null))
+}
+
+/** The whole-file entry install's record holds for a real file, if any. */
+function wholeFileRecord(path: string, written: readonly WrittenFile[] = readWritten()): WrittenFile | undefined {
+  const real = samePath(path)
+  return written.find(w => w.what === 'whole-file' && w.real === real)
+}
+
+/**
+ * A whole file the record names, against what is on disk now: 'match' (the
+ * bytes install wrote), 'edited' (they differ: the developer's change), or
+ * 'no-record' (an install from before the record, or none that named it).
+ */
+function wholeFileState(path: string, written: readonly WrittenFile[] = readWritten()): 'match' | 'edited' | 'no-record' {
+  const rec = wholeFileRecord(path, written)
+  if (rec?.sha256 === undefined) return 'no-record'
+  try { return sha256Of(readFileSync(path)) === rec.sha256 ? 'match' : 'edited' } catch { return 'edited' }
+}
+
+/**
+ * D1762: a reinstall over a whole file the developer edited since install
+ * wrote it (its bytes differ from the record's fingerprint and from the new
+ * content) replaces it, and first keeps the edited copy under the store's own
+ * home in a folder dated by the UTC moment. Returns where the copy is, or null
+ * where there is nothing to keep (no record of the file, or it is as install
+ * wrote it, or already the new content).
+ */
+function keepEditedCopy(path: string, content: string, written: readonly WrittenFile[]): string | null {
+  const rec = wholeFileRecord(path, written)
+  if (rec?.sha256 === undefined) return null
+  let current: Buffer
+  try { current = readFileSync(path) } catch { return null }
+  if (sha256Of(current) === rec.sha256 || current.toString('utf8') === content) return null
+  const dir = join(dirname(installStatePath()), 'replaced', backupStamp())
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  const stem = `${basename(dirname(path))}-${basename(path)}`
+  for (let n = 1; ; n++) {
+    const dest = join(dir, n === 1 ? stem : `${stem}-${n}`)
+    try { copyFileSync(path, dest, fsConstants.COPYFILE_EXCL); return dest } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST' || n > 50) throw e
+    }
+  }
+}
+
+/** The words a reinstall adds where it kept an edited copy. */
+const editedCopyDetail = (copy: string): string => `the file had been edited since install wrote it: your edited copy is kept at ${copy}`
+
+/** Whether a script carries install's marker line among its first lines (D1761). */
+function carriesInstallMarker(path: string): boolean {
+  try {
+    const st = lstatSync(path)
+    if (!st.isFile()) return false
+    return readFileSync(path, 'utf8').split(/\r?\n/, 8).some(l => l.includes(INSTALLED_BY_MARKER))
+  } catch { return false }
+}
+
 // ── Hook installation ──────────────────────────────────────────────
 
 
@@ -1554,9 +1638,12 @@ function installMcpLauncher(dryRun: boolean): ActionResult {
   const scriptPath = mcpLauncherPath()
   if (dryRun) return { type: 'hook-script', path: scriptPath, status: 'dry-run' }
   const existed = existsSync(scriptPath)
+  const content = mcpLauncherScriptContent()
+  const copy = existed ? keepEditedCopy(scriptPath, content, readWritten()) : null
   ensureDir(scriptPath)
-  writeFileSync(scriptPath, mcpLauncherScriptContent(), { mode: 0o755 })
-  return { type: 'hook-script', path: scriptPath, status: existed ? 'updated' : 'created' }
+  writeFileSync(scriptPath, content, { mode: 0o755 })
+  recordInstalled(false, [writtenEntry(scriptPath, 'shared', 'whole-file')])
+  return { type: 'hook-script', path: scriptPath, status: existed ? 'updated' : 'created', ...(copy ? { detail: editedCopyDetail(copy) } : {}) }
 }
 
 // Exported so the loop-closing test can drive the real writer against a
@@ -1606,6 +1693,8 @@ export function installClaudeHookScripts(dryRun: boolean, debug = false): Action
     return [basename(p), body]
   })
 
+  const written = dryRun ? [] : readWritten()
+  const entries: Array<WrittenFile | null> = []
   for (const [name, content] of scripts) {
     const scriptPath = join(hooksDir, name)
     if (dryRun) {
@@ -1615,13 +1704,18 @@ export function installClaudeHookScripts(dryRun: boolean, debug = false): Action
     // Sample existence BEFORE the write — checking after it always reports
     // "updated", which hides whether an install was fresh or a repair.
     const existed = existsSync(scriptPath)
+    // D1762: a script the developer edited since install wrote it is kept, as a copy, before it is replaced.
+    const copy = existed ? keepEditedCopy(scriptPath, content, written) : null
     ensureDir(scriptPath)
     writeFileSync(scriptPath, content, { mode: 0o755 })
+    entries.push(writtenEntry(scriptPath, 'claude', 'whole-file'))
     results.push({
       type: 'hook-script', path: scriptPath,
       status: existed ? 'updated' : 'created',
+      ...(copy ? { detail: editedCopyDetail(copy) } : {}),
     })
   }
+  recordInstalled(dryRun, entries)
 
   // Also remove old extensionless scripts on Windows (from prior installs)
   if (process.platform === 'win32') {
@@ -1656,6 +1750,7 @@ export function removeClaudeHookScripts(dryRun: boolean, hooksOnly = false, spar
   // still wired; it goes with the last entry that names it.
   const spared = hooksOnly || spareLauncher ? basename(mcpLauncherPath()) : null
   const ownedPrefixes = [TC_HOOK_PREFIX, ...LEGACY_HOOK_PREFIXES]
+  const written = readWritten()
   // The other agents' wrappers share this directory and prefix but belong to
   // THEIR uninstall branches (removeAgentHookWrappers): sweeping them here
   // while a still-installed vscode/codex/cursor config references
@@ -1669,11 +1764,33 @@ export function removeClaudeHookScripts(dryRun: boolean, hooksOnly = false, spar
     if (agentWrapperPrefixes.some(p => name.startsWith(p))) continue
     if (ownedPrefixes.some(p => name.startsWith(p))) {
       const scriptPath = join(hooksDir, name)
+      // D1761: a name with an owned prefix is not enough; the script must say
+      // install wrote it, and, where the record names it, still be what install
+      // wrote. Anything else is the developer's: kept, and named.
+      const why = notInstallsToDelete(scriptPath, written)
+      if (why !== null) {
+        results.push({ type: 'hook-script', path: scriptPath, status: 'skipped', detail: `kept: ${why}` })
+        console.log(`kept ${scriptPath}: ${why}`)
+        continue
+      }
       if (!dryRun) unlinkSync(scriptPath)
       results.push({ type: 'hook-script', path: scriptPath, status: dryRun ? 'dry-run' : 'updated', detail: 'removed' })
     }
   }
   return results
+}
+
+/**
+ * Why a script in treecontext's hooks folder is not install's to delete (D1761),
+ * or null where it is: it carries no `Installed by: treecontext install` line
+ * among its first lines (a script of the developer's whose name starts as
+ * treecontext's does), or install's record names it and its bytes are no
+ * longer the ones install wrote.
+ */
+function notInstallsToDelete(scriptPath: string, written: readonly WrittenFile[]): string | null {
+  if (!carriesInstallMarker(scriptPath)) return `it has no "${INSTALLED_BY_MARKER}" line, so install did not write it`
+  if (wholeFileState(scriptPath, written) === 'edited') return 'you edited it after install wrote it'
+  return null
 }
 
 // ── Agent hook wrapper scripts (vscode / codex / cursor; gemini's swept only) ──
@@ -1749,10 +1866,17 @@ exit 0
 export function removeAgentHookWrappers(agent: AgentHookAgent, dryRun: boolean): ActionResult[] {
   const results: ActionResult[] = []
   const hooksDir = join(homedir(), '.claude', HOOK_SCRIPTS_DIR_NAME)
+  const written = readWritten()
   for (const stem of AGENT_HOOK_WRAPPER_STEMS[agent]) {
     for (const ext of ['', '.cmd']) {
       const scriptPath = join(hooksDir, `${TC_HOOK_PREFIX}${agent}-${stem}${ext}`)
       if (!existsSync(scriptPath)) continue
+      // D1761: a wrapper install's record names and the developer edited is kept, and named.
+      if (wholeFileState(scriptPath, written) === 'edited') {
+        results.push({ type: 'hook-script', path: scriptPath, status: 'skipped', detail: 'kept: you edited it after install wrote it' })
+        console.log(`kept ${scriptPath}: you edited it after install wrote it`)
+        continue
+      }
       if (!dryRun) unlinkSync(scriptPath)
       results.push({ type: 'hook-script', path: scriptPath, status: dryRun ? 'dry-run' : 'updated', detail: 'removed' })
     }
@@ -3051,20 +3175,40 @@ export function skillFileContent(): string {
 export function installClaudeSkill(dryRun: boolean): ActionResult {
   const path = skillFilePath()
   const content = skillFileContent()
+  const profile = claudeConfigDir()
   if (existsSync(path) && readFileSync(path, 'utf8') === content) {
+    // Present as this build writes it: recorded all the same, so an install
+    // from before the record is named by it from here on (D1758).
+    recordInstalled(dryRun, [writtenEntry(path, 'claude', 'whole-file', profile)])
     return { type: 'skill', path, status: 'skipped', detail: 'already present' }
   }
-  const status = existsSync(path) ? 'updated' : 'created'
+  const existed = existsSync(path)
+  const status = existed ? 'updated' : 'created'
   if (dryRun) return { type: 'skill', path, status: 'dry-run' }
+  // D1762: an edited skill is kept, as a copy, before it is replaced.
+  const copy = existed ? keepEditedCopy(path, content, readWritten()) : null
   atomicWrite(path, content)
-  return { type: 'skill', path, status }
+  recordInstalled(dryRun, [writtenEntry(path, 'claude', 'whole-file', profile)])
+  return { type: 'skill', path, status, ...(copy ? { detail: editedCopyDetail(copy) } : {}) }
 }
 
+/**
+ * Take the reference skill's directory back (D1761): where install's record
+ * names the skill and its bytes are still the ones install wrote, it goes;
+ * where they are not, the developer edited it, and it is kept (status
+ * `skipped`, the detail starting `kept`). Where the record does not name it
+ * (an install from before the record), it goes as before, and the detail says
+ * it went without an edit check (D1761, W8).
+ */
 export function removeClaudeSkill(dryRun: boolean, path: string = skillFilePath()): ActionResult | null {
   const skillDir = dirname(path)
   if (!existsSync(skillDir)) return null
+  const state = existsSync(path) ? wholeFileState(path) : 'no-record'
+  if (state === 'edited') {
+    return { type: 'skill', path: skillDir, status: 'skipped', detail: 'kept: you edited it after install wrote it, and uninstall does not delete a file you changed' }
+  }
   if (!dryRun) rmSync(skillDir, { recursive: true, force: true })
-  return { type: 'skill', path: skillDir, status: dryRun ? 'dry-run' : 'updated', detail: 'removed' }
+  return { type: 'skill', path: skillDir, status: dryRun ? 'dry-run' : 'updated', detail: state === 'no-record' ? "removed without an edit check: install's record does not name it" : 'removed' }
 }
 
 
@@ -3940,6 +4084,15 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
   }
 
   let ccsMcpSynced = false
+  // D1758: every file this run writes into, by real path and what went there,
+  // recorded once after the agents (the scripts, the launcher and the skill
+  // record themselves where they are written).
+  const wrote: Array<WrittenFile | null> = []
+  const wroteIn = (path: string | null, client: string, what: WrittenWhat, profile = '', status?: string): void => {
+    if (opts.dryRun || path === null || status === 'error' || !existsSync(path)) return
+    wrote.push(writtenEntry(path, client, what, profile))
+  }
+  const claudeProfile = (slug: string): string => slug === 'claude' ? claudeConfigDir() : ''
   // One agent's broken configuration must not decide whether the agents
   // beside it get wired. Before this was isolated, a single unwritable
   // directory aborted the whole run at whatever point it was reached, so
@@ -4078,6 +4231,7 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
       const { approvals: _approvals, ...action } = result
       agentResult.actions.push(action)
       console.log(`  mcp: ${configPath} [${result.status}${result.detail ? ` — ${result.detail}` : ''}]`)
+      wroteIn(configPath, agent.slug, 'mcp-entry', claudeProfile(agent.slug), result.status)
       if (approvalLine) console.log(approvalLine)
 
       // 0.0.9-beta wrote Claude Code's entry to ~/.claude/.mcp.json, which
@@ -4105,6 +4259,7 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
         for (const ccsConfig of getCcsMcpTargets()) {
           const ccsResult = upsertJsonMcp(ccsConfig, 'mcpServers', ccsEntry, true, opts.dryRun)
           agentResult.actions.push(ccsResult)
+          wroteIn(ccsConfig, 'claude', 'mcp-entry', dirname(ccsConfig), ccsResult.status)
           if (ccsResult.status !== 'skipped') {
             console.log(`  mcp: synced to CCS (${ccsConfig}) [${ccsResult.status}]`)
           }
@@ -4169,6 +4324,7 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
         const idleBefore = agent.slug === 'claude' ? readIdleCompaction(settingsPath) : null
         const settingsResult = upsertClaudeSettingsHooks(settingsPath, opts.dryRun)
         agentResult.actions.push(settingsResult)
+        wroteIn(settingsPath, agent.slug, 'hooks-block', claudeProfile(agent.slug), settingsResult.status)
         // Name the files, not just the events. A dry run that lists the
         // events it will register but not the scripts and settings file it
         // will write is not the whole plan — and the seven paths it stayed
@@ -4182,6 +4338,7 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
           if (ccsPath === settingsPath) continue
           const ccsResult = upsertClaudeSettingsHooks(ccsPath, opts.dryRun)
           agentResult.actions.push(ccsResult)
+          wroteIn(ccsPath, 'claude', 'hooks-block', dirname(ccsPath), ccsResult.status)
           console.log(`  hooks: synced to CCS (${ccsPath}) [${ccsResult.status}]`)
         }
         // D1440: ~/.claude/settings.json while CLAUDE_CONFIG_DIR has Claude
@@ -4205,6 +4362,7 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
             try {
               const kept = upsertClaudeSettingsHooks(home.path, opts.dryRun)
               agentResult.actions.push(kept)
+              wroteIn(home.path, 'claude', 'hooks-block', claudeHomeDir(), kept.status)
               console.log(`  hooks: ${home.hooks ? `treecontext's also in ${home.path}, kept and written as this build writes them` : `also ${home.path}`} [${kept.status}] — ${home.readers.length > 0 ? `${home.readers.join('; ')}; ` : ''}Claude Code reads ${settingsPath} while CLAUDE_CONFIG_DIR is set, and runs a hook that is in both files once`)
             } catch (e) {
               const message = redactHome(e instanceof Error ? e.message : String(e))
@@ -4257,6 +4415,7 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
         // A file install makes is install's to delete again (see removeInstructions).
         if (!existedBefore && !opts.dryRun && existsSync(instrPath)) recordCreatedFile(instrPath)
         agentResult.actions.push(instrResult)
+        wroteIn(instrPath, agent.slug, 'instructions-block', '', instrResult.status)
         console.log(`  instructions: ${instrPath} [${instrResult.status}]`)
       }
     }
@@ -4280,6 +4439,7 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
             agentResult.actions.push({ type: 'hook-settings', path: o.file, status: opts.dryRun ? 'dry-run' : 'updated', detail: o.added.length > 0 ? `allowed ${andList(o.added)}` : `removed ${andList(o.removed)}` })
           }
           if (o.ours.length > 0 || o.removed.length > 0) approvalsRecorded = true
+          if (o.ours.length > 0) wroteIn(o.file, 'claude', 'approvals', dirname(o.file))
         }
         approvalSummaries.push({ slug: 'claude', state: off ? 'off' : 'on', where, view: currentView('claude', platform, null), ...dryNote(outcomes.flatMap(o => o.added)) })
       }
@@ -4303,6 +4463,7 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
           agentResult.actions.push({ type: 'hook-settings', path: o.file, status: opts.dryRun ? 'dry-run' : 'updated', detail: o.added.length > 0 ? `allowed ${andList(o.added)}` : `removed ${andList(o.removed)}` })
         }
         if (o.ours.length > 0 || o.removed.length > 0) approvalsRecorded = true
+        if (o.ours.length > 0) wroteIn(o.file, 'agy', 'approvals')
         approvalSummaries.push({ slug: 'agy', state: off ? 'off' : 'on', where, view: currentView('agy', platform, null), ...dryNote(o.added) })
       }
     }
@@ -4327,6 +4488,8 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
 
     results.push(agentResult)
   }
+
+  recordInstalled(opts.dryRun, wrote)
 
   // One message for the approvals of every client (D390): what was
   // approved and where, what still asks, and the way back.
@@ -4363,6 +4526,39 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
 }
 
 // ── Uninstall ──────────────────────────────────────────────────────
+
+/**
+ * Whether a record entry still holds: the file is there, and what install put
+ * in it is (a whole file's presence; a treecontext MCP entry, hooks block or
+ * instructions block in the file; allow rules install's approvals record still
+ * names). An entry whose file no longer holds what install wrote is forgotten
+ * (D1758).
+ */
+function entryStillWritten(w: WrittenFile): boolean {
+  const path = existsSync(w.shown) ? w.shown : existsSync(w.real) ? w.real : null
+  if (path === null) return false
+  switch (w.what) {
+    case 'whole-file': return true
+    case 'mcp-entry': {
+      const agent = getAgent(w.client)
+      if (agent?.configFormat === 'toml-codex') {
+        try {
+          const servers = (parseToml(readFileSync(path, 'utf8')) as Record<string, unknown>)['mcp_servers']
+          return !!servers && typeof servers === 'object' && 'treecontext' in (servers as Record<string, unknown>)
+        } catch { return true }
+      }
+      return mcpEntryNamesTreecontext(path)
+    }
+    case 'hooks-block': return claudeHooksBlockState(process.platform as Platform, path) !== 'absent'
+    case 'instructions-block': {
+      try { return readFileSync(path, 'utf8').includes(MARKER_START) } catch { return true }
+    }
+    case 'approvals': {
+      if (!isApprovalClient(w.client)) return true
+      return Object.keys(writtenApprovals(w.client)).some(f => samePath(f) === w.real)
+    }
+  }
+}
 
 /**
  * What uninstall leaves when install's record does not parse: each client
@@ -4435,9 +4631,12 @@ export async function uninstall(opts: {
     // An agent whose entry is gone may still hold rules install wrote in
     // another of its files (Antigravity CLI's settings): its record names
     // them, so the agent is still uninstalled.
+    // D1758: or install's record names a file of its (a profile's, which a
+    // shell without that profile's folder does not compute).
+    const recordedClients = new Set(readWritten().map(w => w.client))
     agents = AGENTS.filter(a => {
       const path = getConfigPath(a, platform)
-      return (path && existsSync(path)) || (isApprovalClient(a.slug) && Object.keys(writtenApprovals(a.slug)).length > 0)
+      return (path && existsSync(path)) || (isApprovalClient(a.slug) && Object.keys(writtenApprovals(a.slug)).length > 0) || recordedClients.has(a.slug)
     })
   }
   // A run that names no agent is a FULL uninstall, and a full uninstall owns
@@ -4496,6 +4695,12 @@ export async function uninstall(opts: {
   const agyKept = agyOut?.present === true
   // The agents whose hooks this run takes away: Codex not, where its hooks remain.
   const leaving = new Set(agents.filter(a => !(a.hooks?.format === 'codex-hooks' && codexKept) && !(a.slug === 'agy' && agyKept)).map(a => a.slug))
+
+  // D1758: what install's record says it wrote for Claude Code, in any profile:
+  // uninstall visits these as well as the places it computes from this shell.
+  const recordedClaude = readWritten().filter(w => w.client === 'claude')
+  // The skills visited so far, by real path, so a skill folder two profiles share is one file.
+  const skillsVisited = new Set<string>()
 
   for (const agent of agents) {
     const agentResult: AgentInstallResult = { agent: agent.name, slug: agent.slug, actions: [] }
@@ -4586,30 +4791,37 @@ export async function uninstall(opts: {
         // another profile), and names the launcher this run may delete: say so.
         const homeMcp = join(dirname(claudeHomeDir()), '.claude.json')
         if (agent.slug === 'claude' && !opts.hooksOnly && claudeConfigRelocated()
-          && samePath(homeMcp) !== samePath(configPath ?? '') && mcpEntryNamesTreecontext(homeMcp)) {
+          && samePath(homeMcp) !== samePath(configPath ?? '') && mcpEntryNamesTreecontext(homeMcp)
+          && !recordedClaude.some(w => w.what === 'mcp-entry' && w.real === samePath(homeMcp))) {
           console.log(`${agent.name}: the MCP entry in ${homeMcp} is left, since CLAUDE_CONFIG_DIR names another profile: run uninstall again with CLAUDE_CONFIG_DIR unset to take it out`)
         }
-        // D1542: every settings file install's record names (the files its
-        // allow rules went into), as the allow rules are taken out below:
-        // an install run with CLAUDE_CONFIG_DIR set and an uninstall run
-        // without it leave no hook of treecontext's in that profile naming
-        // the scripts this run deletes. The record names the settings file
-        // only, never the profile's `.claude.json`, so its MCP entry is not
-        // touched; the run says where it is left.
+        // D1542, D1758: every settings file install's record names (the files
+        // its allow rules went into, and every file it wrote a hooks block or
+        // allow rules into), as the allow rules are taken out below: an
+        // install run with CLAUDE_CONFIG_DIR set and an uninstall run without
+        // it leave no hook of treecontext's in that profile naming the scripts
+        // this run deletes. What else the record names in a profile (its MCP
+        // entry, its skill) is taken out by the sweep after this block.
         if (agent.slug === 'claude') {
           const done = new Set([settingsPath, left?.path ?? null, ...getCcsHookTargets()].filter((f): f is string => f !== null).map(samePath))
-          for (const file of Object.keys(writtenApprovals('claude'))) {
+          const files = [
+            ...Object.keys(writtenApprovals('claude')),
+            ...recordedClaude.filter(w => w.what === 'hooks-block' || w.what === 'approvals').map(w => existsSync(w.shown) ? w.shown : w.real),
+          ]
+          for (const file of files) {
             if (done.has(samePath(file))) continue
             done.add(samePath(file))
             const recorded = removeClaudeSettingsHooks(file, opts.dryRun)
             if (!recorded) continue
             agentResult.actions.push(recorded)
             console.log(`${agent.name}: hooks removed from ${file} too, which install's record names`)
+            // What the record does not name (an install from before it) is left, as it was before the record (W8).
             const profileMcp = join(dirname(file), '.claude.json')
             const profileSkill = join(dirname(file), 'skills', SKILL_REFERENCE_NAME)
+            const named = (path: string): boolean => recordedClaude.some(w => w.real === samePath(path))
             const leftBehind = [
-              ...(profileMcp !== configPath && mcpEntryNamesTreecontext(profileMcp) ? [`the MCP entry in ${profileMcp}`] : []),
-              ...(samePath(profileSkill) !== samePath(dirname(skillFilePath())) && existsSync(join(profileSkill, 'SKILL.md')) ? [`the skill in ${profileSkill}`] : []),
+              ...(profileMcp !== configPath && !named(profileMcp) && mcpEntryNamesTreecontext(profileMcp) ? [`the MCP entry in ${profileMcp}`] : []),
+              ...(samePath(profileSkill) !== samePath(dirname(skillFilePath())) && !named(join(profileSkill, 'SKILL.md')) && existsSync(join(profileSkill, 'SKILL.md')) ? [`the skill in ${profileSkill}`] : []),
             ]
             if (leftBehind.length > 0) {
               console.log(`${agent.name}: ${leftBehind.join(' and ')} ${leftBehind.length === 1 ? 'is' : 'are'} left, since install's record does not name ${leftBehind.length === 1 ? 'it' : 'them'}: run uninstall again with CLAUDE_CONFIG_DIR set as that profile's sessions set it to take ${leftBehind.length === 1 ? 'it' : 'them'} out`)
@@ -4638,7 +4850,7 @@ export async function uninstall(opts: {
         const ccsResult = removeClaudeSettingsHooks(ccsPath, opts.dryRun)
         if (ccsResult) agentResult.actions.push(ccsResult)
       }
-      if (scriptResults.length > 0) console.log(`${agent.name}: hooks removed`)
+      if (scriptResults.some(r => r.status !== 'skipped')) console.log(`${agent.name}: hooks removed`)
     } else if (agent.hooks?.format === 'vscode-hooks') {
       // Wrapper removal sits outside the settingsPath gate: the wrappers
       // exist whether or not the config file still does, and an explicit
@@ -4744,15 +4956,40 @@ export async function uninstall(opts: {
       }
     }
 
-    // Remove reference skill
+    // Remove reference skill, and what else install's record names for Claude
+    // Code in a profile this shell does not name (D1758).
     if (agent.slug === 'claude' && !opts.hooksOnly) {
       // D1440: and the copy an earlier install left in ~/.claude while
       // CLAUDE_CONFIG_DIR moved Claude Code's config.
       const leftover = homeSkillLeftoverPath()
-      for (const skillResult of [removeClaudeSkill(opts.dryRun), leftover ? removeClaudeSkill(opts.dryRun, leftover) : null]) {
-        if (!skillResult) continue
+      const takeSkill = (path: string | null): void => {
+        if (path === null) return
+        const real = samePath(path)
+        if (skillsVisited.has(real)) return
+        skillsVisited.add(real)
+        const skillResult = removeClaudeSkill(opts.dryRun, path)
+        if (!skillResult) return
         agentResult.actions.push(skillResult)
-        console.log(`${agent.name}: skill removed from ${skillResult.path}`)
+        if (skillResult.status === 'skipped') console.log(`${agent.name}: skill kept in ${skillResult.path} — ${skillResult.detail?.replace(/^kept: /, '')}`)
+        else console.log(`${agent.name}: skill removed from ${skillResult.path}${skillResult.detail?.startsWith('removed without') ? ` (${skillResult.detail.replace(/^removed /, '')})` : ''}`)
+      }
+      takeSkill(skillFilePath())
+      takeSkill(leftover)
+      // The record's places: each real path once, whichever profile reached it.
+      const visitedFiles = new Set<string>()
+      for (const w of recordedClaude) {
+        const path = existsSync(w.shown) ? w.shown : w.real
+        if (w.what === 'mcp-entry') {
+          if (visitedFiles.has(`mcp:${w.real}`)) continue
+          visitedFiles.add(`mcp:${w.real}`)
+          const gone = removeJsonMcp(path, 'mcpServers', opts.dryRun)
+          if (gone) {
+            agentResult.actions.push(gone)
+            console.log(`${agent.name}: mcp removed from ${path}${w.profile ? ` (the profile ${w.profile}, from install's record)` : ''}`)
+          }
+        } else if (w.what === 'whole-file' && basename(w.real) === 'SKILL.md' && basename(dirname(w.real)) === SKILL_REFERENCE_NAME) {
+          takeSkill(path)
+        }
       }
     }
 
@@ -4793,7 +5030,7 @@ export async function uninstall(opts: {
       const launcherUsers = AGENTS.filter(a => !removing.has(a.slug) && hasTreecontextEntry(a, platform))
       const copies = copiesRunningClaudeScripts(platform, removing)
       const orphaned = removeClaudeHookScripts(opts.dryRun, false, copies.length > 0, launcherUsers.length > 0)
-      if (orphaned.length > 0) {
+      if (orphaned.some(r => r.status !== 'skipped')) {
         results.push({ agent: 'Claude Code (hook scripts)', slug: 'claude', actions: orphaned })
         console.log(`Claude Code: orphaned hook scripts removed from ${join(homedir(), '.claude', HOOK_SCRIPTS_DIR_NAME)}`)
       }
@@ -4803,7 +5040,7 @@ export async function uninstall(opts: {
     }
     for (const agent of Object.keys(AGENT_HOOK_WRAPPER_STEMS) as AgentHookAgent[]) {
       const swept = removeAgentHookWrappers(agent, opts.dryRun)
-      if (swept.length === 0) continue
+      if (!swept.some(r => r.status !== 'skipped')) continue
       results.push({ agent: `${agent} (hook wrappers)`, slug: agent, actions: swept })
       console.log(`${agent}: orphaned hook wrappers removed`)
     }
@@ -4844,7 +5081,7 @@ export async function uninstall(opts: {
         const wrappers = removeAgentHookWrappers('gemini', opts.dryRun)
         if (wrappers.length > 0) {
           actions.push(...wrappers)
-          console.log(`${legacy.slug} (archived): hook wrappers removed`)
+          if (wrappers.some(r => r.status !== 'skipped')) console.log(`${legacy.slug} (archived): hook wrappers removed`)
         }
         // A full uninstall owns the block an earlier install wrote into
         // `~/.gemini/GEMINI.md` for Gemini CLI as well: with Antigravity CLI
@@ -4871,6 +5108,10 @@ export async function uninstall(opts: {
     console.error(refused)
     results.push({ agent: unknownNamed.join(', '), slug: unknownNamed[0]!, actions: [], refused })
   }
+
+  // D1758: what uninstall took back is out of the record; what it kept stays
+  // named by it. A dry run changes nothing.
+  if (!opts.dryRun) forgetWritten(w => !entryStillWritten(w))
 
   const lostNote = lostRecord && lostRecord.length > 0 ? ' install\'s record could not be read, so what it would have named was left: see the warning above.' : ''
   if (results.length === 0) {

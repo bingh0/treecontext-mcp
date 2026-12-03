@@ -18,6 +18,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { homedir, tmpdir } from 'node:os'
 import { spawnCli, type CliSpawnResult } from '../helpers/cli-spawn.js'
 import { claudeHooksBlock } from '../../src/server/installer.js'
@@ -325,6 +326,28 @@ describe('an install from before D1440, on a machine with CLAUDE_CONFIG_DIR set'
     expect(tcCommands(homeSettings(b))).toEqual([])
     expect(existsSync(skillIn(b.cfg))).toBe(false)
     expect(existsSync(skillIn(join(b.home, '.claude')))).toBe(false)
+  }, 300_000)
+
+  it('uninstall takes the hooks and the skill out of both places where install\'s record names none of its files (an install from before the record), the skill without an edit check', () => {
+    const b = box()
+    before(b)
+    mkdirSync(join(b.home, '.claude', 'projects'), { recursive: true })
+    expect(tc(b, ['install', '--yes']).status).toBe(0)
+    // The record as an earlier build kept it: it names no file but the approvals' (D1758).
+    const db = new DatabaseSync(join(b.home, '.treecontext', 'install-state.db'))
+    try {
+      const doc = JSON.parse((db.prepare('SELECT doc FROM record WHERE id = 1').get() as { doc: string }).doc) as Record<string, unknown>
+      delete doc['written']
+      db.prepare('UPDATE record SET doc = ? WHERE id = 1').run(JSON.stringify(doc))
+    } finally { db.close() }
+    expect(existsSync(skillIn(join(b.home, '.claude')))).toBe(true)
+    const run = tc(b, ['uninstall', '--yes'])
+    expect(run.status, run.out).toBe(0)
+    expect(tcCommands(cfgSettings(b))).toEqual([])
+    expect(tcCommands(homeSettings(b))).toEqual([])
+    expect(existsSync(skillIn(b.cfg))).toBe(false)
+    expect(existsSync(skillIn(join(b.home, '.claude')))).toBe(false)
+    expect(run.out).toContain(`skill removed from ${join(b.cfg, 'skills', SKILL_REFERENCE_NAME)} (without an edit check: install's record does not name it)`)
   }, 300_000)
 })
 

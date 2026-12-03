@@ -1,0 +1,195 @@
+/**
+ * journal-install, beta.6 unit u9 (D1758 to D1762; the owner's ruling of
+ * 2026-12-02): install keeps a record of every file it wrote, by real path and
+ * by what went there, and uninstall uses it from any shell; a whole file the
+ * developer edited since install wrote it is kept by uninstall and by a
+ * reinstall (which keeps the edited copy under the store's home); a script of
+ * the developer's whose name starts like treecontext's is never removed.
+ *
+ * Every run is the real CLI in the world's scratch home, CLAUDE_CONFIG_DIR set
+ * deliberately where a scenario names a profile folder (the world's `iEnv`),
+ * real files and real symbolic links. The foreign party is Claude Code, which
+ * reads the profile folder's files; it is not run here (the documented claim
+ * that it reads them is tests/server/claude-config-dir.test.ts's header).
+ */
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { expect } from 'vitest'
+import { type Registry } from 'gherkin-node-test/vitest'
+import { type InstallWorld, openInstallWorld, tcCli } from '../install-harness.js'
+import { storesDirIn } from '../../helpers/store-fixtures.js'
+import { readRecord } from '../../helpers/install-record.js'
+import { skillFileContent } from '../../../src/server/installer.js'
+
+const readJson = (p: string): Record<string, unknown> => JSON.parse(readFileSync(p, 'utf8')) as Record<string, unknown>
+type Hooks = Record<string, Array<{ hooks: Array<{ command: string }> }>>
+const tcCommands = (p: string): string[] => {
+  if (!existsSync(p)) return []
+  const hooks = (readJson(p)['hooks'] ?? {}) as Hooks
+  return Object.values(hooks).flatMap((ms) => ms.flatMap((m) => m.hooks.map((h) => h.command))).filter((c) => /tc-[a-z-]+/.test(c))
+}
+const mcpEntry = (p: string): unknown => ((readJson(p)['mcpServers'] ?? {}) as Record<string, unknown>)['treecontext']
+const allowed = (settings: string): string[] => (((readJson(settings)['permissions'] ?? {}) as { allow?: string[] }).allow ?? []).filter((r) => r.startsWith('mcp__treecontext__'))
+const skillDirIn = (cfg: string): string => join(cfg, 'skills', 'treecontext-reference')
+const hooksDirOf = (w: InstallWorld): string => join(w.ihome!, '.claude', 'hooks')
+const EDIT = '\nMy own note about this skill.\n'
+
+/** The outputs of the runs a scenario made, in order (the world holds only the last). */
+const outputs = new WeakMap<object, string[]>()
+const say = (w: InstallWorld): string => (outputs.get(w) ?? [w.irun!.out]).join('\n')
+
+/** A store the journal keeps, for the Then that says uninstall left the stores alone. */
+function keepAStore(w: InstallWorld): void {
+  const storeDir = join(storesDirIn(w.ihome!), 'keepme')
+  mkdirSync(storeDir, { recursive: true })
+  writeFileSync(join(storeDir, 'treecontext.db'), 'journal bytes')
+}
+
+/** A world whose Claude Code is `~/.claude`, treecontext installed, and the reference skill's path. */
+async function installedHome(w: InstallWorld): Promise<string> {
+  await openInstallWorld(w, ['.claude'])
+  const run = tcCli(w, ['install', '--yes'])
+  expect(run.status, run.out).toBe(0)
+  const skill = join(skillDirIn(join(w.ihome!, '.claude')), 'SKILL.md')
+  expect(existsSync(skill), 'install wrote no skill').toBe(true)
+  return skill
+}
+
+export const installU9RecordDefiner = (reg: Registry<InstallWorld>): void => {
+  reg.define(/^treecontext installed for a Claude Code profile kept in a folder of its own$/, async (w: InstallWorld) => {
+    await openInstallWorld(w, [])
+    w.iProfile = join(w.ihome!, 'profile-a')
+    mkdirSync(join(w.iProfile, 'projects'), { recursive: true })
+    w.iEnv = { CLAUDE_CONFIG_DIR: w.iProfile }
+    keepAStore(w)
+    const run = tcCli(w, ['install', '--yes'])
+    expect(run.status, run.out).toBe(0)
+    // The positive half of the Then's absences: each thing is there before uninstall runs, in this same world.
+    expect(mcpEntry(join(w.iProfile, '.claude.json')), 'install wrote no MCP entry in the profile').toBeDefined()
+    expect(tcCommands(join(w.iProfile, 'settings.json')).length, 'install wrote no hooks in the profile').toBeGreaterThan(0)
+    expect(allowed(join(w.iProfile, 'settings.json')).length, 'install wrote no approvals in the profile').toBeGreaterThan(0)
+    expect(existsSync(join(skillDirIn(w.iProfile), 'SKILL.md')), 'install wrote no skill in the profile').toBe(true)
+  })
+
+  reg.define(/^the developer runs uninstall from a shell where that folder is not set$/, (w: InstallWorld) => {
+    delete w.iEnv
+    w.irun = tcCli(w, ['uninstall', '--yes'])
+    expect(w.irun.status, w.irun.out).toBe(0)
+  })
+
+  reg.define(/^the profile's MCP entry, hooks, approvals and reference skill are gone$/, (w: InstallWorld) => {
+    const profile = w.iProfile!
+    // Guarded: the Given asserts, after its install and in this same world, the MCP entry, the hooks, the approvals and the skill are all in the profile
+    expect(mcpEntry(join(profile, '.claude.json'))).toBeUndefined()
+    // Guarded: the Given asserts the profile's hooks present after install
+    expect(tcCommands(join(profile, 'settings.json'))).toEqual([])
+    // Guarded: the Given asserts the profile's approvals present after install
+    expect(allowed(join(profile, 'settings.json'))).toEqual([])
+    // Guarded: the Given asserts the profile's skill present after install
+    expect(existsSync(skillDirIn(profile))).toBe(false)
+  })
+
+  reg.define(/^uninstall names each file it changed, and the journal stores are untouched$/, (w: InstallWorld) => {
+    const profile = w.iProfile!
+    const out = w.irun!.out
+    expect(out).toContain(`mcp removed from ${join(profile, '.claude.json')}`)
+    expect(out).toContain(`removed from ${join(profile, 'settings.json')}`)
+    expect(out).toContain(`skill removed from ${skillDirIn(profile)}`)
+    const kept = join(storesDirIn(w.ihome!), 'keepme', 'treecontext.db')
+    expect(existsSync(kept), 'uninstall deleted a journal store').toBe(true)
+    expect(readFileSync(kept, 'utf8')).toBe('journal bytes')
+  })
+
+  reg.define(/^treecontext installed, and the developer has since edited the reference skill$/, async (w: InstallWorld) => {
+    const skill = await installedHome(w)
+    appendFileSync(skill, EDIT)
+    w.iDeveloperBefore = readFileSync(skill, 'utf8')
+    expect(w.iDeveloperBefore).not.toBe(skillFileContent())
+  })
+
+  reg.define(/^the edited skill is still there, unchanged, and uninstall says it was kept because it was edited$/, (w: InstallWorld) => {
+    const skill = join(skillDirIn(join(w.ihome!, '.claude')), 'SKILL.md')
+    expect(readFileSync(skill, 'utf8')).toBe(w.iDeveloperBefore)
+    expect(w.irun!.out).toContain(`skill kept in ${skillDirIn(join(w.ihome!, '.claude'))} — you edited it after install wrote it`)
+  })
+
+  reg.define(/^two Claude Code profiles whose skills folder links to one shared folder, treecontext installed for both, then reinstalled from one$/, async (w: InstallWorld) => {
+    await openInstallWorld(w, [])
+    const shared = join(w.ihome!, 'shared-skills')
+    mkdirSync(shared)
+    const profiles = ['profile-a', 'profile-b'].map((n) => {
+      const cfg = join(w.ihome!, n)
+      mkdirSync(join(cfg, 'projects'), { recursive: true })
+      symlinkSync(shared, join(cfg, 'skills'), 'dir')
+      return cfg
+    })
+    w.iProfile = profiles[0]!
+    w.iLinkTarget = shared
+    for (const cfg of [...profiles, profiles[0]!]) {
+      w.iEnv = { CLAUDE_CONFIG_DIR: cfg }
+      const run = tcCli(w, ['install', '--yes'])
+      expect(run.status, run.out).toBe(0)
+    }
+    expect(existsSync(join(shared, 'treecontext-reference', 'SKILL.md')), 'install wrote no skill in the shared folder').toBe(true)
+    expect(realpathSync(skillDirIn(profiles[1]!))).toBe(realpathSync(join(shared, 'treecontext-reference')))
+    // The record keeps one entry, keyed by the real path, for the one file the two profiles reach (D1758): this
+    // is where the keying is observed, since an entry per profile holds the same fingerprint until a build changes the text.
+    const named = (readRecord<{ written?: Array<{ real: string; what: string }> }>(w.ihome!)?.written ?? []).filter((e) => e.what === 'whole-file' && e.real.endsWith(join('treecontext-reference', 'SKILL.md')))
+    expect(named.map((e) => e.real)).toEqual([realpathSync(join(shared, 'treecontext-reference', 'SKILL.md'))])
+  })
+
+  reg.define(/^uninstall runs for both$/, (w: InstallWorld) => {
+    const runs: string[] = []
+    for (const n of ['profile-a', 'profile-b']) {
+      w.iEnv = { CLAUDE_CONFIG_DIR: join(w.ihome!, n) }
+      w.irun = tcCli(w, ['uninstall', '--yes'])
+      expect(w.irun.status, w.irun.out).toBe(0)
+      runs.push(w.irun.out)
+    }
+    outputs.set(w, runs)
+  })
+
+  reg.define(/^the reference skill is gone, and uninstall does not call it edited$/, (w: InstallWorld) => {
+    // Guarded: the Given asserts the skill present in the shared folder after install, in this same world
+    expect(existsSync(join(w.iLinkTarget!, 'treecontext-reference'))).toBe(false)
+    // step-lint: allow unearned-absence -- the needle is the wording of the line the edited-skill scenario's Then asserts present, `skill kept in <dir> — you edited it after install wrote it`, from this same uninstall command; and tests/server/install-beside-developer-hooks.test.ts asserts the same line for an edited skill
+    expect(say(w)).not.toMatch(/edited|skill kept/)
+  })
+
+  reg.define(/^a script of the developer's named "tc-notes" in the folder that holds treecontext's hook scripts$/, async (w: InstallWorld) => {
+    await openInstallWorld(w, ['.claude'])
+    mkdirSync(hooksDirOf(w), { recursive: true })
+    writeFileSync(join(hooksDirOf(w), 'tc-notes'), '#!/bin/bash\necho my own notes\n', { mode: 0o755 })
+    const run = tcCli(w, ['install', '--yes'])
+    expect(run.status, run.out).toBe(0)
+    // The positive half: treecontext's own scripts are there beside it, and go.
+    expect(readdirSync(hooksDirOf(w)).filter((f) => f.startsWith('tc-') && f !== 'tc-notes').length, 'install wrote no script').toBeGreaterThan(0)
+  })
+
+  reg.define(/^"tc-notes" is still there, and uninstall names it as kept$/, (w: InstallWorld) => {
+    const file = join(hooksDirOf(w), 'tc-notes')
+    expect(readFileSync(file, 'utf8')).toBe('#!/bin/bash\necho my own notes\n')
+    expect(w.irun!.out).toContain(`kept ${file}: it has no "Installed by: treecontext install" line, so install did not write it`)
+    // Everything else of treecontext's in that folder went: the keeping is by the script's own line, not a blanket.
+    expect(readdirSync(hooksDirOf(w))).toEqual(['tc-notes'])
+  })
+
+  reg.define(/^install is run again over what it wrote$/, (w: InstallWorld) => {
+    w.irun = tcCli(w, ['install', '--yes', '--force'])
+    expect(w.irun.status, w.irun.out).toBe(0)
+  })
+
+  reg.define(/^the reference skill is as this build writes it$/, (w: InstallWorld) => {
+    expect(readFileSync(join(skillDirIn(join(w.ihome!, '.claude')), 'SKILL.md'), 'utf8')).toBe(skillFileContent())
+  })
+
+  reg.define(/^the edited copy is kept in a dated folder under the store's home, and install says where$/, (w: InstallWorld) => {
+    const replaced = join(w.ihome!, '.treecontext', 'replaced')
+    const folders = readdirSync(replaced)
+    expect(folders).toHaveLength(1)
+    expect(folders[0]).toMatch(/^\d{8}T\d{6}Z$/)
+    const copy = join(replaced, folders[0]!, 'treecontext-reference-SKILL.md')
+    expect(readFileSync(copy, 'utf8'), 'the kept copy is not the developer\'s edited file').toBe(w.iDeveloperBefore)
+    expect(w.irun!.out).toContain(`your edited copy is kept at ${copy}`)
+  })
+}
