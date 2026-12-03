@@ -18,6 +18,7 @@ import { expect } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { type InstallWorld, openInstallWorld, tcCli } from '../install-harness.js'
 import { storesDirIn } from '../../helpers/store-fixtures.js'
+import { readRecord } from '../../helpers/install-record.js'
 import { skillFileContent } from '../../../src/server/installer.js'
 
 const readJson = (p: string): Record<string, unknown> => JSON.parse(readFileSync(p, 'utf8')) as Record<string, unknown>
@@ -131,6 +132,10 @@ export const installU9RecordDefiner = (reg: Registry<InstallWorld>): void => {
     }
     expect(existsSync(join(shared, 'treecontext-reference', 'SKILL.md')), 'install wrote no skill in the shared folder').toBe(true)
     expect(realpathSync(skillDirIn(profiles[1]!))).toBe(realpathSync(join(shared, 'treecontext-reference')))
+    // The record keeps one entry, keyed by the real path, for the one file the two profiles reach (D1758): this
+    // is where the keying is observed, since an entry per profile holds the same fingerprint until a build changes the text.
+    const named = (readRecord<{ written?: Array<{ real: string; what: string }> }>(w.ihome!)?.written ?? []).filter((e) => e.what === 'whole-file' && e.real.endsWith(join('treecontext-reference', 'SKILL.md')))
+    expect(named.map((e) => e.real)).toEqual([realpathSync(join(shared, 'treecontext-reference', 'SKILL.md'))])
   })
 
   reg.define(/^uninstall runs for both$/, (w: InstallWorld) => {
