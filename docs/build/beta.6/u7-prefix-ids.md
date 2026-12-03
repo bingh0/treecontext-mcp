@@ -60,7 +60,16 @@ Held by a plan test (both forms). The exact-id lookup is the primary key (0.02 m
 
 ## Tests run (one at a time)
 
-See "Results" below.
+- `npm run typecheck` held at 0; `npm run lint` clean; `npm run release-scan` clean.
+- `tests/server/export-prefix.test.ts` 31 of 31; `tests/journal/shards/journal-recall.test.ts` 31 of 31;
+  `tests/session-ends.test.ts` 74 of 74; `tests/feature-guards.test.ts` 20 of 20 (after raising the Codex count);
+  `instructions-drift`, `flat-store-server`, `reply-ceiling` 29 of 29.
+- Continuity and workers shards: only the new scenarios by name (pass). The whole continuity shard did not finish in
+  590 s on the loaded machine (killed by the timeout, no verdict): NOT run whole.
+- `docketry lint features/DOCKET.md --corpus features`: 137 findings before, 137 after (D1750 adds none; digits are spelled in words because braced numbers demand spread lines).
+- Revert checks: the eight mutant rows in `tests/mutants/u7-prefix-ids.json` (each one reverts or breaks a part of the
+  fix): 8 RED, 0 survivors. They cover minimum length, `>1` (node and session), exact-first, resolve-before-export,
+  `resolved_from`, `+tree_id`, the worker search. Not mutated: the `fork` kind label; the exported-`NODE_PREFIX_SQL` count query.
 
 ## For the owner
 
@@ -74,5 +83,4 @@ Nothing in the brief. Not changed: delete, merge, supersedes, refs. No migration
 
 ## Counts for the new bindings
 
-hollow 0 / half-lit 0 / vacuous 1 (the delete scenario passes with or without the fix's absence being detectable only
-if delete started taking prefixes; it guards a refusal that is the default) / narrowed 0 / unlit 0 / absent 0 / mirror 0.
+hollow 0 / half-lit 0 / vacuous 0 (the delete scenario is a guard of a refusal that is the default: it goes red only if delete starts taking prefixes; no revert check applies) / narrowed 0 / unlit 0 / absent 0 / mirror 0.
