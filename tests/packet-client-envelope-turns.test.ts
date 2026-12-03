@@ -649,4 +649,49 @@ describe('D1767: the packet\'s group fits beside everything else at its clip', (
       expect(packet.length).toBeLessThanOrEqual(PACKET_BUDGET_CHARS)
     } finally { db.close() }
   }, 240_000)
+
+  it('with a section on runs, the group gives way where it fits only without the lines that never give way (review u12 N2)', async () => {
+    const w: CaptureWorld = { defer: (f) => { defers.push(f) } }
+    await openCaptureWorld(w)
+    const s = 'fx-peer-runs'
+    const now = Date.now() / 1000
+    await w.store!.insert('PLAN wire the login form', { metadata: { next_session: true, _cc_session_id: s, session_id: s }, createdAt: now - 600 })
+    for (let i = 0; i < 7; i++) await w.store!.insert(`turn ${i} ${'x'.repeat(500)}`, { metadata: { source: 'auto-capture', role: 'user', session_id: s }, createdAt: now - 300 + i })
+    for (let i = 0; i < 5; i++) {
+      await w.store!.insert(`<cross-session-message from="uds:/tmp/cc-socks/1.sock" from-name="${'n'.repeat(300)}" from-mode="prompting">\nmsg ${i} ${'x'.repeat(500)}\n</cross-session-message>`,
+        { metadata: { source: 'auto-capture', role: 'user', session_id: s, kind: PEER_MESSAGE_KIND }, createdAt: now - 200 + i })
+    }
+    const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+    try {
+      // Without runs the group is listed whole, under the budget.
+      const alone = buildClearPacket(db as never, [s], now, localDateOf(new Date())).text
+      expect(alone.split('\n').filter((l) => l.startsWith('  - from "')), 'listed whole without runs').toHaveLength(3)
+      expect(alone.length).toBeLessThan(PACKET_BUDGET_CHARS)
+      // A line that never gives way, long enough that the packet with the
+      // group whole passes the budget by 50, and with its one line does not.
+      const kept = 'K'.repeat(PACKET_BUDGET_CHARS - alone.length + 49)
+      const runs = { compose: (room: number): string[] => (room >= 20 ? ['RUNS one line (test)'] : []), briefs: { full: 0, one: 0 } }
+      const packet = buildClearPacket(db as never, [s], now, localDateOf(new Date()), [kept], runs).text
+      expect(packet).toContain(kept)
+      expect(packet.split('\n').filter((l) => l.startsWith('  - from "')), 'the group gave way').toEqual([])
+      expect(packet).toMatch(/\nMessages from other sessions and teammates \(not the developer\): 5 messages since .*, not listed for the packet's room; search for them\.\n/)
+      expect(packet.split('\n').filter((l) => l.startsWith('  - "turn ')), 'five whole turns').toHaveLength(5)
+      expect(packet.length).toBeLessThanOrEqual(PACKET_BUDGET_CHARS)
+    } finally { db.close() }
+  }, 240_000)
+
+  it('a stored message that opens with whitespace still shows its sender (review u12 N4)', async () => {
+    const w: CaptureWorld = { defer: (f) => { defers.push(f) } }
+    await openCaptureWorld(w)
+    const s = 'fx-peer-leading-space'
+    const now = Date.now() / 1000
+    await w.store!.insert('PLAN wire the login form', { metadata: { next_session: true, _cc_session_id: s, session_id: s }, createdAt: now - 600 })
+    await w.store!.insert('  \n<cross-session-message from="uds:/tmp/cc-socks/1.sock" from-name="recay" from-mode="prompting">\nrun the import check\n</cross-session-message>',
+      { metadata: { source: 'auto-capture', role: 'user', session_id: s, kind: PEER_MESSAGE_KIND }, createdAt: now - 200 })
+    const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+    try {
+      const packet = buildClearPacket(db as never, [s], now, localDateOf(new Date())).text
+      expect(packet.split('\n').filter((l) => l.startsWith('  - from "'))).toEqual(['  - from "recay": "run the import check" (20 characters)'])
+    } finally { db.close() }
+  }, 240_000)
 })

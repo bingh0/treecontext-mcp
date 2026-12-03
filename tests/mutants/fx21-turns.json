@@ -556,5 +556,14 @@
   "test": "tests/client-tag-catalogue.test.ts",
   "filter": "D1767: the table",
   "note": "b6/u12-peer-messages, 2026-12-03 (D1767)"
+ },
+ {
+  "name": "D1767: the group's give-way forgets the runs path's lines that never give way",
+  "file": "src/checkpoints.ts",
+  "find": "  const committed = linesLen(lines) - 1 + (runs !== undefined ? linesLen(oneLiners) + runs.briefs.one : 0)\n",
+  "replace": "  const committed = linesLen(lines) - 1\n",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "filter": "with a section on runs, the group gives way",
+  "note": "b6/u12-peer-messages fix round, 2026-12-03 (D1767, review u12 N2)"
  }
 ]

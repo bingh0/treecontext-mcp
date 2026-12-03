@@ -604,7 +604,9 @@ function peerMessageLines(messages: UserTurn[], total: number): string[] {
   return [
     `${PEER_MESSAGES_HEADING}: the newest ${messages.length} of ${total}, oldest first (${omitted} older omitted):`,
     ...messages.map((m) => {
-      const shown = peerMessageShownOf(m.content)
+      // Leading whitespace is skipped, as the prompt hook's scan skips it
+      // (D1570), so such a message still shows its sender (review u12 N4).
+      const shown = peerMessageShownOf(m.content.trimStart())
       const body = shown?.body ?? m.content
       const from = shown !== null ? `from "${clip(shown.fromName, PEER_NAME_CHARS)}": ` : ''
       return `  - ${from}"${clip(firstLine(body), PEER_LINE_CHARS)}" (${plural(body.length, 'character')})`
