@@ -1,0 +1,47 @@
+[
+ {
+  "name": "u13 D1769 [1]: install removes a cbm- script with no marker line",
+  "file": "src/server/installer.ts",
+  "find": "        if (!carriesInstallMarker(scriptPath)) {\n          const why",
+  "replace": "        if (false as boolean) {\n          const why",
+  "test": "tests/server/uninstall-skill-folder.test.ts",
+  "filter": "keeps one with no marker line",
+  "note": "u13-install-fixes, 2026-12-03; install's legacy sweep"
+ },
+ {
+  "name": "u13 D1768 [1]: uninstall removes the skill's folder with what the developer put in it",
+  "file": "src/server/installer.ts",
+  "find": "  const others = readdirSync(realDir).filter(n => n !== basename(path))",
+  "replace": "  const others: string[] = []",
+  "test": "tests/server/uninstall-skill-folder.test.ts",
+  "filter": "keeps the developer's file unchanged and names it",
+  "note": "u13-install-fixes, 2026-12-03; removeClaudeSkill"
+ },
+ {
+  "name": "u13 D1768 [2]: a skill folder that is a link is removed as the link only, the file stays",
+  "file": "src/server/installer.ts",
+  "find": "  const realFile = join(realDir, basename(path))",
+  "replace": "  const realFile = join(skillDir, `${basename(path)}.none`)",
+  "test": "tests/server/uninstall-skill-folder.test.ts",
+  "filter": "shared by two profiles as a link",
+  "note": "u13-install-fixes, 2026-12-03; review u9 N2, removeClaudeSkill follows the link to the file"
+ },
+ {
+  "name": "u13 D1768 [3]: the link goes though the folder stays",
+  "file": "src/server/installer.ts",
+  "find": "    rmSync(realFile, { force: true })\n    if (others.length === 0) {\n      if (realDir !== resolve(skillDir)) rmSync(skillDir, { recursive: true, force: true })",
+  "replace": "    rmSync(realFile, { force: true })\n    if (realDir !== resolve(skillDir)) rmSync(skillDir, { recursive: true, force: true })\n    if (others.length === 0) {",
+  "test": "tests/server/uninstall-skill-folder.test.ts",
+  "filter": "also holds a file of the developer",
+  "note": "u13-install-fixes, 2026-12-03; review u9 N2"
+ },
+ {
+  "name": "u13 N1: the record sweep says the MCP file the agent branch handled again",
+  "file": "src/server/installer.ts",
+  "find": "      if (configPath) visitedFiles.add(`mcp:${samePath(configPath)}`)",
+  "replace": "      if (configPath && false) visitedFiles.add(`mcp:${samePath(configPath)}`)",
+  "test": "tests/server/uninstall-skill-folder.test.ts",
+  "filter": "appears once",
+  "note": "u13-install-fixes, 2026-12-03; review u9 N1, dry-run double line"
+ }
+]

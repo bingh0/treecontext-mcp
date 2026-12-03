@@ -192,4 +192,34 @@ export const installU9RecordDefiner = (reg: Registry<InstallWorld>): void => {
     expect(readFileSync(copy, 'utf8'), 'the kept copy is not the developer\'s edited file').toBe(w.iDeveloperBefore)
     expect(w.irun!.out).toContain(`your edited copy is kept at ${copy}`)
   })
+
+  // ── u13: a file of the developer's beside the skill, and a `cbm-` script of the developer's (D1768, D1769) ──
+  const BESIDE = '# My own notes, kept beside the skill.\n'
+  reg.define(/^treecontext installed, and the developer has put a file of their own beside the reference skill$/, async (w: InstallWorld) => {
+    const skill = await installedHome(w)
+    writeFileSync(join(skillDirIn(join(w.ihome!, '.claude')), 'notes.md'), BESIDE)
+    expect(existsSync(skill), 'install wrote no skill').toBe(true)
+  })
+
+  reg.define(/^the reference skill's file is gone, the developer's file is still there unchanged, and uninstall names it as kept$/, (w: InstallWorld) => {
+    const dir = skillDirIn(join(w.ihome!, '.claude'))
+    // Guarded: the Given asserts the skill's file present after install, in this same world
+    expect(existsSync(join(dir, 'SKILL.md'))).toBe(false)
+    expect(readFileSync(join(dir, 'notes.md'), 'utf8')).toBe(BESIDE)
+    expect(w.irun!.out).toContain(`kept ${join(realpathSync(dir), 'notes.md')} beside the skill`)
+  })
+
+  reg.define(/^a script of the developer's named "cbm-notes" in the folder that holds treecontext's hook scripts$/, async (w: InstallWorld) => {
+    await openInstallWorld(w, ['.claude'])
+    mkdirSync(hooksDirOf(w), { recursive: true })
+    writeFileSync(join(hooksDirOf(w), 'cbm-notes'), '#!/bin/bash\necho my own notes\n', { mode: 0o755 })
+  })
+
+  reg.define(/^"cbm-notes" is still there, and install names it as kept$/, (w: InstallWorld) => {
+    const file = join(hooksDirOf(w), 'cbm-notes')
+    expect(readFileSync(file, 'utf8')).toBe('#!/bin/bash\necho my own notes\n')
+    expect(w.irun!.out).toContain(`kept ${file}: it has no "Installed by: treecontext install" line, so install did not write it`)
+    // The positive half: this same install did write treecontext's own scripts beside it.
+    expect(readdirSync(hooksDirOf(w)).filter((f) => f.startsWith('tc-')).length, 'install wrote no script').toBeGreaterThan(0)
+  })
 }

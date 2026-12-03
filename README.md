@@ -430,7 +430,7 @@ This detects your installed agents and wires treecontext into them. Add
 | `~/.gemini/antigravity-cli/settings.json` | where Antigravity CLI is detected (or on its own with `--agent agy`): `permissions.allow` gets `mcp(treecontext/<tool>)` for status, query, export and insert |
 | `~/.gemini/GEMINI.md` | the instruction block of Antigravity CLI |
 | `~/.treecontext/config.toml` | treecontext's own settings |
-| `~/.treecontext/install-state.db` | install's record, a small SQLite database (an older build's `install-state.json` is imported once and left as it was): the `idleCompaction` key it wrote and in which settings file, the tool approvals it wrote in each client's file, your choice to turn them off, and the files it created (Antigravity CLI's), and every file it wrote, by real path, with what went there (an MCP entry, a hooks block, an instruction block, approval rules, or a whole file and its SHA-256), so uninstall and `config tool-approvals` remove only what install wrote, from any shell. A whole file you edited after install wrote it (the reference skill, a hook script) is kept by uninstall, which names it; a reinstall replaces it and keeps your edited copy under `~/.treecontext/replaced/`, in a folder named by the UTC moment, and says where. A script in `~/.claude/hooks` is removed only if its name starts `tc-` and its first lines carry `Installed by: treecontext install`; one of yours that starts `tc-` is kept, and named |
+| `~/.treecontext/install-state.db` | install's record, a small SQLite database (an older build's `install-state.json` is imported once and left as it was): the `idleCompaction` key it wrote and in which settings file, the tool approvals it wrote in each client's file, your choice to turn them off, and the files it created (Antigravity CLI's), and every file it wrote, by real path, with what went there (an MCP entry, a hooks block, an instruction block, approval rules, or a whole file and its SHA-256), so uninstall and `config tool-approvals` remove only what install wrote, from any shell. A whole file you edited after install wrote it (the reference skill, a hook script) is kept by uninstall, which names it; a reinstall replaces it and keeps your edited copy under `~/.treecontext/replaced/`, in a folder named by the UTC moment, and says where. A script in `~/.claude/hooks` is removed only if its name starts `tc-` (or `cbm-`, which treecontext also owns as a prefix) and its first lines carry `Installed by: treecontext install`; one of yours that starts that way is kept, and named, by uninstall and by install alike. Uninstall removes the reference skill's own `SKILL.md` (when you have not edited it) and its folder only if nothing else is left in it; a file of yours beside it stays, and is named |
 
 For each other agent it detects (or the one `--agent` names) install
 writes that client's MCP entry; Codex CLI's, in `~/.codex/config.toml`, also
@@ -487,10 +487,11 @@ was captured: doctor names it (`Claude Code: config directory`) with
 `treecontext install --force --agent claude`, which writes them where
 Claude Code reads. Install never takes the hooks out of
 `~/.claude/settings.json` while the variable is set, since a launcher may
-merge that file into the one Claude Code reads: where that file holds them
-(or a Claude Code profile of its own in `~/.claude` or Cursor or VS Code,
-which read that file as it is, is there), install writes this build's hooks
-there too, and says so; Claude Code runs a hook that is in two of its
+merge that file into the one Claude Code reads: where that file already
+holds treecontext's hooks, or where Cursor or VS Code (which read that file
+as it is) is installed, install writes this build's hooks there too, and
+says so; a Claude Code profile of its own in `~/.claude` is not by itself a
+reason to write them there. Claude Code runs a hook that is in two of its
 settings files once. `uninstall` takes the hooks and the skill out
 of both. With Cursor or VS Code detected, that copy goes into
 `~/.claude/settings.json` even where you never run Claude Code without the

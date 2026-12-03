@@ -398,6 +398,22 @@ Feature: Journal install — setup is auditable, reversible, and honest
     # line install writes into every script, "Installed by: treecontext
     # install", among its first lines.
 
+  @D1768 @D1761 @D1760
+  Scenario: a file of the developer's beside the reference skill is kept by uninstall, and the skill file goes
+    Given treecontext installed, and the developer has put a file of their own beside the reference skill
+    When uninstall runs
+    Then the reference skill's file is gone, the developer's file is still there unchanged, and uninstall names it as kept
+    # Treecontext's whole entry is its SKILL.md; the folder goes only when
+    # nothing else is in it.
+
+  @D1769 @D1761
+  Scenario: install keeps a script of the developer's whose name starts "cbm-" and names it
+    Given a script of the developer's named "cbm-notes" in the folder that holds treecontext's hook scripts
+    When install runs
+    Then "cbm-notes" is still there, and install names it as kept
+    # No published build wrote a cbm- script: the prefix is only a name an
+    # earlier tool used, so a file without install's marker line is not ours.
+
   @D1762 @D361
   Scenario: a reinstall over a file the developer edited keeps the edited copy and says where
     Given treecontext installed, and the developer has since edited the reference skill

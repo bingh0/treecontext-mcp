@@ -1659,6 +1659,16 @@ export function installClaudeHookScripts(dryRun: boolean, debug = false): Action
     for (const name of readdirSync(hooksDir)) {
       if (LEGACY_HOOK_PREFIXES.some(p => name.startsWith(p))) {
         const scriptPath = join(hooksDir, name)
+        // D1769: the marker rule of D1761 holds here too. No published build
+        // wrote a `cbm-` script (the prefix is in the 0.1.0-beta.1 source only
+        // as a name to clean up, never as one written), so a file with no
+        // marker line is the developer's, or another program's: kept, and named.
+        if (!carriesInstallMarker(scriptPath)) {
+          const why = `it has no "${INSTALLED_BY_MARKER}" line, so install did not write it`
+          results.push({ type: 'hook-script', path: scriptPath, status: 'skipped', detail: `kept: ${why}` })
+          console.log(`kept ${scriptPath}: ${why}`)
+          continue
+        }
         if (!dryRun) unlinkSync(scriptPath)
         results.push({ type: 'hook-script', path: scriptPath, status: dryRun ? 'dry-run' : 'updated', detail: 'removed legacy' })
       }
@@ -3207,8 +3217,27 @@ export function removeClaudeSkill(dryRun: boolean, path: string = skillFilePath(
   if (state === 'edited') {
     return { type: 'skill', path: skillDir, status: 'skipped', detail: 'kept: you edited it after install wrote it, and uninstall does not delete a file you changed' }
   }
-  if (!dryRun) rmSync(skillDir, { recursive: true, force: true })
-  return { type: 'skill', path: skillDir, status: dryRun ? 'dry-run' : 'updated', detail: state === 'no-record' ? "removed without an edit check: install's record does not name it" : 'removed' }
+  // D1768: treecontext's whole entry is its own SKILL.md; the folder goes only
+  // if nothing else is in it, and a file of the developer's beside it stays,
+  // named. A folder that is itself a link (two profiles may share one) is
+  // followed to the real folder, so the file is taken from where it is, and
+  // the link goes with the folder only when the folder goes.
+  const realDir = samePath(skillDir)
+  const realFile = join(realDir, basename(path))
+  const others = readdirSync(realDir).filter(n => n !== basename(path))
+  if (!existsSync(realFile) && others.length > 0) return null
+  if (!dryRun) {
+    rmSync(realFile, { force: true })
+    if (others.length === 0) {
+      if (realDir !== resolve(skillDir)) rmSync(skillDir, { recursive: true, force: true })
+      rmSync(realDir, { recursive: true, force: true })
+    }
+  }
+  const head = state === 'no-record' ? "removed without an edit check: install's record does not name it" : 'removed'
+  return {
+    type: 'skill', path: skillDir, status: dryRun ? 'dry-run' : 'updated',
+    detail: others.length > 0 ? `${head}; the folder stays, since it holds ${others.map(n => join(realDir, n)).join(', ')}, which install did not write` : head,
+  }
 }
 
 
@@ -4971,12 +5000,20 @@ export async function uninstall(opts: {
         if (!skillResult) return
         agentResult.actions.push(skillResult)
         if (skillResult.status === 'skipped') console.log(`${agent.name}: skill kept in ${skillResult.path} — ${skillResult.detail?.replace(/^kept: /, '')}`)
-        else console.log(`${agent.name}: skill removed from ${skillResult.path}${skillResult.detail?.startsWith('removed without') ? ` (${skillResult.detail.replace(/^removed /, '')})` : ''}`)
+        else {
+          const [head, kept] = (skillResult.detail ?? '').split('; the folder stays, since it holds ')
+          console.log(`${agent.name}: skill removed from ${skillResult.path}${head?.startsWith('removed without') ? ` (${head.replace(/^removed /, '')})` : ''}`)
+          if (kept) console.log(`${agent.name}: kept ${kept.replace(/, which install did not write$/, '')} beside the skill: not a file install wrote, and the folder stays`)
+        }
       }
       takeSkill(skillFilePath())
       takeSkill(leftover)
       // The record's places: each real path once, whichever profile reached it.
+      // Review u9 N1: the MCP files the agent branch above already took the entry
+      // from (a dry run left them in place, so the sweep must not say it twice).
       const visitedFiles = new Set<string>()
+      if (configPath) visitedFiles.add(`mcp:${samePath(configPath)}`)
+      visitedFiles.add(`mcp:${samePath(claudeLegacyMcpPath())}`)
       for (const w of recordedClaude) {
         const path = existsSync(w.shown) ? w.shown : w.real
         if (w.what === 'mcp-entry') {
