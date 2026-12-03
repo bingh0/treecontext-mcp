@@ -218,6 +218,19 @@ export function shellEvent(g: Gen, t: Topic, k: number, turn: number, i: number)
   return { toolName: 'Bash', input: { command: `npm run lint -- --max-warnings ${n} ${file}`, description: 'Lint' }, response: bash(out) }
 }
 
+/**
+ * A subagent's hand-back for session `k` (the start-reads instrument's
+ * synthetic arm, beta.6 D1763): a report of about two thousand characters,
+ * in the project's vocabulary and in the orientation query's own words
+ * ("working on", "next step"), as a real hand-back is. Fixed text, no draw
+ * from the seeded generator, so a build with hand-backs and one without
+ * make every other row alike.
+ */
+export function handBackReport(t: Topic, k: number): string {
+  const para = `Working on the ${t.name} audit for session ${k}: the ${t.area} files ${t.files.join(' and ')} were read in full. ${t.decision} ${t.finding} Next step: ${t.words.slice(0, 4).join(', ')} are checked against the checkpoint, then the findings go back to the orchestrator.`
+  return `HAND-BACK ${k} ${t.name}\n` + Array.from({ length: Math.ceil(2000 / para.length) }, (_, i) => `(${i + 1}) ${para}`).join('\n')
+}
+
 export function bash(stdout: string): Record<string, unknown> {
   return { stdout, stderr: '', interrupted: false, isImage: false }
 }

@@ -11,7 +11,7 @@ npm run bench -- --arm lme-s-questions
 npm run bench -- --max 25 --no-record  # quick smoke, nothing written
 ```
 
-Five companion instruments answer questions the regression series cannot;
+Six companion instruments answer questions the regression series cannot;
 none of them writes to `history.jsonl`:
 
 ```bash
@@ -20,6 +20,7 @@ npm run bench:capsweep -- --arm lme-s-questions --split both    # what an index 
 npm run bench:capcost  -- --source v2 --caps 1500,8000,full     # what removing one costs in bytes/ms
 npm run bench:weights  -- --arm mature-journal                   # what a role weight costs, per slice
 npm run bench:recency                                            # what the recency weight costs, per slice
+npm run bench:startreads -- --store <treecontext.db>             # what a session start reads, counts only, on a COPY of a store
 ```
 
 ## Why not a gate

@@ -99,6 +99,7 @@
     "bench:capcost": "tsx bench/cap-cost.ts",
     "bench:weights": "tsx bench/weight-sweep.ts",
     "bench:recency": "tsx bench/recency-sweep.ts",
+    "bench:startreads": "tsx bench/start-reads.ts",
     "release-gate": "tsx scripts/release-gate.ts",
     "release-scan": "tsx scripts/release-scan.ts",
     "install-smoke": "tsx scripts/install-smoke.ts"
