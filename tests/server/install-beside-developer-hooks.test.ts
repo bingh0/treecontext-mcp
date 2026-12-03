@@ -31,7 +31,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { DatabaseSync } from 'node:sqlite'
-import { dirname, isAbsolute, join, relative } from 'node:path'
+import { dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawnCli, type CliSpawnResult } from '../helpers/cli-spawn.js'
 import { redirectHome } from '../helpers/home.js'
@@ -198,7 +198,7 @@ describe('D1542, D1758: installed with CLAUDE_CONFIG_DIR set, uninstalled withou
     expect(existsSync(join(skill, 'SKILL.md'))).toBe(true)
     // The record names the profile's files by real path and by what went into each.
     const named = (recordIn(home).written ?? []).filter((w) => w.real.startsWith(cfg))
-    expect(named.map((w) => `${w.what} ${w.real.slice(cfg.length + 1)}`).sort()).toEqual([
+    expect(named.map((w) => `${w.what} ${w.real.slice(cfg.length + 1).split(sep).join('/')}`).sort()).toEqual([
       'approvals settings.json', 'hooks-block settings.json', 'mcp-entry .claude.json', 'whole-file skills/treecontext-reference/SKILL.md',
     ])
     expect(named.find((w) => w.what === 'whole-file')!.sha256).toMatch(/^[0-9a-f]{64}$/)
@@ -446,14 +446,16 @@ describe('D1761, D1762: whole files install wrote', () => {
     expect(run(home, proj, ['install', '--yes'], null).status).toBe(0)
     // A script an earlier build wrote under a name this build no longer writes: the marker says it is install's.
     writeFileSync(join(hooks, 'tc-retired-hook'), '#!/bin/bash\n# treecontext: an old hook\n# Installed by: treecontext install\nexit 0\n', { mode: 0o755 })
-    appendFileSync(join(hooks, 'tc-stop'), '# my change\n')
+    // Windows names the scripts with .cmd (hookScriptExt in installer.ts); the marker is a REM line there.
+    const stopName = process.platform === 'win32' ? 'tc-stop.cmd' : 'tc-stop'
+    appendFileSync(join(hooks, stopName), '# my change\n')
     const r = run(home, proj, ['uninstall', '--yes'], null)
     expect(r.status, errorLines(r)).toBe(0)
     expect(readFileSync(join(hooks, 'tc-notes'), 'utf8')).toContain('my own notes')
     expect(r.out).toContain(`kept ${join(hooks, 'tc-notes')}: it has no "Installed by: treecontext install" line, so install did not write it`)
     expect(existsSync(join(hooks, 'tc-retired-hook'))).toBe(false)
-    expect(existsSync(join(hooks, 'tc-stop'))).toBe(true)
-    expect(r.out).toContain(`kept ${join(hooks, 'tc-stop')}: you edited it after install wrote it`)
-    expect(readdirSync(hooks).sort()).toEqual(['tc-notes', 'tc-stop'])
+    expect(existsSync(join(hooks, stopName))).toBe(true)
+    expect(r.out).toContain(`kept ${join(hooks, stopName)}: you edited it after install wrote it`)
+    expect(readdirSync(hooks).sort()).toEqual(['tc-notes', stopName])
   }, 180_000)
 })

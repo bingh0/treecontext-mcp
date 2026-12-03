@@ -153,3 +153,35 @@ hollow 0 / half-lit 0 / vacuous 0 / narrowed 1 / unlit 0 / absent 2 / mirror 0.
    Recommendation: keep.
 4. A skill directory holding a file of yours beside SKILL.md is removed with SKILL.md where SKILL.md is unedited.
    Recommendation: remove only SKILL.md and the directory if empty.
+
+## Windows fix round
+
+Branch `b6/u9-windows`, base `beta.6/scoping`. CI run 47052869761, Windows lane: three tests failed, all in tests; the
+product is right. No file under `src/` changed.
+
+1. `install-beside-developer-hooks.test.ts` D1542/D1758 (record names the profile's files): the test cut the real path
+   at the profile folder and compared with `skills/treecontext-reference/SKILL.md`; Windows prints `\`. The record holds
+   native real paths (right: they are paths). Test now maps the separator to `/` with `path.sep` before comparing.
+2. Same file, D1761/D1762 (script kept and named): on Windows install writes the hook scripts as `tc-stop.cmd`
+   (`hookScriptExt`, `claudeHookScriptPaths`). The test appended to `tc-stop`, which made a new marker-less file, so the
+   sweep correctly said "no Installed by line" instead of "you edited it". Test now uses `tc-stop.cmd` on win32 for the
+   append, the exists check, the kept line and the final listing.
+3. `installer.test.ts` D1761 (sweep): `readFileSync(tc-stop)` failed with ENOENT for the same reason; same name fix on
+   the file read, the two listings and the `find`.
+
+Windows paths reasoned through (cannot run Windows):
+- Marker rule: every Windows template (`.cmd` hook scripts, session reminder, launcher, agent wrappers) has
+  `REM Installed by: treecontext install` on its 3rd line; `carriesInstallMarker` reads the first 8 lines split on
+  `\r?\n` and uses `includes`, so CRLF and REM prefix match. Product is right.
+- Hash rule on `.cmd`: the recorded SHA-256 is of the bytes on disk after the write, so CRLF does not matter; the test's
+  appended `# mine\n` changes the bytes, so the file reads as edited. (`#` is not a cmd comment, but the file is never run.)
+- The developer's own `tc-notes` and the planted `tc-old-name`/`tc-retired-hook` have no extension on any OS: the sweep
+  takes by the `tc-` prefix, not by extension, and the CI log shows `tc-notes` kept and the marker-carrying script gone.
+- Kept-line paths use `join(hooks, name)`, native on both sides, so the `\` in printed paths matches.
+- Looked for the same class elsewhere in u9: `install-state.test.ts` uses fixed `/p/a/...` strings as opaque keys, never
+  built from a real path (fine); `journal-install-u9-record.steps.ts` compares `real` with `realpathSync(join(...))`
+  (native both sides) and lists `tc-notes` only after uninstall, when no `.cmd` script remains (fine);
+  `claude-config-dir.test.ts` has no printed-path compare. No change needed there.
+
+Run on Linux: both touched files (239 tests pass), typecheck, lint, release-scan clean.
+Not run: Windows itself; the full suite.
