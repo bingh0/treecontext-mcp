@@ -20,11 +20,11 @@
  {
   "name": "fx19-packet D1570 [3]: an agent-message report is not read as the client's",
   "file": "src/hooks/user-prompt-submit.ts",
-  "find": "agentMessageFromOf(prompt.slice(start, end)) !== null",
-  "replace": "agentMessageFromOf(prompt.slice(start, end)) === '\\u0000'",
+  "find": "      if (agentMessageFromOf(prompt.slice(start, end)) === null) return false\n",
+  "replace": "      if (agentMessageFromOf(prompt.slice(start, end)) !== '\\u0000') return false\n",
   "test": "tests/packet-client-envelope-turns.test.ts",
   "filter": "the recorded envelopes are the client",
-  "note": "fx19-packet, 2026-11-29; the agent-message parser decides; re-aimed at D1669's reading (fx21-turns fix round 1); re-aimed at the one pass (fx21-turns fix round 3)"
+  "note": "fx19-packet, 2026-11-29; the agent-message parser decides; re-aimed at D1669's reading (fx21-turns fix round 1); re-aimed at the one pass (fx21-turns fix round 3); re-aimed at the one forward scan (b6/u8-notification-end, 2026-12-03 (D1754: one forward scan))"
  },
  {
   "name": "fx19-packet D1570 [4]: a notification with the developer's text after it is read as the client's",
@@ -74,20 +74,20 @@
  {
   "name": "fx19-packet D1570 [9]: only the first piece is read whole: the developer's words between two envelopes are hidden",
   "file": "src/hooks/user-prompt-submit.ts",
-  "find": "    if (noteEnd === -1 && reportEnd === -1) return false\n",
-  "replace": "    if (noteEnd === -1 && reportEnd === -1) return at > 0\n",
+  "find": "    } else return false\n",
+  "replace": "    } else return at > 0\n",
   "test": "tests/packet-client-envelope-turns.test.ts",
   "filter": "the developer's words, then another",
-  "note": "fx19-packet fix round 1, 2026-11-29; review 11 R-1, through the real prompt hook; re-aimed at D1669's reading (fx21-turns fix round 1); re-aimed at the one pass (fx21-turns fix round 3)"
+  "note": "fx19-packet fix round 1, 2026-11-29; review 11 R-1, through the real prompt hook; re-aimed at D1669's reading (fx21-turns fix round 1); re-aimed at the one pass (fx21-turns fix round 3); re-aimed at the one forward scan (b6/u8-notification-end, 2026-12-03 (D1754: one forward scan))"
  },
  {
   "name": "fx19-packet D1570 [10]: only the first piece is read whole (the reader itself)",
   "file": "src/hooks/user-prompt-submit.ts",
-  "find": "    if (noteEnd === -1 && reportEnd === -1) return false\n",
-  "replace": "    if (noteEnd === -1 && reportEnd === -1) return at > 0\n",
+  "find": "    } else return false\n",
+  "replace": "    } else return at > 0\n",
   "test": "tests/packet-client-envelope-turns.test.ts",
   "filter": "between two envelopes makes it",
-  "note": "fx19-packet fix round 1, 2026-11-29; review 11 R-1; re-aimed at D1669's reading (fx21-turns fix round 1); re-aimed at the one pass (fx21-turns fix round 3)"
+  "note": "fx19-packet fix round 1, 2026-11-29; review 11 R-1; re-aimed at D1669's reading (fx21-turns fix round 1); re-aimed at the one pass (fx21-turns fix round 3); re-aimed at the one forward scan (b6/u8-notification-end, 2026-12-03 (D1754: one forward scan))"
  },
  {
   "name": "fx19-packet D1570 [11]: whitespace after the last closing tag makes it the developer's",
@@ -108,13 +108,13 @@
   "note": "fx19-packet fix round 1, 2026-11-29; no envelope, no client's prompt; re-aimed at D1669's reading (fx21-turns fix round 1)"
  },
  {
-  "name": "fx19-packet D1570 [13]: a notification closed by the report's tag is read whole",
+  "name": "fx19-packet D1570 [13]: a notification with no closing line of its own is closed by the report's closing tag",
   "file": "src/hooks/user-prompt-submit.ts",
-  "find": "      const first = next(TASK_NOTIFICATION_CLOSE, start)\n      if (first !== -1 && readNote(prompt.slice(start, first + TASK_NOTIFICATION_CLOSE.length)) !== null) reach = Math.max(reach, notificationBoundOf(prompt, first, next))\n    }\n    const noteEnd = close !== -1 && close + TASK_NOTIFICATION_CLOSE.length <= reach ? close + TASK_NOTIFICATION_CLOSE.length : -1\n",
-  "replace": "      const t = next(TASK_NOTIFICATION_CLOSE, start), a = prompt.indexOf(AGENT_MESSAGE_CLOSE, start)\n      const first = t === -1 ? a : a === -1 ? t : Math.min(t, a)\n      if (first !== -1 && readNote(prompt.slice(start, first + TASK_NOTIFICATION_CLOSE.length)) !== null) reach = Math.max(reach, notificationBoundOf(prompt, first, next))\n    }\n    const other = prompt.indexOf(AGENT_MESSAGE_CLOSE, at)\n    const noteEnd = close !== -1 && close + TASK_NOTIFICATION_CLOSE.length <= reach ? close + TASK_NOTIFICATION_CLOSE.length : other !== -1 && other + AGENT_MESSAGE_CLOSE.length <= reach ? other + AGENT_MESSAGE_CLOSE.length : -1\n",
+  "find": "  }\n  return -1\n}",
+  "replace": "  }\n  const other = prompt.indexOf('\\n' + AGENT_MESSAGE_CLOSE, start)\n  return other === -1 ? -1 : other + 1 + AGENT_MESSAGE_CLOSE.length\n}",
   "test": "tests/packet-client-envelope-turns.test.ts",
   "filter": "closed by the other envelope",
-  "note": "fx19-packet fix round 1, 2026-11-29; each piece ends with its own closing tag; re-aimed at D1669's reading (fx21-turns fix round 1); re-aimed at the one pass (fx21-turns fix round 3)"
+  "note": "fx19-packet fix round 1, 2026-11-29; each piece ends with its own closing tag; restored in a non-equivalent form against the one forward scan (b6/u8-notification-end fix round, 2026-12-03, review N5): notificationEnd falls back to the first agent-message close"
  },
  {
   "name": "fx19-packet D1570 [14]: one envelope only: two back to back are the developer's",
