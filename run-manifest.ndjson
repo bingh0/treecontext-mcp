@@ -489,6 +489,7 @@
 {"file":"features/journal-reorientation.feature","title":"a chapter summary outranks a bookmark in search","status":"passed"}
 {"file":"features/journal-reorientation.feature","title":"a developer with no checkpoint is re-oriented from recent entries and nudged once a day","status":"passed"}
 {"file":"features/journal-reorientation.feature","title":"a fresh checkpoint of either kind lets the agent stop","status":"passed"}
+{"file":"features/journal-reorientation.feature","title":"a message another Claude session sent is listed as that session's, never as the developer's","status":"passed"}
 {"file":"features/journal-reorientation.feature","title":"a new bookmark supersedes the previous one","status":"passed"}
 {"file":"features/journal-reorientation.feature","title":"a notification Claude Code builds with another last section is never a turn the developer typed [1]","status":"passed"}
 {"file":"features/journal-reorientation.feature","title":"a notification Claude Code builds with another last section is never a turn the developer typed [2]","status":"passed"}
