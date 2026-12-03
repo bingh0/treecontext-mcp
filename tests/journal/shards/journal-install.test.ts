@@ -8,5 +8,6 @@ import { runCharterShard } from '../shard.js'
 import { type InstallWorld } from '../install-harness.js'
 import { installDefiner } from '../steps/journal-install.steps.js'
 import { installFx17MiscDefiner } from '../steps/journal-install-fx17-misc.steps.js'
+import { installU5LinksDefiner } from '../steps/journal-install-u5-links.steps.js'
 
-runCharterShard('journal-install', (reg) => { (installDefiner satisfies Definer<InstallWorld>)(reg); installFx17MiscDefiner(reg) })
+runCharterShard('journal-install', (reg) => { (installDefiner satisfies Definer<InstallWorld>)(reg); installFx17MiscDefiner(reg); installU5LinksDefiner(reg) })

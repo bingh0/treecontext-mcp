@@ -57,6 +57,11 @@ export interface InstallWorld extends World {
   /** Forced-scope scenario: the unnamed agent's config bytes after the hand-edit. */
   iCursorBytes?: string
   iLinkedCommand?: string
+  /** Variables the world sets for every CLI run (CLAUDE_CONFIG_DIR, D1440), on top of the sandbox's. */
+  iEnv?: Record<string, string>
+  /** D1740 scenarios: the file the settings link points to, and the profile directory. */
+  iLinkTarget?: string
+  iProfile?: string
   iDoctorBefore?: string
   iFixCommand?: string
   iBadNode?: string
@@ -138,7 +143,8 @@ export function tcCli(w: InstallWorld, args: string[], opts: { cwd?: string; nod
   const withGemini = w.iGeminiBin ? `${w.iGeminiBin}${delimiter}${base}` : base
   const withAgy = w.iAgyBin ? `${w.iAgyBin}${delimiter}${withGemini}` : withGemini
   const path = pathWithFakeClaude(w, w.iCodexBin ? `${w.iCodexBin}${delimiter}${withAgy}` : withAgy)
-  const env = w.iClaudeBin || w.iCodexBin || w.iPathWithoutCodex || w.iAgyBin || w.iGeminiBin ? { PATH: path } : undefined
+  const pathEnv = w.iClaudeBin || w.iCodexBin || w.iPathWithoutCodex || w.iAgyBin || w.iGeminiBin ? { PATH: path } : undefined
+  const env = pathEnv || w.iEnv ? { ...pathEnv, ...w.iEnv } : undefined
   return spawnCli(args, { home: w.ihome!, cwd: opts.cwd ?? TS_ROOT, ...(env ? { env } : {}), ...(opts.node ? { node: opts.node } : {}) })
 }
 

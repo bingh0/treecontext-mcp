@@ -653,10 +653,16 @@ function atomicWrite(filePath: string, content: string, mode?: number): void {
   // A file that is a symlink is written where it points, and the link stays:
   // a Claude Code profile CLAUDE_CONFIG_DIR names can hold its settings.json
   // as a link to a file several profiles share (D1440), and a rename over the
-  // link would cut that profile off from it. A link that points nowhere is
-  // written as before.
+  // link would cut that profile off from it. A link that points at a file not
+  // made yet is written where it points too, the file created there, when
+  // that directory exists and can be written (D1740); where it cannot, the
+  // link is replaced by a plain file, and said.
   let target: string | null = null
-  try { if (lstatSync(filePath).isSymbolicLink()) target = realpathSync(filePath) } catch { /* absent, or pointing nowhere */ }
+  let isLink = false
+  try { isLink = lstatSync(filePath).isSymbolicLink() } catch { /* absent */ }
+  if (isLink) {
+    try { target = realpathSync(filePath) } catch { writeThroughDanglingLink(filePath, content, mode); return }
+  }
   if (target === null) { writeReplacing(filePath, content, mode); return }
   try {
     // Asked first: a rename in a directory that can be written would replace
@@ -675,6 +681,48 @@ function atomicWrite(filePath: string, content: string, mode?: number): void {
     writeReplacing(filePath, content, mode)
     console.error(`[warn] ${filePath} was a link to ${target}, which cannot be written there (${code}): the link is replaced by a plain file holding the merged content, and ${target} is left as it was`)
   }
+}
+
+/**
+ * D1740: `link` is a symbolic link that resolves nowhere (a file not made
+ * yet, as a launcher that shares one settings file among profiles leaves for
+ * a new user). Followed by hand, a chain of links included, to the path that
+ * is not there; the file is created there, the link kept, where that path's
+ * directory exists and can be written. Otherwise the link is replaced by a
+ * plain file holding the merged content, and the line says the link and where
+ * it pointed: install never replaces a link without that line.
+ */
+function writeThroughDanglingLink(link: string, content: string, mode?: number): void {
+  let target = link
+  for (let hops = 0; hops < 40; hops++) {
+    let next: string
+    try { if (!lstatSync(target).isSymbolicLink()) break; next = readlinkSync(target) } catch { break }
+    // A relative link is read from the real directory it sits in, as the
+    // kernel reads it, not by the spelling of a path that may pass a link.
+    let from = dirname(target)
+    try { from = realpathSync(from) } catch { /* the directory is gone: the spelling stands */ }
+    target = resolve(from, next)
+  }
+  let code: string | null = null
+  try {
+    if (!statSync(dirname(target)).isDirectory()) code = 'ENOTDIR'
+  } catch (err) {
+    code = (err as NodeJS.ErrnoException).code ?? 'ENOENT'
+  }
+  // A chain that still ends at a link after the last hop is a loop: nothing
+  // may be renamed over it, so it goes to the replace-and-say branch.
+  try { if (lstatSync(target).isSymbolicLink()) code = 'ELOOP' } catch { /* not there: the usual end */ }
+  if (code === null) {
+    // The directory can be written when the temporary file beside the target
+    // can be made: asked by doing it, as no mode alone says (a read-only mount,
+    // an ACL), and nothing is left behind when it fails.
+    try { writeReplacing(target, content, mode ?? (ownerOnlyWhenNew(link) ? 0o600 : undefined)); return } catch (err) {
+      code = (err as NodeJS.ErrnoException).code ?? 'EACCES'
+      if (code !== 'EACCES' && code !== 'EPERM' && code !== 'EROFS' && code !== 'ENOENT') throw err
+    }
+  }
+  writeReplacing(link, content, mode ?? (ownerOnlyWhenNew(link) ? 0o600 : undefined))
+  console.error(`[warn] ${link} was a link to ${target}, which does not exist and cannot be created there (${code}): the link is replaced by a plain file holding the merged content`)
 }
 
 /** Write a file by a temporary file beside it and a rename over it (atomicWrite). */
@@ -4142,15 +4190,14 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
         // Code, which read it as it is), it gets the current block, on a
         // fresh install too: Claude Code runs a handler that is in two of
         // its settings files once, so two blocks of the same text never both
-        // fire. Where nothing reads it, the block an install from before
-        // D1440 left there is taken out (the fix round's ruling 3).
+        // fire. D1741: install never takes treecontext's out of this file:
+        // a launcher can merge it into the file Claude Code reads, and none
+        // of what install can see (a profile of its own there, a client) tells
+        // that it does not. Where it holds them, this build's block is written
+        // there, whatever else is found; uninstall takes them out of both.
         if (agent.slug === 'claude') {
           const home = claudeHomeSettings(platform)
-          if (home && home.hooks && home.readers.length === 0) {
-            const gone = removeClaudeSettingsHooks(home.path, opts.dryRun)
-            if (gone) agentResult.actions.push(gone)
-            console.log(`  hooks: ${opts.dryRun ? 'would take' : 'took'} treecontext's out of ${home.path} — Claude Code reads ${settingsPath} while CLAUDE_CONFIG_DIR is set, and nothing reads that file`)
-          } else if (home && (home.hooks || home.clients.length > 0)) {
+          if (home && (home.hooks || home.clients.length > 0)) {
             // D1541: this file is a second copy, written after the file
             // Claude Code reads. Its failure is said as its own and never
             // fails the agent, which is wired by then: the allow rules, the
@@ -4158,11 +4205,11 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
             try {
               const kept = upsertClaudeSettingsHooks(home.path, opts.dryRun)
               agentResult.actions.push(kept)
-              console.log(`  hooks: ${home.hooks ? `treecontext's also in ${home.path}, kept and written as this build writes them` : `also ${home.path}`} [${kept.status}] — ${home.readers.join('; ')}; Claude Code reads ${settingsPath} while CLAUDE_CONFIG_DIR is set, and runs a hook that is in both files once`)
+              console.log(`  hooks: ${home.hooks ? `treecontext's also in ${home.path}, kept and written as this build writes them` : `also ${home.path}`} [${kept.status}] — ${home.readers.length > 0 ? `${home.readers.join('; ')}; ` : ''}Claude Code reads ${settingsPath} while CLAUDE_CONFIG_DIR is set, and runs a hook that is in both files once`)
             } catch (e) {
               const message = redactHome(e instanceof Error ? e.message : String(e))
               agentResult.actions.push({ type: 'hook-settings', path: home.path, status: 'error', detail: message })
-              console.error(`  [warn] hooks: could not write treecontext's into ${home.path} (${message}); Claude Code is wired in ${settingsPath}, which it reads while CLAUDE_CONFIG_DIR is set. What reads ${home.path} (${home.readers.join('; ')}) runs no treecontext hooks until install --force writes them there`)
+              console.error(`  [warn] hooks: could not write treecontext's into ${home.path} (${message}); Claude Code is wired in ${settingsPath}, which it reads while CLAUDE_CONFIG_DIR is set. What reads ${home.path}${home.readers.length > 0 ? ` (${home.readers.join('; ')})` : ''} runs no treecontext hooks until install --force writes them there`)
             }
           }
         }

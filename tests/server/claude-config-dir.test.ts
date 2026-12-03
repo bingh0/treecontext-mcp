@@ -129,6 +129,101 @@ describe('install with CLAUDE_CONFIG_DIR set', () => {
     expect(tcCommands(shared).length).toBeGreaterThan(0)
   }, 180_000)
 
+  it('a settings.json that links to a file not made yet, in a directory that can be written, is written there and stays a link (D1740)', () => {
+    const b = box()
+    const store = join(b.home, 'shared')
+    mkdirSync(store)
+    const target = join(store, 'settings.json')
+    symlinkSync(target, cfgSettings(b))
+    const run = tc(b, ['install', '--yes'])
+    expect(run.status, run.out).toBe(0)
+    expect(lstatSync(cfgSettings(b)).isSymbolicLink()).toBe(true)
+    expect(tcCommands(target).length).toBeGreaterThan(0)
+    expect(run.out).not.toContain('was a link to')
+  }, 180_000)
+
+  it('a chain of links that ends at a file not made yet is written at its end, and every link stays', () => {
+    const b = box()
+    const store = join(b.home, 'shared')
+    mkdirSync(store)
+    const target = join(store, 'settings.json')
+    symlinkSync(target, join(store, 'middle.json'))
+    symlinkSync(join(store, 'middle.json'), cfgSettings(b))
+    expect(tc(b, ['install', '--yes']).status).toBe(0)
+    expect(lstatSync(cfgSettings(b)).isSymbolicLink()).toBe(true)
+    expect(lstatSync(join(store, 'middle.json')).isSymbolicLink()).toBe(true)
+    expect(lstatSync(target).isSymbolicLink()).toBe(false)
+    expect(tcCommands(target).length).toBeGreaterThan(0)
+  }, 180_000)
+
+  it('a relative link to a file not made yet is read from the link\'s own directory', () => {
+    const b = box()
+    mkdirSync(join(b.cfg, 'shared'))
+    symlinkSync(join('shared', 'settings.json'), cfgSettings(b))
+    expect(tc(b, ['install', '--yes']).status).toBe(0)
+    expect(lstatSync(cfgSettings(b)).isSymbolicLink()).toBe(true)
+    expect(tcCommands(join(b.cfg, 'shared', 'settings.json')).length).toBeGreaterThan(0)
+  }, 180_000)
+
+  it('a settings.json that links into a directory that is not there is replaced by a plain file, and install names the link and where it pointed (D1740)', () => {
+    const b = box()
+    const target = join(b.home, 'not-made', 'settings.json')
+    symlinkSync(target, cfgSettings(b))
+    const run = tc(b, ['install', '--yes'])
+    expect(run.status, run.out).toBe(0)
+    expect(lstatSync(cfgSettings(b)).isSymbolicLink()).toBe(false)
+    expect(tcCommands(cfgSettings(b)).length).toBeGreaterThan(0)
+    expect(existsSync(join(b.home, 'not-made'))).toBe(false)
+    expect(run.out).toContain(`${cfgSettings(b)} was a link to ${target}, which does not exist and cannot be created there (ENOENT)`)
+  }, 180_000)
+
+  it('a settings.json that is a link to itself is replaced by a plain file, and install says so (D1740)', () => {
+    const b = box()
+    symlinkSync(cfgSettings(b), cfgSettings(b))
+    const run = tc(b, ['install', '--yes'])
+    expect(run.status, run.out).toBe(0)
+    expect(lstatSync(cfgSettings(b)).isSymbolicLink()).toBe(false)
+    expect(tcCommands(cfgSettings(b)).length).toBeGreaterThan(0)
+    expect(run.out).toContain(`${cfgSettings(b)} was a link to ${cfgSettings(b)}, which does not exist and cannot be created there (ELOOP)`)
+  }, 180_000)
+
+  it('a relative link inside a directory reached through a link is read from the real directory, as the kernel reads it (D1740)', () => {
+    const b = box()
+    const real = join(b.home, 'real', 'profile-a')
+    mkdirSync(real, { recursive: true })
+    mkdirSync(join(real, 'projects'))
+    mkdirSync(join(b.home, 'real', 'shared'))
+    mkdirSync(join(b.home, 'shared'))
+    symlinkSync('../shared/settings.json', join(real, 'settings.json'))
+    rmSync(b.cfg, { recursive: true, force: true })
+    symlinkSync(real, b.cfg)
+    const run = tc(b, ['install', '--yes'])
+    expect(run.status, run.out).toBe(0)
+    expect(lstatSync(join(real, 'settings.json')).isSymbolicLink()).toBe(true)
+    expect(tcCommands(join(b.home, 'real', 'shared', 'settings.json')).length).toBeGreaterThan(0)
+    expect(existsSync(join(b.home, 'shared', 'settings.json'))).toBe(false)
+  }, 180_000)
+
+  // Modes do not bind for root, and Windows links and modes are another matter.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('a settings.json that links to a file not made yet, in a directory that cannot be written, is replaced by a plain file, and install says so (D1740)', () => {
+    const b = box()
+    const store = join(b.home, 'shared')
+    mkdirSync(store)
+    const target = join(store, 'settings.json')
+    symlinkSync(target, cfgSettings(b))
+    chmodSync(store, 0o555)
+    try {
+      const run = tc(b, ['install', '--yes'])
+      expect(run.status, run.out).toBe(0)
+      expect(lstatSync(cfgSettings(b)).isSymbolicLink()).toBe(false)
+      expect(tcCommands(cfgSettings(b)).length).toBeGreaterThan(0)
+      expect(existsSync(target)).toBe(false)
+      expect(run.out).toContain(`${cfgSettings(b)} was a link to ${target}, which does not exist and cannot be created there (EACCES): the link is replaced by a plain file holding the merged content`)
+    } finally {
+      chmodSync(store, 0o755)
+    }
+  }, 180_000)
+
   it('a profile whose settings.json links to ~/.claude/settings.json reads that one file: one block, nothing taken out, no config-directory row', () => {
     const b = box()
     mkdirSync(join(b.home, '.claude'), { recursive: true })
@@ -155,7 +250,7 @@ describe('an install from before D1440, on a machine with CLAUDE_CONFIG_DIR set'
     expect(existsSync(cfgSettings(b))).toBe(false)
   }
 
-  it('doctor names the directory Claude Code reads holding no hooks while ~/.claude does, with the command that fixes it; that command moves them, leaving one block', () => {
+  it('doctor names the directory Claude Code reads holding no hooks while ~/.claude does, with the command that fixes it; that command writes them there and keeps the block in ~/.claude (D1741)', () => {
     const b = box()
     before(b)
     const docRun = tc(b, ['doctor'])
@@ -167,10 +262,11 @@ describe('an install from before D1440, on a machine with CLAUDE_CONFIG_DIR set'
     const fix = tc(b, [...doc!.fix!.replace(/^treecontext /, '').split(' '), '--yes'])
     expect(fix.status, fix.out).toBe(0)
     expect(tcCommands(cfgSettings(b)).length).toBeGreaterThan(0)
-    // Nothing reads ~/.claude now (no profile of its own there, no Cursor or VS Code): taken out.
-    expect(tcCommands(homeSettings(b))).toEqual([])
-    expect(fix.stdout).toContain(`took treecontext's out of ${homeSettings(b)}`)
-    expect(configRow(tc(b, ['doctor']).stdout)).toBeNull()
+    // D1741: nothing install can see reads ~/.claude, and the block there is kept, current, and said.
+    expect(tcCommands(homeSettings(b)).sort()).toEqual(tcCommands(cfgSettings(b)).sort())
+    expect(fix.stdout).toContain(`treecontext's also in ${homeSettings(b)}, kept and written as this build writes them`)
+    expect(fix.stdout).not.toContain(`out of ${homeSettings(b)}`)
+    expect(configRow(tc(b, ['doctor']).stdout)?.line).toMatch(/^\[ok\]/)
   }, 300_000)
 
   it('where ~/.claude is a Claude Code profile of its own, install keeps its block and says so, and doctor reads both as they are', () => {
@@ -229,6 +325,28 @@ describe('an install from before D1440, on a machine with CLAUDE_CONFIG_DIR set'
     expect(tcCommands(homeSettings(b))).toEqual([])
     expect(existsSync(skillIn(b.cfg))).toBe(false)
     expect(existsSync(skillIn(join(b.home, '.claude')))).toBe(false)
+  }, 300_000)
+})
+
+describe('D1741: a block in ~/.claude/settings.json is never taken out by install', () => {
+  it('a fresh install with the block there and nothing that reads the file leaves it current; uninstall takes it out of both files', () => {
+    const b = box()
+    mkdirSync(join(b.home, '.claude', 'projects'), { recursive: true })
+    expect(tc(b, ['install', '--yes'], null).status).toBe(0)
+    rmSync(join(b.home, '.claude', 'projects'), { recursive: true })
+    const data = readJson(homeSettings(b))
+    const first = Object.values(data['hooks'] as Hooks).flat().flatMap((m) => m.hooks).find((h) => /tc-[a-z-]+/.test(h.command))!
+    first.command = `${first.command} --from-an-older-build`
+    writeFileSync(homeSettings(b), JSON.stringify(data, null, 2) + '\n')
+    const run = tc(b, ['install', '--yes'])
+    expect(run.status, run.out).toBe(0)
+    expect(tcCommands(homeSettings(b)).sort()).toEqual(tcCommands(cfgSettings(b)).sort())
+    expect(tcCommands(homeSettings(b)).length).toBeGreaterThan(0)
+    expect(run.stdout).toContain(`treecontext's also in ${homeSettings(b)}, kept and written as this build writes them [updated]`)
+    const gone = tc(b, ['uninstall', '--yes'])
+    expect(gone.status, gone.out).toBe(0)
+    expect(tcCommands(homeSettings(b))).toEqual([])
+    expect(tcCommands(cfgSettings(b))).toEqual([])
   }, 300_000)
 })
 

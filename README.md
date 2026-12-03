@@ -447,8 +447,10 @@ writes them there: run install with the variable set as your sessions set
 it. A file install writes (a `settings.json` there, a client's JSON MCP
 configuration, an instruction file, the skill)
 that is a link to a shared file is written where it points, and stays a
-link; where the file it points to cannot be
-written, install replaces the link with a plain file holding the merged
+link; a link to a file not made yet is written the same way, the file
+created where the link points, when that directory exists and can be
+written; where the file it points to cannot be written (or created),
+install replaces the link with a plain file holding the merged
 content, as it did before, and names the link and where it pointed. A
 TOML file install writes (Codex CLI's `config.toml`, treecontext's own
 `config.toml`) that is a link is written where it points too; where that
@@ -457,12 +459,13 @@ install before 0.1.0-beta.5 wrote the hooks, the tool approvals and the
 skill to `~/.claude` instead, which such a session never reads, so nothing
 was captured: doctor names it (`Claude Code: config directory`) with
 `treecontext install --force --agent claude`, which writes them where
-Claude Code reads and takes the hooks out of `~/.claude/settings.json`
-where nothing reads that file. Where something may (a Claude Code profile
-of its own in `~/.claude` that holds them, or Cursor or VS Code, which read
-that file as it is), install writes this build's hooks there too, on a
-fresh install as well, and says so; Claude Code runs a hook that is in two
-of its settings files once. `uninstall` takes the hooks and the skill out
+Claude Code reads. Install never takes the hooks out of
+`~/.claude/settings.json` while the variable is set, since a launcher may
+merge that file into the one Claude Code reads: where that file holds them
+(or a Claude Code profile of its own in `~/.claude` or Cursor or VS Code,
+which read that file as it is, is there), install writes this build's hooks
+there too, and says so; Claude Code runs a hook that is in two of its
+settings files once. `uninstall` takes the hooks and the skill out
 of both. With Cursor or VS Code detected, that copy goes into
 `~/.claude/settings.json` even where you never run Claude Code without the
 variable, whatever VS Code's own Claude-hooks setting says; a Claude Code
