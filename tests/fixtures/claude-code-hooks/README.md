@@ -1062,3 +1062,26 @@ number 1) and then stops with its closing sentence. The order after that is
 the plain one's: first stop, `SubagentHandback`, the hand-back prompt, the
 second stop with `stop_hook_active` true. It lets the key lookup's pointer to
 the leg's return be read through a checkpoint the leg wrote itself.
+
+`cross-session-message-receiver.ndjson` and `cross-session-message-receiver-2.ndjson`
+(`drive/scenarios/xsession-message.py`, run twice): the receiving session of a
+message another Claude Code session sent it with `SendMessage` (the sender's
+own session is left out: its `ListAgents` reply lists the machine's other
+sessions). The receiver was started with `--name recbee`, the sender with
+`--name recay`. One message while the receiver was idle, then messages while
+it was inside `sh pause.sh 40`. Read in full: the prompts are the probe's
+words; the receiver's replies say the message held no request.
+
+- The message reaches `UserPromptSubmit` as `prompt`, idle and busy. Head,
+  exact: `<cross-session-message from="uds:/tmp/cc-socks/<pid>.sock"
+  from-name="recay" from-mode="prompting">` then a newline; the body as sent,
+  not indented; then `\n</cross-session-message>` at column zero, the last
+  thing in the prompt. No frame sentence before or after.
+- A closing tag quoted in the body arrives escaped: `<\/agent-message>` in the
+  first recording, `<\/cross-session-message>` in the second.
+- Idle: the message is its own prompt and starts its own turn. Busy: it is held
+  until the running Bash call ends, then arrives as its own `UserPromptSubmit`
+  inside that turn, before its `Stop`. Two messages sent while busy (second
+  recording) arrive as two prompts, never joined.
+- Not recorded: a message joined with a task notification or typed text, and
+  `teammate-message`.
