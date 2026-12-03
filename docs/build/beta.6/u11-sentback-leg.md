@@ -120,12 +120,12 @@ a `/clear` typed between the two stops.
 ## Tests run (one heavy command at a time, foreground, with a timeout)
 
 - `tests/journal/shards/journal-legs.test.ts`: 62 passed (whole shard).
-- `tests/journal/shards/journal-workflow-continuity.test.ts`: RESULT_CONTINUITY
+- `tests/journal/shards/journal-workflow-continuity.test.ts`: 106 passed (whole shard, 788 s).
 - `tests/agent-tool-handback-return.test.ts`: 13 passed.
 - `tests/leg-pointer-states.test.ts`: 8 passed.
-- `tests/legs-and-runs.test.ts`: RESULT_LEGSRUNS
-- `tests/hooks/handback-report.test.ts`: RESULT_HANDBACK
-- `tests/agent-message-pointer.test.ts`, `tests/subagent-endings.test.ts`: RESULT_EXTRA
+- `tests/legs-and-runs.test.ts`: 33 passed (with `tests/hooks/handback-report.test.ts`: 39 in the two files).
+- `tests/hooks/handback-report.test.ts`: passed (above); unchanged, it reads transcripts and no path of this unit.
+- `tests/agent-message-pointer.test.ts`, `tests/subagent-endings.test.ts`: passed, with `tests/leg-pointer-states.test.ts` (71 in the three files).
 - `tests/feature-guards.test.ts`: 20 passed. Its step-source lint flagged one absence with a literal needle in my
   steps; I removed it.
 - `npm run typecheck`: held (ratchet 0). `npm run lint`: clean.
@@ -146,7 +146,10 @@ I then restored `src/`.
 
 ## Mutant rows (`tests/mutants/u11-sentback-leg.json`, run alone)
 
-RESULT_MUTANTS
+`node scripts/mutation-check.mjs --keep-going <the ten names>`: 10 RED, 0 SURVIVOR, 0 UNCLEAR (84 s, 7 controls
+green). [1] leg clause off, [2] leg clause taking any ending, [3] the retired-leg read at the stop, [4] the chain
+search, [5] its use at the hold, [6] its use at the second stop's retire, [7] its use in the drain's stamp,
+[8] equal text for legs, [9] the sent-back line, [10] the line's chain search.
 
 ## Counts for the new bindings (4 scenarios, 11 Thens/Givens with assertions)
 
