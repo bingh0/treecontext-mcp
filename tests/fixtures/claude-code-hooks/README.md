@@ -1018,3 +1018,38 @@ folder `/probe/work`); the three prompts, the helper's `SubagentStop` (message
 `I can't tell what the user would type next here, so I'm suggesting nothing.`)
 and every tool payload were read in full: the probe's own words only. No run
 files are committed: no scenario bound to it reads the client's run files.
+
+## 2.1.335 (recorded 2026-12-03, Linux)
+
+Driven as for 2.1.332 (`drive/scenarios/r-sentback.py plain|clear`): the main
+agent on Sonnet, the Agent-tool `reviewer` on haiku, permission mode auto. The
+client's version, read from its own transcripts, is `2.1.335`. Each `.ndjson`
+is the dump files in name order, one payload per line; scrubbed as for 2.1.332
+(the probe folder `-probe-work` and `/probe/work`, the configuration directory
+`/home/dev/.claude`, the home `/home/dev`, the user name `dev`). Read in full
+before committing: every prompt, message, `tool_input` and `tool_response`;
+the models' text is the probe's own words (`briefed`, `started`, `Review
+finished, nothing to report.`, `REPORT-TEXT: login looks fine.`) and the main
+agent's few sentences about that report. No run files.
+
+Both sessions first write a brief for `reviewer` (run `login-rework`, key
+`review`, checkpointer `reviewer`), then start a background `reviewer` told to
+end with one plain sentence and call no tool (D1583's sent-back leg).
+
+`sentback-leg-plain.ndjson`: the client still sends the briefed leg back.
+In order: the reviewer's first `SubagentStop` (`stop_hook_active` false,
+`last_assistant_message` its sentence); its PreToolUse and PostToolUse of
+`SubagentHandback` (`tool_input.message` the report); the main agent's
+`UserPromptSubmit` carrying the report as `<agent-message from="<agent id>">`
+with the hand-back frame; its `PostToolBatch`; the second `SubagentStop`
+(`stop_hook_active` true, no `last_assistant_message`). One session id and
+one agent id throughout. The report reaches the main agent before the second
+stop.
+
+`sentback-leg-across-clear.ndjson`: as above, with the reviewer told to run
+`sh pause.sh 25` before handing back, and `/clear` typed during that pause.
+The first stop carries the old session id; then `SessionEnd` (reason `clear`)
+and `SessionStart` (`source` clear) under a new id. The reviewer's pending
+Bash PostToolUse, its `SubagentHandback`, the hand-back `UserPromptSubmit` and
+the second stop all carry the NEW session id; the agent id is unchanged. No
+registration of the leg exists under the new id.
