@@ -10,6 +10,7 @@ import {
 } from '../run-world.js'
 import { hooksLeg, workerLeg, retiredWithoutReturn, recordedSession, replayRecordedSession, type ReplayedEvent } from '../standins.js'
 import { hooksDoorSteps } from './journal-legs-hooks.steps.js'
+import { legsU11SentbackDefiner } from './journal-legs-u11-sentback.steps.js'
 
 // ── journal-legs ────────────────────────────────────────────────────────
 //
@@ -83,6 +84,8 @@ function subagentStartBuilder(w: LegsWorld): void {
 export const legsDefiner = (reg: Registry<LegsWorld>): void => {
   const define = stringSteps(reg)
   hooksDoorSteps(define)
+  // D1765: a briefed leg sent back to hand back its report (beta.6 u11).
+  legsU11SentbackDefiner(reg as never)
 
   // ── D284, D331: the checkpoint a leg writes at its end ──
 

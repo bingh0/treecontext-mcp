@@ -28,6 +28,7 @@ import { recordedSession } from './journal/standins.js'
 import { fire } from './journal/steps/journal-workflow-continuity-ends.steps.js'
 import { endingOf, OUTCOME_WITH_SUMMARY, recordReply } from '../src/subagent-endings.js'
 import { registerSubagent } from '../src/persistence/session-registry.js'
+import { openSentback, endedOnceWithItsReport, laneOf, registrationsOf, addedAt, sql, SAID, HANDED, type SentbackWorld } from './journal/steps/journal-legs-u11-sentback.steps.js'
 
 const defers: Array<() => unknown> = []
 afterEach(async () => { for (const f of defers.splice(0).reverse()) await f() })
@@ -271,5 +272,91 @@ describe('property 3: a hand-back\'s hold reads no more than any reply\'s (R-3 o
       expect(pragma(h), h.join('\n')).toBe(pragma(s))
       expect(h.length, h.join('\n')).toBe(s.length)
     } finally { db.close() }
+  })
+})
+
+/**
+ * D1765 (D1583's deferral ended): a briefed leg the client sends back to
+ * hand back its report (Claude Code 2.1.335, sentback-leg-plain and
+ * sentback-leg-across-clear; the fixtures README, last section). Its first
+ * stop retires it with its closing words; the hand-back after that stop is
+ * held (recordReply's leg clause); its second stop makes the first stop's
+ * row its history and stages the hand-back as its summary, its end staying
+ * the first stop's (W9). The brief is made through this build's server at
+ * its recorded place (the steps file's openSentback, D802's bridge).
+ */
+describe('a briefed leg the client sends back to hand back its report (D1765)', () => {
+  const sbWorld = (): SentbackWorld => world() as never as SentbackWorld
+
+  it('sentback-leg-plain: the hand-back is held on the retired leg, then its one summary at the second stop; its end stays its first stop\'s', async () => {
+    const w = sbWorld()
+    const l = await openSentback(w, 'plain')
+    await l.upTo(l.stop1)
+    const [first] = registrationsOf(w, l.reviewer)
+    expect([first!.ended, first!.kind, first!.reply]).toEqual(['retired', 'subagent', null])
+    const firstStop = Number(first!.stopped_at)
+    expect(laneOf(w, l.reviewer).filter((r) => r.kind === 'subagent-summary').map((r) => r.content)).toEqual([SAID])
+    await l.upTo(l.handback)
+    // Held on the leg its own stop retired (recordReply's leg clause).
+    const [held] = registrationsOf(w, l.reviewer)
+    expect(JSON.parse(held!.reply!)).toMatchObject({ tool: 'SubagentHandback', text: HANDED })
+    expect([held!.ended, Number(held!.stopped_at)]).toEqual(['retired', firstStop])
+    await l.upTo(l.stop2)
+    const sum = endedOnceWithItsReport(w, firstStop)
+    expect(sum.session_key).toBe(l.first)
+    // The rest of the recording, to its exit, changes none of it.
+    await l.upTo(l.events.length - 1)
+    endedOnceWithItsReport(w, firstStop)
+  })
+
+  it('sentback-leg-across-clear: the hand-back and the second stop under the new session find the stopped registration along the /clear chain', async () => {
+    const w = sbWorld()
+    const l = await openSentback(w, 'across-clear')
+    expect(l.last).not.toBe(l.first)
+    await l.upTo(l.stop1)
+    const firstStop = Number(registrationsOf(w, l.reviewer)[0]!.stopped_at)
+    await l.upTo(l.handback)
+    const regs = registrationsOf(w, l.reviewer)
+    expect(regs.map((r) => r.session_id)).toEqual([l.first])
+    expect(JSON.parse(regs[0]!.reply!)).toMatchObject({ text: HANDED })
+    await l.upTo(l.report)
+    // The line beside its report, under the new session, names no row.
+    const line = addedAt(l.fired, l.report)
+    expect(line).toContain('handed back this report after its first stop and has not stopped again: its summary row, these words, is not written yet')
+    for (const r of sql<{ node_id: string }>(w, 'SELECT node_id FROM nodes')) expect(line).not.toContain(r.node_id)
+    await l.upTo(l.stop2)
+    const sum = endedOnceWithItsReport(w, firstStop)
+    expect(sum.session_key).toBe(l.last)
+  })
+
+  it('sentback-leg-plain, DERIVED (both texts "done", recordedSessionWithText): the first stop\'s row stays its one summary and nothing is staged', async () => {
+    const w = sbWorld()
+    const l = await openSentback(w, 'plain-equal-text')
+    await l.upTo(l.stop1)
+    const firstStop = Number(registrationsOf(w, l.reviewer)[0]!.stopped_at)
+    const before = laneOf(w, l.reviewer).find((r) => r.kind === 'subagent-summary')!
+    await l.upTo(l.stop2)
+    const lane = laneOf(w, l.reviewer)
+    expect(lane.filter((r) => r.content === 'done').map((r) => [r.node_id, r.kind]), JSON.stringify(lane)).toEqual([[before.node_id, 'subagent-summary']])
+    expect(registrationsOf(w, l.reviewer).map((r) => [r.ended, Number(r.stopped_at), r.reply])).toEqual([['retired', firstStop, null]])
+  })
+
+  it('sentback-leg-across-clear with no brief made (the recorded insert not made through this build\'s server): a plain subagent across a /clear ends once, at its second stop, its hand-back its one summary (D1360 along the chain)', async () => {
+    const w = sbWorld()
+    const ev = recordedSession('2.1.335', 'sentback-leg-across-clear.ndjson')
+    const id = String(ev.find((e) => e['hook_event_name'] === 'SubagentStart' && e['agent_type'] === 'reviewer')!['agent_id'])
+    const stops = ev.flatMap((e, i) => (e['hook_event_name'] === 'SubagentStop' && e['agent_id'] === id ? [i] : []))
+    const cw = w as never as CaptureWorld
+    await openCaptureWorld(cw)
+    const t0 = 9_000_000
+    fire(cw, ev, 0, stops[0]!, t0)
+    await drainStaging(cw)
+    expect(registrationsOf(w, id).map((r) => [r.kind, r.ended, Number(r.stopped_at)])).toEqual([[null, null, t0 + stops[0]!]])
+    fire(cw, ev, stops[0]! + 1, ev.length - 1, t0 + stops[0]! + 1)
+    await drainStaging(cw)
+    const lane = laneOf(w, id)
+    expect(lane.filter((r) => r.kind === 'subagent-summary').map((r) => r.content), JSON.stringify(lane).slice(0, 800)).toEqual([HANDED])
+    expect(lane.filter((r) => r.content === SAID).map((r) => r.kind)).toEqual([null])
+    expect(registrationsOf(w, id).map((r) => [r.session_id, Number(r.stopped_at), r.ended, r.reply])).toEqual([[String(ev[0]!['session_id']), t0 + stops[1]!, null, null]])
   })
 })

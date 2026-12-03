@@ -9,6 +9,11 @@
  *  - stopped (retireSubagent) with no summary row: it left none;
  *  - settled with no stop (settleSubagent, `ended` set, `stopped_at` null):
  *    it left none, never "has not stopped yet" (a leg settled is not going).
+ * D1765: a leg its own first stop retired (retireLeg 'retired') that the
+ * client sent back, holding the hand-back it made after that stop
+ * (recordReply's leg clause): its summary, these words, is written at its
+ * stop; a settled leg's hand-back is still refused, and a second hand-back
+ * on a leg already holding one.
  * The line names no row id in any of them.
  */
 import { afterEach, describe, expect, it } from 'vitest'
@@ -19,7 +24,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { FlatStore } from '../src/flat-store.js'
 import { registerSelf, registerSubagent, retireSubagent, type GitSelf } from '../src/persistence/session-registry.js'
-import { registerSubagentLeg } from '../src/persistence/leg-registry.js'
+import { registerSubagentLeg, retireLeg } from '../src/persistence/leg-registry.js'
 import { recordReply, settleSubagent } from '../src/subagent-endings.js'
 import { legPointerFor } from '../src/hooks/post-tool-door.js'
 
@@ -76,6 +81,45 @@ describe('D1363: the line beside a leg\'s return with no summary row, by its reg
       const r = db.prepare("SELECT stopped_at, ended FROM session_registry WHERE session_id = 'S1' AND agent_id = 'a-builder'").get() as { stopped_at: number | null; ended: string | null }
       expect(r.stopped_at).toBeNull()
       expect(r.ended).not.toBeNull()
+    })
+    expect(line).toBe(LEFT_NONE)
+  })
+})
+
+describe('D1765: a leg its own first stop retired, sent back to hand back its report', () => {
+  const REPORT = { tool: 'SubagentHandback', text: 'REPORT-TEXT: login looks fine.', cut: null }
+  it('holds the hand-back made after that stop, and the line says its summary, these words, is written at its stop', async () => {
+    const line = await lineFor((db) => {
+      expect(retireLeg(db as never, { sessionId: 'S1', agentId: 'a-builder' }, 'retired', 130)).toBe(true)
+      expect(recordReply(db as never, { sessionId: 'S1', agentId: 'a-builder' }, REPORT, 140)).toBe(true)
+      // One reply held: a second hand-back on it is refused.
+      expect(recordReply(db as never, { sessionId: 'S1', agentId: 'a-builder' }, { ...REPORT, text: 'again' }, 150)).toBe(false)
+      const r = db.prepare("SELECT stopped_at, ended, reply FROM session_registry WHERE session_id = 'S1' AND agent_id = 'a-builder'").get() as { stopped_at: number; ended: string; reply: string }
+      expect([r.stopped_at, r.ended, JSON.parse(r.reply).text]).toEqual([130, 'retired', REPORT.text])
+    })
+    expect(line).toBe(`treecontext: ${WHO} handed back this report after its first stop and has not stopped again: its summary row, these words, is not written yet; it is written at its stop (${AT}); fetch it then with treecontext_export.`)
+  })
+
+  it('a structured reply after a leg\'s stop is still refused (the hand-back tool alone)', async () => {
+    const line = await lineFor((db) => {
+      expect(retireLeg(db as never, { sessionId: 'S1', agentId: 'a-builder' }, 'retired', 130)).toBe(true)
+      expect(recordReply(db as never, { sessionId: 'S1', agentId: 'a-builder' }, { tool: 'StructuredOutput', text: '{}', cut: null }, 140)).toBe(false)
+    })
+    expect(line).toBe(LEFT_NONE)
+  })
+
+  it('a leg settled by something other than its own stop refuses a hand-back after it, and left none', async () => {
+    const line = await lineFor((db) => {
+      expect(settleSubagent(db as never, { sessionId: 'S1', agentId: 'a-builder' }, { at: 130, by: 'test' })).toBe(true)
+      expect(recordReply(db as never, { sessionId: 'S1', agentId: 'a-builder' }, REPORT, 140)).toBe(false)
+    })
+    expect(line).toBe(LEFT_NONE)
+  })
+
+  it('a leg cut (a signal\'s ending, never its own stop) refuses a hand-back after it, and left none', async () => {
+    const line = await lineFor((db) => {
+      expect(retireLeg(db as never, { sessionId: 'S1', agentId: 'a-builder' }, 'cut', 130)).toBe(true)
+      expect(recordReply(db as never, { sessionId: 'S1', agentId: 'a-builder' }, REPORT, 140)).toBe(false)
     })
     expect(line).toBe(LEFT_NONE)
   })

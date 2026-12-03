@@ -1028,6 +1028,46 @@ export function laneRegistrationOf(db: RegistryHandle, sessionId: string, agentI
   return registrationHeldOf(db, sessionId, agentId)
 }
 
+/**
+ * D1765 (D1583's deferral ended): the session holding the registration of
+ * an Agent-tool subagent that STOPPED before a /clear, for an event of it
+ * that comes after the /clear under the new session's id: Claude Code
+ * 2.1.335 sends a subagent that stopped without handing back its report
+ * back to do so, and a /clear typed between the two stops gives its
+ * hand-back and its second stop the new session's id, its agent id
+ * unchanged (sentback-leg-across-clear). carryHeldWork carries only work
+ * not yet stopped, so neither laneRegistrationOf nor the event's own
+ * session holds it. Searched by agent id along the /clear chain, newest
+ * first: the first session of the chain that registers the agent id; it is
+ * the answer only where that registration stopped by its own stop event, of
+ * no workflow (a plain subagent, `ended` empty, or a leg its own stop
+ * retired, `ended` 'retired' and noticed by nothing), else null. The
+ * event's own session is never the answer (a caller reads it there). Read
+ * only by the doors of a hand-back after a stop (recordReply, the stop that
+ * follows it, the line beside its report, the drain's stamp of its summary),
+ * each only where the lookups before it found no registration.
+ */
+export function stoppedRegistrationAlongChain(db: RegistryHandle, sessionId: string, agentId: string): string | null {
+  if (!hasRegistry(db) || agentId === SELF_AGENT_ID) return null
+  const chain = registryChainOf(db, sessionId)
+  if (chain.length < 2) return null
+  const leg = registryHasColumn(db, 'kind') && registryHasColumn(db, 'noticed_at')
+  const lanes = hasWorkflowLanes(db) ? 'workflow_run' : 'NULL AS workflow_run'
+  const wait = hasWorkflowPlacement(db) ? 'workflow_wait' : 'NULL AS workflow_wait'
+  const q = db.prepare(`SELECT stopped_at, ${registryHasColumn(db, 'ended') ? 'ended' : 'NULL AS ended'}, ${leg ? 'kind, noticed_at' : 'NULL AS kind, NULL AS noticed_at'}, ${lanes}, ${wait}
+      FROM session_registry WHERE session_id = ? AND agent_id = ?`)
+  type Raw = { stopped_at: number | null; ended: string | null; kind: string | null; noticed_at: number | null; workflow_run: string | null; workflow_wait: number | null }
+  for (const s of chain) {
+    const r = q.get(s, agentId) as Raw | undefined
+    if (!r) continue
+    if (s === sessionId) return null
+    const ofNoWorkflow = r.workflow_run === null && (r.workflow_wait ?? 0) === 0 && r.kind !== 'worker'
+    const ownStop = r.ended === null || (r.ended === 'retired' && r.kind === 'subagent' && r.noticed_at === null)
+    return r.stopped_at !== null && ofNoWorkflow && ownStop ? s : null
+  }
+  return null
+}
+
 /** The session a subagent's registration is kept under, for an event of it
  *  in `sessionId` (D987): the lane's (laneRegistrationOf: its own, or the
  *  one a /clear carried), else `sessionId`. The session its leg, its cap
