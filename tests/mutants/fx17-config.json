@@ -93,7 +93,7 @@
   "name": "fx17 D1440: uninstall leaves the earlier install's skill in ~/.claude",
   "file": "src/server/installer.ts",
   "find": "      takeSkill(leftover)\n",
-  "replace": "",
+  "replace": "      // mutant: the earlier install's skill is not taken\n",
   "test": "tests/server/claude-config-dir.test.ts",
   "filter": "uninstall takes the hooks and the skill out of both places",
   "note": "fx17-config, 2026-11-28; D1440 (uninstall, both skills); re-aimed 2026-12-03 by u9-install-record, which moved the skill step into takeSkill"
