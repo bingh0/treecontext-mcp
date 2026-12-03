@@ -200,3 +200,52 @@ hollow 0 / half-lit 0 / vacuous 0 / narrowed 0 / unlit 0 / absent 0 / mirror 1.
    another question, and nothing has reported it.
 4. **D1773's group size and place**: as many as the user messages (3, or 5 at startup), newest first, after the tool
    activity. Recommendation: accept it.
+
+## Fix round 2
+
+A new agent, from the review (`docs/build/beta.6/review-u14-journal-fixes.md`, MERGEABLE WITH NOTES) and the gate
+(`docs/build/beta.6/gate-batch3-fixes.md`, u14: FIX FIRST). There was no earlier fix round on this branch; the
+coordinator named this one round 2. All four notes taken, none rejected.
+
+- **N1 (gate item 1).** `src/door-tools.ts`: `HEAD_FIELD_AFTER_HEAD`, and in `clientNotificationWithoutTaskIdOf`
+  a return of null when the text after the matched head opens with `\n<` and one of the six head fields
+  (`task-id`, `tool-use-id`, `task-type`, `output-file`, `status`, `summary`). The function's comment says so.
+  Near misses in `tests/client-tag-catalogue.test.ts` (D1774 describe): a tool-use id after the task type, a status
+  after a log watch's summary and before its event, a task type after a log watch's summary.
+  **What surprised me:** the gate's first shape (`<task-type>tool_call</task-type>` then `<task-id>x</task-id>`)
+  still reads as the client's after the fix, and correctly so by the rows: it carries a task id, and the reader of
+  a notification with a task id (D1754, `readTaskNotificationOf`) finds the id anywhere in the head and accepts a
+  typed one. It never was a D1774 shape. Its test asserts that the no-task-id reader turns it down and that D1754's
+  reader reads the id; it does not assert the prompt is the developer's, which would contradict D1754. A reviewer
+  may ask whether D1754 should demand the builder's order too: that is a change to D1754, outside this brief, and
+  is listed under "For the owner" below.
+- **N2.** A near miss whose summary is only `Monitor event: "`.
+- **N3.** D1774's `#` line and the stand-in's comment (`tests/journal/standins.ts`, above
+  `BUILT_NOTIFICATIONS_READ_FROM`) now say: `artifact-room-view` is cited from the prefix the client tests its own
+  notices by, not from a builder call the string search found; `artifact-room-view` and `artifact-changed` have no
+  built shape in `builtTaskNotifications` (the catalogue test reads every listed task type through a generated
+  shape). Correction to "What was built" item 2 above: its list of shapes "read from the builder's calls" holds one
+  that is not.
+- **N4.** `src/hooks/shared.ts`: when the window holds no user or tool rows but messages from other sessions are
+  staged, the group now opens with "[Continuation from prior context]" (for clear, compact and unknown, as above).
+  Test in `tests/packet-client-envelope-turns.test.ts` ("only messages staged"): the recorded 2.1.335 session with
+  every staged row but the messages deleted.
+
+Mutant rows added to `tests/mutants/u14-journal-fixes.json`: D1774 [8] (the head-field check removed), D1774 [9]
+(the lead-only guard removed), D1773 "a group of messages alone has no continuation line". Ran with `--all`: 3 RED,
+0 survivors (D1774 [8] turns four tests red).
+
+Tests run, one command at a time: `tests/client-tag-catalogue.test.ts` 39 of 39;
+`tests/packet-client-envelope-turns.test.ts` 60 of 60; the `journal-reorientation` shard,
+`tests/post-compact-hook.test.ts` and `tests/feature-guards.test.ts` 76 of 76. `npm run typecheck` held,
+`npm run lint` clean, `npm run release-scan` clean, docket lint 134 (no new finding). Not run: the full suite and the
+`journal-workflow-continuity` shard (its fx13 steps only name the continuation line among a re-orientation's
+words; the new line appears only where no user or tool row is staged).
+
+Counts for the new bindings: the narrowed 1 of the review is closed (the near misses now cover the out-of-order
+heads that matched a prefix). hollow 0 / half-lit 0 / vacuous 0 / narrowed 0 / unlit 0 / absent 0 / mirror 1
+(D1774, unchanged).
+
+For the owner (new, not blocking): a notification you type with a task id in any place of its head (even out of the
+builder's order) reads as Claude Code's, by D1754, as before this unit. Recommendation: leave it; D1754 already
+accepts a typed notification with a task id, and the order check would add little.
