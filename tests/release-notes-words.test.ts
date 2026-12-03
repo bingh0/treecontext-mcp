@@ -182,6 +182,7 @@ describe('the release notes say what the build does (gate 2, D-words)', () => {
     const oos = read('features/OUT-OF-SCOPE.md')
     expect(oneLine(mdSection(oos, 'Deferred')), 'D1583\'s fence entry is back under Deferred').not.toContain('sent back to hand back its report')
     expect(mdSection(oos, 'Deferred')).not.toContain('(D1583,')
+    expect(mdSection(oos, 'Deferred'), 'D1583 is cited under Deferred again').not.toMatch(/\bD1583\b/)
     const road = oneLine(mdSection(oos, 'Roads not taken'))
     expect(road).toContain('a deferral taken up, an Agent-tool subagent sent back to hand back its report when it is a briefed leg or a /clear comes between its two stops')
     expect(road).toContain('(D1583 reversed by D1765, 2026-12-03)')
