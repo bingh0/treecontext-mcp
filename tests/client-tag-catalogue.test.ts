@@ -32,7 +32,7 @@ import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { recordedSession, builtTaskNotifications, BUILT_NOTIFICATIONS_READ_FROM } from './journal/standins.js'
 import { isClientEnvelope, promptKindOf } from '../src/hooks/user-prompt-submit.js'
-import { PROMPT_TAGS } from '../src/door-tools.js'
+import { PROMPT_TAGS, TASK_TYPES_WITHOUT_TASK_ID, clientNotificationWithoutTaskIdOf } from '../src/door-tools.js'
 import { CLIENT_ENVELOPE_KIND, PEER_MESSAGE_KIND } from '../src/persistence/capture-marks.js'
 import { readTaskNotificationOf } from '../src/workflow-runs.js'
 
@@ -192,7 +192,7 @@ describe('D1755: the catalogue of the client\'s tags', () => {
     const built = builtTaskNotifications()
     it('cites the binary the shapes were read from', () => {
       expect(BUILT_NOTIFICATIONS_READ_FROM).toBe(BINARY_TAG_LISTS.version)
-      expect(Object.keys(built), 'the worktree tail, the inPlace tail, a note of two lines, a failed summary of two lines, no usage line, a log watch\'s event').toHaveLength(7)
+      expect(Object.keys(built), 'the worktree tail, the inPlace tail, a note of two lines, a failed summary of two lines, no usage line, a log watch\'s event (two); D1774, with no task id: a log watch\'s event (two), an artifact watch, a call left running, the queued remote notices, an artifact\'s auto-reply').toHaveLength(13)
     })
     for (const [what, prompt] of Object.entries(built)) {
       it(`${what}: the client's`, () => {
@@ -205,6 +205,52 @@ describe('D1755: the catalogue of the client\'s tags', () => {
     it('a notification that quotes its own closing tag inline is still the client\'s', () => {
       const prompt = built['an agent that ran in its own worktree']!
       expect(isClientEnvelope(prompt.replace('<result>done', '<result>it ends with </task-notification> in 2.1'), readTaskNotificationOf)).toBe(true)
+    })
+  })
+
+  describe('D1774: a notification with no task id is the client\'s only in its builder\'s shapes', () => {
+    const built = builtTaskNotifications()
+    const watch = built['a log watch\'s event with no watch id']!
+    const artifact = built['an artifact watch that ended']!
+    it('every task type the builder gives one with no task id is read, and every shape of them is built here', () => {
+      for (const t of TASK_TYPES_WITHOUT_TASK_ID) {
+        expect(isClientEnvelope(`<task-notification>\n<task-type>${t}</task-type>\n<summary>s</summary>\n</task-notification>`, readTaskNotificationOf), t).toBe(true)
+      }
+      const shaped = Object.values(built).map((p) => /^<task-notification>(?:\n<tool-use-id>[^<]*<\/tool-use-id>)?\n<task-type>([^<]*)<\/task-type>/.exec(p)?.[1]).filter((t) => t !== undefined)
+      expect(shaped.length, 'built shapes with a task type').toBeGreaterThanOrEqual(4)
+      for (const t of shaped) expect(TASK_TYPES_WITHOUT_TASK_ID, t).toContain(t)
+    })
+    // A developer who types the tags, or text in a shape no builder writes:
+    // the developer's (D1570), never hidden.
+    const near: Array<[string, string]> = [
+      ['a task type no builder gives one with no task id', artifact.replace('artifact-watch-lifecycle', 'local_bash')],
+      ['a task type the developer made up', artifact.replace('artifact-watch-lifecycle', 'my-own-type')],
+      ['the fields out of the builder\'s order', artifact.replace('<task-type>artifact-watch-lifecycle</task-type>\n<summary>Stopped watching the release notes (signed out)</summary>', '<summary>Stopped watching the release notes (signed out)</summary>\n<task-type>artifact-watch-lifecycle</task-type>')],
+      ['a summary alone that is no log watch\'s', watch.replace('Monitor event: "watch the log"', 'please read the log')],
+      ['a log watch\'s summary with no event', watch.replace('<event>ERROR connection refused</event>', 'ERROR connection refused')],
+      ['a log watch\'s summary beside a status', watch.replace('<summary>', '<status>completed</status>\n<summary>')],
+      ['a log watch\'s summary not closed by its quote', watch.replace('watch the log"', 'watch the log')],
+      ['text right after the head, on the same line', artifact.replace('</summary>\n<event>', '</summary> and mine\n<event>')],
+      ['no head at all, a body only', '<task-notification>\nplease review this\n</task-notification>'],
+      ['an empty notification', '<task-notification>\n</task-notification>'],
+    ]
+    for (const [what, prompt] of near) {
+      it(`${what}: the developer's`, () => {
+        expect(prompt, 'the shape was changed').not.toBe(artifact)
+        expect(prompt, 'the shape was changed').not.toBe(watch)
+        expect(promptKindOf(prompt, readTaskNotificationOf)).toBeNull()
+        expect(clientNotificationWithoutTaskIdOf(prompt)).toBeNull()
+      })
+    }
+    it('the developer\'s words before, after or between such notifications stay the developer\'s', () => {
+      expect(isClientEnvelope(`${watch}\n${artifact}`, readTaskNotificationOf), 'two of them, nothing between').toBe(true)
+      expect(isClientEnvelope(`${watch}\nwhy did the watch fire?`, readTaskNotificationOf)).toBe(false)
+      expect(isClientEnvelope(`why did the watch fire?\n${watch}`, readTaskNotificationOf)).toBe(false)
+      expect(isClientEnvelope(`${watch}\nwhy?\n${artifact}`, readTaskNotificationOf)).toBe(false)
+    })
+    it('without the notification\'s reader loaded, none is read, as for one with a task id', () => {
+      expect(isClientEnvelope(watch)).toBe(false)
+      expect(isClientEnvelope(artifact)).toBe(false)
     })
   })
 })

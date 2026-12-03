@@ -1,0 +1,128 @@
+[
+ {
+  "name": "u14 D1772 [1]: a delete of an id the store does not hold answers deleted: true again",
+  "file": "src/flat-store.ts",
+  "find": "    if (!this.persistence.deleteNode(nodeId)) throw new NodeNotFoundError(`Node ${nodeId} not found`)\n",
+  "replace": "    this.persistence.deleteNode(nodeId)\n",
+  "test": "tests/server/export-prefix.test.ts",
+  "filter": "D1772",
+  "note": "u14-journal-fixes, 2026-12-03"
+ },
+ {
+  "name": "u14 D1772 [2]: a delete by an id's first characters answers deleted: true again, through the scenario",
+  "file": "src/flat-store.ts",
+  "find": "    if (!this.persistence.deleteNode(nodeId)) throw new NodeNotFoundError(`Node ${nodeId} not found`)\n",
+  "replace": "    this.persistence.deleteNode(nodeId)\n",
+  "test": "tests/journal/shards/journal-recall.test.ts",
+  "filter": "a delete never takes the first characters of an id",
+  "note": "u14-journal-fixes, 2026-12-03"
+ },
+ {
+  "name": "u14 D1772 [3]: the store says it held every id it was asked to delete",
+  "file": "src/persistence/store.ts",
+  "find": "      return subtree.length > 0\n",
+  "replace": "      return true\n",
+  "test": "tests/server/export-prefix.test.ts",
+  "filter": "D1772",
+  "note": "u14-journal-fixes, 2026-12-03"
+ },
+ {
+  "name": "u14 D1773 [1]: Recent user messages lists another session's message again",
+  "file": "src/hooks/shared.ts",
+  "find": "NOT IN ('${CLIENT_ENVELOPE_KIND}', '${PEER_MESSAGE_KIND}')",
+  "replace": "NOT IN ('${CLIENT_ENVELOPE_KIND}')",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "filter": "D1773",
+  "note": "u14-journal-fixes, 2026-12-03"
+ },
+ {
+  "name": "u14 D1773 [2]: the group of messages from other sessions is never listed, through the scenario",
+  "file": "src/hooks/shared.ts",
+  "find": "  if (peers.length > 0) {\n",
+  "replace": "  if (peers.length < 0) {\n",
+  "test": "tests/journal/shards/journal-reorientation.test.ts",
+  "filter": "after a compaction, a message another Claude session sent",
+  "note": "u14-journal-fixes, 2026-12-03"
+ },
+ {
+  "name": "u14 D1773 [3]: a message is listed raw, with no sender and its head",
+  "file": "src/hooks/shared.ts",
+  "find": "  if (shown === null) return `- ${content.substring(0, 200)}`\n",
+  "replace": "  if (shown !== null) return `- ${content.substring(0, 200)}`\n",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "filter": "D1773",
+  "note": "u14-journal-fixes, 2026-12-03"
+ },
+ {
+  "name": "u14 D1774 [1]: a notification with no task id is the developer's again",
+  "file": "src/hooks/user-prompt-submit.ts",
+  "find": "(readNote(piece) !== null || clientNotificationWithoutTaskIdOf(piece) !== null)",
+  "replace": "readNote(piece) !== null",
+  "test": "tests/client-tag-catalogue.test.ts",
+  "filter": "D1774",
+  "note": "u14-journal-fixes, 2026-12-03"
+ },
+ {
+  "name": "u14 D1774 [2]: a notification with no task id is the developer's again, through the scenario",
+  "file": "src/hooks/user-prompt-submit.ts",
+  "find": "(readNote(piece) !== null || clientNotificationWithoutTaskIdOf(piece) !== null)",
+  "replace": "readNote(piece) !== null",
+  "test": "tests/journal/shards/journal-reorientation.test.ts",
+  "filter": "a notification Claude Code builds with no task id",
+  "note": "u14-journal-fixes, 2026-12-03"
+ },
+ {
+  "name": "u14 D1774 [3]: any task type with no task id is the client's",
+  "file": "src/door-tools.ts",
+  "find": "  if (taskType !== undefined) return TASK_TYPES_WITHOUT_TASK_ID.includes(taskType) ? { taskType } : null\n",
+  "replace": "  if (taskType !== undefined) return { taskType }\n",
+  "test": "tests/client-tag-catalogue.test.ts",
+  "filter": "D1774",
+  "note": "u14-journal-fixes, 2026-12-03"
+ },
+ {
+  "name": "u14 D1774 [4]: a log watch's summary with no event is the client's",
+  "file": "src/door-tools.ts",
+  "find": "\n    && /<event>[\\s\\S]*<\\/event>/.test(rest)\n",
+  "replace": "\n",
+  "test": "tests/client-tag-catalogue.test.ts",
+  "filter": "D1774",
+  "note": "u14-journal-fixes, 2026-12-03"
+ },
+ {
+  "name": "u14 D1774 [5]: text on the head's last line is the client's",
+  "file": "src/door-tools.ts",
+  "find": "  if (rest !== '' && !rest.startsWith('\\n')) return null\n",
+  "replace": "",
+  "test": "tests/client-tag-catalogue.test.ts",
+  "filter": "D1774",
+  "note": "u14-journal-fixes, 2026-12-03"
+ },
+ {
+  "name": "u14 D1774 [6]: a log watch's summary beside another field is the client's",
+  "file": "src/door-tools.ts",
+  "find": "  const monitor = toolUseId === undefined && outputFile === undefined && status === undefined\n    && summary !== undefined",
+  "replace": "  const monitor = summary !== undefined",
+  "test": "tests/client-tag-catalogue.test.ts",
+  "filter": "D1774",
+  "note": "u14-journal-fixes, 2026-12-03"
+ },
+ {
+  "name": "u14 D1774 [7]: a log watch's summary not closed by its quote is the client's",
+  "file": "src/door-tools.ts",
+  "find": " && summary.endsWith('\"') && ",
+  "replace": " && ",
+  "test": "tests/client-tag-catalogue.test.ts",
+  "filter": "D1774",
+  "note": "u14-journal-fixes, 2026-12-03"
+ },
+ {
+  "name": "u14 D1750: a session candidate with a fork link is labelled main",
+  "file": "src/id-prefix.ts",
+  "find": "kind: forkLinkOf(db, r.session_id) !== null ? 'fork' : 'main' })",
+  "replace": "kind: 'main' })",
+  "test": "tests/server/export-prefix.test.ts",
+  "filter": "fork link",
+  "note": "u14-journal-fixes, 2026-12-03"
+ }
+]

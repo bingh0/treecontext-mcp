@@ -497,6 +497,25 @@ describe('D1767: a message another Claude session sent is listed as that session
     expect(hit!.whose).toBe('Another Claude session or a teammate sent this; the developer did not type it.')
   }, 240_000)
 
+  it('after a compaction, "Recent user messages" holds the developer\'s prompt and no message; the messages are listed in their own group (D1773)', async () => {
+    const c = PEER_CASES[1]!
+    const { w, session, messages } = await replayedPeer(c, false)
+    const out = runHook(w, 'session-start', { session_id: session, hook_event_name: 'SessionStart', source: 'compact' }).stdout
+    const ctx = (JSON.parse(out) as { hookSpecificOutput?: { additionalContext?: string } }).hookSpecificOutput?.additionalContext ?? ''
+    const lines = ctx.split('\n')
+    const u = lines.indexOf('Recent user messages:')
+    expect(u, 'the developer\'s prompt is listed').toBeGreaterThanOrEqual(0)
+    const userLines: string[] = []
+    for (let i = u + 1; i < lines.length && lines[i]!.startsWith('- '); i++) userLines.push(lines[i]!)
+    expect(userLines).toEqual([`- ${PEER_TYPED}`])
+    const g = lines.indexOf('Messages from other sessions and teammates (not the developer):')
+    expect(g, 'the group of messages from other sessions').toBeGreaterThan(u)
+    expect(lines.slice(g + 1, g + 1 + messages.length), 'newest first, the sender and the first line').toEqual(
+      [...c.firstLines].reverse().map((l) => `- from "recay": ${l}`),
+    )
+    expect(ctx).not.toContain('<cross-session-message')
+  }, 240_000)
+
   it('a row staged before this build (no kind) is read as before: a turn of the packet', async () => {
     const { w, session } = await replayedPeer(PEER_CASES[0]!, false)
     const db = new DatabaseSync(w.dbPath!)

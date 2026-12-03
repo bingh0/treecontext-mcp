@@ -268,14 +268,14 @@ Feature: Journal recall — a cold-started agent recovers prior context
     Then it receives no entry, and neither entry is counted as relied on
     And the reply lists both entries by whole id, kind and age, and asks for more characters
 
-  @D1750 @D1712 @D2
+  @D1750 @D1712 @D2 @D1772
   Scenario: a delete never takes the first characters of an id
     Given an entry the journal holds
     When an agent deletes by the first eight characters of its id
-    Then the entry is still there
-    # Found while building: a delete of an id that is not there answers
-    # `deleted: true` today, by prefix or by any other missing id; D1750
-    # leaves that as it is (hand-over, "For the owner").
+    Then the entry is still there and the reply says the id was not found
+    # D1772: a delete of any id the store does not hold, by prefix or not,
+    # says the id was not found and deletes nothing; it answered
+    # `deleted: true` until the owner's ruling of 2026-12-03.
 
   @D5
   Scenario: recall needs no embedding model

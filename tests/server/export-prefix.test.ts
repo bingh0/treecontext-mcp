@@ -17,6 +17,7 @@ import { openNodeSqlite } from '../../src/persistence/node-sqlite.js'
 import { FlatStore } from '../../src/flat-store.js'
 import { createServer } from '../../src/server/server.js'
 import { isPrefixCandidate, NODE_PREFIX_SQL, PREFIX_CANDIDATES_MAX } from '../../src/id-prefix.js'
+import { recordForkLink } from '../../src/persistence/fork-links.js'
 
 let tmpDir: string
 let dbFile: string
@@ -153,8 +154,39 @@ describe('an entry by its first characters', () => {
     expect(res.supersedeMisses).toEqual([{ nodeId: plan.nodeId.slice(0, 8), reason: 'not_found' }])
     const meta = (h.raw.prepare('SELECT metadata_json AS m FROM nodes WHERE node_id = ?').get(plan.nodeId) as { m: string }).m
     expect(JSON.parse(meta).next_session, 'the plan is still a resume pointer').toBe(true)
-    await h.client.callTool({ name: 'treecontext_delete', arguments: { node_id: plan.nodeId.slice(0, 8) } })
+    const del = await h.client.callTool({ name: 'treecontext_delete', arguments: { node_id: plan.nodeId.slice(0, 8) } })
     expect((h.raw.prepare('SELECT COUNT(*) AS n FROM nodes WHERE node_id = ?').get(plan.nodeId) as { n: number }).n).toBe(1)
+    // D1772: the reply says the id was not found, never `deleted: true`.
+    expect(del.isError).toBe(true)
+    expect(parse(del)).toEqual({ error: `Node ${plan.nodeId.slice(0, 8)} not found` })
+    await h.close()
+  })
+})
+
+describe('a delete of an id the store does not hold (D1772)', () => {
+  it('says the id was not found, deletes nothing and counts no delete; a held id is still deleted', async () => {
+    const h = await harness()
+    const kept = await h.store.insert('an entry that stays', {})
+    const gone = await h.store.insert('an entry that goes', {})
+    const count = (): number => (h.raw.prepare('SELECT COUNT(*) AS n FROM nodes').get() as { n: number }).n
+    const before = count()
+    // The stats are the process's, shared by every server a test file opens: measure the change.
+    const deletesOf = async (): Promise<number> => parse(await h.client.callTool({ name: 'treecontext_status', arguments: {} })).session_stats.delete.calls
+    const deletesBefore = await deletesOf()
+    const missing = 'no-such-entry-0000'
+    const miss = await h.client.callTool({ name: 'treecontext_delete', arguments: { node_id: missing } })
+    expect(miss.isError).toBe(true)
+    expect(parse(miss)).toEqual({ error: `Node ${missing} not found` })
+    expect(count(), 'nothing deleted').toBe(before)
+    const hit = await h.client.callTool({ name: 'treecontext_delete', arguments: { node_id: gone.nodeId } })
+    expect(hit.isError).toBeFalsy()
+    expect(parse(hit)).toEqual({ deleted: true, node_id: gone.nodeId })
+    expect(count()).toBe(before - 1)
+    // The same id again: it is gone now, so it is not found.
+    const again = await h.client.callTool({ name: 'treecontext_delete', arguments: { node_id: gone.nodeId } })
+    expect(parse(again)).toEqual({ error: `Node ${gone.nodeId} not found` })
+    expect((h.raw.prepare('SELECT COUNT(*) AS n FROM nodes WHERE node_id = ?').get(kept.nodeId) as { n: number }).n).toBe(1)
+    expect(await deletesOf(), 'only the delete that deleted is counted').toBe(deletesBefore + 1)
     await h.close()
   })
 })
@@ -211,6 +243,20 @@ describe('a session by its first characters (W4)', () => {
     for (const given of ['zzzzzzzz', 'abcdefg', 'abcdefg*']) {
       expect(await h.exp({ session: given }), given).toEqual({ session_id: given, found: false, message: 'No session of this id is registered in this store.' })
     }
+    await h.close()
+  })
+
+  it('a self session with a fork link is listed as a fork, its origin as main (D1750: main, fork or worker)', async () => {
+    const h = await harness()
+    self(h.raw, 'forkable-0001-origin', 300)
+    self(h.raw, 'forkable-0002-branch', 200)
+    recordForkLink(h.raw, 'forkable-0002-branch', { origin: 'forkable-0001-origin', kind: 'branch', at: at - 200, startedAt: at - 200, start: 'seen', sign: 'test setup' })
+    const r = await h.exp({ session: 'forkable' })
+    expect(r).toMatchObject({ found: false, ambiguous: true, given: 'forkable', more: 0 })
+    expect(r.candidates.map((c: { id: string; kind: string }) => [c.id, c.kind])).toEqual([
+      ['forkable-0002-branch', 'fork'],
+      ['forkable-0001-origin', 'main'],
+    ])
     await h.close()
   })
 
