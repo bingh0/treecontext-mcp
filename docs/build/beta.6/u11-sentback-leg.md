@@ -183,3 +183,123 @@ hollow 0 / half-lit 0 / vacuous 1 (the equal-text scenario is green at base, but
    stopped again: ..."). Recommendation: keep it. D1363's "before its own stop" would be false here.
 3. **The plain subagent across `/clear`** (choice 3) is now held along the chain as well. Recommendation: keep it.
    It is the other half of D1583's fence, and D1765's text says so.
+
+## Fix round
+
+A new agent. Branch `b6/u11-fix`, base `beta.6/scoping` (u11 merged, with the 2.1.335 checkpoint recording and
+this round's brief `docs/build/beta.6/batch3/u11-fix.md`). Inputs: the brief, this hand-over, the review
+(`review-u11-sentback-leg.md`, MERGEABLE WITH NOTES) and the gate's section 7. No docket row was needed: D1765
+already says the hand-back is the leg's one summary, and nothing here changes a ruled word.
+
+### What changed
+
+1. **The key-lookup Then on a recording** (the owner's choice of 2026-12-03, "if you need another recording to
+   settle things, go ahead"). `tests/journal/steps/journal-legs-u11-sentback.steps.ts:252`. The first scenario now
+   replays two recordings, step for step, in two worlds: `sentback-leg-plain` (in the scenario's world) and
+   `sentback-leg-with-checkpoint` (a second world with its own home, project, store and hooks, the pattern of
+   journal-runs' `otherMachine`). The Given and the When advance both worlds (:221, :233). The Then
+   ("the store holds one summary row ...") reads the plain world. The key-lookup And plays the checkpoint
+   recording to its exit, then:
+   - reads the same outcome as the plain one by plain SQL (`endedOnceWithItsReport`: one summary, the hand-back,
+     its first stop's text as history, one registration, `retired` at the first stop, the reply released);
+   - asks the real lookup: `treecontext_query` with `key_lookup {run "login-rework", key "review"}`, through this
+     build's server, on the main agent's MCP client. Checkpoint 1 is the reviewer's own ("CHECKPOINT: login.ts
+     read, ..."), its `return.summary_node_id` is the hand-back's summary row, its line names that row with
+     writer "reviewer" and run "login-rework", its leg is the reviewer, `retired`, and the lookup's `legs` holds
+     the reviewer once, `retired`, `stopped_at` the first stop.
+   The mirror (the copy of `legReturnOf`'s SQL, and `runSummaries`) is removed.
+   - Why the checkpoint is setup, not a change of the Given: the lookup points to a leg's return only from a
+     checkpoint the leg wrote (`legReturnOf` is reached through a checkpoint in effect). The Given says nothing of
+     a checkpoint, and the scenario's words stay as ruled. The plain recording, which is the Given word for word,
+     keeps the scenario's other clauses. This is said in the binding's comment.
+   - The reviewer's checkpoint insert is made through this build's server at its recorded place, with its
+     recorded `tool_use_id` (D802's bridge, as the brief insert). The store answered writer "reviewer" and
+     checkpoint number 1, as the recording's own reply did. `openSentback` checks that the checkpoint recording
+     holds exactly the brief and the reviewer's checkpoint, the checkpoint before the first stop.
+2. **N1** (`src/subagent-endings.ts:1160`, `src/hooks/subagent-stop.ts:146`, `:155`, `:643`). I took the review's
+   option (b). `replyAtStopOf` returns `summariesUpTo`: for a leg its own stop retired, the held hand-back's moment
+   (`reply_at`); for a plain subagent (D1360), its `stopped_at`, as before. The stop reads the earlier summary
+   texts (D1362) and `endAfterHandback` makes summaries history up to that moment. So a further hand-back after
+   the second stop, with no resume between, makes the second stop's summary row history and becomes the one
+   summary. The leg's end stays its first stop's (W9). `earlierStop` is unchanged, so the W9 `stopped_at`
+   UPDATE is unchanged.
+   - I rejected option (a), refusing the further hand-back: the client's latest report would then reach no
+     summary, while a plain subagent's latest hand-back does (D1360). (b) keeps "the hand-back is its one
+     summary" for every hand-back.
+   - Test: `tests/agent-tool-handback-return.test.ts:350`. **No recording shows this path.** The test replays
+     `sentback-leg-plain` to its exit, holds a third hand-back with the product's `recordReply` (the review's
+     probe), then fires the recorded second stop's payload once more, unchanged, through the install wires.
+     The equal-text case of a third hand-back (D1362 with the new bound) has no test; the code path is the same
+     `earlierSummaryTextsOf` call with the new bound.
+3. **N2** (`tests/leg-pointer-states.test.ts:109`): a second hand-back before the leg's second stop is refused; the
+   first one held, its text and its moment, is what the stop reads. The case that existed already held this
+   (its "One reply held" line); the review's mutant R2 survived because it ran against
+   `agent-tool-handback-return.test.ts`. The new case names the rule and is the row's target. The asymmetry the
+   review names is stated in the test's comment: a leg keeps its first hand-back (C4, "whose reply is empty"); a
+   plain subagent before its one stop has its later hand-back replace the earlier.
+4. **N3** (`tests/leg-pointer-states.test.ts:125`): a leg its own stop retired whose lane is in a workflow run
+   (`workflow_run` set), or waits to learn whether it is a workflow's (`workflow_wait` 1), refuses a hand-back after
+   that stop, and its line does not say "handed back". The placement is set by plain SQL, as other tests of the
+   repo do (`forks-followups*.test.ts`); no product function places an already-stopped lane.
+
+### Revert checks
+
+- Item 1: I broke the hand-back-as-summary fix (the retired-leg read in `replyAtStopOf`, row [3]'s mutation) and
+  made the plain world's Then a no-op, so that the first red had to be the lookup step. Red at the lookup step
+  (`journal-legs-u11-sentback.steps.ts`, in `endedOnceWithItsReport` called from it): the reviewer's lane held two
+  summaries. Restored.
+  - What a reviewer should know: with that revert, the lookup's pointer alone still names the newest summary, the
+    hand-back's (it is a second summary written beside the first). The step goes red on "and the leg ended once"
+    and the one-summary read in the same world, not on the pointer. I checked this by a second run with only the
+    pointer assertions: green under the revert.
+- N1: `summariesUpTo` set to the first stop (the old bound): the new test red, the lane holding
+  `["REPORT-TEXT: login looks fine.", "THIRD-REPORT"]` as summaries, which is the review's finding. Restored.
+- N2, N3: they are tests of code that already exists. Their mutants (below) are the revert checks.
+
+### Mutant rows (`tests/mutants/u11-sentback-leg.json`)
+
+New: [11] `reply IS NULL` dropped (N2), [12] the no-workflow test dropped (N3), [13] `summariesUpTo` the first stop
+(N1), [14] `endAfterHandback` ignoring `summariesUpTo` (N1). I ran the whole u11 table once with `--all`
+(rows [1] to [10] share files I changed, and row [3]'s target scenario now replays two worlds):
+**14 RED, 0 SURVIVOR, 0 UNCLEAR** (195 s, 10 controls green).
+
+### Tests run (one heavy command at a time, foreground, with a timeout)
+
+- `tests/legs-and-runs.test.ts`, `tests/feature-guards.test.ts`, `tests/leg-pointer-states.test.ts`,
+  `tests/agent-tool-handback-return.test.ts` (one command): 77 passed.
+- `tests/journal/shards/journal-legs.test.ts`: 62 passed (123 s).
+- `tests/journal/shards/journal-workflow-continuity.test.ts`: 106 passed (766 s).
+- `npm run typecheck`: held (ratchet 0). `npm run lint`: clean. `npm run release-scan`: clean (1327 tracked files).
+- No docket change, so no docketry lint run.
+
+### Binding counts, again (the 4 scenarios)
+
+hollow 0 / half-lit 0 / vacuous 1 / narrowed 0 / unlit 0 / absent 0 / mirror 0.
+
+- vacuous 1: the equal-text scenario, unchanged (green at base, held by mutant [8]).
+- narrowed and mirror are now 0: the key-lookup clause reads the real lookup through the server, on a recording.
+  A reviewer may count its pointer half as half-lit, since under the revert above the pointer alone stays green
+  and its "ended once" half goes red. I count it lit: the clause is one step, and it goes red.
+- unlit is now 0: N2 and N3 are lit (rows [11], [12]).
+- Recordings: 1 more (`sentback-leg-with-checkpoint`, replayed unchanged). Derived shapes: still 1. Hand-made
+  acts: 1, in the N1 unit test (the third hand-back by `recordReply`; not a binding).
+
+### Wrong claims in the notes
+
+I read none of the coordinator's notes beyond what the brief, the review and the gate quote. I found nothing wrong
+in those quotes. The review's N2 reproduction was against a file that does not hold the case; the case was in
+`leg-pointer-states` (item 3 above).
+
+### Not done
+
+- Windows and macOS: not run. Nothing here is platform-specific.
+- The full suite: not run, per the rules.
+
+### For the owner
+
+1. **N1's choice** (option (b)): a further hand-back after a sent-back leg's second stop, with no resume between,
+   becomes its one summary, and the second stop's summary becomes history. Recommendation: keep it. It matches a
+   plain subagent (D1360) and D1765's "the hand-back is its one summary". The other choice, refusing it, would
+   leave the latest report out of the summary. No recording shows the path.
+2. Earlier items 2 and 3 stand as written. Item 1 is settled by the recording: the Then keeps its ruled words and
+   is bound to the real lookup.
