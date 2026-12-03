@@ -117,6 +117,33 @@
   "note": "u14-journal-fixes, 2026-12-03"
  },
  {
+  "name": "u14 D1774 [8]: a head field after the matched head is the client's",
+  "file": "src/door-tools.ts",
+  "find": "  if (HEAD_FIELD_AFTER_HEAD.test(rest)) return null\n",
+  "replace": "  // mutant: a head field after the head is not checked\n",
+  "test": "tests/client-tag-catalogue.test.ts",
+  "filter": "D1774",
+  "note": "u14-journal-fixes fix round 2, 2026-12-03 (review N1, N2, N4)"
+ },
+ {
+  "name": "u14 D1774 [9]: a log watch's summary that is only its lead is the client's",
+  "file": "src/door-tools.ts",
+  "find": " && summary.length > MONITOR_SUMMARY_LEAD.length",
+  "replace": " && true",
+  "test": "tests/client-tag-catalogue.test.ts",
+  "filter": "D1774",
+  "note": "u14-journal-fixes fix round 2, 2026-12-03 (review N1, N2, N4)"
+ },
+ {
+  "name": "u14 D1773: a group of messages alone has no continuation line",
+  "file": "src/hooks/shared.ts",
+  "find": "    if (staging.length === 0 && (source === 'clear' || source === 'compact' || source === 'unknown')) {\n      parts.push('[Continuation from prior context]')\n    }\n",
+  "replace": "    // mutant: no continuation line for a group alone\n",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "filter": "continuation line",
+  "note": "u14-journal-fixes fix round 2, 2026-12-03 (review N1, N2, N4)"
+ },
+ {
   "name": "u14 D1750: a session candidate with a fork link is labelled main",
   "file": "src/id-prefix.ts",
   "find": "kind: forkLinkOf(db, r.session_id) !== null ? 'fork' : 'main' })",

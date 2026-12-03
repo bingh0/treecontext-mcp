@@ -1240,7 +1240,10 @@ export function clientRunFilesBeside(w: CaptureWorld, version: string, file: str
  *    the queued remote notices      ca({taskType: 'queued-remote-notifications', status: 'pending', summary: `${n} unread notifications (${breakdown})`, body: `\nNotifications are queued for this session ...`})
  *    an artifact's auto-reply       ca({taskType: 'artifact-auto-react', summary, body: `\n${detail}`})
  *  each with my wording for the free text (the summary's description, the
- *  event, the result). The binary's version is a note of where the shapes
+ *  event, the result). `artifact-changed` and `artifact-room-view` have no
+ *  built shape here: the first is a call whose shape was not copied, the
+ *  second is cited from the prefix the client tests its own notices by,
+ *  not from a builder call. The binary's version is a note of where the shapes
  *  were read, never a requirement on the client the journal runs beside. */
 export const BUILT_NOTIFICATIONS_READ_FROM = '2.1.333'
 export function builtTaskNotifications(): Record<string, string> {

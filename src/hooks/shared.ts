@@ -960,6 +960,11 @@ export function buildRehydrationPayload(
   // comes after the developer's turns.
   const peers = getRecentPeerMessages(db, sessionId, source === 'startup' ? 5 : 3)
   if (peers.length > 0) {
+    // The continuation line above is pushed only for a non-empty window;
+    // a group that stands alone takes it too (review N4, u14 fix round 2).
+    if (staging.length === 0 && (source === 'clear' || source === 'compact' || source === 'unknown')) {
+      parts.push('[Continuation from prior context]')
+    }
     parts.push(`${PEER_MESSAGES_HEADING}:`)
     for (const msg of peers) parts.push(peerMessageLine(msg.content))
   }

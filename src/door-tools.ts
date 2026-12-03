@@ -180,6 +180,11 @@ export const MONITOR_SUMMARY_LEAD = 'Monitor event: "'
  *  lines (a failed agent's), a field's value holds no `<`. */
 const NO_TASK_ID_HEAD = /^<task-notification>(?:\n<tool-use-id>([^<\n]*)<\/tool-use-id>)?(?:\n<task-type>([^<\n]*)<\/task-type>)?(?:\n<output-file>([^<\n]*)<\/output-file>)?(?:\n<status>([^<\n]*)<\/status>)?(?:\n<summary>([^<]*)<\/summary>)?/
 const NOTIFICATION_CLOSE_LINE = '\n</task-notification>'
+/** D1774: a head field on the line after the matched head is a field out
+ *  of the builder's order (every body the builder writes opens otherwise:
+ *  `<event>`, `<result>`, the tool-use prefix, free text or the queued
+ *  notices' sentence), so the prompt is the developer's. */
+const HEAD_FIELD_AFTER_HEAD = /^\n<(?:task-id|tool-use-id|task-type|output-file|status|summary)>/
 
 /**
  * D1774 (amending D1754): a task notification Claude Code builds with no
@@ -192,7 +197,8 @@ const NOTIFICATION_CLOSE_LINE = '\n</task-notification>'
  *    MONITOR_SUMMARY_LEAD and ending with `"`, and a body that holds the
  *    event (`<event>...</event>`);
  * and what follows the head, before the closing line, is nothing or opens
- * on a new line, as every builder's body does. Anything else is null, so
+ * on a new line, as every builder's body does, and does not open with a
+ * head field (one out of the builder's order). Anything else is null, so
  * the prompt is the developer's (D1570: hiding a developer turn is the
  * worse error). A developer who types a whole notification in one of these
  * shapes is read as the client, as D1754 accepts for one with a task id.
@@ -204,6 +210,7 @@ export function clientNotificationWithoutTaskIdOf(piece: unknown): { taskType: s
   const [whole, toolUseId, taskType, outputFile, status, summary] = head
   const rest = piece.slice(whole.length, piece.length - NOTIFICATION_CLOSE_LINE.length)
   if (rest !== '' && !rest.startsWith('\n')) return null
+  if (HEAD_FIELD_AFTER_HEAD.test(rest)) return null
   if (taskType !== undefined) return TASK_TYPES_WITHOUT_TASK_ID.includes(taskType) ? { taskType } : null
   const monitor = toolUseId === undefined && outputFile === undefined && status === undefined
     && summary !== undefined && summary.startsWith(MONITOR_SUMMARY_LEAD) && summary.endsWith('"') && summary.length > MONITOR_SUMMARY_LEAD.length

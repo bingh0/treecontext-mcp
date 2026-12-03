@@ -230,6 +230,12 @@ describe('D1755: the catalogue of the client\'s tags', () => {
       ['a log watch\'s summary with no event', watch.replace('<event>ERROR connection refused</event>', 'ERROR connection refused')],
       ['a log watch\'s summary beside a status', watch.replace('<summary>', '<status>completed</status>\n<summary>')],
       ['a log watch\'s summary not closed by its quote', watch.replace('watch the log"', 'watch the log')],
+      ['a log watch\'s summary that is only its lead', watch.replace('Monitor event: "watch the log"', 'Monitor event: "')],
+      // A head field after the matched head (review N1, the gate's three
+      // shapes): out of the builder's order, though each prefix is in order.
+      ['a tool-use id after the task type', '<task-notification>\n<task-type>tool_call</task-type>\n<tool-use-id>t</tool-use-id>\n</task-notification>'],
+      ['a status after a log watch\'s summary, then its event', '<task-notification>\n<summary>Monitor event: "a"</summary>\n<status>completed</status>\n<event>e</event>\n</task-notification>'],
+      ['a task type after a log watch\'s summary, then its event', watch.replace('</summary>\n', '</summary>\n<task-type>tool_call</task-type>\n')],
       ['text right after the head, on the same line', artifact.replace('</summary>\n<event>', '</summary> and mine\n<event>')],
       ['no head at all, a body only', '<task-notification>\nplease review this\n</task-notification>'],
       ['an empty notification', '<task-notification>\n</task-notification>'],
@@ -242,6 +248,15 @@ describe('D1755: the catalogue of the client\'s tags', () => {
         expect(clientNotificationWithoutTaskIdOf(prompt)).toBeNull()
       })
     }
+    it('a task id after the task type: no notification without a task id; it carries one, so D1754 reads it (review N1, the gate\'s first shape)', () => {
+      // The no-task-id reader turns it down (a head field after the head).
+      // The prompt still reads as the client's, through the reader of a
+      // notification with a task id (D1754, which finds the task id anywhere
+      // in the head and accepts a typed one): unchanged by D1774.
+      const prompt = '<task-notification>\n<task-type>tool_call</task-type>\n<task-id>x</task-id>\n</task-notification>'
+      expect(clientNotificationWithoutTaskIdOf(prompt)).toBeNull()
+      expect(readTaskNotificationOf(prompt)?.done.taskId).toBe('x')
+    })
     it('the developer\'s words before, after or between such notifications stay the developer\'s', () => {
       expect(isClientEnvelope(`${watch}\n${artifact}`, readTaskNotificationOf), 'two of them, nothing between').toBe(true)
       expect(isClientEnvelope(`${watch}\nwhy did the watch fire?`, readTaskNotificationOf)).toBe(false)
