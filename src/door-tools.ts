@@ -104,3 +104,86 @@ export function agentMessageFromOf(prompt: unknown): string | null {
   if (!head.trimEnd().endsWith(AGENT_MESSAGE_CLOSE)) return null
   return m[1]!
 }
+
+// ── The client's tags read as a whole prompt (D1754, D1755, D1767) ──────
+//
+// One table, read by the prompt hook's scan (user-prompt-submit.ts
+// promptKindOf), by the catalogue test (tests/client-tag-catalogue.test.ts)
+// and by the hit line (session-registry.ts clientKindLine, through
+// PROMPT_ORIGIN_LINES). A tag that is not in it (`teammate-message`, which
+// no recording shows, and every other tag of the client's) opens no piece:
+// a prompt that holds one is the developer's.
+
+/** Whose a prompt read whole by the table is: `client`, Claude Code's own
+ *  (a background task's notification, a subagent's report: staged as kind
+ *  `client-envelope`, D1570); `peer`, a message another Claude session sent
+ *  this one (staged as kind `peer-message`, D1767). */
+export type PromptTagOrigin = 'client' | 'peer'
+
+/** Where a piece that opens with a tag of the table ends:
+ *  `close-at-column-zero`, after the first `\n</tag>`: Claude Code indents
+ *  every line of a subagent's report (D1663), and escapes a closing tag
+ *  quoted in a peer message's body as `<\/tag>` (D1767, both 2.1.335
+ *  recordings), so the first closing tag at column zero is the piece's own;
+ *  `close-line`, after the first `\n</tag>` alone on its line (D1754). */
+export type PromptTagEnd = 'close-at-column-zero' | 'close-line'
+
+export interface PromptTag {
+  tag: string
+  origin: PromptTagOrigin
+  /** What a piece of this tag opens with (its reader then reads it whole). */
+  open: string
+  end: PromptTagEnd
+  /** The sentences the client puts after the closing tag as part of the
+   *  piece: none for any tag recorded so far (D1767: nothing follows a peer
+   *  message's closing tag, idle or busy). */
+  frames: readonly string[]
+}
+
+/** The opening and closing of the message another Claude Code session sends
+ *  this one with `SendMessage` (Claude Code 2.1.335, recorded in
+ *  cross-session-message-receiver.ndjson and -2.ndjson). */
+export const CROSS_SESSION_MESSAGE_OPEN = '<cross-session-message from="'
+export const CROSS_SESSION_MESSAGE_CLOSE = '</cross-session-message>'
+
+export const PROMPT_TAGS: readonly PromptTag[] = [
+  { tag: 'task-notification', origin: 'client', open: TASK_NOTIFICATION_OPEN, end: 'close-line', frames: [] },
+  { tag: 'agent-message', origin: 'client', open: AGENT_MESSAGE_OPEN, end: 'close-at-column-zero', frames: [] },
+  { tag: 'cross-session-message', origin: 'peer', open: CROSS_SESSION_MESSAGE_OPEN, end: 'close-at-column-zero', frames: [] },
+]
+
+/** D1665, D1767: the line a returned hit or window entry of a prompt read
+ *  whole by the table carries, by whose it is. */
+export const PROMPT_ORIGIN_LINES: Readonly<Record<PromptTagOrigin, string>> = {
+  client: 'Claude Code delivered this (a task\'s result or a subagent\'s message); the developer did not type it.',
+  peer: 'Another Claude session or a teammate sent this; the developer did not type it.',
+}
+
+/** D1767: a peer message's head exactly as recorded: the attributes `from`
+ *  (a `uds:` socket), `from-name` and `from-mode`, in that order, each with
+ *  a value, then the newline that ends the head. Another attribute, one
+ *  missing, another order or another `from` transport is no peer message's
+ *  head (the prompt is then the developer's: visible, never hidden). */
+const CROSS_SESSION_HEAD = /^<cross-session-message from="uds:[^"\r\n]+" from-name="([^"\r\n]+)" from-mode="[A-Za-z_-]+">\n/
+const CROSS_SESSION_CLOSE_LINE = `\n${CROSS_SESSION_MESSAGE_CLOSE}`
+
+/** D1767: a peer message read whole, or null: the recorded head, the body,
+ *  then `\n</cross-session-message>` at column zero as the piece's last
+ *  thing. `piece` is what the scan cut (ending at the first such closing
+ *  tag, the table's end rule). */
+export function crossSessionMessageOf(piece: unknown): { fromName: string; body: string } | null {
+  if (typeof piece !== 'string' || !piece.endsWith(CROSS_SESSION_CLOSE_LINE)) return null
+  const head = CROSS_SESSION_HEAD.exec(piece)
+  if (head === null) return null
+  return { fromName: head[1]!, body: piece.slice(head[0].length, piece.length - CROSS_SESSION_CLOSE_LINE.length) }
+}
+
+/** D1767: a stored peer message as the packet lists it, the sender's name
+ *  and the body, read from the head alone (a row cut at the store's safety
+ *  cap has lost its closing tag); null for text with no peer message's head. */
+export function peerMessageShownOf(content: string): { fromName: string; body: string } | null {
+  const head = CROSS_SESSION_HEAD.exec(content)
+  if (head === null) return null
+  const body = content.slice(head[0].length)
+  return { fromName: head[1]!, body: body.endsWith(CROSS_SESSION_CLOSE_LINE) ? body.slice(0, -CROSS_SESSION_CLOSE_LINE.length) : body }
+}

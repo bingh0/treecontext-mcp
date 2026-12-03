@@ -20,9 +20,10 @@ import { decodeContent } from './persistence/content-codec.js'
 import { referencedBy, ageText, plural, laneOfRow, summarizeLanes, pointerKindWords, MAIN_LANE, OTHER_LANES_NAMED, type LaneSummary } from './references.js'
 import { MAIN_WRITER, placeInWords, sessionChainWith, clientFenceSql, FENCED_KINDS } from './persistence/session-registry.js'
 import { packetRoom } from './packet-limit.js'
+import { peerMessageShownOf } from './door-tools.js'
 import { placementsOf } from './persistence/lane-scope.js'
 import { replaying } from './hooks/replay-context.js'
-import { PRE_TOOL_USE_MARK, AGY_CALL_MARK, UNRESOLVED_CALL_MARKS, CLIENT_ENVELOPE_KIND, resolvedCallEntrySql, developerTurnSql } from './persistence/capture-marks.js'
+import { PRE_TOOL_USE_MARK, AGY_CALL_MARK, UNRESOLVED_CALL_MARKS, CLIENT_ENVELOPE_KIND, PEER_MESSAGE_KIND, resolvedCallEntrySql, developerTurnSql, turnOpenerSql, turnBoundarySql } from './persistence/capture-marks.js'
 
 export { ageText, plural }
 
@@ -337,36 +338,78 @@ export function countSessionEntries(db: DatabaseType, chain: string[], after: nu
 // claims, nor an imported row or a namespace merge's copy (which listed
 // each merged turn twice, attack2 F5), nor a door's row in a leg's lane.
 const USER_TURN = developerTurnSql()
-const STAGED_USER_TURN = `role = 'user' AND COALESCE(kind, '') != '${CLIENT_ENVELOPE_KIND}'`
+const STAGED_USER_TURN = `role = 'user' AND COALESCE(kind, '') NOT IN ('${CLIENT_ENVELOPE_KIND}', '${PEER_MESSAGE_KIND}')`
+// D1767: a turn the agent was given, the developer's or another Claude
+// session's message (capture-marks.ts turnOpenerSql): the bookmark ask's
+// rounds.
+const TURN_OPENER = turnOpenerSql()
+const STAGED_TURN_OPENER = `role = 'user' AND COALESCE(kind, '') != '${CLIENT_ENVELOPE_KIND}'`
+// D1767: another Claude session's message, as the packet's group lists it.
+const PEER_MESSAGE = `(${turnBoundarySql()} AND json_extract(metadata_json, '$.kind') = '${PEER_MESSAGE_KIND}')`
+const STAGED_PEER_MESSAGE = `role = 'user' AND kind = '${PEER_MESSAGE_KIND}'`
 
 /** A staged read of the developer's turns, on a staging table too old to
- *  carry the row's kind (before migration 027) read without it. */
-function stagedTurnsRead<T>(read: (turn: string) => T): T {
-  try { return read(STAGED_USER_TURN) } catch (err) {
-    if (err instanceof Error && /no such column/i.test(err.message)) return read(`role = 'user'`)
+ *  carry the row's kind (before migration 027) read without it (`old`;
+ *  none there for a read of one kind alone). */
+function stagedTurnsRead<T>(read: (turn: string) => T, turn = STAGED_USER_TURN, old: string | null = `role = 'user'`, none?: T): T {
+  try { return read(turn) } catch (err) {
+    if (err instanceof Error && /no such column/i.test(err.message)) return old !== null ? read(old) : none as T
     throw err
   }
 }
 
-/** The developer's own captured turns since `after` — a round is one. */
+/** The developer's own captured turns since `after`. */
 export function countUserTurns(db: DatabaseType, chain: string[], after: number): number {
+  return countTurnsOf(db, chain, after, USER_TURN, STAGED_USER_TURN)
+}
+
+/** D1767: the turns the agent was given since `after`, the developer's and
+ *  other Claude sessions' messages: a round of the bookmark ask is one. */
+export function countTurnOpeners(db: DatabaseType, chain: string[], after: number): number {
+  return countTurnsOf(db, chain, after, TURN_OPENER, STAGED_TURN_OPENER)
+}
+
+function countTurnsOf(db: DatabaseType, chain: string[], after: number, journaled: string, staged: string): number {
   const nodes = (db.prepare(
-    `SELECT COUNT(*) AS n FROM nodes WHERE ${IN_TREES} AND session_key IN ${inList(chain.length)} AND created_at > ? AND ${USER_TURN}`,
+    `SELECT COUNT(*) AS n FROM nodes WHERE ${IN_TREES} AND session_key IN ${inList(chain.length)} AND created_at > ? AND ${journaled}`,
   ).get(...chain, after) as { n: number }).n
-  const staged = hasTable(db, 'staging')
+  const held = hasTable(db, 'staging')
     ? stagedTurnsRead((turn) => (db.prepare(
       `SELECT COUNT(*) AS n FROM staging WHERE session_id IN ${inList(chain.length)} AND processed = 0 AND ${turn} AND timestamp > ?`,
-    ).get(...chain, after) as { n: number }).n)
+    ).get(...chain, after) as { n: number }).n, staged)
     : 0
-  return Number(nodes) + Number(staged)
+  return Number(nodes) + Number(held)
 }
 
 export interface UserTurn { at: number; content: string }
 
 /** The newest `limit` developer turns since `after`, oldest first. */
 export function newestUserTurns(db: DatabaseType, chain: string[], after: number, limit: number): UserTurn[] {
+  return newestTurnsOf(db, chain, after, limit, USER_TURN, STAGED_USER_TURN, `role = 'user'`)
+}
+
+/** D1767: the newest `limit` messages other Claude sessions sent since
+ *  `after`, oldest first. A staging table with no kind holds none. */
+export function newestPeerMessages(db: DatabaseType, chain: string[], after: number, limit: number): UserTurn[] {
+  return newestTurnsOf(db, chain, after, limit, PEER_MESSAGE, STAGED_PEER_MESSAGE, null)
+}
+
+/** D1767: how many messages other Claude sessions sent since `after`. */
+export function countPeerMessages(db: DatabaseType, chain: string[], after: number): number {
+  const nodes = (db.prepare(
+    `SELECT COUNT(*) AS n FROM nodes WHERE ${IN_TREES} AND session_key IN ${inList(chain.length)} AND created_at > ? AND ${PEER_MESSAGE}`,
+  ).get(...chain, after) as { n: number }).n
+  const held = hasTable(db, 'staging')
+    ? stagedTurnsRead((turn) => (db.prepare(
+      `SELECT COUNT(*) AS n FROM staging WHERE session_id IN ${inList(chain.length)} AND processed = 0 AND ${turn} AND timestamp > ?`,
+    ).get(...chain, after) as { n: number }).n, STAGED_PEER_MESSAGE, null, 0)
+    : 0
+  return Number(nodes) + Number(held)
+}
+
+function newestTurnsOf(db: DatabaseType, chain: string[], after: number, limit: number, journaled: string, staged: string, old: string | null): UserTurn[] {
   const turns: UserTurn[] = (db.prepare(
-    `SELECT created_at, content FROM nodes WHERE ${IN_TREES} AND session_key IN ${inList(chain.length)} AND created_at > ? AND ${USER_TURN}
+    `SELECT created_at, content FROM nodes WHERE ${IN_TREES} AND session_key IN ${inList(chain.length)} AND created_at > ? AND ${journaled}
       ORDER BY created_at DESC, rowid DESC LIMIT ?`,
   ).all(...chain, after, limit) as Array<{ created_at: number; content: unknown }>)
     .map((r) => ({ at: r.created_at, content: decodeContent(r.content as string | Buffer | null) }))
@@ -374,7 +417,7 @@ export function newestUserTurns(db: DatabaseType, chain: string[], after: number
     for (const r of stagedTurnsRead((turn) => db.prepare(
       `SELECT timestamp, content FROM staging WHERE session_id IN ${inList(chain.length)} AND processed = 0 AND ${turn} AND timestamp > ?
         ORDER BY timestamp DESC, id DESC LIMIT ?`,
-    ).all(...chain, after, limit) as Array<{ timestamp: number; content: string }>)) {
+    ).all(...chain, after, limit) as Array<{ timestamp: number; content: string }>, staged, old, [])) {
       turns.push({ at: r.timestamp, content: r.content })
     }
   }
@@ -446,7 +489,7 @@ export function checkpointDue(db: DatabaseType, sessionId: string, nowSec: numbe
     if (start === null) return { due: false, rounds: 0, minutes: 0, since: null, interval }
     from = start - 1e-6
   }
-  const rounds = countUserTurns(db, chain, from)
+  const rounds = countTurnOpeners(db, chain, from)
   const minutes = Math.max(0, (nowSec - from) / 60)
   const due = (interval.rounds !== null && rounds >= interval.rounds)
     || (interval.minutes !== null && minutes >= interval.minutes)
@@ -483,6 +526,9 @@ export const PACKET_BUDGET_CHARS = 3000
 /** The most characters a clear packet's text may hold (D630: under its budget). */
 const PACKET_MOST = packetRoom(PACKET_BUDGET_CHARS)
 export const PACKET_TURNS = 5
+/** D1767: the messages from other sessions the packet lists, newest first
+ *  kept. */
+export const PACKET_PEER_MESSAGES = 3
 // The clips that keep the packet inside its budget by construction. Worst
 // case, every piece at its clip (two referrer lines, five turns, the
 // handoff lines and the reminder) sums to about 2700 characters; the
@@ -490,6 +536,12 @@ export const PACKET_TURNS = 5
 const CHAPTER_LINE_CHARS = 280
 const BOOKMARK_LINE_CHARS = 200
 const TURN_LINE_CHARS = 100
+// D1767: a message from another session is listed shorter than a turn. Its
+// group of three does not fit beside every other piece at its clip, so where
+// the packet would pass its budget the group gives way to one line
+// (peerMessagesOneLine) before anything else is cut.
+const PEER_LINE_CHARS = 60
+const PEER_NAME_CHARS = 20
 const HANDOFF_NAME_CHARS = 40
 const MAX_HANDOFF_LINES = 2
 const HANDOFF_CHAPTER_CHARS = 60
@@ -536,6 +588,35 @@ function referencedByLine(db: DatabaseType, cp: CheckpointRow, nowSec: number): 
 
 function turnLines(turns: UserTurn[]): string[] {
   return turns.map((t) => `  - "${clip(firstLine(t.content), TURN_LINE_CHARS)}" (${plural(t.content.length, 'character')})`)
+}
+
+/** D1767: the heading of the packet's group of messages from other
+ *  sessions, ahead of its count. */
+export const PEER_MESSAGES_HEADING = 'Messages from other sessions and teammates (not the developer)'
+
+/** D1767: the packet's group of messages other Claude sessions sent, after
+ *  the developer's turns: a heading with the count, then each message as
+ *  the sender's name and its body's first line, clipped as a turn's is,
+ *  with the body's length. Nothing when none arrived. */
+function peerMessageLines(messages: UserTurn[], total: number): string[] {
+  if (messages.length === 0) return []
+  const omitted = total - messages.length
+  return [
+    `${PEER_MESSAGES_HEADING}: the newest ${messages.length} of ${total}, oldest first (${omitted} older omitted):`,
+    ...messages.map((m) => {
+      const shown = peerMessageShownOf(m.content)
+      const body = shown?.body ?? m.content
+      const from = shown !== null ? `from "${clip(shown.fromName, PEER_NAME_CHARS)}": ` : ''
+      return `  - ${from}"${clip(firstLine(body), PEER_LINE_CHARS)}" (${plural(body.length, 'character')})`
+    }),
+  ]
+}
+
+/** D1767: the group in one line, where it would pass the packet's budget
+ *  whole: how many arrived since the checkpoint (`label`, null for none),
+ *  and that a search finds them. */
+function peerMessagesOneLine(total: number, label: string | null): string {
+  return `${PEER_MESSAGES_HEADING}: ${plural(total, 'message')} ${label !== null ? `since ${label}` : 'in this session'}, not listed for the packet's room; search for them.`
 }
 
 /** One line per handoff present (D206): entries an import marked with the
@@ -701,6 +782,13 @@ export function buildClearPacket(
     lines.push(`Since ${label}: ${plural(entries, 'entry', 'entries')}, ${turnsTotal} of them your turns. The newest ${turns.length}, oldest first (${omitted} older turns omitted):`)
   }
   lines.push(...turnLines(turns))
+  // D1767: after the developer's turns, the messages other Claude sessions
+  // sent since the same checkpoint, in a group of their own: listed, never
+  // as his, and never pushing his out.
+  const peerAt = lines.length
+  const peerTotal = countPeerMessages(db, chain, afterSql)
+  lines.push(...peerMessageLines(newestPeerMessages(db, chain, afterSql, PACKET_PEER_MESSAGES), peerTotal))
+  const peerLines = lines.length - peerAt
 
   lines.push(...handoffLines(db, nowSec))
   // D1644: the caller's line that a record authorises nothing new, after
@@ -718,6 +806,13 @@ export function buildClearPacket(
       nudged = true
     }
   }
+
+  // D1767: the group of messages from other sessions is the one piece that
+  // gives way to the budget here: where the packet with it whole (and, with
+  // a section on runs, the lines that never give way and the briefs' one
+  // line) would pass the budget, it is one line saying how many there are.
+  const committed = linesLen(lines) - 1 + (runs !== undefined ? linesLen(oneLiners) + runs.briefs.one : 0)
+  if (peerLines > 0 && committed > PACKET_MOST) lines.splice(peerAt, peerLines, peerMessagesOneLine(peerTotal, label))
 
   if (runs !== undefined) return { text: placeRuns(lines, head, oneLiners, runs), nudged }
   // The nudge is marked as said only when it is in the packet.

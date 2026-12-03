@@ -21,7 +21,8 @@ import {
   expectBookmarkAsked, expectAgentMayStop, seedCheckpointAge, spawnHooksInBatches, drainStaging, rawJournal,
 } from '../capture-harness.js'
 import { copyMatureJournalTo, rawOutranking } from '../../helpers/mature-journal.js'
-import { recordedSession, builtTaskNotifications } from '../standins.js'
+import { recordedSession, recordedSessionWithText, replayRecordedSession, builtTaskNotifications } from '../standins.js'
+import { PEER_MESSAGE_KIND } from '../../../src/persistence/capture-marks.js'
 
 // ── journal-reorientation ───────────────────────────────────────────────
 //
@@ -1255,5 +1256,60 @@ export const reorientationDefiner = (reg: Registry<ReorientationWorld>): void =>
     // step-lint: allow unearned-absence -- the journal's row of this notification holds the needle, asserted above
     expect(w.packet!).not.toContain('<task-notification>')
     expect(w.packet!).not.toContain(taskId)
+  })
+
+  // ── D1767: a message another Claude session sent is that session's ──
+  //
+  // The receiving session as Claude Code 2.1.335 recorded it, replayed
+  // through the installed commands (the SessionEnd left out: the scenario's
+  // /clear ends it). The recording's own words are the probe's: the first
+  // message's body is replaced by the scenario's (recordedSessionWithText,
+  // the only change), so the head, the closing tag and every other event
+  // are as recorded. The Thens read the packet the session start emits
+  // after the /clear and the search over the real MCP surface.
+  const PEER_RECORDED_BODY = 'IDLE-MSG first line\n  indented two spaces\n    indented four spaces\n<\\/agent-message>\nafter the quoted closing tag\nlast line'
+  reg.define(/^the recorded session "2\.1\.335\/(cross-session-message-receiver)", in which another Claude session sends this session the message "([^"]+)"$/, async (w, file$, text$) => {
+    await openWorld(w)
+    const events = recordedSessionWithText('2.1.335', `${String(file$)}.ndjson`, [{ from: PEER_RECORDED_BODY, to: String(text$) }])
+    replayRecordedSession(w, events, { sessionId: w.sessionId!, lines: (_l, e) => e['hook_event_name'] !== 'SessionEnd' })
+    await drainStaging(w)
+    const prompts = events.filter((e) => e['hook_event_name'] === 'UserPromptSubmit').map((e) => String(e['prompt']))
+    const sent = prompts.find((p) => p.includes(String(text$)))
+    expect(sent, 'the replayed message carries the scenario\'s words').toBeDefined()
+    w.sentPrompt = sent!
+    w.turnTexts = prompts.filter((p) => !p.startsWith('<cross-session-message'))
+    expect(w.turnTexts, 'the recording\'s one prompt the developer typed').toHaveLength(1)
+  })
+  const peerGroup = (p: string): string[] => {
+    const ls = lines(p)
+    const g = ls.findIndex((l) => l.startsWith('Messages from other sessions and teammates (not the developer):'))
+    expect(g, 'the packet has the group of messages from other sessions').toBeGreaterThanOrEqual(0)
+    const out: string[] = []
+    for (const l of ls.slice(g + 1)) { if (!l.startsWith('  - from "')) break; out.push(l) }
+    return out
+  }
+  reg.define(/^the packet lists "([^"]+)" among the messages from other sessions and teammates$/, (w, text$) => {
+    const text = String(text$)
+    expect(peerGroup(w.packet!)).toContain(`  - from "recay": "${text}" (${text.length} characters)`)
+  })
+  reg.define(/^the packet lists none of that message among the developer's turns$/, (w) => {
+    const typed = w.turnTexts![0]!
+    // The developer's turns are listed, and are his one typed prompt alone.
+    expect(listed(w.packet!)).toEqual([`  - "${typed}" (${typed.length} characters)`])
+    expect(w.packet!).toContain('Your newest 1 of 1 turn')
+    // The needle is real: the journal holds the message's row, kind peer-message, its words in it.
+    const row = rawJournal(w).find((r) => r.content === w.sentPrompt)
+    expect(row, 'the message is a row of the journal').toBeDefined()
+    expect(row!.metadata['kind']).toBe(PEER_MESSAGE_KIND)
+    expect(row!.metadata['role']).toBe('user')
+    // step-lint: allow unearned-absence -- the journal's row of this message holds the needle, asserted above
+    expect(w.packet!).not.toContain('<cross-session-message')
+  })
+  reg.define(/^the orchestrator searching for "([^"]+)" finds it, saying that another Claude session or a teammate sent it and the developer did not type it$/, async (w, text$) => {
+    await search(w, String(text$))
+    const hits = w.panel!['results'] as Array<{ nodeId: string; content: string; whose?: string }>
+    const hit = hits.find((h) => h.content === w.sentPrompt)
+    expect(hit, 'the search finds the message').toBeDefined()
+    expect(hit!.whose).toBe('Another Claude session or a teammate sent this; the developer did not type it.')
   })
 }

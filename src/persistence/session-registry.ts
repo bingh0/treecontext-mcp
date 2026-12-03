@@ -26,6 +26,7 @@
  * registry has not reached yet (no table) reads as unregistered.
  */
 import { createHash } from 'node:crypto'
+import { PROMPT_ORIGIN_LINES } from '../door-tools.js'
 
 /** The table, created by migration 027. Hooks never create it (JF-8): on
  *  a store the ladder has not reached, registration is skipped and the
@@ -104,8 +105,10 @@ export const FENCED_KINDS: readonly string[] = [CLIENT_SIDE_CALL_KIND, INTERNAL_
  *  caller's and says so, as it does a store-only source. Spelled here, not
  *  imported, to keep this module's imports as they are (the subagent's
  *  summary is run-kinds.ts SUBAGENT_SUMMARY_KIND, the envelope
- *  capture-marks.ts CLIENT_ENVELOPE_KIND; a test holds them equal). */
-export const STORE_ONLY_KINDS: readonly string[] = [CLIENT_SIDE_CALL_KIND, COMPACTION_SUMMARY_KIND, INTERNAL_SUMMARY_KIND, 'subagent-summary', 'client-envelope']
+ *  capture-marks.ts CLIENT_ENVELOPE_KIND, another session's message
+ *  capture-marks.ts PEER_MESSAGE_KIND, D1767: a note of that kind would
+ *  carry its line; a test holds them equal). */
+export const STORE_ONLY_KINDS: readonly string[] = [CLIENT_SIDE_CALL_KIND, COMPACTION_SUMMARY_KIND, INTERNAL_SUMMARY_KIND, 'subagent-summary', 'client-envelope', 'peer-message']
 
 /** D1614: the client's own fork labels, as Claude Code 2.1.332's binary
  *  names them (CATALOGUE A). No payload carries one today; a stop whose
@@ -166,7 +169,8 @@ export function clientFenceSql(column: string, opened: string | null = null): st
 }
 
 /** D1617: the line a returned row of a client kind carries, saying whose it
- *  is (D1665: and of the client's envelope); null for every other row.
+ *  is (D1665: and of the client's envelope; D1767: and of another Claude
+ *  session's message); null for every other row.
  *  `createdAt` in unix seconds. */
 export function clientKindLine(kind: unknown, createdAt: unknown): string | null {
   if (kind === COMPACTION_SUMMARY_KIND) {
@@ -180,11 +184,19 @@ export function clientKindLine(kind: unknown, createdAt: unknown): string | null
   // CLIENT_ENVELOPE_KIND, spelled as STORE_ONLY_KINDS spells it), a `user`
   // row the developer did not type.
   if (kind === 'client-envelope') return CLIENT_ENVELOPE_LINE
+  // D1767: a message another Claude session sent (capture-marks.ts
+  // PEER_MESSAGE_KIND), a `user` row the developer did not type.
+  if (kind === 'peer-message') return PEER_MESSAGE_LINE
   return null
 }
 
-/** D1665: the line a returned row of the client's envelope carries. */
-export const CLIENT_ENVELOPE_LINE = 'Claude Code delivered this (a task\'s result or a subagent\'s message); the developer did not type it.'
+/** D1665: the line a returned row of the client's envelope carries
+ *  (door-tools.ts, the table's lines by origin). */
+export const CLIENT_ENVELOPE_LINE = PROMPT_ORIGIN_LINES.client
+
+/** D1767: the line a returned row of another Claude session's message
+ *  carries. */
+export const PEER_MESSAGE_LINE = PROMPT_ORIGIN_LINES.peer
 
 /** D1619: whether an imported or merged row lands as a side call: a row of
  *  a client kind, or a `subagent-summary` that names no agent type (no

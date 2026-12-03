@@ -615,7 +615,12 @@ ratification. [ruled: D253] The constraints the build must not cross:
   a line, and what follows it is read on its own, so what the developer
   types after it stays his turn; the client's tags are catalogued as a
   test over every recorded prompt and over shapes cited from the
-  client's builders. [ruled: D1754, D1755] Open for beta.6, not built:
+  client's builders. [ruled: D1754, D1755] A message another Claude
+  session sends this one is that session's, never the developer's: the
+  packet lists it in a group of its own after his turns, it counts as a
+  round of the bookmark ask and anchors the turn it opened, and its hit
+  says another session sent it; a teammate's message stays the
+  developer's until a recording shows it. [ruled: D1767] Open for beta.6, not built:
   the envelope list by origin and envelope rows out of the user column.
   [ruled: D1668]
   Amended 2026-11-30 (the owner's ruling on the read list): text an
@@ -1325,3 +1330,4 @@ newest lines had been prepended out of order.*
 - **2026-11-30** — a subagent's report is cut at its closing tag at column zero (D1663, amending D1570): a report that quotes its own closing tag stays the client's; the re-orientation line cites D1663 beside D1570; no constraint changed.
 - **2026-11-29** — the owner's narrowing of the last held row (D1580, D1581): a run opened in a session the journal never registered reads "not yet known" unless that session's end reaches the journal or this store's own records later name who, the server's notice at its exit open for beta.6 and not owed; a size made smaller with no row is listed for his read, as D693 has every rewording of a literal listed (D1582 is the one the second gate found); the held calls become rows at a capturing server's drain, as the second gate's reader found the build does (D-words-6). One constraint narrowed (D1580, on D1462's), none other changed.
 - **2026-12-03** — a task notification ends at its closing line (D1754, amending D1669) and the client's tags are catalogued as a test (D1755): the envelope constraint in the journal's capture section says so; no other constraint changed.
+- **2026-12-03** — a message another Claude session sent is that session's (D1767): the envelope constraint in the journal's capture section says so; no other constraint changed.

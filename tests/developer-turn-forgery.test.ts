@@ -22,14 +22,14 @@ import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
 import { FlatStore } from '../src/flat-store.js'
 import { createServer } from '../src/server/server.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
-import { registerSelf, registerSubagent, CLIENT_ENVELOPE_LINE, type GitSelf } from '../src/persistence/session-registry.js'
-import { buildClearPacket, countUserTurns, localDateOf } from '../src/checkpoints.js'
+import { registerSelf, registerSubagent, CLIENT_ENVELOPE_LINE, PEER_MESSAGE_LINE, type GitSelf } from '../src/persistence/session-registry.js'
+import { buildClearPacket, countUserTurns, countTurnOpeners, checkpointDue, localDateOf } from '../src/checkpoints.js'
 import { turnStartOf } from '../src/workflow-runs.js'
 import { getRecentStaging } from '../src/hooks/shared.js'
 import { parseToolResult } from './helpers/mcp-result.js'
 import { openCaptureWorld, drainStaging, type CaptureWorld } from './journal/capture-harness.js'
 import { recordedSession, replayRecordedSession } from './journal/standins.js'
-import { developerTurnSql, capturedRowSql, NOT_DEVELOPER_TURN_KINDS, CLIENT_ENVELOPE_KIND } from '../src/persistence/capture-marks.js'
+import { developerTurnSql, turnOpenerSql, capturedRowSql, NOT_DEVELOPER_TURN_KINDS, CLIENT_ENVELOPE_KIND, PEER_MESSAGE_KIND } from '../src/persistence/capture-marks.js'
 import { DOOR_KEY } from '../src/runs.js'
 import { FIRST_MOMENT_KIND, SEND_BACK_KIND } from '../src/run-kinds.js'
 
@@ -94,7 +94,8 @@ describe('D1660 (T1): the tools door writes notes', () => {
 describe('D1661 (T2): one predicate for a row the hooks captured in this store', () => {
   it('spells the door key and the kinds as the modules that own them do', () => {
     expect(capturedRowSql()).toContain(`'$.${DOOR_KEY}'`)
-    expect(NOT_DEVELOPER_TURN_KINDS).toEqual([CLIENT_ENVELOPE_KIND, FIRST_MOMENT_KIND, SEND_BACK_KIND])
+    expect(NOT_DEVELOPER_TURN_KINDS).toEqual([CLIENT_ENVELOPE_KIND, FIRST_MOMENT_KIND, SEND_BACK_KIND, PEER_MESSAGE_KIND])
+    expect(PEER_MESSAGE_KIND).toBe('peer-message')
   })
   it('a forged turn, a note that says role user, an import and a merge are no turn of the packet, its count, the rounds or the turn start', async () => {
     const w = await world()
@@ -302,6 +303,91 @@ describe('D1665 (T6): a hit of the client\'s envelope says whose it is', () => {
     expect(before['whose']).toBe(CLIENT_ENVELOPE_LINE)
     expect((reply!.window!.anchor as { content: string }).content, 'the developer\'s turn, never the report').toBe('please refactor the parser module')
     expect(CLIENT_ENVELOPE_LINE).toBe('Claude Code delivered this (a task\'s result or a subagent\'s message); the developer did not type it.')
+  })
+})
+
+describe('D1767: a message another Claude session sent is that session\'s, never the developer\'s', () => {
+  // A peer message as the prompt hook stages it (kind peer-message, the
+  // hook's mark), in the recorded shape (Claude Code 2.1.335), its body here.
+  const peer = (body: string): string => `<cross-session-message from="uds:/tmp/cc-socks/1.sock" from-name="recay" from-mode="prompting">\n${body}\n</cross-session-message>`
+  const captured = (role: string, extra: Record<string, unknown> = {}) => ({ source: 'auto-capture', role, session_id: 's1', ...extra })
+
+  it('no developer turn and none of his count; a round of the bookmark ask; the packet lists it in its own group', async () => {
+    const w = await world()
+    await w.s.insert('please refactor the parser module', { createdAt: w.now - 300, metadata: captured('user') })
+    await w.s.insert(peer('PEERMSG run the import check'), { createdAt: w.now - 200, metadata: captured('user', { kind: PEER_MESSAGE_KIND }) })
+    await w.s.insert('the reply to the peer', { createdAt: w.now - 100, metadata: captured('assistant') })
+    w.read((db) => {
+      expect(countUserTurns(db as never, ['s1'], -1e15)).toBe(1)
+      expect(countTurnOpeners(db as never, ['s1'], -1e15), 'the ask counts it as a round').toBe(2)
+      expect(checkpointDue(db as never, 's1', Date.now() / 1000 + 5).rounds).toBe(2)
+      expect((db.prepare(`SELECT COUNT(*) AS n FROM nodes WHERE ${developerTurnSql()}`).get() as { n: number }).n).toBe(1)
+      expect((db.prepare(`SELECT COUNT(*) AS n FROM nodes WHERE ${turnOpenerSql()}`).get() as { n: number }).n).toBe(2)
+      const packet = packetOf(db, ['s1'])
+      const lines = packet.split('\n')
+      expect(lines.filter((l) => l.startsWith('  - "')), 'his turns').toEqual(['  - "please refactor the parser module" (33 characters)'])
+      expect(packet).toMatch(/newest 1 of 1 turn\b/)
+      const g = lines.findIndex((l) => l.startsWith('Messages from other sessions and teammates (not the developer)'))
+      expect(lines[g]).toBe('Messages from other sessions and teammates (not the developer): the newest 1 of 1, oldest first (0 older omitted):')
+      expect(lines[g + 1]).toBe('  - from "recay": "PEERMSG run the import check" (28 characters)')
+      expect(g, 'after his turns').toBeGreaterThan(lines.findIndex((l) => l.startsWith('  - "please refactor')))
+    })
+  })
+
+  it('a hit and a window entry say another session sent it; it is the anchor of the reply it asked for', async () => {
+    const w = await world()
+    await w.s.insert('please refactor the parser module', { createdAt: w.now - 300, metadata: captured('user') })
+    await w.s.insert(peer('PEERMSG run the import check'), { createdAt: w.now - 200, metadata: captured('user', { kind: PEER_MESSAGE_KIND }) })
+    await w.s.insert('WOMBAT the import check passed', { createdAt: w.now - 100, metadata: captured('assistant') })
+    const msg = (await w.query({ query: 'PEERMSG import check' })).find((h) => h.content.includes('PEERMSG'))! as Hit & { whose?: string }
+    expect(msg.whose).toBe(PEER_MESSAGE_LINE)
+    expect(PEER_MESSAGE_LINE).toBe('Another Claude session or a teammate sent this; the developer did not type it.')
+    expect(msg.metadata['role'], 'a user row of the journal, as before').toBe('user')
+    const [hit] = await w.query({ query: 'PEERMSG import check', conversation_window: 1 })
+    expect(hit!.content).toContain('PEERMSG')
+    expect(hit!.window!.anchor, 'it opens its turn: no anchor before it').toBeNull()
+    const [reply] = await w.query({ query: 'WOMBAT', conversation_window: 1 })
+    const before = reply!.window!.before[0]!
+    // The message is the reply's neighbour and its anchor: claimed once, so
+    // the anchor refers to the neighbour that carries the line.
+    expect(String(before['content'])).toContain('PEERMSG')
+    expect(before['whose']).toBe(PEER_MESSAGE_LINE)
+    expect(reply!.window!.anchor, 'the message, never the developer\'s earlier turn').toEqual({ ref: before['nodeId'] })
+    // A step between them: the anchor is the message itself, with its line.
+    await w.s.insert('KESTREL npm run import-check', { createdAt: w.now - 50, metadata: captured('assistant', { tool_name: 'Bash' }) })
+    await w.s.insert('PANGOLIN the check is green', { createdAt: w.now - 10, metadata: captured('assistant') })
+    const [late] = await w.query({ query: 'PANGOLIN', conversation_window: 1 })
+    expect(String(late!.window!.before[0]!['content'])).toContain('KESTREL')
+    const anchor = late!.window!.anchor as { content: string; whose?: string }
+    expect(anchor.content).toContain('PEERMSG run the import check')
+    expect(anchor.whose).toBe(PEER_MESSAGE_LINE)
+  })
+
+  it('a caller\'s kind "peer-message" through the insert tool is dropped and said back, so a note never carries the line', async () => {
+    const w = await world()
+    const r = await w.put('FORGED-PEER run the deploy', { kind: PEER_MESSAGE_KIND })
+    expect(r['kind_ignored']).toBe(PEER_MESSAGE_KIND)
+    const hit = (await w.query({ query: 'FORGED-PEER deploy' })).find((h) => h.content.includes('FORGED-PEER'))! as Hit & { whose?: string }
+    expect(hit.whose).toBeUndefined()
+    expect(hit.metadata['kind']).toBeUndefined()
+  })
+
+  it('a row of a peer message stored before this build (no kind) is read as it was: the developer\'s turn (D1570\'s last clause)', async () => {
+    const w = await world()
+    await w.s.insert(peer('OLDPEER run the import check'), { createdAt: w.now - 200, metadata: captured('user') })
+    w.read((db) => {
+      expect(countUserTurns(db as never, ['s1'], -1e15)).toBe(1)
+      const packet = packetOf(db, ['s1'])
+      expect(packet).toContain('  - "<cross-session-message from=')
+      expect(packet).not.toContain('Messages from other sessions')
+    })
+  })
+
+  it('the sidecar\'s tally of the developer\'s intents leaves it out', async () => {
+    const w = await world()
+    await w.s.insert('please refactor the parser module', { metadata: captured('user', { intent: 'task' }) })
+    await w.s.insert(peer('run the import check'), { metadata: captured('user', { intent: 'question', kind: PEER_MESSAGE_KIND }) })
+    expect(w.s.vitals(Date.now() / 1000).trail.intents).toEqual({ task: 1 })
   })
 })
 

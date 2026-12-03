@@ -33,6 +33,17 @@ export const TURN_PROMPT_KIND = 'turn-prompt'
  */
 export const CLIENT_ENVELOPE_KIND = 'client-envelope'
 
+/**
+ * D1767: the staged kind of a prompt that is wholly one or more messages
+ * another Claude session sent this one (`<cross-session-message>`, Claude
+ * Code 2.1.335, read whole by door-tools.ts PROMPT_TAGS). Not the
+ * developer's words, so no developer turn and no count of his (as
+ * CLIENT_ENVELOPE_KIND), but it opens a turn of the agent's, as his do: the
+ * bookmark ask counts it as a round and the window takes it as an anchor
+ * (turnOpenerSql), and the clear packet lists it in a group of its own.
+ */
+export const PEER_MESSAGE_KIND = 'peer-message'
+
 /** The row's door (runs.ts DOOR_KEY, spelled here to keep this module's
  *  one import a leaf's; a test holds them equal). */
 const DOOR_META_KEY = '_door'
@@ -184,11 +195,16 @@ export function ownLaneRowSql(alias: string): string {
 // door no longer writes the label at all (D1660). The library (N10) is the
 // capture door: a program with no hooks keeps its own captures there.
 
-/** The kinds of a captured `user` row that is no developer's words: the
- *  client's envelope (D1570), and the doors' rows in a leg's lane composed
- *  by the spawner, its first moment and a re-run's first message
- *  (run-kinds.ts FIRST_MOMENT_KIND, SEND_BACK_KIND). */
-export const NOT_DEVELOPER_TURN_KINDS: readonly string[] = [CLIENT_ENVELOPE_KIND, FIRST_MOMENT_KIND, SEND_BACK_KIND]
+/** The kinds of a captured `user` row that opens no turn of the agent's
+ *  for the bookmark ask's rounds and the window's anchor: the client's
+ *  envelope (D1570), and the doors' rows in a leg's lane composed by the
+ *  spawner, its first moment and a re-run's first message (run-kinds.ts
+ *  FIRST_MOMENT_KIND, SEND_BACK_KIND). */
+const NOT_TURN_OPENER_KINDS: readonly string[] = [CLIENT_ENVELOPE_KIND, FIRST_MOMENT_KIND, SEND_BACK_KIND]
+
+/** The kinds of a captured `user` row that is no developer's words: those
+ *  above, and a message another Claude session sent (D1767). */
+export const NOT_DEVELOPER_TURN_KINDS: readonly string[] = [...NOT_TURN_OPENER_KINDS, PEER_MESSAGE_KIND]
 
 /** SQL true for a row the hooks captured in this store (`p` is the nodes
  *  table's alias with its dot, or ''). */
@@ -206,15 +222,28 @@ export function turnBoundarySql(p = ''): string {
   return `(${capturedRowSql(p)} AND json_extract(${p}metadata_json, '$.role') = 'user')`
 }
 
-/** DEVELOPER_TURN: a turn boundary that is no client envelope, no door row
- *  and no ticket worker's handed prompt (the door's message a `claude -p`
- *  child's prompt hook captured, which the drain files in the worker's lane
- *  with `_door` `hooks`, ingestion.ts workerLaneOf): the developer's words,
- *  read by the packet, its count, the bookmark ask's rounds, the window's
- *  anchor and the sidecar's tally. */
+/** DEVELOPER_TURN: a turn boundary that is no client envelope, no peer
+ *  message (D1767), no door row and no ticket worker's handed prompt (the
+ *  door's message a `claude -p` child's prompt hook captured, which the
+ *  drain files in the worker's lane with `_door` `hooks`, ingestion.ts
+ *  workerLaneOf): the developer's words, read by the packet's turns, its
+ *  count and the sidecar's tally. */
 export function developerTurnSql(p = ''): string {
+  return turnOfSql(p, NOT_DEVELOPER_TURN_KINDS)
+}
+
+/** D1767: TURN_OPENER, a developer turn or a message another Claude session
+ *  sent (kind PEER_MESSAGE_KIND): what opens a turn of the agent's for the
+ *  bookmark ask's rounds and the window's anchor. The developer's turn
+ *  count, the packet's turns and the sidecar's tally read developerTurnSql,
+ *  since they say the developer said it. */
+export function turnOpenerSql(p = ''): string {
+  return turnOfSql(p, NOT_TURN_OPENER_KINDS)
+}
+
+function turnOfSql(p: string, notKinds: readonly string[]): string {
   const m = `${p}metadata_json`
-  return `(${turnBoundarySql(p)} AND COALESCE(json_extract(${m}, '$.kind'), '') NOT IN (${NOT_DEVELOPER_TURN_KINDS.map((k) => `'${k}'`).join(', ')})`
+  return `(${turnBoundarySql(p)} AND COALESCE(json_extract(${m}, '$.kind'), '') NOT IN (${notKinds.map((k) => `'${k}'`).join(', ')})`
     + ` AND COALESCE(json_extract(${m}, '$.${DOOR_META_KEY}'), '') != 'hooks')`
 }
 
@@ -227,8 +256,17 @@ export function isCapturedRow(sourceLabel: unknown, meta: Record<string, unknown
 
 /** developerTurnSql, read in code. */
 export function isDeveloperTurn(sourceLabel: unknown, meta: Record<string, unknown> | null | undefined): boolean {
+  return isTurnOf(sourceLabel, meta, NOT_DEVELOPER_TURN_KINDS)
+}
+
+/** turnOpenerSql, read in code. */
+export function isTurnOpener(sourceLabel: unknown, meta: Record<string, unknown> | null | undefined): boolean {
+  return isTurnOf(sourceLabel, meta, NOT_TURN_OPENER_KINDS)
+}
+
+function isTurnOf(sourceLabel: unknown, meta: Record<string, unknown> | null | undefined, notKinds: readonly string[]): boolean {
   return isCapturedRow(sourceLabel, meta) && meta!['role'] === 'user'
-    && !NOT_DEVELOPER_TURN_KINDS.includes(typeof meta!['kind'] === 'string' ? meta!['kind'] : '') && meta![DOOR_META_KEY] !== 'hooks'
+    && !notKinds.includes(typeof meta!['kind'] === 'string' ? meta!['kind'] : '') && meta![DOOR_META_KEY] !== 'hooks'
 }
 
 export function ownCallRowSql(alias: string, id: string, session: string): string {

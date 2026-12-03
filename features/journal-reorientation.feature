@@ -282,3 +282,17 @@ Feature: Re-orientation after a clear — the first reply carries the thread
       | an agent that ran in its own worktree        |
       | a log watch's event                          |
       | an agent whose note runs over two lines      |
+
+  # D1767, the owner's ruling of 2026-12-02: a message another Claude
+  # session sends this one (SendMessage between sessions) is that session's,
+  # never the developer's. Recorded on Claude Code 2.1.335; the recording's
+  # first message is replayed with its body replaced by the scenario's words.
+  # A teammate's message is not recorded and stays the developer's until it is.
+
+  @D1767
+  Scenario: a message another Claude session sent is listed as that session's, never as the developer's
+    Given the recorded session "2.1.335/cross-session-message-receiver", in which another Claude session sends this session the message "run the import check"
+    When the developer types /clear and sends the next prompt
+    Then the packet lists "run the import check" among the messages from other sessions and teammates
+    And the packet lists none of that message among the developer's turns
+    And the orchestrator searching for "run the import check" finds it, saying that another Claude session or a teammate sent it and the developer did not type it

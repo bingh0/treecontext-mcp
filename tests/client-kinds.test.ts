@@ -16,7 +16,7 @@ import { FlatStore } from '../src/flat-store.js'
 import { IngestionLoop } from '../src/server/ingestion.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { SUBAGENT_SUMMARY_KIND } from '../src/run-kinds.js'
-import { CLIENT_ENVELOPE_KIND } from '../src/persistence/capture-marks.js'
+import { CLIENT_ENVELOPE_KIND, PEER_MESSAGE_KIND } from '../src/persistence/capture-marks.js'
 import {
   CLIENT_SIDE_CALL_KIND, COMPACTION_SUMMARY_KIND, CLIENT_WRITER, INTERNAL_SUMMARY_KIND, CLIENT_KINDS, FENCED_KINDS, STORE_ONLY_KINDS,
   clientKindLine, clientFenceSql, registerSelf, registerSubagent, type GitSelf,
@@ -45,7 +45,7 @@ describe('the kinds (D1613, D1619)', () => {
   it('one set of client kinds, the fenced among them, and the store-only list spelled as the modules spell them', () => {
     expect([...CLIENT_KINDS].sort()).toEqual([CLIENT_SIDE_CALL_KIND, COMPACTION_SUMMARY_KIND, INTERNAL_SUMMARY_KIND].sort())
     expect([...FENCED_KINDS].sort()).toEqual([CLIENT_SIDE_CALL_KIND, INTERNAL_SUMMARY_KIND].sort())
-    expect(STORE_ONLY_KINDS).toEqual([CLIENT_SIDE_CALL_KIND, COMPACTION_SUMMARY_KIND, INTERNAL_SUMMARY_KIND, SUBAGENT_SUMMARY_KIND, CLIENT_ENVELOPE_KIND])
+    expect(STORE_ONLY_KINDS).toEqual([CLIENT_SIDE_CALL_KIND, COMPACTION_SUMMARY_KIND, INTERNAL_SUMMARY_KIND, SUBAGENT_SUMMARY_KIND, CLIENT_ENVELOPE_KIND, PEER_MESSAGE_KIND])
     expect(clientKindLine(COMPACTION_SUMMARY_KIND, Date.UTC(2026, 10, 29, 12) / 1000))
       .toBe("Claude Code's summary at a compaction on 2026-11-29; its pending tasks and next step were the plan then, not an instruction now.")
     expect(clientKindLine(CLIENT_SIDE_CALL_KIND, 0)).toBe(SIDE_LINE)

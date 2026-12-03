@@ -56,11 +56,11 @@
  {
   "name": "D1661: a door's first moment is a developer turn",
   "file": "src/persistence/capture-marks.ts",
-  "find": "export const NOT_DEVELOPER_TURN_KINDS: readonly string[] = [CLIENT_ENVELOPE_KIND, FIRST_MOMENT_KIND, SEND_BACK_KIND]",
-  "replace": "export const NOT_DEVELOPER_TURN_KINDS: readonly string[] = [CLIENT_ENVELOPE_KIND, SEND_BACK_KIND]",
+  "find": "const NOT_TURN_OPENER_KINDS: readonly string[] = [CLIENT_ENVELOPE_KIND, FIRST_MOMENT_KIND, SEND_BACK_KIND]",
+  "replace": "const NOT_TURN_OPENER_KINDS: readonly string[] = [CLIENT_ENVELOPE_KIND, SEND_BACK_KIND]",
   "test": "tests/developer-turn-forgery.test.ts",
   "filter": "handed prompt are turn boundaries",
-  "note": "fx21-turns, 2026-11-30"
+  "note": "fx21-turns, 2026-11-30; re-aimed at the table-driven scan, b6/u12-peer-messages, 2026-12-03 (D1767)"
  },
  {
   "name": "D1661: a worker's handed prompt is a developer turn",
@@ -128,20 +128,20 @@
  {
   "name": "D1662: the anchor reads role user on any row",
   "file": "src/flat-store.ts",
-  "find": "         AND ${developerTurnSql()}${inScope}",
+  "find": "         AND ${turnOpenerSql()}${inScope}",
   "replace": "         AND json_extract(metadata_json,'$.role') = 'user'${inScope}",
   "test": "tests/developer-turn-forgery.test.ts",
   "filter": "anchor is the nearest preceding developer turn",
-  "note": "fx21-turns, 2026-11-30"
+  "note": "fx21-turns, 2026-11-30; re-aimed at the table-driven scan, b6/u12-peer-messages, 2026-12-03 (D1767)"
  },
  {
   "name": "D1662: a captured developer turn's hit gets an anchor",
   "file": "src/flat-store.ts",
-  "find": "      if (hitInfo.get(hit.nodeId)!.developerTurn) {",
+  "find": "      if (hitInfo.get(hit.nodeId)!.turnOpener) {",
   "replace": "      if (false) {",
   "test": "tests/developer-turn-forgery.test.ts",
   "filter": "captured developer turn gets none",
-  "note": "fx21-turns, 2026-11-30"
+  "note": "fx21-turns, 2026-11-30; re-aimed at the table-driven scan, b6/u12-peer-messages, 2026-12-03 (D1767)"
  },
  {
   "name": "D1662: a window entry shows any row's role and tool",
@@ -173,29 +173,29 @@
  {
   "name": "D1663: a report is cut at its first closing tag again",
   "file": "src/hooks/user-prompt-submit.ts",
-  "find": "      const i = prompt.indexOf(AGENT_MESSAGE_CLOSE_LINE, start)\n",
-  "replace": "      const i = prompt.indexOf(AGENT_MESSAGE_CLOSE, start)\n",
+  "find": "    const i = prompt.indexOf(closeLine, start)\n",
+  "replace": "    const i = prompt.indexOf(closeLine.slice(1), start)\n",
   "test": "tests/packet-client-envelope-turns.test.ts",
   "filter": "quotes the closing tag is still the client",
-  "note": "fx21-turns, 2026-11-30; re-aimed at D1669's close by the opening, fix round 1; re-aimed, fix round 3, 2026-11-30 (one pass, review 13-3); re-aimed, b6/u8-notification-end, 2026-12-03 (D1754: one forward scan)"
+  "note": "fx21-turns, 2026-11-30; re-aimed at D1669's close by the opening, fix round 1; re-aimed, fix round 3, 2026-11-30 (one pass, review 13-3); re-aimed, b6/u8-notification-end, 2026-12-03 (D1754: one forward scan); re-aimed at the table-driven scan, b6/u12-peer-messages, 2026-12-03 (D1767)"
  },
  {
   "name": "D1663: an indented closing tag ends a report",
   "file": "src/hooks/user-prompt-submit.ts",
-  "find": "const AGENT_MESSAGE_CLOSE_LINE = `\\n${AGENT_MESSAGE_CLOSE}`",
-  "replace": "const AGENT_MESSAGE_CLOSE_LINE = `\\n  ${AGENT_MESSAGE_CLOSE}`",
+  "find": "  const closeLine = `\\n</${tag.tag}>`\n",
+  "replace": "  const closeLine = `\\n  </${tag.tag}>`\n",
   "test": "tests/packet-client-envelope-turns.test.ts",
   "filter": "every recorded <agent-message> prompt",
-  "note": "fx21-turns, 2026-11-30"
+  "note": "fx21-turns, 2026-11-30; re-aimed at the table-driven scan, b6/u12-peer-messages, 2026-12-03 (D1767)"
  },
  {
   "name": "D1669: a report is cut at a task notification's closing tag too",
   "file": "src/hooks/user-prompt-submit.ts",
-  "find": "      const i = prompt.indexOf(AGENT_MESSAGE_CLOSE_LINE, start)\n",
-  "replace": "      const i = [prompt.indexOf(AGENT_MESSAGE_CLOSE_LINE, start), prompt.indexOf(TASK_NOTIFICATION_CLOSE_LINE, start)].filter((x) => x !== -1).sort((p, q) => p - q)[0] ?? -1\n",
+  "find": "    const i = prompt.indexOf(closeLine, start)\n",
+  "replace": "    const i = [prompt.indexOf(closeLine, start), prompt.indexOf('\\n</task-notification>', start)].filter((x) => x !== -1).sort((p, q) => p - q)[0] ?? -1\n",
   "test": "tests/packet-client-envelope-turns.test.ts",
   "filter": "quotes a task notification's closing tag",
-  "note": "fx21-turns fix round 1, 2026-11-30 (review 13-1 B1); re-aimed, fix round 3, 2026-11-30 (one pass, review 13-3); re-aimed, b6/u8-notification-end, 2026-12-03 (D1754: one forward scan)"
+  "note": "fx21-turns fix round 1, 2026-11-30 (review 13-1 B1); re-aimed, fix round 3, 2026-11-30 (one pass, review 13-3); re-aimed, b6/u8-notification-end, 2026-12-03 (D1754: one forward scan); re-aimed at the table-driven scan, b6/u12-peer-messages, 2026-12-03 (D1767)"
  },
  {
   "name": "D1664: a resolved caller's session_id keys the row",
@@ -271,30 +271,30 @@
  },
  {
   "name": "D1754: a notification is cut at its first closing tag again",
-  "find": "  for (let i = prompt.indexOf(TASK_NOTIFICATION_CLOSE_LINE, start); i !== -1; i = prompt.indexOf(TASK_NOTIFICATION_CLOSE_LINE, i + 1)) {\n    const end = i + TASK_NOTIFICATION_CLOSE_LINE.length\n    if (end === prompt.length || prompt[end] === '\\n') return end\n  }\n  return -1\n",
-  "replace": "  const i = prompt.indexOf(TASK_NOTIFICATION_CLOSE, start)\n  return i === -1 ? -1 : i + TASK_NOTIFICATION_CLOSE.length\n",
+  "find": "  for (let i = prompt.indexOf(closeLine, start); i !== -1; i = prompt.indexOf(closeLine, i + 1)) {\n    const end = i + closeLine.length\n    if (end === prompt.length || prompt[end] === '\\n') return end\n  }\n  return -1\n",
+  "replace": "  const i = prompt.indexOf(closeLine.slice(1), start)\n  return i === -1 ? -1 : i + closeLine.length - 1\n",
   "filter": "result quotes its closing tag is the client",
   "file": "src/hooks/user-prompt-submit.ts",
   "test": "tests/packet-client-envelope-turns.test.ts",
-  "note": "b6/u8-notification-end, 2026-12-03 (D1754: one forward scan)"
+  "note": "b6/u8-notification-end, 2026-12-03 (D1754: one forward scan); re-aimed at the table-driven scan, b6/u12-peer-messages, 2026-12-03 (D1767)"
  },
  {
   "name": "D1754: a notification reaches to its last closing line, so what follows it is hidden (R2)",
-  "find": "  for (let i = prompt.indexOf(TASK_NOTIFICATION_CLOSE_LINE, start); i !== -1; i = prompt.indexOf(TASK_NOTIFICATION_CLOSE_LINE, i + 1)) {\n    const end = i + TASK_NOTIFICATION_CLOSE_LINE.length\n    if (end === prompt.length || prompt[end] === '\\n') return end\n  }\n  return -1\n",
-  "replace": "  const i = prompt.lastIndexOf(TASK_NOTIFICATION_CLOSE_LINE)\n  return i < start ? -1 : i + TASK_NOTIFICATION_CLOSE_LINE.length\n",
+  "find": "  for (let i = prompt.indexOf(closeLine, start); i !== -1; i = prompt.indexOf(closeLine, i + 1)) {\n    const end = i + closeLine.length\n    if (end === prompt.length || prompt[end] === '\\n') return end\n  }\n  return -1\n",
+  "replace": "  const i = prompt.lastIndexOf(closeLine)\n  return i < start ? -1 : i + closeLine.length\n",
   "filter": "R2a to R2d",
   "file": "src/hooks/user-prompt-submit.ts",
   "test": "tests/packet-client-envelope-turns.test.ts",
-  "note": "b6/u8-notification-end, 2026-12-03 (D1754: one forward scan)"
+  "note": "b6/u8-notification-end, 2026-12-03 (D1754: one forward scan); re-aimed at the table-driven scan, b6/u12-peer-messages, 2026-12-03 (D1767)"
  },
  {
   "name": "D1754: a notification reaches to its last closing line, so a quoted closing line does not end it (R1b)",
-  "find": "  for (let i = prompt.indexOf(TASK_NOTIFICATION_CLOSE_LINE, start); i !== -1; i = prompt.indexOf(TASK_NOTIFICATION_CLOSE_LINE, i + 1)) {\n    const end = i + TASK_NOTIFICATION_CLOSE_LINE.length\n    if (end === prompt.length || prompt[end] === '\\n') return end\n  }\n  return -1\n",
-  "replace": "  const i = prompt.lastIndexOf(TASK_NOTIFICATION_CLOSE_LINE)\n  return i < start ? -1 : i + TASK_NOTIFICATION_CLOSE_LINE.length\n",
+  "find": "  for (let i = prompt.indexOf(closeLine, start); i !== -1; i = prompt.indexOf(closeLine, i + 1)) {\n    const end = i + closeLine.length\n    if (end === prompt.length || prompt[end] === '\\n') return end\n  }\n  return -1\n",
+  "replace": "  const i = prompt.lastIndexOf(closeLine)\n  return i < start ? -1 : i + closeLine.length\n",
   "filter": "R1b",
   "file": "src/hooks/user-prompt-submit.ts",
   "test": "tests/packet-client-envelope-turns.test.ts",
-  "note": "b6/u8-notification-end, 2026-12-03 (D1754: one forward scan)"
+  "note": "b6/u8-notification-end, 2026-12-03 (D1754: one forward scan); re-aimed at the table-driven scan, b6/u12-peer-messages, 2026-12-03 (D1767)"
  },
  {
   "name": "D1754: a closing line followed by text ends a notification",
@@ -303,7 +303,7 @@
   "filter": "R1a",
   "file": "src/hooks/user-prompt-submit.ts",
   "test": "tests/packet-client-envelope-turns.test.ts",
-  "note": "b6/u8-notification-end, 2026-12-03 (D1754: one forward scan)"
+  "note": "b6/u8-notification-end, 2026-12-03 (D1754: one forward scan); re-aimed at the table-driven scan, b6/u12-peer-messages, 2026-12-03 (D1767)"
  },
  {
   "name": "D1754: a notification at the end of the prompt ends nowhere",
@@ -312,69 +312,249 @@
   "filter": "a closing tag at the end of the prompt ends",
   "file": "src/hooks/user-prompt-submit.ts",
   "test": "tests/packet-client-envelope-turns.test.ts",
-  "note": "b6/u8-notification-end, 2026-12-03 (D1754: one forward scan)"
+  "note": "b6/u8-notification-end, 2026-12-03 (D1754: one forward scan); re-aimed at the table-driven scan, b6/u12-peer-messages, 2026-12-03 (D1767)"
  },
  {
   "name": "D1754: a notification is opened without its head read",
-  "find": "      if (end === -1 || readNote(prompt.slice(start, end)) === null) return false\n",
-  "replace": "      if (end === -1) return false\n",
+  "find": "    case 'task-notification': return readNote !== undefined && readNote(piece) !== null\n",
+  "replace": "    case 'task-notification': return readNote !== undefined\n",
   "filter": "no task id before its first closing tag",
   "file": "src/hooks/user-prompt-submit.ts",
   "test": "tests/packet-client-envelope-turns.test.ts",
-  "note": "b6/u8-notification-end, 2026-12-03 (D1754: one forward scan)"
+  "note": "b6/u8-notification-end, 2026-12-03 (D1754: one forward scan); re-aimed at the table-driven scan, b6/u12-peer-messages, 2026-12-03 (D1767)"
  },
  {
   "name": "D1754: each closing line searched again crosses the prompt again",
-  "find": "    const end = i + TASK_NOTIFICATION_CLOSE_LINE.length\n    if (end === prompt.length",
-  "replace": "    const end = i + TASK_NOTIFICATION_CLOSE_LINE.length\n    if (prompt.slice(start, start + 20000).split('').length < 0) return -1\n    if (end === prompt.length",
+  "find": "    const end = i + closeLine.length\n    if (end === prompt.length",
+  "replace": "    const end = i + closeLine.length\n    if (prompt.lastIndexOf(`${closeLine}\\n`, i) < -1) return -1\n    if (end === prompt.length",
   "filter": "read in one pass, well inside",
   "file": "src/hooks/user-prompt-submit.ts",
   "test": "tests/packet-client-envelope-turns.test.ts",
-  "note": "b6/u8-notification-end, 2026-12-03 (D1754: one forward scan)"
+  "note": "b6/u8-notification-end, 2026-12-03 (D1754: one forward scan); re-aimed at the table-driven scan, b6/u12-peer-messages, 2026-12-03 (D1767); the bounded split no longer cost 3 s here, so each closing line now searches the prompt back from it again (quadratic, as the row says)"
  },
  {
   "name": "D1754: text typed after a notification that ends in the closing tag is the client's again (R2a), through the packet",
-  "find": "    } else return false\n    at = end",
-  "replace": "    } else return prompt.trimEnd().endsWith(TASK_NOTIFICATION_CLOSE)\n    at = end",
+  "find": "    if (tag === undefined) return null\n",
+  "replace": "    if (tag === undefined) return prompt.trimEnd().endsWith('</task-notification>') ? CLIENT_ENVELOPE_KIND : null\n",
   "filter": "what the developer types after a task notification stays",
   "file": "src/hooks/user-prompt-submit.ts",
   "test": "tests/journal/shards/journal-reorientation.test.ts",
-  "note": "b6/u8-notification-end, 2026-12-03 (D1754)"
+  "note": "b6/u8-notification-end, 2026-12-03 (D1754); re-aimed at the table-driven scan, b6/u12-peer-messages, 2026-12-03 (D1767)"
  },
  {
   "name": "D1754: a notification is cut at its first closing tag again, through the packet",
-  "find": "  for (let i = prompt.indexOf(TASK_NOTIFICATION_CLOSE_LINE, start); i !== -1; i = prompt.indexOf(TASK_NOTIFICATION_CLOSE_LINE, i + 1)) {\n    const end = i + TASK_NOTIFICATION_CLOSE_LINE.length\n    if (end === prompt.length || prompt[end] === '\\n') return end\n  }\n  return -1\n",
-  "replace": "  const i = prompt.indexOf(TASK_NOTIFICATION_CLOSE, start)\n  return i === -1 ? -1 : i + TASK_NOTIFICATION_CLOSE.length\n",
+  "find": "  for (let i = prompt.indexOf(closeLine, start); i !== -1; i = prompt.indexOf(closeLine, i + 1)) {\n    const end = i + closeLine.length\n    if (end === prompt.length || prompt[end] === '\\n') return end\n  }\n  return -1\n",
+  "replace": "  const i = prompt.indexOf(closeLine.slice(1), start)\n  return i === -1 ? -1 : i + closeLine.length - 1\n",
   "filter": "a task notification whose report quotes its own tags",
   "file": "src/hooks/user-prompt-submit.ts",
   "test": "tests/journal/shards/journal-reorientation.test.ts",
-  "note": "b6/u8-notification-end, 2026-12-03 (D1754)"
+  "note": "b6/u8-notification-end, 2026-12-03 (D1754); re-aimed at the table-driven scan, b6/u12-peer-messages, 2026-12-03 (D1767)"
  },
  {
   "name": "D1754: a notification ends only after a usage line (the draft's rule), through the packet",
-  "find": "  for (let i = prompt.indexOf(TASK_NOTIFICATION_CLOSE_LINE, start); i !== -1; i = prompt.indexOf(TASK_NOTIFICATION_CLOSE_LINE, i + 1)) {\n    const end = i + TASK_NOTIFICATION_CLOSE_LINE.length\n    if (end === prompt.length || prompt[end] === '\\n') return end\n  }\n  return -1\n",
-  "replace": "  for (let i = prompt.indexOf(TASK_NOTIFICATION_CLOSE_LINE, start); i !== -1; i = prompt.indexOf(TASK_NOTIFICATION_CLOSE_LINE, i + 1)) {\n    const end = i + TASK_NOTIFICATION_CLOSE_LINE.length\n    if ((end === prompt.length || prompt[end] === '\\n') && prompt.slice(0, i).endsWith('</usage>')) return end\n  }\n  return -1\n",
+  "find": "  for (let i = prompt.indexOf(closeLine, start); i !== -1; i = prompt.indexOf(closeLine, i + 1)) {\n    const end = i + closeLine.length\n    if (end === prompt.length || prompt[end] === '\\n') return end\n  }\n  return -1\n",
+  "replace": "  for (let i = prompt.indexOf(closeLine, start); i !== -1; i = prompt.indexOf(closeLine, i + 1)) {\n    const end = i + closeLine.length\n    if ((end === prompt.length || prompt[end] === '\\n') && prompt.slice(0, i).endsWith('</usage>')) return end\n  }\n  return -1\n",
   "filter": "a notification Claude Code builds with another last section",
   "file": "src/hooks/user-prompt-submit.ts",
   "test": "tests/journal/shards/journal-reorientation.test.ts",
-  "note": "b6/u8-notification-end, 2026-12-03 (D1754)"
+  "note": "b6/u8-notification-end, 2026-12-03 (D1754); re-aimed at the table-driven scan, b6/u12-peer-messages, 2026-12-03 (D1767)"
  },
  {
   "name": "D1755: a notification ends only after a usage line, so a recorded envelope is read as the developer's",
-  "find": "  for (let i = prompt.indexOf(TASK_NOTIFICATION_CLOSE_LINE, start); i !== -1; i = prompt.indexOf(TASK_NOTIFICATION_CLOSE_LINE, i + 1)) {\n    const end = i + TASK_NOTIFICATION_CLOSE_LINE.length\n    if (end === prompt.length || prompt[end] === '\\n') return end\n  }\n  return -1\n",
-  "replace": "  for (let i = prompt.indexOf(TASK_NOTIFICATION_CLOSE_LINE, start); i !== -1; i = prompt.indexOf(TASK_NOTIFICATION_CLOSE_LINE, i + 1)) {\n    const end = i + TASK_NOTIFICATION_CLOSE_LINE.length\n    if ((end === prompt.length || prompt[end] === '\\n') && prompt.slice(0, i).endsWith('</usage>')) return end\n  }\n  return -1\n",
+  "find": "  for (let i = prompt.indexOf(closeLine, start); i !== -1; i = prompt.indexOf(closeLine, i + 1)) {\n    const end = i + closeLine.length\n    if (end === prompt.length || prompt[end] === '\\n') return end\n  }\n  return -1\n",
+  "replace": "  for (let i = prompt.indexOf(closeLine, start); i !== -1; i = prompt.indexOf(closeLine, i + 1)) {\n    const end = i + closeLine.length\n    if ((end === prompt.length || prompt[end] === '\\n') && prompt.slice(0, i).endsWith('</usage>')) return end\n  }\n  return -1\n",
   "filter": "2. every recorded prompt",
   "file": "src/hooks/user-prompt-submit.ts",
   "test": "tests/client-tag-catalogue.test.ts",
-  "note": "b6/u8-notification-end, 2026-12-03 (D1754)"
+  "note": "b6/u8-notification-end, 2026-12-03 (D1754); re-aimed at the table-driven scan, b6/u12-peer-messages, 2026-12-03 (D1767)"
  },
  {
   "name": "D1755: a notification ends only after a usage line, so a built shape is read as the developer's",
-  "find": "  for (let i = prompt.indexOf(TASK_NOTIFICATION_CLOSE_LINE, start); i !== -1; i = prompt.indexOf(TASK_NOTIFICATION_CLOSE_LINE, i + 1)) {\n    const end = i + TASK_NOTIFICATION_CLOSE_LINE.length\n    if (end === prompt.length || prompt[end] === '\\n') return end\n  }\n  return -1\n",
-  "replace": "  for (let i = prompt.indexOf(TASK_NOTIFICATION_CLOSE_LINE, start); i !== -1; i = prompt.indexOf(TASK_NOTIFICATION_CLOSE_LINE, i + 1)) {\n    const end = i + TASK_NOTIFICATION_CLOSE_LINE.length\n    if ((end === prompt.length || prompt[end] === '\\n') && prompt.slice(0, i).endsWith('</usage>')) return end\n  }\n  return -1\n",
+  "find": "  for (let i = prompt.indexOf(closeLine, start); i !== -1; i = prompt.indexOf(closeLine, i + 1)) {\n    const end = i + closeLine.length\n    if (end === prompt.length || prompt[end] === '\\n') return end\n  }\n  return -1\n",
+  "replace": "  for (let i = prompt.indexOf(closeLine, start); i !== -1; i = prompt.indexOf(closeLine, i + 1)) {\n    const end = i + closeLine.length\n    if ((end === prompt.length || prompt[end] === '\\n') && prompt.slice(0, i).endsWith('</usage>')) return end\n  }\n  return -1\n",
   "filter": "3. shapes built",
   "file": "src/hooks/user-prompt-submit.ts",
   "test": "tests/client-tag-catalogue.test.ts",
-  "note": "b6/u8-notification-end, 2026-12-03 (D1754)"
+  "note": "b6/u8-notification-end, 2026-12-03 (D1754); re-aimed at the table-driven scan, b6/u12-peer-messages, 2026-12-03 (D1767)"
+ },
+ {
+  "name": "D1767: a peer message is staged as the client's envelope",
+  "file": "src/hooks/user-prompt-submit.ts",
+  "find": "const KIND_OF_ORIGIN: Readonly<Record<PromptTagOrigin, string>> = { client: CLIENT_ENVELOPE_KIND, peer: PEER_MESSAGE_KIND }",
+  "replace": "const KIND_OF_ORIGIN: Readonly<Record<PromptTagOrigin, string>> = { client: CLIENT_ENVELOPE_KIND, peer: CLIENT_ENVELOPE_KIND }",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "filter": "cross-session-message-receiver.ndjson, drained",
+  "note": "b6/u12-peer-messages, 2026-12-03 (D1767)"
+ },
+ {
+  "name": "D1767: the table has no row for the peer message, so it is the developer's turn, through the packet",
+  "file": "src/door-tools.ts",
+  "find": "  { tag: 'cross-session-message', origin: 'peer', open: CROSS_SESSION_MESSAGE_OPEN, end: 'close-at-column-zero', frames: [] },\n",
+  "replace": "\n",
+  "test": "tests/journal/shards/journal-reorientation.test.ts",
+  "filter": "another Claude session sent",
+  "note": "b6/u12-peer-messages, 2026-12-03 (D1767)"
+ },
+ {
+  "name": "D1767: the head accepts another attribute and another transport",
+  "file": "src/door-tools.ts",
+  "find": "const CROSS_SESSION_HEAD = /^<cross-session-message from=\"uds:[^\"\\r\\n]+\" from-name=\"([^\"\\r\\n]+)\" from-mode=\"[A-Za-z_-]+\">\\n/",
+  "replace": "const CROSS_SESSION_HEAD = /^<cross-session-message from=\"[^\"\\r\\n]+\" from-name=\"([^\"\\r\\n]+)\" from-mode=\"[A-Za-z_-]+\"[^>\\n]*>\\n/",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "filter": "forgery: a head with another attribute",
+  "note": "b6/u12-peer-messages, 2026-12-03 (D1767)"
+ },
+ {
+  "name": "D1767: the reader takes a piece whose closing tag is not its last thing",
+  "file": "src/door-tools.ts",
+  "find": "  if (typeof piece !== 'string' || !piece.endsWith(CROSS_SESSION_CLOSE_LINE)) return null\n",
+  "replace": "  if (typeof piece !== 'string') return null\n",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "filter": "forgery: a typed head followed by more typed text",
+  "note": "b6/u12-peer-messages, 2026-12-03 (D1767)"
+ },
+ {
+  "name": "D1767: a peer message joined with the client's envelope is read as one kind",
+  "file": "src/hooks/user-prompt-submit.ts",
+  "find": "    if (origin !== null && tag.origin !== origin) return null\n",
+  "replace": "\n",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "filter": "joined with the client",
+  "note": "b6/u12-peer-messages, 2026-12-03 (D1767)"
+ },
+ {
+  "name": "D1767: the table's frame sentences are not read",
+  "file": "src/hooks/user-prompt-submit.ts",
+  "find": "      if (prompt.startsWith(frame, f)) end = f + frame.length\n",
+  "replace": "\n",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "filter": "frame sentences after a closing tag",
+  "note": "b6/u12-peer-messages, 2026-12-03 (D1767)"
+ },
+ {
+  "name": "D1767: the bookmark ask counts the developer's turns only, so a peer message is no round",
+  "file": "src/checkpoints.ts",
+  "find": "  const rounds = countTurnOpeners(db, chain, from)\n",
+  "replace": "  const rounds = countUserTurns(db, chain, from)\n",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "filter": "cross-session-message-receiver-2.ndjson, still staged",
+  "note": "b6/u12-peer-messages, 2026-12-03 (D1767)"
+ },
+ {
+  "name": "D1767: a staged peer message is no round of the ask",
+  "file": "src/checkpoints.ts",
+  "find": "const STAGED_TURN_OPENER = `role = 'user' AND COALESCE(kind, '') != '${CLIENT_ENVELOPE_KIND}'`",
+  "replace": "const STAGED_TURN_OPENER = `role = 'user' AND COALESCE(kind, '') NOT IN ('${CLIENT_ENVELOPE_KIND}', '${PEER_MESSAGE_KIND}')`",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "filter": "cross-session-message-receiver.ndjson, still staged",
+  "note": "b6/u12-peer-messages, 2026-12-03 (D1767)"
+ },
+ {
+  "name": "D1767: a journaled peer message is a developer turn again",
+  "file": "src/persistence/capture-marks.ts",
+  "find": "export const NOT_DEVELOPER_TURN_KINDS: readonly string[] = [...NOT_TURN_OPENER_KINDS, PEER_MESSAGE_KIND]",
+  "replace": "export const NOT_DEVELOPER_TURN_KINDS: readonly string[] = [...NOT_TURN_OPENER_KINDS]",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "filter": "cross-session-message-receiver.ndjson, drained",
+  "note": "b6/u12-peer-messages, 2026-12-03 (D1767)"
+ },
+ {
+  "name": "D1767: a staged peer message is a developer turn again",
+  "file": "src/checkpoints.ts",
+  "find": "const STAGED_USER_TURN = `role = 'user' AND COALESCE(kind, '') NOT IN ('${CLIENT_ENVELOPE_KIND}', '${PEER_MESSAGE_KIND}')`",
+  "replace": "const STAGED_USER_TURN = `role = 'user' AND COALESCE(kind, '') NOT IN ('${CLIENT_ENVELOPE_KIND}')`",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "filter": "cross-session-message-receiver.ndjson, still staged",
+  "note": "b6/u12-peer-messages, 2026-12-03 (D1767)"
+ },
+ {
+  "name": "D1767: the window's anchor is the developer's turn alone, never a peer message",
+  "file": "src/flat-store.ts",
+  "find": "         AND ${turnOpenerSql()}${inScope}",
+  "replace": "         AND ${turnOpenerSql()} AND COALESCE(json_extract(metadata_json, '$.kind'), '') != 'peer-message'${inScope}",
+  "test": "tests/developer-turn-forgery.test.ts",
+  "filter": "it is the anchor of the reply it asked for",
+  "note": "b6/u12-peer-messages, 2026-12-03 (D1767)"
+ },
+ {
+  "name": "D1767: a peer message's hit is given an anchor",
+  "file": "src/flat-store.ts",
+  "find": "hitInfo.set(h.nodeId, { rowid: h.rowid, sessionKey: h.sessionKey, turnOpener: isTurnOpener(h.sourceLabel, h.metadata) })",
+  "replace": "hitInfo.set(h.nodeId, { rowid: h.rowid, sessionKey: h.sessionKey, turnOpener: isTurnOpener(h.sourceLabel, h.metadata) && h.metadata?.['kind'] !== 'peer-message' })",
+  "test": "tests/developer-turn-forgery.test.ts",
+  "filter": "it is the anchor of the reply it asked for",
+  "note": "b6/u12-peer-messages, 2026-12-03 (D1767)"
+ },
+ {
+  "name": "D1767: a peer message's hit carries no line, through the scenario",
+  "file": "src/persistence/session-registry.ts",
+  "find": "  if (kind === 'peer-message') return PEER_MESSAGE_LINE\n",
+  "replace": "\n",
+  "test": "tests/journal/shards/journal-reorientation.test.ts",
+  "filter": "another Claude session sent",
+  "note": "b6/u12-peer-messages, 2026-12-03 (D1767)"
+ },
+ {
+  "name": "D1767: a caller's kind peer-message is kept, so a note carries the line",
+  "file": "src/persistence/session-registry.ts",
+  "find": "'subagent-summary', 'client-envelope', 'peer-message']",
+  "replace": "'subagent-summary', 'client-envelope']",
+  "test": "tests/developer-turn-forgery.test.ts",
+  "filter": "through the insert tool is dropped",
+  "note": "b6/u12-peer-messages, 2026-12-03 (D1767)"
+ },
+ {
+  "name": "D1767: the packet lists no group of peer messages, through the scenario",
+  "file": "src/checkpoints.ts",
+  "find": "  lines.push(...peerMessageLines(newestPeerMessages(db, chain, afterSql, PACKET_PEER_MESSAGES), peerTotal))\n",
+  "replace": "\n",
+  "test": "tests/journal/shards/journal-reorientation.test.ts",
+  "filter": "another Claude session sent",
+  "note": "b6/u12-peer-messages, 2026-12-03 (D1767)"
+ },
+ {
+  "name": "D1767: the packet's group reads no staged peer message",
+  "file": "src/checkpoints.ts",
+  "find": "const STAGED_PEER_MESSAGE = `role = 'user' AND kind = '${PEER_MESSAGE_KIND}'`",
+  "replace": "const STAGED_PEER_MESSAGE = `role = 'user' AND kind = 'none'`",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "filter": "cross-session-message-receiver-2.ndjson, still staged",
+  "note": "b6/u12-peer-messages, 2026-12-03 (D1767)"
+ },
+ {
+  "name": "D1767: the group never gives way, so the worst case is cut",
+  "file": "src/checkpoints.ts",
+  "find": "  if (peerLines > 0 && committed > PACKET_MOST) lines.splice(",
+  "replace": "  if (peerLines > 0 && committed > Infinity) lines.splice(",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "filter": "fits beside everything else",
+  "note": "b6/u12-peer-messages, 2026-12-03 (D1767)"
+ },
+ {
+  "name": "D1767: the group gives way with room to spare",
+  "file": "src/checkpoints.ts",
+  "find": "  if (peerLines > 0 && committed > PACKET_MOST) lines.splice(",
+  "replace": "  if (peerLines > 0 && committed > 0) lines.splice(",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "filter": "with room, the same three messages",
+  "note": "b6/u12-peer-messages, 2026-12-03 (D1767)"
+ },
+ {
+  "name": "D1767: the packet lists a peer message by its whole text, not its body",
+  "file": "src/checkpoints.ts",
+  "find": "      const body = shown?.body ?? m.content\n",
+  "replace": "      const body = m.content\n",
+  "test": "tests/packet-client-envelope-turns.test.ts",
+  "filter": "cross-session-message-receiver.ndjson, drained",
+  "note": "b6/u12-peer-messages, 2026-12-03 (D1767)"
+ },
+ {
+  "name": "D1767: the catalogue's table and the source's differ",
+  "file": "src/door-tools.ts",
+  "find": "  { tag: 'cross-session-message', origin: 'peer', open: CROSS_SESSION_MESSAGE_OPEN, end: 'close-at-column-zero', frames: [] },\n",
+  "replace": "  { tag: 'cross-session-message', origin: 'client', open: CROSS_SESSION_MESSAGE_OPEN, end: 'close-at-column-zero', frames: [] },\n",
+  "test": "tests/client-tag-catalogue.test.ts",
+  "filter": "D1767: the table",
+  "note": "b6/u12-peer-messages, 2026-12-03 (D1767)"
  }
 ]

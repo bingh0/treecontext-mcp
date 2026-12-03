@@ -3,7 +3,7 @@ import { resolveDbPath, writeStaging, parseHookInput, isDirectInvocation, openHo
 import { existsSync } from 'node:fs'
 import { runByPassReportKeyOf } from '../persistence/run-by-notice.js'
 import { forkTellPending } from './fork-quick.js'
-import { mayBeTaskNotification, agentMessageFromOf, AGENT_MESSAGE_OPEN, AGENT_MESSAGE_CLOSE, TASK_NOTIFICATION_OPEN } from '../door-tools.js'
+import { mayBeTaskNotification, agentMessageFromOf, crossSessionMessageOf, PROMPT_TAGS, TASK_NOTIFICATION_OPEN, type PromptTag, type PromptTagOrigin } from '../door-tools.js'
 import { fitResultLines } from '../workflow-result-line.js'
 import { dbg } from '../debug.js'
 import { eventNowSec } from './replay-context.js'
@@ -11,7 +11,7 @@ import { outageWaitOf, admitsByWrite } from './door-wait.js'
 import { admitByWrite, takeAdmissionRefusal } from './admission.js'
 import { writeSessionBeacon } from '../session-beacon.js'
 import { STORE_SAFETY_CAP, activeIndexCap } from '../persistence/capture-constants.js'
-import { CLIENT_ENVELOPE_KIND } from '../persistence/capture-marks.js'
+import { CLIENT_ENVELOPE_KIND, PEER_MESSAGE_KIND } from '../persistence/capture-marks.js'
 
 export async function main(preParsed?: Record<string, unknown>): Promise<void> {
   try {
@@ -126,68 +126,81 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
 }
 
 
-/** The tag that closes the client's task notification (workflow-runs.ts
- *  reads the same). */
-const TASK_NOTIFICATION_CLOSE = '</task-notification>'
-
-/** D1663 (amending D1570): a subagent's report ends at the closing tag at
- *  column zero. Claude Code indents every line of a report inside
- *  `<agent-message>` (its own frame says a frame-like line at column zero
- *  inside it would be forged; all 25 recorded reports, 2.1.332), so the
- *  envelope's own closing tag is the one that opens a line, and a closing
- *  tag the report quotes, indented with it, does not end it. */
-const AGENT_MESSAGE_CLOSE_LINE = `\n${AGENT_MESSAGE_CLOSE}`
-
-/** D1754 (amending D1669): a task notification's closing tag alone on its
- *  line, at column zero: the client writes `\n</task-notification>` at the
- *  end of every notification it builds (log-watch events, agents in a
- *  worktree and the rest too, whatever section comes last). */
-const TASK_NOTIFICATION_CLOSE_LINE = `\n${TASK_NOTIFICATION_CLOSE}`
-
 /** D1570: is this prompt wholly the client's, no text the developer typed?
- *  It is when it is a sequence of whole envelopes with nothing but
+ *  (promptKindOf reads it as the client's envelope.) */
+export function isClientEnvelope(prompt: unknown, readNote?: (p: unknown) => object | null): boolean {
+  return promptKindOf(prompt, readNote) === CLIENT_ENVELOPE_KIND
+}
+
+/** The staged kind of each origin of door-tools.ts PROMPT_TAGS. */
+const KIND_OF_ORIGIN: Readonly<Record<PromptTagOrigin, string>> = { client: CLIENT_ENVELOPE_KIND, peer: PEER_MESSAGE_KIND }
+
+/** D1570, D1767: the kind a prompt is staged with when it is wholly
+ *  pieces of door-tools.ts PROMPT_TAGS, no text the developer typed:
+ *  `client-envelope` when each piece is the client's own (a task's
+ *  notification, a subagent's report), `peer-message` when each is a
+ *  message another Claude session sent; null for every other prompt, the
+ *  developer's. It is a sequence of whole pieces with nothing but
  *  whitespace between and around them (D726: one message can hold two
  *  results). Anything else is the developer's: hiding a developer turn is
  *  the worse error, so a prompt this cannot read whole stays a turn of the
- *  packet.
+ *  packet. A prompt that joins a peer message with a piece of the client's
+ *  is the developer's too (D1767: never recorded).
  *
  *  D1754 (amending D1669, D1671): the prompt is cut into pieces left to
- *  right, in one forward scan, each piece ending where its own envelope
- *  ends and no place read twice. A report (`<agent-message from="...">`)
- *  ends at `</agent-message>` at column zero (D1663). A task notification
- *  ends at the first `</task-notification>` alone on its line (at column
- *  zero, the line's next character a newline or the prompt's end): a
- *  closing tag a result quotes inline, or at the end of a line of text,
- *  does not end it, and whatever follows the first closing line is read as
- *  a piece of its own, so the developer's words after a notification stay
- *  his. Each piece, trimmed, must read whole (agentMessageFromOf, or
- *  readTaskNotificationOf, passed in as `readNote` by a caller that has it
- *  loaded; without it no notification is one); only whitespace may stand
- *  between pieces. A report quoting a whole notification's closing line
- *  (Claude Code 2.1.327 and 2.1.328, whose raw result escapes nothing) is
- *  therefore cut early and read as the developer's: visible, never hidden. */
-export function isClientEnvelope(prompt: unknown, readNote?: (p: unknown) => object | null): boolean {
-  if (typeof prompt !== 'string' || prompt.trim() === '') return false
+ *  right, in one forward scan, each piece ending where the table's end rule
+ *  for its tag says and no place read twice. A report (`<agent-message
+ *  from="...">`) ends at `</agent-message>` at column zero (D1663). A task
+ *  notification ends at the first `</task-notification>` alone on its line
+ *  (at column zero, the line's next character a newline or the prompt's
+ *  end): a closing tag a result quotes inline, or at the end of a line of
+ *  text, does not end it, and whatever follows the first closing line is
+ *  read as a piece of its own, so the developer's words after a
+ *  notification stay his. A peer message ends at
+ *  `</cross-session-message>` at column zero (D1767: the client escapes
+ *  one its body quotes). The table's frame sentences after a closing tag
+ *  belong to the piece (none so far). Each piece must read whole
+ *  (agentMessageFromOf, crossSessionMessageOf, or readTaskNotificationOf,
+ *  passed in as `readNote` by a caller that has it loaded; without it no
+ *  notification is one); only whitespace may stand between pieces. A
+ *  report quoting a whole notification's closing line (Claude Code 2.1.327
+ *  and 2.1.328, whose raw result escapes nothing) is therefore cut early
+ *  and read as the developer's: visible, never hidden. */
+export function promptKindOf(prompt: unknown, readNote?: (p: unknown) => object | null, tags: readonly PromptTag[] = PROMPT_TAGS): string | null {
+  if (typeof prompt !== 'string') return null
+  let origin: PromptTagOrigin | null = null
   let at = 0
   for (;;) {
     const start = textAt(prompt, at)
-    if (start === prompt.length) return true
-    let end: number
-    if (prompt.startsWith(AGENT_MESSAGE_OPEN, start)) {
-      const i = prompt.indexOf(AGENT_MESSAGE_CLOSE_LINE, start)
-      if (i === -1) return false
-      end = i + AGENT_MESSAGE_CLOSE_LINE.length
-      if (agentMessageFromOf(prompt.slice(start, end)) === null) return false
-    } else if (readNote !== undefined && prompt.startsWith(TASK_NOTIFICATION_OPEN, start)) {
-      end = notificationEnd(prompt, start)
-      // The reader reads a notification's head, which ends at its first
-      // closing tag at the latest (D1671, HEAD_ENDS): an opening with no
-      // task id before that tag opens nothing, so `<task-notification>why?
-      // </task-notification>` typed before a whole notification stays the
-      // developer's.
-      if (end === -1 || readNote(prompt.slice(start, end)) === null) return false
-    } else return false
+    // Whitespace alone (no piece read) is nobody's envelope.
+    if (start === prompt.length) return origin === null ? null : KIND_OF_ORIGIN[origin]
+    const tag = tags.find((t) => prompt.startsWith(t.open, start))
+    if (tag === undefined) return null
+    if (origin !== null && tag.origin !== origin) return null
+    origin = tag.origin
+    let end = pieceEnd(prompt, start, tag)
+    if (end === -1 || !readsWhole(tag.tag, prompt.slice(start, end), readNote)) return null
+    for (const frame of tag.frames) {
+      const f = textAt(prompt, end)
+      if (prompt.startsWith(frame, f)) end = f + frame.length
+    }
     at = end
+  }
+}
+
+/** Whether a piece cut by the table's end rule is its tag's whole. A tag
+ *  with no reader here reads nothing (the developer's). */
+function readsWhole(tag: string, piece: string, readNote?: (p: unknown) => object | null): boolean {
+  switch (tag) {
+    case 'agent-message': return agentMessageFromOf(piece) !== null
+    // The reader reads a notification's head, which ends at its first
+    // closing tag at the latest (D1671, HEAD_ENDS): an opening with no
+    // task id before that tag opens nothing, so `<task-notification>why?
+    // </task-notification>` typed before a whole notification stays the
+    // developer's.
+    case 'task-notification': return readNote !== undefined && readNote(piece) !== null
+    case 'cross-session-message': return crossSessionMessageOf(piece) !== null
+    default: return false
   }
 }
 
@@ -199,13 +212,22 @@ function textAt(prompt: string, from: number): number {
   return re.exec(prompt)?.index ?? prompt.length
 }
 
-/** Where the notification that opens at `start` ends: after the first
- *  `\n</task-notification>` the prompt's end or a newline follows; -1 where
- *  there is none. Each search starts past the last, so the scan crosses
- *  the prompt once. */
-function notificationEnd(prompt: string, start: number): number {
-  for (let i = prompt.indexOf(TASK_NOTIFICATION_CLOSE_LINE, start); i !== -1; i = prompt.indexOf(TASK_NOTIFICATION_CLOSE_LINE, i + 1)) {
-    const end = i + TASK_NOTIFICATION_CLOSE_LINE.length
+/** Where the piece of `tag` that opens at `start` ends, by the table's end
+ *  rule (door-tools.ts PromptTagEnd); -1 where it does not. Each search
+ *  starts past the last, so the scan crosses the prompt once. */
+function pieceEnd(prompt: string, start: number, tag: PromptTag): number {
+  const closeLine = `\n</${tag.tag}>`
+  // D1663, D1767: the first closing tag at column zero.
+  if (tag.end === 'close-at-column-zero') {
+    const i = prompt.indexOf(closeLine, start)
+    return i === -1 ? -1 : i + closeLine.length
+  }
+  // D1754: a task notification's closing tag alone on its line, at column
+  // zero: the client writes `\n</task-notification>` at the end of every
+  // notification it builds (log-watch events, agents in a worktree and the
+  // rest too, whatever section comes last).
+  for (let i = prompt.indexOf(closeLine, start); i !== -1; i = prompt.indexOf(closeLine, i + 1)) {
+    const end = i + closeLine.length
     if (end === prompt.length || prompt[end] === '\n') return end
   }
   return -1
@@ -213,8 +235,9 @@ function notificationEnd(prompt: string, start: number): number {
 
 /** A prompt's row, staged as the hook stages it (and as the drain stages a
  *  prompt that waited out an outage, at its moment). A prompt that is the
- *  client's envelope is marked with its kind (D1570): a row of the journal
- *  like any prompt, but no developer turn. */
+ *  client's envelope (D1570) or another Claude session's message (D1767) is
+ *  marked with its kind: a row of the journal like any prompt, but no
+ *  developer turn. */
 export function stagePrompt(input: Record<string, unknown>, at: number, readNote?: (p: unknown) => object | null): string | null {
   const message = input['user_message'] || input['prompt']
   if (typeof message !== 'string' || message === '') return null
@@ -226,7 +249,7 @@ export function stagePrompt(input: Record<string, unknown>, at: number, readNote
     timestamp: at,
     priority: 1,
     indexLen: Math.min(activeIndexCap('user'), content.length),
-    ...(isClientEnvelope(message, readNote) ? { kind: CLIENT_ENVELOPE_KIND } : {}),
+    ...((kind) => (kind !== null ? { kind } : {}))(promptKindOf(message, readNote)),
   })
 }
 

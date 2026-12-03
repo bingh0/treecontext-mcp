@@ -834,8 +834,8 @@ export function createServer(
           // D1619: the kinds only the store writes (STORE_ONLY_KINDS): the
           // client's own rows (a side call, a compaction summary, the legacy
           // internal summary), a subagent's summary (the stop hook's and the
-          // doors' word) and the client's envelope (D1570, the mark the hook
-          // sets). A caller's copy would forge the fence's mark or open a
+          // doors' word), the client's envelope (D1570, the mark the hook
+          // sets) and another session's message (D1767, the same). A caller's copy would forge the fence's mark or open a
           // row's way into a lane's reports, so the label is dropped and
           // said back, as a store-only source is.
           if (typeof metadataCopy['kind'] === 'string' && STORE_ONLY_KINDS.includes(metadataCopy['kind'])) {

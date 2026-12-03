@@ -11,8 +11,9 @@
  *  1. every recorded `UserPromptSubmit` prompt of every fixture version
  *     leads with a tag that is in the table (or with none);
  *  2. every recorded prompt whose leading tag the table labels "client's,
- *     read" is read as the client's by `isClientEnvelope`, or is on the
- *     named list of exceptions, each with its reason;
+ *     read" is read by `promptKindOf` as the kind its tag's origin stages
+ *     (the client's envelope, or D1767 another Claude session's message),
+ *     or is on the named list of exceptions, each with its reason;
  *  3. shapes built as the client's builders build them, each citing the
  *     binary's version and the builder's constants, are read as the
  *     client's.
@@ -20,12 +21,19 @@
  * The binary's tag lists below are a committed constant with the version
  * they were read from: a reference for the next reader of a newer binary,
  * not a pin of any client version (no test runs or requires that version).
+ *
+ * D1767: the "client's, read" tags are the source's table (door-tools.ts
+ * PROMPT_TAGS, which the prompt hook's scan and the hit line read): the
+ * labels below are written here by hand and held equal to it, tag and
+ * origin, so neither moves alone.
  */
 import { describe, expect, it } from 'vitest'
 import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { recordedSession, builtTaskNotifications, BUILT_NOTIFICATIONS_READ_FROM } from './journal/standins.js'
-import { isClientEnvelope } from '../src/hooks/user-prompt-submit.js'
+import { isClientEnvelope, promptKindOf } from '../src/hooks/user-prompt-submit.js'
+import { PROMPT_TAGS } from '../src/door-tools.js'
+import { CLIENT_ENVELOPE_KIND, PEER_MESSAGE_KIND } from '../src/persistence/capture-marks.js'
 import { readTaskNotificationOf } from '../src/workflow-runs.js'
 
 const FIXTURES = join(import.meta.dirname, 'fixtures', 'claude-code-hooks')
@@ -38,13 +46,16 @@ type Label =
   /** Not recorded as a prompt and not read: read as the developer's, a visible error and never a hidden one. */
   | 'unknown'
 
-/** The table. `cross-session-message` and `teammate-message` stay "unknown":
- *  no recording shows how the client delivers them (no peer-message kind in
- *  this unit; recs-turns C2 waits on recordings). */
+/** The table. D1767: `cross-session-message` is "client's, read" on its
+ *  recorded shape (Claude Code 2.1.335, cross-session-message-receiver
+ *  and -2), staged as another session's message; `teammate-message` stays
+ *  "unknown": no recording shows how the client delivers it (the teammate
+ *  feature is turned on by Claude Code's server, not on the machine that
+ *  recorded), so it is the developer's until one does. */
 const LABELS: Record<string, Label> = {
   'task-notification': 'client-read',
   'agent-message': 'client-read',
-  'cross-session-message': 'unknown',
+  'cross-session-message': 'client-read',
   'teammate-message': 'unknown',
   // D1668: the developer's own wrappers.
   'pasted_content': 'developer',
@@ -76,9 +87,17 @@ export const BINARY_TAG_LISTS = {
 
 const labelOf = (tag: string): Label => LABELS[tag] ?? 'unknown'
 
+/** The kind each "client's, read" tag is staged with (D1570, D1767). */
+const KIND_OF: Record<string, string> = {
+  'task-notification': CLIENT_ENVELOPE_KIND,
+  'agent-message': CLIENT_ENVELOPE_KIND,
+  'cross-session-message': PEER_MESSAGE_KIND,
+}
+
 /** The prompts that carry a "client's, read" tag and are not read as the
  *  client's, each with why. A key is `<version>/<file>:<line>`. Empty: all
- *  325 recorded prompts of the Claude Code fixtures lead as the table says, and every envelope among them reads as the client's. */
+ *  332 recorded prompts of the Claude Code fixtures lead as the table says,
+ *  and every envelope and peer message among them reads as its tag's kind. */
 const EXCEPTIONS: Record<string, string> = {}
 
 /** The tag a prompt leads with (after whitespace), or null for none. */
@@ -107,21 +126,38 @@ describe('D1755: the catalogue of the client\'s tags', () => {
     expect(new Set(prompts.map((p) => p.where.split('/')[0])).size, 'more than one client version').toBeGreaterThan(3)
   })
 
+  it('D1767: the table\'s "client\'s, read" tags are the source\'s table, each staged as its origin says', () => {
+    expect(PROMPT_TAGS.map((t) => t.tag).sort()).toEqual(Object.keys(LABELS).filter((t) => labelOf(t) === 'client-read').sort())
+    for (const t of PROMPT_TAGS) expect(t.origin === 'peer' ? PEER_MESSAGE_KIND : CLIENT_ENVELOPE_KIND, t.tag).toBe(KIND_OF[t.tag])
+    // No recorded tag of the client's says what follows a closing tag.
+    for (const t of PROMPT_TAGS) expect(t.frames, t.tag).toEqual([])
+  })
+
   it('1. every recorded prompt\'s leading tag is in the table', () => {
     const missing = prompts.flatMap((p) => { const t = leadingTag(p.prompt); return t !== null && !(t in LABELS) ? [`${p.where}: <${t}>`] : [] })
     expect(missing, 'a tag a client version starts a prompt with, that the table does not label').toEqual([])
   })
 
-  it('2. every recorded prompt that leads with a "client\'s, read" tag is read as the client\'s, or is a named exception', () => {
+  it('2. every recorded prompt that leads with a "client\'s, read" tag is read as its tag\'s kind, or is a named exception', () => {
     const unread: string[] = []
     let read = 0
+    const peers: string[] = []
     for (const p of prompts) {
       const t = leadingTag(p.prompt)
       if (t === null || labelOf(t) !== 'client-read') continue
-      if (isClientEnvelope(p.prompt, readTaskNotificationOf)) { read++; expect(EXCEPTIONS[p.where], `${p.where} is read as the client's, so it is no exception`).toBeUndefined() } else if (!(p.where in EXCEPTIONS)) unread.push(`${p.where}: ${p.prompt.slice(0, 80)}`)
+      if (promptKindOf(p.prompt, readTaskNotificationOf) === KIND_OF[t]) {
+        read++
+        if (t === 'cross-session-message') peers.push(p.where)
+        expect(EXCEPTIONS[p.where], `${p.where} is read as its tag's kind, so it is no exception`).toBeUndefined()
+      } else if (!(p.where in EXCEPTIONS)) unread.push(`${p.where}: ${p.prompt.slice(0, 80)}`)
     }
-    expect(unread, 'a recorded envelope of the client that the reader reads as the developer\'s').toEqual([])
+    expect(unread, 'a recorded envelope of the client, or a peer message, that the reader reads as the developer\'s').toEqual([])
     expect(read, 'the recordings hold envelopes').toBeGreaterThan(100)
+    // D1767: the five recorded peer messages, idle and busy, two recordings.
+    expect(peers).toEqual([
+      '2.1.335/cross-session-message-receiver-2.ndjson:3', '2.1.335/cross-session-message-receiver-2.ndjson:12', '2.1.335/cross-session-message-receiver-2.ndjson:13',
+      '2.1.335/cross-session-message-receiver.ndjson:3', '2.1.335/cross-session-message-receiver.ndjson:12',
+    ])
     expect(Object.entries(EXCEPTIONS).filter(([w]) => !prompts.some((p) => p.where === w)), 'an exception that names no recorded prompt').toEqual([])
     for (const [where, why] of Object.entries(EXCEPTIONS)) expect(why.length, `${where} says why`).toBeGreaterThan(10)
   })
@@ -130,13 +166,23 @@ describe('D1755: the catalogue of the client\'s tags', () => {
     const named = new Set<string>([...BINARY_TAG_LISTS.harnessEnvelopeTags, ...BINARY_TAG_LISTS.metaTags, ...BINARY_TAG_LISTS.developerWrappers, ...Object.keys(LABELS)])
     for (const t of named) {
       if (labelOf(t) === 'client-read') continue
-      expect(isClientEnvelope(`<${t}>\ntext\n</${t}>`, readTaskNotificationOf), `<${t}> reads as the developer's`).toBe(false)
+      expect(promptKindOf(`<${t}>\ntext\n</${t}>`, readTaskNotificationOf), `<${t}> reads as the developer's`).toBeNull()
     }
     // The table gives each tag of the binary's lists a label, "unknown" by default.
     for (const t of BINARY_TAG_LISTS.developerWrappers) expect(labelOf(t), `${t} is the developer's`).toBe('developer')
-    expect(labelOf('cross-session-message')).toBe('unknown')
+    expect(labelOf('cross-session-message')).toBe('client-read')
     expect(labelOf('teammate-message')).toBe('unknown')
     expect(labelOf('tick')).toBe('unknown')
+  })
+
+  it('D1767: a teammate\'s message, not recorded, stays the developer\'s, even in a peer message\'s own shape', () => {
+    // The ruling: "until a recording exists, they stay yours". The shape is
+    // the recorded cross-session one with the tag changed, never a guess at
+    // the teammate's own.
+    const shaped = '<teammate-message from="uds:/tmp/cc-socks/1.sock" from-name="lead" from-mode="prompting">\nrun the import check\n</teammate-message>'
+    for (const t of [shaped, '<teammate-message>\nrun the import check\n</teammate-message>']) {
+      expect(promptKindOf(t, readTaskNotificationOf), t).toBeNull()
+    }
   })
 
   describe('3. shapes built as the client\'s builders build them are read as the client\'s', () => {

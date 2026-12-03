@@ -9,7 +9,7 @@
 import { randomUUID } from 'node:crypto'
 import { closeSync, existsSync, fsyncSync, mkdirSync, linkSync, openSync, readdirSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { TURN_PROMPT_KIND, turnBoundarySql, developerTurnSql, isCapturedRow, isDeveloperTurn } from './persistence/capture-marks.js'
+import { TURN_PROMPT_KIND, turnBoundarySql, developerTurnSql, turnOpenerSql, isCapturedRow, isTurnOpener } from './persistence/capture-marks.js'
 import { WorkflowRunCloseRefusedError, isWorkflowRun, isWorkflowRunEnded } from './workflow-run-close.js'
 import { CATCH_ALL_BRIEF_ROLE, BriefRefusedError, builtInReachLine, briefLines as briefLinesOf } from './brief-policy.js'
 import { resolveNodePrefix, resolveSessionPrefix, type IdResolution } from './id-prefix.js'
@@ -3641,7 +3641,7 @@ export class FlatStore implements MemoryStore {
     const results: QueryResult[] = []
     // rowid of each hit, needed by the conversation_window neighbor/anchor
     // lookups (tie-break on created_at) — not part of the public QueryResult.
-    const hitInfo = new Map<string, { rowid: number; sessionKey: string | null; developerTurn: boolean }>()
+    const hitInfo = new Map<string, { rowid: number; sessionKey: string | null; turnOpener: boolean }>()
     if (hits.length > 0) {
       const placeholders = hits.map(() => '?').join(',')
       const contentRows = this.db
@@ -3669,7 +3669,7 @@ export class FlatStore implements MemoryStore {
           // D1617: a hit of a client kind says whose it is.
           ...((): { whose?: string } => { const w = clientKindLine(h.metadata?.['kind'], h.createdAt); return w !== null ? { whose: w } : {} })(),
         })
-        hitInfo.set(h.nodeId, { rowid: h.rowid, sessionKey: h.sessionKey, developerTurn: isDeveloperTurn(h.sourceLabel, h.metadata) })
+        hitInfo.set(h.nodeId, { rowid: h.rowid, sessionKey: h.sessionKey, turnOpener: isTurnOpener(h.sourceLabel, h.metadata) })
       }
       // D1140: a hit a subagent wrote while a /branch held its lane, before
       // the lane was taken back, says so.
@@ -3701,7 +3701,7 @@ export class FlatStore implements MemoryStore {
   private attachWindows(
     hits: QueryResult[],
     n: number,
-    hitInfo: Map<string, { rowid: number; sessionKey: string | null; developerTurn: boolean }>,
+    hitInfo: Map<string, { rowid: number; sessionKey: string | null; turnOpener: boolean }>,
     scope: { sql: string; params: unknown[] } | null = null,
     fence: string = clientFenceSql('metadata_json'),
   ): void {
@@ -3739,7 +3739,7 @@ export class FlatStore implements MemoryStore {
        WHERE tree_id = ?
          AND session_key = ?
          AND (created_at < ? OR (created_at = ? AND rowid < ?))
-         AND ${developerTurnSql()}${inScope}
+         AND ${turnOpenerSql()}${inScope}
        ORDER BY created_at DESC, rowid DESC LIMIT 1`,
     )
 
@@ -3783,8 +3783,10 @@ export class FlatStore implements MemoryStore {
       // recover. D1662: the anchor is the nearest preceding developer turn
       // the hooks captured (developerTurnSql), never a row that only says
       // `role: user` in its metadata (a note, a tool row, an import), and
-      // the hit is one by the same test.
-      if (hitInfo.get(hit.nodeId)!.developerTurn) {
+      // the hit is one by the same test. D1767: or a message another Claude
+      // session sent, which opens the agent's turn as the developer's does
+      // (turnOpenerSql); it is shown with its line (D1767's hit line).
+      if (hitInfo.get(hit.nodeId)!.turnOpener) {
         window.anchor = null
       } else {
         const anchorRow = anchorStmt.get(this.treeId, session, hit.createdAt, hit.createdAt, hitRowid, ...sp) as

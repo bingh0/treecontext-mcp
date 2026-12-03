@@ -2,11 +2,11 @@
  {
   "name": "fx19-packet D1570 [1]: the prompt hook stages no envelope's kind",
   "file": "src/hooks/user-prompt-submit.ts",
-  "find": "    ...(isClientEnvelope(message, readNote) ? { kind: CLIENT_ENVELOPE_KIND } : {}),\n",
-  "replace": "    ...(false ? { kind: CLIENT_ENVELOPE_KIND } : {}),\n",
+  "find": "    ...((kind) => (kind !== null ? { kind } : {}))(promptKindOf(message, readNote)),\n",
+  "replace": "    ...((kind) => (kind !== null ? { kind } : {}))(false ? promptKindOf(message, readNote) : null),\n",
   "test": "tests/packet-client-envelope-turns.test.ts",
   "filter": "agent-message> report, still staged",
-  "note": "fx19-packet, 2026-11-29; A2-3: the subagent's report is marked when staged"
+  "note": "fx19-packet, 2026-11-29; A2-3: the subagent's report is marked when staged; re-aimed at the table-driven scan, b6/u12-peer-messages, 2026-12-03 (D1767)"
  },
  {
   "name": "fx19-packet D1570 [2]: the prompt hook loads no notification reader",
@@ -20,47 +20,47 @@
  {
   "name": "fx19-packet D1570 [3]: an agent-message report is not read as the client's",
   "file": "src/hooks/user-prompt-submit.ts",
-  "find": "      if (agentMessageFromOf(prompt.slice(start, end)) === null) return false\n",
-  "replace": "      if (agentMessageFromOf(prompt.slice(start, end)) !== '\\u0000') return false\n",
+  "find": "    case 'agent-message': return agentMessageFromOf(piece) !== null\n",
+  "replace": "    case 'agent-message': return agentMessageFromOf(piece) === '\\u0000'\n",
   "test": "tests/packet-client-envelope-turns.test.ts",
   "filter": "the recorded envelopes are the client",
-  "note": "fx19-packet, 2026-11-29; the agent-message parser decides; re-aimed at D1669's reading (fx21-turns fix round 1); re-aimed at the one pass (fx21-turns fix round 3); re-aimed at the one forward scan (b6/u8-notification-end, 2026-12-03 (D1754: one forward scan))"
+  "note": "fx19-packet, 2026-11-29; the agent-message parser decides; re-aimed at D1669's reading (fx21-turns fix round 1); re-aimed at the one pass (fx21-turns fix round 3); re-aimed at the one forward scan (b6/u8-notification-end, 2026-12-03 (D1754: one forward scan)); re-aimed at the table-driven scan, b6/u12-peer-messages, 2026-12-03 (D1767)"
  },
  {
   "name": "fx19-packet D1570 [4]: a notification with the developer's text after it is read as the client's",
   "file": "src/hooks/user-prompt-submit.ts",
-  "find": "    if (start === prompt.length) return true\n",
-  "replace": "    if (start === prompt.length || (at > 0 && !prompt.startsWith('<', start))) return true\n",
+  "find": "    if (start === prompt.length) return origin === null ? null : KIND_OF_ORIGIN[origin]\n",
+  "replace": "    if (start === prompt.length || (at > 0 && !prompt.startsWith('<', start))) return origin === null ? null : KIND_OF_ORIGIN[origin]\n",
   "test": "tests/packet-client-envelope-turns.test.ts",
   "filter": "text before or after an envelope",
-  "note": "fx19-packet, 2026-11-29; the parsers match the whole prompt; re-aimed at D1669's reading (fx21-turns fix round 1); re-aimed at the one pass (fx21-turns fix round 3)"
+  "note": "fx19-packet, 2026-11-29; the parsers match the whole prompt; re-aimed at D1669's reading (fx21-turns fix round 1); re-aimed at the one pass (fx21-turns fix round 3); re-aimed at the table-driven scan, b6/u12-peer-messages, 2026-12-03 (D1767)"
  },
  {
   "name": "fx19-packet D1570 [5]: the journal's envelope rows are developer turns again",
   "file": "src/persistence/capture-marks.ts",
-  "find": "export const NOT_DEVELOPER_TURN_KINDS: readonly string[] = [CLIENT_ENVELOPE_KIND, FIRST_MOMENT_KIND, SEND_BACK_KIND]",
-  "replace": "export const NOT_DEVELOPER_TURN_KINDS: readonly string[] = [FIRST_MOMENT_KIND, SEND_BACK_KIND]",
+  "find": "const NOT_TURN_OPENER_KINDS: readonly string[] = [CLIENT_ENVELOPE_KIND, FIRST_MOMENT_KIND, SEND_BACK_KIND]",
+  "replace": "const NOT_TURN_OPENER_KINDS: readonly string[] = [FIRST_MOMENT_KIND, SEND_BACK_KIND]",
   "test": "tests/packet-client-envelope-turns.test.ts",
   "filter": "drained into the journal",
-  "note": "fx19-packet, 2026-11-29; A2-3: USER_TURN leaves marked rows out; re-aimed by fx21-turns 2026-11-30: the journal's turn is capture-marks.ts developerTurnSql (D1661)"
+  "note": "fx19-packet, 2026-11-29; A2-3: USER_TURN leaves marked rows out; re-aimed by fx21-turns 2026-11-30: the journal's turn is capture-marks.ts developerTurnSql (D1661); re-aimed at the table-driven scan, b6/u12-peer-messages, 2026-12-03 (D1767)"
  },
  {
   "name": "fx19-packet D1570 [6]: staged envelope rows are developer turns again",
   "file": "src/checkpoints.ts",
-  "find": "const STAGED_USER_TURN = `role = 'user' AND COALESCE(kind, '') != '${CLIENT_ENVELOPE_KIND}'`",
-  "replace": "const STAGED_USER_TURN = `role = 'user'`",
+  "find": "const STAGED_USER_TURN = `role = 'user' AND COALESCE(kind, '') NOT IN ('${CLIENT_ENVELOPE_KIND}', '${PEER_MESSAGE_KIND}')`",
+  "replace": "const STAGED_USER_TURN = `role = 'user' AND COALESCE(kind, '') NOT IN ('${PEER_MESSAGE_KIND}')`",
   "test": "tests/packet-client-envelope-turns.test.ts",
   "filter": "still staged",
-  "note": "fx19-packet, 2026-11-29; A2-3: the staged reads leave marked rows out"
+  "note": "fx19-packet, 2026-11-29; A2-3: the staged reads leave marked rows out; re-aimed at the table-driven scan, b6/u12-peer-messages, 2026-12-03 (D1767)"
  },
  {
   "name": "fx19-packet D1570 [7]: a staging table with no kind column fails the turn reads",
   "file": "src/checkpoints.ts",
-  "find": "if (err instanceof Error && /no such column/i.test(err.message)) return read(`role = 'user'`)",
-  "replace": "if (err instanceof Error && /no such column/i.test(err.message)) throw err",
+  "find": "    if (err instanceof Error && /no such column/i.test(err.message)) return old !== null ? read(old) : none as T",
+  "replace": "    if (err instanceof Error && /no such column/i.test(err.message)) throw err",
   "test": "tests/packet-client-envelope-turns.test.ts",
   "filter": "no kind column",
-  "note": "fx19-packet, 2026-11-29; an older store's staging is read without the kind"
+  "note": "fx19-packet, 2026-11-29; an older store's staging is read without the kind; re-aimed at the table-driven scan, b6/u12-peer-messages, 2026-12-03 (D1767)"
  },
  {
   "name": "fx19-packet D1570 [8]: a notification replayed after an outage is not marked",
@@ -74,38 +74,38 @@
  {
   "name": "fx19-packet D1570 [9]: only the first piece is read whole: the developer's words between two envelopes are hidden",
   "file": "src/hooks/user-prompt-submit.ts",
-  "find": "    } else return false\n",
-  "replace": "    } else return at > 0\n",
+  "find": "    if (tag === undefined) return null\n",
+  "replace": "    if (tag === undefined) return at > 0 ? KIND_OF_ORIGIN[origin!] : null\n",
   "test": "tests/packet-client-envelope-turns.test.ts",
   "filter": "the developer's words, then another",
-  "note": "fx19-packet fix round 1, 2026-11-29; review 11 R-1, through the real prompt hook; re-aimed at D1669's reading (fx21-turns fix round 1); re-aimed at the one pass (fx21-turns fix round 3); re-aimed at the one forward scan (b6/u8-notification-end, 2026-12-03 (D1754: one forward scan))"
+  "note": "fx19-packet fix round 1, 2026-11-29; review 11 R-1, through the real prompt hook; re-aimed at D1669's reading (fx21-turns fix round 1); re-aimed at the one pass (fx21-turns fix round 3); re-aimed at the one forward scan (b6/u8-notification-end, 2026-12-03 (D1754: one forward scan)); re-aimed at the table-driven scan, b6/u12-peer-messages, 2026-12-03 (D1767)"
  },
  {
   "name": "fx19-packet D1570 [10]: only the first piece is read whole (the reader itself)",
   "file": "src/hooks/user-prompt-submit.ts",
-  "find": "    } else return false\n",
-  "replace": "    } else return at > 0\n",
+  "find": "    if (tag === undefined) return null\n",
+  "replace": "    if (tag === undefined) return at > 0 ? KIND_OF_ORIGIN[origin!] : null\n",
   "test": "tests/packet-client-envelope-turns.test.ts",
   "filter": "between two envelopes makes it",
-  "note": "fx19-packet fix round 1, 2026-11-29; review 11 R-1; re-aimed at D1669's reading (fx21-turns fix round 1); re-aimed at the one pass (fx21-turns fix round 3); re-aimed at the one forward scan (b6/u8-notification-end, 2026-12-03 (D1754: one forward scan))"
+  "note": "fx19-packet fix round 1, 2026-11-29; review 11 R-1; re-aimed at D1669's reading (fx21-turns fix round 1); re-aimed at the one pass (fx21-turns fix round 3); re-aimed at the one forward scan (b6/u8-notification-end, 2026-12-03 (D1754: one forward scan)); re-aimed at the table-driven scan, b6/u12-peer-messages, 2026-12-03 (D1767)"
  },
  {
   "name": "fx19-packet D1570 [11]: whitespace after the last closing tag makes it the developer's",
   "file": "src/hooks/user-prompt-submit.ts",
-  "find": "    if (start === prompt.length) return true\n",
-  "replace": "    if (at === prompt.length) return true\n",
+  "find": "    if (start === prompt.length) return origin === null ? null : KIND_OF_ORIGIN[origin]\n",
+  "replace": "    if (at === prompt.length) return origin === null ? null : KIND_OF_ORIGIN[origin]\n",
   "test": "tests/packet-client-envelope-turns.test.ts",
   "filter": "whitespace after the closing tag",
-  "note": "fx19-packet fix round 1, 2026-11-29; review 11 R-3; re-aimed at D1669's reading (fx21-turns fix round 1); re-aimed at the one pass (fx21-turns fix round 3)"
+  "note": "fx19-packet fix round 1, 2026-11-29; review 11 R-3; re-aimed at D1669's reading (fx21-turns fix round 1); re-aimed at the one pass (fx21-turns fix round 3); re-aimed at the table-driven scan, b6/u12-peer-messages, 2026-12-03 (D1767)"
  },
  {
   "name": "fx19-packet D1570 [12]: a prompt of whitespace alone is read as the client's",
   "file": "src/hooks/user-prompt-submit.ts",
-  "find": "  if (typeof prompt !== 'string' || prompt.trim() === '') return false\n",
-  "replace": "  if (typeof prompt !== 'string') return false\n",
+  "find": "    if (start === prompt.length) return origin === null ? null : KIND_OF_ORIGIN[origin]\n",
+  "replace": "    if (start === prompt.length) return KIND_OF_ORIGIN[origin ?? 'client']\n",
   "test": "tests/packet-client-envelope-turns.test.ts",
   "filter": "whitespace after the closing tag",
-  "note": "fx19-packet fix round 1, 2026-11-29; no envelope, no client's prompt; re-aimed at D1669's reading (fx21-turns fix round 1)"
+  "note": "fx19-packet fix round 1, 2026-11-29; no envelope, no client's prompt; re-aimed at D1669's reading (fx21-turns fix round 1); re-aimed at the table-driven scan, b6/u12-peer-messages, 2026-12-03 (D1767)"
  },
  {
   "name": "fx19-packet D1570 [13]: a notification with no closing line of its own is closed by the report's closing tag",
@@ -119,11 +119,11 @@
  {
   "name": "fx19-packet D1570 [14]: one envelope only: two back to back are the developer's",
   "file": "src/hooks/user-prompt-submit.ts",
-  "find": "    if (start === prompt.length) return true\n",
-  "replace": "    if (start === prompt.length) return true\n    if (at > 0) return false\n",
+  "find": "    if (start === prompt.length) return origin === null ? null : KIND_OF_ORIGIN[origin]\n",
+  "replace": "    if (start === prompt.length) return origin === null ? null : KIND_OF_ORIGIN[origin]\n    if (at > 0) return null\n",
   "test": "tests/packet-client-envelope-turns.test.ts",
   "filter": "only whitespace between them",
-  "note": "fx19-packet fix round 1, 2026-11-29; D726: one message can hold two results; re-aimed at D1669's reading (fx21-turns fix round 1); re-aimed by fx21-turns fix round 2 (the rest is read first); re-aimed at the one pass (fx21-turns fix round 3)"
+  "note": "fx19-packet fix round 1, 2026-11-29; D726: one message can hold two results; re-aimed at D1669's reading (fx21-turns fix round 1); re-aimed by fx21-turns fix round 2 (the rest is read first); re-aimed at the one pass (fx21-turns fix round 3); re-aimed at the table-driven scan, b6/u12-peer-messages, 2026-12-03 (D1767)"
  },
  {
   "name": "fx19-packet D1570 [15]: the text after a compaction lists the client's envelopes again",
