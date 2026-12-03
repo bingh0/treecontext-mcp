@@ -96,7 +96,7 @@ const KIND_OF: Record<string, string> = {
 
 /** The prompts that carry a "client's, read" tag and are not read as the
  *  client's, each with why. A key is `<version>/<file>:<line>`. Empty: all
- *  332 recorded prompts of the Claude Code fixtures lead as the table says,
+ *  341 recorded prompts of the Claude Code fixtures (at D1767) lead as the table says,
  *  and every envelope and peer message among them reads as its tag's kind. */
 const EXCEPTIONS: Record<string, string> = {}
 
