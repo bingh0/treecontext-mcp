@@ -1053,3 +1053,12 @@ and `SessionStart` (`source` clear) under a new id. The reviewer's pending
 Bash PostToolUse, its `SubagentHandback`, the hand-back `UserPromptSubmit` and
 the second stop all carry the NEW session id; the agent id is unchanged. No
 registration of the leg exists under the new id.
+
+`sentback-leg-with-checkpoint.ndjson` (`r-sentback.py checkpoint`, recorded
+after the two above): as the plain one, but the reviewer first writes a
+checkpoint under the brief's run and key (`kind` checkpoint, run
+`login-rework`, key `review`; the store answered `writer` reviewer, checkpoint
+number 1) and then stops with its closing sentence. The order after that is
+the plain one's: first stop, `SubagentHandback`, the hand-back prompt, the
+second stop with `stop_hook_active` true. It lets the key lookup's pointer to
+the leg's return be read through a checkpoint the leg wrote itself.
