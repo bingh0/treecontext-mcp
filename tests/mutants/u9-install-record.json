@@ -142,5 +142,14 @@
   "test": "tests/server/install-state.test.ts",
   "filter": "one entry for a real path, what and client",
   "note": "u9-install-record, 2026-12-03; one fingerprint per real file"
+ },
+ {
+  "name": "u9-install-record D1758 [7]: the record keyed by the path reached, aimed at the shared-skills scenario",
+  "file": "src/server/installer.ts",
+  "find": "  const entry: WrittenFile = { real: samePath(path), shown: path,",
+  "replace": "  const entry: WrittenFile = { real: path, shown: path,",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "two profiles whose skills folder links to one shared folder read as one file to uninstall",
+  "note": "u9-install-record, 2026-12-03; W6 at the charter tier"
  }
 ]
