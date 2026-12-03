@@ -1666,7 +1666,6 @@ export function installClaudeHookScripts(dryRun: boolean, debug = false): Action
         if (!carriesInstallMarker(scriptPath)) {
           const why = `it has no "${INSTALLED_BY_MARKER}" line, so install did not write it`
           results.push({ type: 'hook-script', path: scriptPath, status: 'skipped', detail: `kept: ${why}` })
-          console.log(`kept ${scriptPath}: ${why}`)
           continue
         }
         if (!dryRun) unlinkSync(scriptPath)
@@ -5003,7 +5002,10 @@ export async function uninstall(opts: {
         else {
           const [head, kept] = (skillResult.detail ?? '').split('; the folder stays, since it holds ')
           console.log(`${agent.name}: skill removed from ${skillResult.path}${head?.startsWith('removed without') ? ` (${head.replace(/^removed /, '')})` : ''}`)
-          if (kept) console.log(`${agent.name}: kept ${kept.replace(/, which install did not write$/, '')} beside the skill: not a file install wrote, and the folder stays`)
+          if (kept) {
+            const keptList = kept.replace(/, which install did not write$/, '')
+            console.log(`${agent.name}: kept ${keptList} beside the skill: not ${keptList.includes(', ') ? 'files' : 'a file'} install wrote, and the folder stays`)
+          }
         }
       }
       takeSkill(skillFilePath())
@@ -5013,7 +5015,6 @@ export async function uninstall(opts: {
       // from (a dry run left them in place, so the sweep must not say it twice).
       const visitedFiles = new Set<string>()
       if (configPath) visitedFiles.add(`mcp:${samePath(configPath)}`)
-      visitedFiles.add(`mcp:${samePath(claudeLegacyMcpPath())}`)
       for (const w of recordedClaude) {
         const path = existsSync(w.shown) ? w.shown : w.real
         if (w.what === 'mcp-entry') {

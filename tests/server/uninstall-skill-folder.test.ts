@@ -124,7 +124,8 @@ describe('D1769: install and a script named cbm-', () => {
     expect(r.status, r.out).toBe(0)
     expect(readFileSync(join(hooks, 'cbm-notes'), 'utf8')).toBe('#!/bin/bash\necho mine\n')
     expect(existsSync(join(hooks, 'cbm-marked'))).toBe(false)
-    expect(r.out).toContain(`kept ${join(hooks, 'cbm-notes')}: it has no "Installed by: treecontext install" line, so install did not write it`)
+    expect(count(r.out, `${join(hooks, 'cbm-notes')} [skipped — kept: it has no "Installed by: treecontext install" line, so install did not write it]`)).toBe(1)
+    expect(count(r.out, join(hooks, 'cbm-notes'))).toBe(1)
   }, 180_000)
 
   it('a dry run removes neither and names the unmarked one as kept', () => {
@@ -136,6 +137,6 @@ describe('D1769: install and a script named cbm-', () => {
     const r = run(home, proj, ['install', '--yes', '--dry-run'], null)
     expect(r.status, r.out).toBe(0)
     expect(readdirSync(hooks).sort()).toEqual(['cbm-marked', 'cbm-notes'])
-    expect(r.out).toContain(`kept ${join(hooks, 'cbm-notes')}`)
+    expect(count(r.out, `${join(hooks, 'cbm-notes')} [skipped — kept:`)).toBe(1)
   }, 180_000)
 })

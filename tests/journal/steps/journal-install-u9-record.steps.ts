@@ -218,7 +218,9 @@ export const installU9RecordDefiner = (reg: Registry<InstallWorld>): void => {
   reg.define(/^"cbm-notes" is still there, and install names it as kept$/, (w: InstallWorld) => {
     const file = join(hooksDirOf(w), 'cbm-notes')
     expect(readFileSync(file, 'utf8')).toBe('#!/bin/bash\necho my own notes\n')
-    expect(w.irun!.out).toContain(`kept ${file}: it has no "Installed by: treecontext install" line, so install did not write it`)
+    const said = `kept: it has no "Installed by: treecontext install" line, so install did not write it`
+    // Once: the result line the caller prints is the one place the fact is said.
+    expect(w.irun!.out.split('\n').filter((l) => l.includes(file) && l.includes(said)).length).toBe(1)
     // The positive half: this same install did write treecontext's own scripts beside it.
     expect(readdirSync(hooksDirOf(w)).filter((f) => f.startsWith('tc-')).length, 'install wrote no script').toBeGreaterThan(0)
   })
