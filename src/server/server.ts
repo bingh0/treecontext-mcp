@@ -32,6 +32,7 @@ import { isVitalsSource, publishSidecarPanes } from './sidecar-blob.js'
 import type { Database } from '../persistence/database.js'
 import type { QueryResult, InsertOptions, MediaRef, MediaFilter, BackendMode } from '../core/types.js'
 import { DEFAULT_CONVERSATION_WINDOW } from '../core/types.js'
+import { ambiguousReply } from '../id-prefix.js'
 import { NodeNotFoundError, SchemaVersionError, StoreLockedError } from '../errors/index.js'
 import { INSTRUCTIONS_BRIEF_LEXICAL, resolveInstructions } from './instructions.js'
 import { policyAllows, captureEnabled, effectivePolicy, type Policy } from './policy.js'
@@ -2096,7 +2097,7 @@ export function createServer(
         + RECORD_AUTHORISES_NOTHING,
       inputSchema: z.object({
       node_id: z.string().optional().describe(
-        'Entry to fetch. Omit to export a handoff.',
+        'Entry to fetch, by its id or by its first 8 or more characters (not counting dashes). Omit to export a handoff.',
       ),
       form: z.enum(['summaries', 'whole', 'skeleton']).optional().describe(
         'What a handoff carries: "summaries" (the default) — the chapter summaries and '
@@ -2127,7 +2128,7 @@ export function createServer(
         + 'were omitted. Ignored with path.',
       ),
       session: z.string().min(1).max(512).optional().describe(
-        "Instead of a handoff: one session's own registration, by its session id: when it started, "
+        "Instead of a handoff: one session's own registration, by its session id or its first 8 or more characters (not counting dashes): when it started, "
         + 'when it ended and the reason the client gave, or that a later session start found it gone (when, and '
         + 'by which start), or, with no end recorded, whether it can be checked from here.',
       ),
@@ -2149,9 +2150,20 @@ export function createServer(
           if (path !== undefined || form !== undefined || run !== undefined) {
             throw new Error('node_id fetches one entry; form, run and path belong to a handoff export — pass one or the other')
           }
+          // D1750: the first characters of an id, resolved here, BEFORE the
+          // read, so reliance, referencedBy, the fence and the whose label
+          // all see the whole id. A whole id that exists always wins.
+          let wholeId = node_id
+          let resolvedFrom: string | null = null
+          const resolver = resolve() as MemoryStore & Partial<Pick<FlatStore, 'resolveNodeId'>>
+          const asked = typeof resolver.resolveNodeId === 'function' ? resolver.resolveNodeId(node_id) : { outcome: 'as-given' as const }
+          if (asked.outcome === 'many') {
+            return maybeShield('treecontext_export', { content: [{ type: 'text' as const, text: JSON.stringify(ambiguousReply(node_id, 'entry', asked)) }] })
+          }
+          if (asked.outcome === 'one') { wholeId = asked.id; resolvedFrom = node_id }
           const exportOpts: { maxExportNodes?: number; nodeId?: string; recordReliance?: boolean } = {
             maxExportNodes: max_export_nodes,
-            nodeId: node_id,
+            nodeId: wholeId,
             // Reliance bookkeeping is a WRITE. Only a full-policy server may
             // record it — read_only's contract is "consumes context but
             // never mutates it", and contributor may only add (third-pass
@@ -2160,14 +2172,15 @@ export function createServer(
             recordReliance: policy === 'full',
           }
           const exported = resolve().exportJson(exportOpts)
+          const reply = resolvedFrom === null ? exported : JSON.stringify({ ...(JSON.parse(exported) as Record<string, unknown>), resolved_from: resolvedFrom })
           // D1623: an entry fetched by its id opens the fence when it is of
           // a fenced kind; any other is shown through its view (D1621, D1622).
-          const fetched = (JSON.parse(exported) as { nodes?: Array<{ metadata?: Record<string, unknown> | null }> }).nodes ?? []
-          const json = withReplyFence(exported, fetched.some((n) => isFencedKind(n.metadata?.['kind'])) ? 'opened' : 'closed')
+          const fetched = (JSON.parse(reply) as { nodes?: Array<{ metadata?: Record<string, unknown> | null }> }).nodes ?? []
+          const json = withReplyFence(reply, fetched.some((n) => isFencedKind(n.metadata?.['kind'])) ? 'opened' : 'closed')
           // D287: export promises the whole entry, so one that cannot cross
           // the wire whole is refused with its size, never cut.
           if (exceedsCeiling(json)) {
-            return { content: [{ type: 'text' as const, text: JSON.stringify({ error: exportOverCeilingMessage(node_id, Buffer.byteLength(json, 'utf8')), node_id }) }], isError: true }
+            return { content: [{ type: 'text' as const, text: JSON.stringify({ error: exportOverCeilingMessage(wholeId, Buffer.byteLength(json, 'utf8')), node_id: wholeId }) }], isError: true }
           }
           // D1609: the by-id reply carries its entries as `nodes` and no
           // `node_count` (that is the handoff's), so the entries are counted.
@@ -2182,8 +2195,20 @@ export function createServer(
           }
           const reading = resolve() as MemoryStore & Partial<Pick<FlatStore, 'sessionRead'>>
           if (typeof reading.sessionRead !== 'function') throw new Error('this store keeps no session registry')
-          const read = reading.sessionRead(session)
-          const body = read !== null ? { session_read: read } : { session_id: session, found: false, message: 'No session of this id is registered in this store.' }
+          let read = reading.sessionRead(session)
+          // D1750: a session's first characters, only where the whole id read none.
+          let resolvedFrom: string | null = null
+          if (read === null) {
+            const resolver = reading as typeof reading & Partial<Pick<FlatStore, 'resolveSessionId'>>
+            const asked = typeof resolver.resolveSessionId === 'function' ? resolver.resolveSessionId(session) : { outcome: 'as-given' as const }
+            if (asked.outcome === 'many') {
+              return maybeShield('treecontext_export', { content: [{ type: 'text' as const, text: JSON.stringify(ambiguousReply(session, 'session', asked)) }] })
+            }
+            if (asked.outcome === 'one') { read = reading.sessionRead(asked.id); resolvedFrom = session }
+          }
+          const body = read !== null
+            ? { session_read: read, ...(resolvedFrom !== null ? { resolved_from: resolvedFrom } : {}) }
+            : { session_id: session, found: false, message: 'No session of this id is registered in this store.' }
           return maybeShield('treecontext_export', { content: [{ type: 'text' as const, text: JSON.stringify(body) }] })
         }
         if (writer !== undefined) {

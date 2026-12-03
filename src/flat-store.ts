@@ -12,6 +12,7 @@ import { dirname, join } from 'node:path'
 import { TURN_PROMPT_KIND, turnBoundarySql, developerTurnSql, isCapturedRow, isDeveloperTurn } from './persistence/capture-marks.js'
 import { WorkflowRunCloseRefusedError, isWorkflowRun, isWorkflowRunEnded } from './workflow-run-close.js'
 import { CATCH_ALL_BRIEF_ROLE, BriefRefusedError, builtInReachLine, briefLines as briefLinesOf } from './brief-policy.js'
+import { resolveNodePrefix, resolveSessionPrefix, type IdResolution } from './id-prefix.js'
 import { actOnSessionEnd, sessionGaveWayTo, sessionReadOf } from './session-ends.js'
 import { HELD_EVENTS_TABLE, STOP_FAILURE_KIND, SESSION_END_KIND, insertHeldEvent, GAP_EVENT_KEPT_KEY, GAP_KEPT_AFTER_ALL_NOTE, type HeldEvent, heldBytesOfTree, heldEventsOfSessions, endedLaunchesOfSessions, strandedHeldRows, restoreArchivedHeldRows, UNLISTED_SETTLED_AFTER_SECS, UNPLACED_HELD_NAMESPACE, type LaunchGate } from './persistence/held-events.js'
 import type { Database } from './persistence/database.js'
@@ -2518,6 +2519,19 @@ export class FlatStore implements MemoryStore {
   sessionGaveWayTo(session: string, named: string): boolean | null {
     this.ensureOpen()
     return sessionGaveWayTo(this.db, session, named)
+  }
+
+  /** An entry's id given by its first characters (id-prefix.ts, D1750): the
+   *  whole id where one is held, the one id it begins, or the several. */
+  resolveNodeId(given: string): IdResolution {
+    this.ensureOpen()
+    return resolveNodePrefix(this.db, this.treeId, given)
+  }
+
+  /** The same for a session's id (self rows and workers' client sessions). */
+  resolveSessionId(given: string): IdResolution {
+    this.ensureOpen()
+    return resolveSessionPrefix(this.db, given)
   }
 
   /** One session's own registration as a reader reads it (session-ends.ts

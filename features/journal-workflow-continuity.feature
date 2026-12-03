@@ -182,6 +182,17 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
     When 0.1.0-beta.5 first starts a session on that store
     Then an agent that reads each of the 40 sessions is told that the registry holds no worktree, branch or checkout for it, and is told no place
 
+  # ---- a session asked for by the first characters of its id (D1750, amending D1712 item 1)
+
+  @D1750 @D1712
+  Scenario: a Codex CLI session asked for by the first characters it shares with others is listed, never guessed
+    Given three Codex CLI sessions started within one minute, as recorded
+    When an agent reads the session by its first eight characters
+    Then the reply lists the three sessions with when each started, and reads none of them
+    And with the first thirteen characters of one, the agent reads that session
+    # Recorded, Codex CLI 0.167.0, 2026-11-09 (tests/fixtures/codex-hooks):
+    # three sessions share "01a1c284"; Codex ids start with the time.
+
   @D649
   Scenario Outline: a session that ends with the reason <reason> while its workflow's run is open leaves the run open
     Given a session "S1" whose workflow's run "r1" is open, with the subagent "s2" "not yet ended"

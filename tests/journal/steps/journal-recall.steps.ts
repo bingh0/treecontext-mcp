@@ -46,6 +46,9 @@ export interface RecallWorld extends CaptureWorld {
   echoesAfterFirstOpen?: RawEcho[]
   vocabAfterFirstOpen?: string[]
   importedIds?: string[]
+  /** D1750: the reliance count after a fetch by the first characters, and after one by the whole id. */
+  reliedAfterPrefix?: number
+  reliedAfterWhole?: number
 }
 // ── Helpers for the D260/D261 bindings ─────────────────────────────────
 
@@ -683,6 +686,99 @@ export const recallDefiner = (reg: Registry<RecallWorld>): void => {
     expect(res.nodeId).toBeTruthy()
     expect(res.superseded).toEqual([w.nodeId])
     expect(res.supersedeMisses).toEqual([{ nodeId: 'feedbeef00000000000000000000dead', reason: 'not_found' }])
+  })
+
+  // ── D1750: an entry asked for by the first characters of its id ──────
+  // The entries are written through the store's own insert (an entry
+  // another names in its refs), the fetches go through the MCP tool an agent
+  // calls, and the count, the referrers and the rows are read back raw.
+  const relied = (w: RecallWorld, id: string): number => rawAll<{ n: number }>(w, 'SELECT relied_count AS n FROM nodes WHERE node_id = ?', id)[0]!.n
+  const fetchBy = async (w: RecallWorld, nodeId: string): Promise<Record<string, unknown>> =>
+    parseTool(await w.client!.callTool({ name: 'treecontext_export', arguments: { node_id: nodeId } }))
+  const first8 = (id: string): string => id.slice(0, 8)
+  const nodesOf = (r: Record<string, unknown>): Array<Record<string, unknown>> => r['nodes'] as Array<Record<string, unknown>>
+
+  reg.define(/^an entry the journal holds that another entry refers to, and no other entry whose id starts with the same eight characters$/, async (w: RecallWorld) => {
+    await openLiveStore(w)
+    const target = await w.store!.insert('the retention valve archives before it deletes', {})
+    await w.store!.insert('the archive step is the one to test first', { metadata: { refs: [target.nodeId] } })
+    w.nodeId = target.nodeId
+    expect(rawAll<{ n: number }>(w, 'SELECT COUNT(*) AS n FROM nodes WHERE node_id GLOB ?', `${first8(target.nodeId)}*`)[0]!.n, 'one entry starts with those characters').toBe(1)
+    expect(rawAll<{ n: number }>(w, 'SELECT COUNT(*) AS n FROM node_refs WHERE ref_id = ?', target.nodeId)[0]!.n, 'another entry refers to it').toBe(1)
+    await mcpOver(w)
+  })
+  reg.define(/^an agent fetches an entry by the first eight characters of that id$/, async (w: RecallWorld) => {
+    w.mcpResponse = await fetchBy(w, first8(w.nodeId!))
+    w.reliedAfterPrefix = relied(w, w.nodeId!)
+  })
+  reg.define(/^it receives that entry whole, with what refers to it, as a fetch by the whole id shows$/, async (w: RecallWorld) => {
+    const byPrefix = w.mcpResponse!
+    const whole = await fetchBy(w, w.nodeId!)
+    w.reliedAfterWhole = relied(w, w.nodeId!)
+    expect(nodesOf(byPrefix)).toHaveLength(1)
+    expect(nodesOf(byPrefix)[0]!['nodeId']).toBe(w.nodeId)
+    expect(nodesOf(byPrefix)[0]!['referencedBy'], 'what refers to it is shown').toMatchObject({ count: 1 })
+    expect(nodesOf(byPrefix)[0]!['content']).toBe('the retention valve archives before it deletes')
+    // The two replies differ in nothing but the key `resolved_from` and the count of
+    // reliance each read had recorded when it read (the entry's metadata shows it).
+    const { resolved_from: _given, ...rest } = byPrefix
+    const strip = (r: Record<string, unknown>): string => JSON.stringify({ ...r, nodes: nodesOf(r).map((n) => ({ ...n, metadata: { ...(n['metadata'] as object), _relied_count: 0 } })) })
+    expect(strip(rest)).toBe(strip(whole))
+  })
+  reg.define(/^the reply names the characters it was given and the entry's whole id$/, (w: RecallWorld) => {
+    expect(w.mcpResponse!['resolved_from']).toBe(first8(w.nodeId!))
+    expect(nodesOf(w.mcpResponse!)[0]!['nodeId']).toBe(w.nodeId)
+  })
+  reg.define(/^the entry is counted as relied on once, as a fetch by the whole id counts it$/, (w: RecallWorld) => {
+    expect(w.reliedAfterPrefix, 'the fetch by the first characters counted once').toBe(1)
+    expect(w.reliedAfterWhole, 'the fetch by the whole id counted once more').toBe(2)
+  })
+
+  reg.define(/^two entries whose ids start with the same eight characters$/, async (w: RecallWorld) => {
+    await openLiveStore(w)
+    const a = await w.store!.insert('the first of two entries that share a start', {})
+    const b = await w.store!.insert('the second of two entries that share a start', { metadata: { kind: 'plan-note' } })
+    // The ids are random; for two that share eight characters, the second is renamed as setup
+    // of the store's own rows (the lookup under test only reads the ids).
+    const second = `${first8(a.nodeId)}${b.nodeId.slice(8)}`
+    const raw = new DatabaseSync(w.dbPath!)
+    try { raw.prepare('UPDATE nodes SET node_id = ? WHERE node_id = ?').run(second, b.nodeId) } finally { raw.close() }
+    w.nodeIds = [a.nodeId, second]
+    w.nodeId = first8(a.nodeId)
+    await mcpOver(w)
+  })
+  reg.define(/^an agent fetches an entry by those eight characters$/, async (w: RecallWorld) => {
+    w.mcpResponse = await fetchBy(w, w.nodeId!)
+  })
+  reg.define(/^it receives no entry, and neither entry is counted as relied on$/, (w: RecallWorld) => {
+    expect(w.mcpResponse!['nodes'], 'no entry came back').toBeUndefined()
+    expect(w.mcpResponse!['found']).toBe(false)
+    expect(w.mcpResponse!['ambiguous']).toBe(true)
+    for (const id of w.nodeIds!) expect(relied(w, id), `${id} was counted`).toBe(0)
+  })
+  reg.define(/^the reply lists both entries by whole id, kind and age, and asks for more characters$/, (w: RecallWorld) => {
+    const r = w.mcpResponse!
+    expect(r['given']).toBe(w.nodeId)
+    expect(r['more']).toBe(0)
+    const listed = r['candidates'] as Array<{ id: string; kind: string; age: string }>
+    expect(listed.map((c) => c.id).sort()).toEqual([...w.nodeIds!].sort())
+    expect(listed.find((c) => c.id === w.nodeIds![1])!.kind).toBe('plan-note')
+    expect(listed.find((c) => c.id === w.nodeIds![0])!.kind).toBe('entry')
+    for (const c of listed) expect(c.age).toMatch(/^\d+ (minute|hour|day)s?$/)
+    expect(String(r['message'])).toMatch(/more characters/)
+  })
+
+  reg.define(/^an entry the journal holds$/, async (w: RecallWorld) => {
+    await openLiveStore(w)
+    w.nodeId = (await w.store!.insert('an entry that only a whole id may delete', {})).nodeId
+    await mcpOver(w)
+  })
+  reg.define(/^an agent deletes by the first eight characters of its id$/, async (w: RecallWorld) => {
+    w.mcpResponse = parseTool(await w.client!.callTool({ name: 'treecontext_delete', arguments: { node_id: first8(w.nodeId!) } }))
+  })
+  reg.define(/^the entry is still there$/, (w: RecallWorld) => {
+    // Read raw: the delete's reply is not a witness (a missing id answers `deleted: true` too).
+    expect(rawAll<{ n: number }>(w, 'SELECT COUNT(*) AS n FROM nodes WHERE node_id = ?', w.nodeId!)[0]!.n).toBe(1)
   })
 
   // ── a very long conversational message is findable by any of its words ─

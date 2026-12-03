@@ -638,8 +638,8 @@ describe('a step that says an event is as Codex sends it replays a Codex recordi
   // replays it through Claude Code's block, which a scenario's Then on
   // Codex's hooks would have to miss).
   const CODEX_CLAIM = /\bCodex\b[^.]*?\b(?:sends?|sent|fires?|fired)\b/
-  /** The fifteen steps the corpus holds today (D406-D411; the fifteenth, D408's turn with no end the hooks heard, 2026-11-10). */
-  const CODEX_CLAIMS_TODAY = 15
+  /** The sixteen steps the corpus holds today (D406-D411; the fifteenth, D408's turn with no end the hooks heard, 2026-11-10; the sixteenth, D1750's read of a worker's client session, which says again the step D410 binds, 2026-12-03). */
+  const CODEX_CLAIMS_TODAY = 16
   const withoutComments = (src: string): string => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1')
   const LITERAL_PAYLOAD = /\b(?:tool_response|tool_input|tool_output|hook_event_name|last_assistant_message|prompt)\s*:/
   const HELPER = /\brecordedSession\([^)]*'codex'\)|\breplayRecordedSession\(/

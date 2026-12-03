@@ -198,6 +198,15 @@ Feature: Workers — a headless worker on any CLI, through the ticket door
     # The fixture is the build's to take. A worker's hooks print nothing:
     # a Codex main's fresh start is handed the packet, a worker never.
 
+  @D1750 @D1712 @D295
+  Scenario: a worker's client session is found by the first characters of its id
+    Given a `codex exec` worker at Codex CLI 0.167.0, with the hooks install wrote trusted, started by the wrapper under the key "login-form" with the role "builder"
+    When its hooks receive, as Codex sends them, its start, a shell command it runs and the end of its turn
+    Then an agent that reads the session by the first thirteen characters of its Codex session's id sees it as the worker of its run, as a read by the whole id does
+    # D1750: a Codex worker's session is no self of any checkout; it is
+    # linked to the worker lane its ticket door registered, and the id
+    # lookup finds it there (the session registry's worker rows).
+
   @D295 @D298
   Scenario: a `claude -p` child started by the wrapper is told who it is in one line, and its first moment is not spent twice
     Given a `claude -p` worker started by the wrapper under the key "login-form", with a brief and a checkpoint in effect
