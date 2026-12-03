@@ -59,6 +59,9 @@ const WIN32_SKIPS: Record<string, string> = {
   "a killed session's workflow of 3 subagents is settled when the next session's start notices it gone [1]": WIN32_NO_CLIENT_PROCESS,
   "a killed session's workflow of 3 subagents is settled when the next session's start notices it gone [2]": WIN32_NO_CLIENT_PROCESS,
   "a workflow's run left open is settled when its session is noticed gone at the next session's start [2]": WIN32_NO_CLIENT_PROCESS,
+  // D1739: a live or a found-gone session needs a client process on record; on Windows none is, so those two rows read as no end recorded (D1730's state). The ended row runs.
+  'a session found live is read with where it was registered, in the same words [1]': WIN32_NO_CLIENT_PROCESS,
+  'a session found gone is read with where it was registered, in the same words [2]': WIN32_NO_CLIENT_PROCESS,
   'a workflow\'s run closed with no agent named reads "stopped with its session" after the session "S1" is killed and the next session\'s start notices it [3]': WIN32_NO_CLIENT_PROCESS,
   'a branch killed with the carried run open is found gone once, as the branch, and the run reads stopped with the branch': WIN32_NO_CLIENT_PROCESS,
   "a copy that is killed, and the next session started in that checkout finds its process gone while the original's workflow runs stops nothing of the original's [3]": WIN32_NO_CLIENT_PROCESS,

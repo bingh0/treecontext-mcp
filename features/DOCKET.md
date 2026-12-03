@@ -9227,3 +9227,17 @@ D1743 2026-12-02 [V] amends D1716
   serves: N1
   touches: D1716 D1713
 # the owner's ruling of 2026-12-02, by a structured question that offered "no move to a newer Node, since last night's measurement showed no gain" in a group he accepted whole; the measurement of 2026-12-01, the coordinator's, on a quiet machine, tests/hooks/hook-budget-locked.test.ts, three runs of each, interleaved: Node 24.22.3 wall 97.1, 96.8 and 97.1 s, the hook's baseline median 127 ms (n=39); Node 26.14.0 wall 100.8, 97.0 and 97.0 s, median 130 ms; not measured: Node 24.16.0, the slow job of the matrix, whose cause stays unconfirmed; a second Node could not sit beside the first on that machine without changing which Node new shells start
+
+D1748 2026-12-03 [I]
+  resp:  the place a session was registered, in the words and under the key `registered` of `D1730`, is part of the read of a session in each of its four states: found live (its client's process runs), found gone, ended by its client's end event, and with no client process on record; the one place it is said is the read's base, so no state can leave it out; the other fields of each state's read are as they were [I]
+  ->     structural
+  serves: N1
+  touches: D1739 D1730 D1731
+# builds `D1739` (the owner's ruling of 2026-12-02, "Every state"), the unit u6-session-read-states of beta.6 batch 2; the scenario outline of `@D1739` in journal-workflow-continuity.feature shows live, gone and ended in a linked worktree with a real client stand-in process, the state with no process stays `@D1730`'s outline; on Windows the live and gone rows are skipped with the reason of the other Windows rows (no client process is recorded there)
+
+D1749 2026-12-03 [I]
+  resp:  where the registry holds no worktree, no branch and no top level for a session, the read says so in `D1731`'s words in whatever state it is read, and where a session's registration cannot be read the read carries no `registered` and is otherwise as before [I]
+  ->     structural
+  serves: N1
+  touches: D1748 D1731
+# the narrowest reading of `D1739` for the case `D1731` rules in one state only: the same function says the place in every state, so the "holds none" words follow; the choice for a registration that cannot be read (the function returns nothing, as it did for `D1730`) is the builder's, not run by a scenario: a unit test of the read holds the first half

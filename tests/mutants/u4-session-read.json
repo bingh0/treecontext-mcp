@@ -1,11 +1,11 @@
 [
  {
-  "name": "u4: the read of a session with no process names no place",
+  "name": "u4: the read of a session names no place",
   "file": "src/session-ends.ts",
-  "find": "      ...base, ...registeredPlaceOf(db, sessionId), state: SESSION_STATE_NO_END,",
-  "replace": "      ...base, state: SESSION_STATE_NO_END,",
+  "find": "started_at: isoOf(row.started_at), ...registeredPlaceOf(db, sessionId), ...forkFactsOf(db, sessionId) }",
+  "replace": "started_at: isoOf(row.started_at), ...forkFactsOf(db, sessionId) }",
   "test": "tests/session-read-place.test.ts",
-  "note": "D1730, from the owner's ruling D1719 (item 5 of D1712); beta.6 batch 1, unit u4"
+  "note": "D1730 and D1739: the place is in the read's base, so every state names it; beta.6 batch 1 unit u4, re-aimed by batch 2 unit u6"
  },
  {
   "name": "u4: a registration holding nothing is read as the main checkout",
@@ -22,5 +22,13 @@
   "replace": "  return `in the main checkout${on}`",
   "test": "tests/session-read-place.test.ts",
   "note": "D1730: the words a start and a read share name the worktree"
+ },
+ {
+  "name": "u6: a session found live, gone or ended names no place",
+  "file": "src/session-ends.ts",
+  "find": "started_at: isoOf(row.started_at), ...registeredPlaceOf(db, sessionId), ...forkFactsOf(db, sessionId) }",
+  "replace": "started_at: isoOf(row.started_at), ...(row.pid == null ? registeredPlaceOf(db, sessionId) : {}), ...forkFactsOf(db, sessionId) }",
+  "test": "tests/session-read-place.test.ts",
+  "note": "D1739: the place is said for a session with a process on record too, the state of the read does not take it away"
  }
 ]

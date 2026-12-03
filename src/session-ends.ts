@@ -817,7 +817,8 @@ export function sessionReadOf(db: RegistryHandle, sessionId: string, o: { probe?
        FROM session_registry WHERE session_id = ? AND agent_id = ''`,
   ).get(sessionId) as { started_at: number; ended?: string | null; noticed_at?: number | null; noticed_by?: string | null; host?: string | null; pid?: number | null; proc_start?: number | null; proc_start_token?: string | null; proc_ns?: string | null; proc_from?: string | null } | undefined
   if (!row) return workerClientReadOf(db, sessionId)
-  const base = { session_id: sessionId, started_at: isoOf(row.started_at), ...forkFactsOf(db, sessionId) }
+  // D1739: the place it was registered, in every state of the read.
+  const base = { session_id: sessionId, started_at: isoOf(row.started_at), ...registeredPlaceOf(db, sessionId), ...forkFactsOf(db, sessionId) }
   // D967: the process it is judged by was taken at its /clear.
   const taken = row.proc_from != null ? { client_process: processTakenLine(row.proc_from) } : {}
   if (row.ended === SESSION_ENDED_BY_EVENT && row.noticed_at != null) {
@@ -836,7 +837,7 @@ export function sessionReadOf(db: RegistryHandle, sessionId: string, o: { probe?
   }
   if (row.pid == null) {
     return {
-      ...base, ...registeredPlaceOf(db, sessionId), state: SESSION_STATE_NO_END,
+      ...base, state: SESSION_STATE_NO_END,
       checked: `${CANNOT_BE_CHECKED}: no client process was recorded for it (a session registered before 0.1.0-beta.5, a client this build cannot check, or any session on Windows, where the hook's parent is the shell that runs it, not the client), so it is never found gone`,
     }
   }
@@ -852,7 +853,7 @@ export function sessionReadOf(db: RegistryHandle, sessionId: string, o: { probe?
   return { ...base, ...taken, state: SESSION_STATE_NO_END, checked: `${CANNOT_BE_CHECKED}: ${why[v as Exclude<Undecided, 'waiting'>]}` }
 }
 
-/** D1730: where a session with no client process on record was registered,
+/** D1730, D1739: where a session was registered, in every state of its read,
  *  from what its registration holds: the worktree and branch in the words a
  *  session's start uses (placeInWords), the main checkout where it holds a
  *  top level and no worktree, and where it holds none of the three, the word
