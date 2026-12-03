@@ -28,6 +28,8 @@ import {
 } from '../src/persistence/leg-registry.js'
 import { MACHINE_PID_NAMESPACE, type ProcessProbe, type NamespaceLook } from '../src/persistence/process-probe.js'
 import { RUN_ROWS_SQL, briefsInEffect, inEffectLine } from '../src/runs.js'
+import { recordReply, endAfterHandback } from '../src/subagent-endings.js'
+import { SUBAGENT_SUMMARY_KIND } from '../src/run-kinds.js'
 import { parseToolResult } from './helpers/mcp-result.js'
 import { TS_ROOT, tsxArgv } from './journal/proc.js'
 import { goWhenReady } from './helpers/barrier.js'
@@ -644,3 +646,40 @@ describe('settling a leg\'s key: only an exact writer, only under its run (D320,
     expect(registration('W', WORKER_AGENT_ID)).toMatchObject({ run_key: null, key_src: null, key_settled_from: null })
   })
 })
+
+describe('the key lookup\'s pointer to a sent-back leg\'s return (D1765, D336)', () => {
+  it('names the newest summary row of the leg\'s lane, the hand-back\'s, once the first stop\'s row is its history; the leg ended once, at its first stop', async () => {
+    const s = await open()
+    const db0 = new DatabaseSync(path())
+    try {
+      registerSelf(db0, 's1', MAIN, 100)
+      registerSubagent(db0, 's1', 'a1', 'reviewer', MAIN, 110)
+      registerSubagentLeg(db0, { sessionId: 's1', agentId: 'a1', role: 'reviewer' }, { run: 'r1', key: 'review', keySrc: 'own', checkpointer: 'reviewer' }, { at: 110 })
+    } finally { db0.close() }
+    const ref = { sessionId: 's1', agentId: 'a1' }
+    const cp = await s.writeCheckpoint('state: reviewed', { run: 'r1', key: 'review', leg: ref, at: 120 })
+    // Its first stop: retired with its closing words as its return.
+    const first = s.retireHooksLeg(ref, { report: 'Review finished, nothing to report.', at: 130 })
+    expect(s.lookupKey({ run: 'r1', key: 'review' }).checkpoints[0]!.legReturn.summary!.nodeId).toBe(first.summaryId)
+    await s.close()
+    // Sent back: its hand-back held on the retired leg, then its second
+    // stop's two acts (subagent-stop.ts): the first row made history, the
+    // hand-back's summary written in its lane (as the drain lands the staged
+    // one, stamped from its registration).
+    const db = new DatabaseSync(path())
+    try {
+      expect(recordReply(db as never, ref, { tool: 'SubagentHandback', text: 'REPORT-TEXT: login looks fine.', cut: null }, 140)).toBe(true)
+      expect(endAfterHandback(db as never, ref, { earlierStop: 130, at: 150, sessions: ['s1'] })).toBe(1)
+    } finally { db.close() }
+    const s2 = await open()
+    const second = await s2.insert('REPORT-TEXT: login looks fine.', { leg: { ...ref, door: 'hooks' }, createdAt: 150, metadata: { kind: SUBAGENT_SUMMARY_KIND, ...s2.legReturnStamp(ref) } })
+    const look = s2.lookupKey({ run: 'r1', key: 'review' })
+    expect(look.checkpoints.map((c) => c.nodeId)).toEqual([cp.nodeId])
+    expect(look.checkpoints[0]!.legReturn.summary!.nodeId).toBe(second.nodeId)
+    expect(look.legs.map((l) => [l.agentId, l.state, l.stoppedAt])).toEqual([['a1', 'retired', 130]])
+    await s2.close()
+    expect(meta(first.summaryId!)['kind']).toBeUndefined()
+    expect(registration('s1', 'a1')).toMatchObject({ stopped_at: 130, ended: 'retired', reply: null })
+  })
+})
+

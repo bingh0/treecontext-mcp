@@ -390,3 +390,21 @@ Feature: Legs — a subagent's bounded unit of work, briefed at its start and ch
     When the builder stops with no checkpoint written, the store still unreachable
     Then the subagent-stop hook's output does not block the stop
     And the store, once writable, holds no first-moment row for the builder, and its summary row after the capture-gap marker at its start, in the order their events happened
+
+  @D1765 @D1360
+  Scenario: a briefed leg sent back to hand back its report has that report as its one summary
+    Given a reviewer leg under the run "login-rework" and the key "review" that stops with a closing sentence and no hand-back
+    When the client sends it back, and it hands back its report and stops again
+    Then the store holds one summary row for the leg, the report it handed back, and its first stop's text as its history
+    And the key lookup's pointer to the leg's return names that summary row, and the leg ended once
+
+  @D1765 @D1363
+  Scenario: a briefed leg's report that reaches the main agent before its second stop is told it is written at that stop
+    Given a reviewer leg that stopped with a closing sentence and no hand-back, sent back, that has handed back its report
+    When its report reaches the main agent before the leg stops again
+    Then the line beside the report says its summary, the words it handed back, is written at its stop, and names no row
+
+  @D1765 @D1362
+  Scenario: a briefed leg whose report says what its first stop said keeps one summary
+    Given a reviewer leg whose first stop said "done", sent back, that hands back "done" and stops again
+    Then its lane holds one summary row, "done", and no row of that text as history

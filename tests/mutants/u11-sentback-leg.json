@@ -1,0 +1,92 @@
+[
+ {
+  "name": "u11 D1765 [1]: recordReply's leg clause holds no hand-back for a leg its own stop retired",
+  "file": "src/subagent-endings.ts",
+  "find": "    ? ` OR (ended = 'retired' AND kind = 'subagent' AND noticed_at IS NULL AND reply IS NULL AND stopped_at <= ? AND ${ofNoWorkflow})`",
+  "replace": "    ? ` OR (ended = 'never' AND kind = 'subagent' AND noticed_at IS NULL AND reply IS NULL AND stopped_at <= ? AND ${ofNoWorkflow})`",
+  "test": "tests/leg-pointer-states.test.ts",
+  "filter": "holds the hand-back made after that stop",
+  "note": "u11-sentback-leg, 2026-12-03"
+ },
+ {
+  "name": "u11 D1765 [2]: recordReply's leg clause takes any ending (a settled leg's hand-back held)",
+  "file": "src/subagent-endings.ts",
+  "find": "    ? ` OR (ended = 'retired' AND kind = 'subagent' AND noticed_at IS NULL AND reply IS NULL AND stopped_at <= ? AND ${ofNoWorkflow})`",
+  "replace": "    ? ` OR (ended IS NOT NULL AND kind = 'subagent' AND reply IS NULL AND COALESCE(stopped_at, 0) <= ? AND ${ofNoWorkflow})`",
+  "test": "tests/leg-pointer-states.test.ts",
+  "filter": "a leg settled by something other than its own stop",
+  "note": "u11-sentback-leg, 2026-12-03"
+ },
+ {
+  "name": "u11 D1765 [3]: the retired-leg read at the stop (replyAtStopOf, read by atStopOn) takes no retired leg",
+  "file": "src/subagent-endings.ts",
+  "find": "r.stopped_at !== null && (r.ended === null || retiredByOwnStop(r)) && r.reply_at >= r.stopped_at",
+  "replace": "r.stopped_at !== null && r.ended === null && r.reply_at >= r.stopped_at",
+  "test": "tests/journal/shards/journal-legs.test.ts",
+  "filter": "a briefed leg sent back to hand back its report has that report as its one summary",
+  "note": "u11-sentback-leg, 2026-12-03"
+ },
+ {
+  "name": "u11 D1765 [4]: the chain search finds no stopped registration",
+  "file": "src/persistence/session-registry.ts",
+  "find": "    return r.stopped_at !== null && ofNoWorkflow && ownStop ? s : null",
+  "replace": "    return null",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "a /clear between a briefed leg's two stops keeps its report as its summary in its one lane",
+  "note": "u11-sentback-leg, 2026-12-03"
+ },
+ {
+  "name": "u11 D1765 [5]: the chain search's hand-back hold reads the event's session only",
+  "file": "src/subagent-endings.ts",
+  "find": "  const s = lane?.sessionId ?? (handback ? stoppedRegistrationAlongChain(db, ref.sessionId, ref.agentId) : null) ?? ref.sessionId",
+  "replace": "  const s = lane?.sessionId ?? ref.sessionId",
+  "test": "tests/agent-tool-handback-return.test.ts",
+  "filter": "sentback-leg-across-clear: the hand-back and the second stop",
+  "note": "u11-sentback-leg, 2026-12-03"
+ },
+ {
+  "name": "u11 D1765 [6]: the second stop's retire reads the event's session only (no demotion across the /clear)",
+  "file": "src/subagent-endings.ts",
+  "find": "  const s = handbackRegistrationOf(db, ref.sessionId, ref.agentId)\n  const life =",
+  "replace": "  const s = laneRegistrationOf(db, ref.sessionId, ref.agentId)?.sessionId ?? ref.sessionId\n  const life =",
+  "test": "tests/agent-tool-handback-return.test.ts",
+  "filter": "sentback-leg-across-clear: the hand-back and the second stop",
+  "note": "u11-sentback-leg, 2026-12-03"
+ },
+ {
+  "name": "u11 D1765 [7]: the drain stamps a summary staged after a /clear with no run",
+  "file": "src/persistence/leg-registry.ts",
+  "find": "    held = laneRegistrationOf(db, ref.sessionId, ref.agentId)?.sessionId ?? stoppedRegistrationAlongChain(db, ref.sessionId, ref.agentId) ?? ref.sessionId",
+  "replace": "    held = laneRegistrationOf(db, ref.sessionId, ref.agentId)?.sessionId ?? ref.sessionId",
+  "test": "tests/agent-tool-handback-return.test.ts",
+  "filter": "sentback-leg-across-clear: the hand-back and the second stop",
+  "note": "u11-sentback-leg, 2026-12-03"
+ },
+ {
+  "name": "u11 D1765 [8]: equal text for legs: the first stop's row is made history and the same words staged (folded by the dedup)",
+  "file": "src/hooks/subagent-stop.ts",
+  "find": "    const keepSummary = afterHandback !== null && content !== null",
+  "replace": "    const keepSummary = afterHandback !== null && content !== null && stop.leg !== null",
+  "test": "tests/journal/shards/journal-legs.test.ts",
+  "filter": "a briefed leg whose report says what its first stop said keeps one summary",
+  "note": "u11-sentback-leg, 2026-12-03"
+ },
+ {
+  "name": "u11 D1765 [9]: the line beside a sent-back leg's report names its first stop's row",
+  "file": "src/hooks/post-tool-door.ts",
+  "find": "    if (leg.ended === 'retired' && leg.noticedAt === null && sentBackHolding(db, { sessionId: reg, agentId })) return heldReplyLine(leg, agentId, 'sent back')",
+  "replace": "    if (false && leg.ended === 'retired' && leg.noticedAt === null && sentBackHolding(db, { sessionId: reg, agentId })) return heldReplyLine(leg, agentId, 'sent back')",
+  "test": "tests/journal/shards/journal-legs.test.ts",
+  "filter": "a briefed leg's report that reaches the main agent before its second stop is told it is written at that stop",
+  "note": "u11-sentback-leg, 2026-12-03"
+ },
+ {
+  "name": "u11 D1765 [10]: the line's chain search finds no leg after a /clear",
+  "file": "src/hooks/post-tool-door.ts",
+  "find": "      if (stopped !== null) { reg = stopped; leg = legOf(db, { sessionId: reg, agentId }) }",
+  "replace": "      if (stopped === '') { reg = stopped; leg = legOf(db, { sessionId: reg, agentId }) }",
+  "test": "tests/agent-tool-handback-return.test.ts",
+  "filter": "sentback-leg-across-clear: the hand-back and the second stop",
+  "note": "u11-sentback-leg, 2026-12-03"
+ }
+]

@@ -69,7 +69,7 @@ import {
 import { FIRST_MOMENT_KIND } from '../run-kinds.js'
 import type { FlatStore } from '../flat-store.js'
 import { prefixWithin } from '../persistence/json-cut.js'
-import { hasRegistry, retireSubagent, subagentOf, laneRegistrationOf, CLIENT_SIDE_CALL_KIND, CLIENT_FORK_LABELS } from '../persistence/session-registry.js'
+import { hasRegistry, retireSubagent, subagentOf, laneRegistrationOf, stoppedRegistrationAlongChain, CLIENT_SIDE_CALL_KIND, CLIENT_FORK_LABELS } from '../persistence/session-registry.js'
 import { SUBAGENT_SUMMARY_KIND } from '../handoff.js'
 import { STORE_SAFETY_CAP, activeIndexCap } from '../persistence/capture-constants.js'
 import { dbg } from '../debug.js'
@@ -127,10 +127,18 @@ export function atStopOn(db: DatabaseType, ref: LegRef | null, agentType: string
   let continuing: string[] | null = null
   let registeredAt: string | null = null
   try {
-    if (ref) registeredAt = laneRegistrationOf(db, ref.sessionId, ref.agentId)?.sessionId ?? ref.sessionId
+    // D1765: a typed stop whose registration neither its session nor a
+    // /clear's carry holds may be a subagent's second stop after a /clear
+    // typed between its two stops (sentback-leg-across-clear): its stopped
+    // registration is searched along the /clear chain. Never for an untyped
+    // stop (perhaps the client's side call, D1612), which reads as before.
+    if (ref) {
+      registeredAt = laneRegistrationOf(db, ref.sessionId, ref.agentId)?.sessionId
+        ?? (agentType ? stoppedRegistrationAlongChain(db, ref.sessionId, ref.agentId) : null) ?? ref.sessionId
+    }
     if (ref) workflowRun = workflowRunOfLane(db, ref.sessionId, ref.agentId)
     let life: number | null = null
-    if (ref) ({ reply, stopBeforeHandback, life } = replyAtStopOf(db, ref))
+    if (ref) ({ reply, stopBeforeHandback, life } = replyAtStopOf(db, ref, registeredAt!))
     // D1362: read only at the stop after a hand-back made after the
     // subagent's own stop, never at an ordinary stop. The lane's session,
     // the life and the sessions are the ones this stop reads anyway (B-2):
@@ -145,6 +153,13 @@ export function atStopOn(db: DatabaseType, ref: LegRef | null, agentType: string
       // The leg's registration sits where the lane's does (a reviewer
       // briefed under one session stops under the one a /clear made).
       const l = legOf(db, { sessionId: registeredAt!, agentId: ref.agentId })
+      // D1765: a leg its own first stop retired that holds the hand-back it
+      // made after that stop is read above (replyAtStopOf: the reply and
+      // `stopBeforeHandback`), not here: its stop after the hand-back takes
+      // the path of D1360 (the hand-back staged as its summary, the first
+      // stop's row made its history), never the door's retire again, which
+      // would write a second summary beside the first; its end stays its
+      // first stop's (W9, endAfterHandback moves no `ended` registration).
       if (l && l.kind === 'subagent' && isLiveLeg(l)) {
         leg = l
         const since = l.startedAt
@@ -604,7 +619,12 @@ async function run(preParsed?: Record<string, unknown>, atEntry?: number): Promi
     // earlier stop (Claude Code 2.1.332 sends a subagent that stopped without
     // handing back its report back to do so): the hand-back staged above is
     // its summary, the earlier stop's summary row becomes a row of its
-    // history, and it ends here, once, in its one registration.
+    // history, and it ends here, once, in its one registration. D1765: a
+    // briefed leg so sent back, whose first stop retired it, takes this path
+    // too (atStopOn: never the door's retire again): its first stop's row
+    // becomes its history and the hand-back its summary, the drain stamping
+    // its run from its registration, and it keeps the end its first stop
+    // gave it (W9).
     const afterHandback = lane && stop.workflowRun === null && stop.stopBeforeHandback !== null && reportSrc === 'reply' ? stop.stopBeforeHandback : null
     // D1362: the hand-back said what its first stop said, as the store
     // identifies a text (the drain's lane dedup would fold a second summary

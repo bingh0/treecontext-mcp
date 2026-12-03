@@ -28,7 +28,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import type { RegistryHandle, GitSelf } from './session-registry.js'
-import { hasRegistry, selfOf, agentWriterOf, laneRegistrationOf, workflowRunOfLane } from './session-registry.js'
+import { hasRegistry, selfOf, agentWriterOf, laneRegistrationOf, stoppedRegistrationAlongChain, workflowRunOfLane } from './session-registry.js'
 import { hostProbe, sameProcessStart, MACHINE_PID_NAMESPACE, UNREAD_PID_NAMESPACE, UNREAD_TIME_NAMESPACE, type ProcessProbe } from './process-probe.js'
 import { RUN_META_KEY, KEY_META_KEY } from '../run-kinds.js'
 
@@ -794,8 +794,13 @@ export function legReturnStamp(db: RegistryHandle, ref: LegRef): Record<string, 
   // The registration the store holds for the stop (its own session's, or
   // the one a /clear carried to it, D966): a reviewer briefed under one
   // session whose report is staged under the one a /clear made.
+  // D1765: a subagent that stopped before a /clear and was sent back to
+  // hand back its report after it stages that report under the new
+  // session: its registration is the stopped one along the /clear chain.
   let held = ref.sessionId
-  try { held = laneRegistrationOf(db, ref.sessionId, ref.agentId)?.sessionId ?? ref.sessionId } catch { held = ref.sessionId }
+  try {
+    held = laneRegistrationOf(db, ref.sessionId, ref.agentId)?.sessionId ?? stoppedRegistrationAlongChain(db, ref.sessionId, ref.agentId) ?? ref.sessionId
+  } catch { held = ref.sessionId }
   const leg = legOf(db, { sessionId: held, agentId: ref.agentId })
   if (!leg || leg.kind === null || leg.run === null) {
     // D487: a workflow subagent's summary is a row of the workflow's run,

@@ -571,21 +571,6 @@ re-decided, and the previous text is in git history.
   original's notes, turns and supersessions as they stood at the fork is
   left for a later release. Reopens when a user asks for it or the
   pointer is shown not to be enough. (D899, 2026-11-21)
-- **An Agent-tool subagent sent back to hand back its report, when it is
-  a briefed leg or a /clear comes between its two stops** — a briefed leg
-  (an Agent-tool subagent started under a brief) is retired at its first
-  stop with that stop's closing text as its return and summary; the report
-  it then hands back is in its lane as the hand-back call's row, or, where
-  its transcript can be read, a second summary row beside the first, and
-  the line beside its report names the first stop's row. A /clear between
-  a subagent's two stops leaves its hand-back unheld, and the lane ends at
-  the first stop. A plain Agent-tool subagent whose two stops come in one
-  session has its hand-back as its one summary, as before. The fix (hold
-  the hand-back for a leg its own stop retired and replace the first
-  return at the second stop; find a stopped registration along the /clear
-  chain) is open for beta.6 and needs one driven recording of a briefed
-  leg sent back; none exists. Reopens in beta.6. (D1583, D1360, D1363,
-  2026-11-29)
 
 ## Named assumptions
 
@@ -1410,6 +1395,15 @@ re-decided, and the previous text is in git history.
   ruled once, with workflows, and it was: a session reads as ended at a
   plain exit, with the reason the client gave. (D395 reversed by D519,
   2026-11-16)
+- Declined alternatives, a deferral taken up, an Agent-tool subagent sent
+  back to hand back its report when it is a briefed leg or a /clear comes
+  between its two stops — deferred on 2026-11-29 until a driven recording
+  of a briefed leg sent back; the recordings of Claude Code 2.1.335 show
+  it, and it ended there: the hand-back is held for a leg its own first
+  stop retired and is its one summary at its next stop, the first stop's
+  row its history and its end the first stop's, and across a /clear the
+  stopped registration is found along the chain. (D1583 reversed by
+  D1765, 2026-12-03)
 
 - Declined alternatives, a deferral taken up, a self registration's stop
   moment — declined on 2026-11-09 until session ends were ruled, and
@@ -2114,3 +2108,5 @@ Roads not taken and added one Declined entry in its place, the
 server's notice at its exit named there as open for beta.6; the second
 gate's fence of a subagent sent back to hand back (D1583) added one
 Deferred entry.
+The build of beta.6 (2026-12-03, D1765) ended that Deferred entry, taken
+up from the 2.1.335 recordings, and moved it to the roads not taken.

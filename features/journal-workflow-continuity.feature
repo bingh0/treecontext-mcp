@@ -56,6 +56,12 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
     And an agent in the new session that lists the lanes with no summary after "a1" stopped no longer finds it there, and a reader of the store by plain SQL finds it stopped by its own stop event, never settled at the /clear
     And a reader of the store by plain SQL finds the one summary row of "a1" holding the report it handed back, and the text of its first stop kept in its lane as its history, not as its summary
 
+  @D1765 @D1360
+  Scenario: a /clear between a briefed leg's two stops keeps its report as its summary in its one lane
+    Given a reviewer leg that stops with a closing sentence and no hand-back, and the developer types /clear
+    When the client sends it back under the new session, and it hands back its report and stops again
+    Then a reader of the store by plain SQL finds one registration of the leg, its summary row the report it handed back
+
   @D490
   Scenario: a /clear does not end the subagents still working, split their lanes, or hide the workflow from the new session
     Given a workflow whose run "r1" has 3 subagents, all still working, with no row yet written in the session "S1"

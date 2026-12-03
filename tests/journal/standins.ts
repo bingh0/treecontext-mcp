@@ -144,6 +144,16 @@
  *  |                                        | committed; it throws where nothing was taken out and says   |
  *  |                                        | how many events and fields went; a control replays the same |
  *  |                                        | recording whole and the journal finds no finding            |
+ *  | `recordedSessionWithText` (D1765)      | the model's own words in a recording replaced by other      |
+ *  |                                        | words, at test time, for a case the recordings hold only    |
+ *  |                                        | with other words (a leg's first stop and its hand-back      |
+ *  |                                        | saying the same thing, D1362 for legs): each named text is  |
+ *  |                                        | replaced wherever it occurs inside a string VALUE, every    |
+ *  |                                        | occurrence, so the prompts, the calls, the batch and the   |
+ *  |                                        | report the client built from it stay consistent; no key,    |
+ *  |                                        | id, event or field is added, dropped or renamed, and no     |
+ *  |                                        | derived file is committed; it throws where a named text is  |
+ *  |                                        | not in the recording; the binding says it is derived       |
  *  | `replayRecordedSession` with a Codex   | Codex CLI firing a recorded set's hook events (D409): the    |
  *  |   set (`recordedSession(..., 'codex')`)| same rules, the events of tests/fixtures/codex-hooks, the   |
  *  |                                        | commands of the block install writes for Codex             |
@@ -1310,6 +1320,41 @@ export function recordedSessionWithout(version: string, file: string, taking: Ta
   }
   if (taken === 0) throw new Error(`recordedSessionWithout: ${version}/${file} holds nothing of ${JSON.stringify(taking)} to take out`)
   return { events, taken }
+}
+
+/**
+ * A recording read with some of the model's own words replaced by others,
+ * at test time (D1765; the header's table): the recording `version/file` as
+ * `recordedSession` reads it, each `from` text replaced by its `to` wherever
+ * it occurs inside a string value of an event, at any depth. Keys, ids,
+ * numbers and the events themselves are untouched; every derived event is
+ * a copy of a recorded one, handed to `replayRecordedSession` as a recorded
+ * event. Throws when a `from` text occurs nowhere. Claude Code only.
+ */
+export function recordedSessionWithText(version: string, file: string, texts: ReadonlyArray<{ from: string; to: string }>): Array<Record<string, unknown>> {
+  const hits = new Map<string, number>(texts.map((t) => [t.from, 0]))
+  const swap = (v: unknown): unknown => {
+    if (typeof v === 'string') {
+      let out = v
+      for (const t of texts) {
+        if (t.from === '' || !out.includes(t.from)) continue
+        hits.set(t.from, hits.get(t.from)! + 1)
+        out = out.split(t.from).join(t.to)
+      }
+      return out
+    }
+    if (Array.isArray(v)) return v.map(swap)
+    if (v !== null && typeof v === 'object') return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, swap(x)]))
+    return v
+  }
+  const events = recordedSession(version, file).map((e) => {
+    const copy = swap(e) as Record<string, unknown>
+    RECORDED.set(copy, 'claude-code')
+    return copy
+  })
+  const missing = [...hits].filter(([, n]) => n === 0).map(([t]) => t)
+  if (missing.length > 0) throw new Error(`recordedSessionWithText: ${version}/${file} holds no ${JSON.stringify(missing)} to replace`)
+  return events
 }
 
 /** Why a file named to `recordedSession` is not a recording of hook

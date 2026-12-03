@@ -20,7 +20,7 @@ import { dbg } from '../debug.js'
 import { actingSessionOf } from './fork-acting.js'
 import { noteRehomed } from '../fork-move.js'
 import { laneSpanWithMoved, mergeLaneSpan, plainSpan, takenBackCutSql, spanBeforeJson } from '../fork-owner.js'
-import { registrationSessionOf } from '../persistence/session-registry.js'
+import { registrationSessionOf, stoppedRegistrationAlongChain } from '../persistence/session-registry.js'
 import { replaying, replayGap } from './replay-context.js'
 import { isCodexHook } from './hook-client.js'
 import { startingCallOf, noteStartingCall } from '../worker-starts.js'
@@ -54,9 +54,23 @@ export function legPointerFor(dbPath: string, eventOrOwnerSession: string, agent
     // D987: the leg is the subagent's registration the store holds for this
     // session (its own, or the one a /clear carried to it, C F-11); its
     // summary sits under the event's session or under that registration's.
-    const reg = registrationSessionOf(db as never, sessionId, agentId)
-    const leg = legOf(db, { sessionId: reg, agentId })
+    let reg = registrationSessionOf(db as never, sessionId, agentId)
+    let leg = legOf(db, { sessionId: reg, agentId })
+    // D1765: a leg that stopped before a /clear and was sent back to hand
+    // back its report after it: its report comes under the new session's
+    // id, its registration the stopped one along the /clear chain. Read
+    // only where no registration of the agent id was found.
+    if (!leg) {
+      const stopped = stoppedRegistrationAlongChain(db as never, sessionId, agentId)
+      if (stopped !== null) { reg = stopped; leg = legOf(db, { sessionId: reg, agentId }) }
+    }
     if (!leg || leg.kind !== 'subagent' || (leg.run === null && leg.keyCandidates.length === 0)) return null
+    // D1765 (D1363's branch, extended): a leg its own first stop retired
+    // that holds the hand-back it made after that stop has its summary
+    // written at its next stop, the hand-back's words, and the row its first
+    // stop wrote becomes its history then: the line names no row. Read only
+    // for a leg so retired.
+    if (leg.ended === 'retired' && leg.noticedAt === null && sentBackHolding(db, { sessionId: reg, agentId })) return heldReplyLine(leg, agentId, 'sent back')
     // D904: a leg a fork's link moved keeps a late stop's return row under
     // the session the stop came in.
     // D1141: a /branch's session that held it before it was taken back,
@@ -92,8 +106,7 @@ export function legPointerFor(dbPath: string, eventOrOwnerSession: string, agent
  * Never a row id it does not have, and never "ended" for a leg still going.
  */
 function noSummaryYetLine(db: DatabaseType, ref: { sessionId: string; agentId: string }, leg: NonNullable<ReturnType<typeof legOf>>): string {
-  const who = `the ${leg.role ?? 'unnamed'} leg${leg.run ? ` of the run "${leg.run}"` : ''} (agent ${ref.agentId})`
-  const at = `writer "${legWriterOf(leg)}"${leg.run ? `, run "${leg.run}"` : ''}${leg.key ? `, key "${leg.key}"` : ''}`
+  const { who, at } = legWords(leg, ref.agentId)
   let state: { stopped_at: number | null; ended: string | null; held: number } | undefined
   try {
     state = db.prepare('SELECT stopped_at, ended, reply IS NOT NULL AS held FROM session_registry WHERE session_id = ? AND agent_id = ?')
@@ -101,10 +114,39 @@ function noSummaryYetLine(db: DatabaseType, ref: { sessionId: string; agentId: s
   } catch { /* a registry with no reply column: read as stopped, the line of before */ }
   if (state !== undefined && state.stopped_at === null && state.ended === null) {
     return state.held === 1
-      ? `treecontext: ${who} handed back this report before its own stop: its summary row, these words, is not written yet; it is written at its stop (${at}); fetch it then with treecontext_export.`
+      ? heldReplyLine(leg, ref.agentId, 'before its stop')
       : `treecontext: ${who} has not stopped yet and its summary row is not written yet (${at}).`
   }
   return `treecontext: ${who} left no summary row in the store; its key lookup says how it ended.`
+}
+
+/** How the line names a leg, and where its summary row is written. */
+function legWords(leg: NonNullable<ReturnType<typeof legOf>>, agentId: string): { who: string; at: string } {
+  return {
+    who: `the ${leg.role ?? 'unnamed'} leg${leg.run ? ` of the run "${leg.run}"` : ''} (agent ${agentId})`,
+    at: `writer "${legWriterOf(leg)}"${leg.run ? `, run "${leg.run}"` : ''}${leg.key ? `, key "${leg.key}"` : ''}`,
+  }
+}
+
+/** D1363, D1765: the line for a leg that handed back this report and has not
+ *  stopped since: before its one stop (D1363), or after a first stop that
+ *  retired it, the client having sent it back to hand back (D1765). Its
+ *  summary row, these words, is written at its stop; no row is named. */
+function heldReplyLine(leg: NonNullable<ReturnType<typeof legOf>>, agentId: string, when: 'before its stop' | 'sent back'): string {
+  const { who, at } = legWords(leg, agentId)
+  return when === 'before its stop'
+    ? `treecontext: ${who} handed back this report before its own stop: its summary row, these words, is not written yet; it is written at its stop (${at}); fetch it then with treecontext_export.`
+    : `treecontext: ${who} handed back this report after its first stop and has not stopped again: its summary row, these words, is not written yet; it is written at its stop (${at}); fetch it then with treecontext_export.`
+}
+
+/** D1765: whether a leg its own first stop retired holds a hand-back it made
+ *  after that stop (recordReply's leg clause), one statement. */
+function sentBackHolding(db: DatabaseType, ref: { sessionId: string; agentId: string }): boolean {
+  try {
+    const r = db.prepare('SELECT reply_at, stopped_at FROM session_registry WHERE session_id = ? AND agent_id = ? AND reply IS NOT NULL')
+      .get(ref.sessionId, ref.agentId) as { reply_at: number | null; stopped_at: number | null } | undefined
+    return r !== undefined && r.reply_at !== null && r.stopped_at !== null && r.reply_at >= r.stopped_at
+  } catch { return false }
 }
 
 /** The door's part of one tool call (post-tool-use.ts handlePostToolUse),
