@@ -63,6 +63,31 @@ npm install -g treecontext-mcp@beta
 treecontext install
 ```
 
+### Windows: the recommended setup
+
+On Windows, treecontext works best when your coding agent runs in Linux. It
+runs wherever the agent runs (the agent starts it on every event), so put
+both in one of these:
+
+- **WSL2.** Inside your WSL2 distribution, install Node, your agent (Claude
+  Code, Codex CLI) and treecontext, with the macOS / Linux commands above,
+  and start the agent from the WSL2 shell. treecontext then behaves exactly
+  as on Linux. Keep your repositories in the distribution's own filesystem
+  (under `~`), not under `/mnt/c`.
+- **A Linux dev container** (Docker Desktop with its WSL2 backend). Run the
+  agent and treecontext both inside the container. Keep `~/.treecontext`
+  and the agent's own folder (`~/.claude`) on a Docker volume, so the
+  journal survives the container. Never put `~/.treecontext` on a folder
+  mounted from Windows: the journal's database needs the file locking a
+  Linux filesystem gives, and a Windows folder mounted into a container
+  does not give it reliably.
+
+Native Windows (the agent started from PowerShell or cmd) is still
+supported and tested on every release. It is the setup most likely to meet
+a Windows-only limit (section 7, "Windows and links"; section 5, "Headless
+workers"). A WSL2 agent and a native Windows agent keep separate journals,
+because each has its own home folder.
+
 `treecontext install` also turns Claude Code's idle compaction off, because
 the client summarising an idle session throws away the prompt cache the
 journal exists to keep; turn it back on in the client's `/config` row
@@ -1375,7 +1400,9 @@ for Antigravity CLI, and treecontext no longer wires it.
 
 Claude Code in VS Code (the Claude extension, not Copilot) is Claude Code:
 same configuration, nothing extra to do. Linux, macOS and Windows are all
-supported targets.
+supported targets. On Windows the recommended setup is the agent and
+treecontext together in WSL2 or a Linux dev container (section 2, "Windows:
+the recommended setup").
 
 **`install` will not write capture hooks for a platform we haven't
 verified.** MCP tools are registered anywhere the agent speaks MCP —
