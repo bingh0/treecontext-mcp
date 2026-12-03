@@ -55,7 +55,7 @@ import { decodeContent } from '../../../src/persistence/content-codec.js'
 import { FlatStore } from '../../../src/flat-store.js'
 import { composeToolText } from '../../../src/hooks/post-tool-use.js'
 import { applyLiftedBoundaries, indexTextFor } from '../../../src/persistence/index-text.js'
-import { Gen, MATURE, OLD_THREAD, ORIENTATION_QUERY, PROMPTS, SAID, SHELL_ONLY_TERM, TOPICS, shellEvent } from './shape.js'
+import { Gen, MATURE, OLD_THREAD, ORIENTATION_QUERY, PROMPTS, SAID, SHELL_ONLY_TERM, TOPICS, handBackReport, shellEvent } from './shape.js'
 
 /** The repository root: the hooks run from here, as the charter suite runs them. */
 export const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url))
@@ -114,6 +114,14 @@ export interface BuildOptions {
    *  A mutation that makes a staged row unmatchable to its planned event
    *  throws rather than moving numbers. Absent for the charter suite. */
   mutateText?: (text: string) => string
+  /** The start-reads instrument's synthetic arm (D1763): one subagent
+   *  hand-back a session, through the real hooks in the order the client
+   *  fires them: the session's start (which registers it in the main
+   *  checkout), the subagent's start, its stop with the report (the hook
+   *  writes the summary row), and the client's delivery of the report to
+   *  the main agent as an `<agent-message>` prompt. Off by default, so the
+   *  corpus the regression arm and the charter suite read is unchanged. */
+  handBacks?: boolean
 }
 
 // ── The sandbox and the hook subprocesses ─────────────────────────────
@@ -148,7 +156,7 @@ function derivedStorePath(home: string, proj: string): string {
 
 interface Sandbox { home: string; proj: string; dbPath: string; store: FlatStore; client: Client }
 
-type HookName = 'user-prompt-submit' | 'post-tool-use' | 'stop'
+type HookName = 'user-prompt-submit' | 'post-tool-use' | 'stop' | 'session-start' | 'subagent-start' | 'subagent-stop'
 
 interface PlannedEvent {
   hook: HookName
@@ -161,16 +169,25 @@ interface PlannedEvent {
   sig: string
   /** The logical key of the row (absent for echoes). */
   key?: string
+  /** Run before the session's other events, one at a time and in the order
+   *  planned (a hand-back's registration, stop and delivery depend on one
+   *  another); the rest run at the spawn limit. */
+  ordered?: true
+  /** Produces no staged row (a hook that writes to the journal itself, or
+   *  nothing): the retime has no row to account for. */
+  unstaged?: true
 }
 
 async function spawnAll(sb: Sandbox, events: PlannedEvent[], opts: BuildOptions): Promise<void> {
   const env = (opts.hookEnv ?? defaultHookEnv)(sb.home)
   const argv = opts.hookArgv ?? defaultHookArgv
+  const ordered = events.filter((e) => e.ordered)
+  const parallel = events.filter((e) => !e.ordered)
   let next = 0
   const failures: string[] = []
-  const worker = async (): Promise<void> => {
-    while (next < events.length) {
-      const e = events[next++]!
+  const worker = async (queue: PlannedEvent[]): Promise<void> => {
+    while (next < queue.length) {
+      const e = queue[next++]!
       const r = await new Promise<{ status: number | null; stderr: string }>((resolve, reject) => {
         const child = spawn(process.execPath, argv(join(REPO_ROOT, 'src', 'hooks', `${e.hook}.ts`)), { env, cwd: REPO_ROOT })
         let stderr = ''
@@ -184,7 +201,9 @@ async function spawnAll(sb: Sandbox, events: PlannedEvent[], opts: BuildOptions)
       if (r.status !== 0) failures.push(`${e.hook} exited ${r.status}: ${r.stderr}`)
     }
   }
-  await Promise.all(Array.from({ length: MATURE.spawnLimit }, worker))
+  await worker(ordered)
+  next = 0
+  await Promise.all(Array.from({ length: MATURE.spawnLimit }, () => worker(parallel)))
   if (failures.length > 0) throw new Error(`mature journal: ${failures.length} hook run(s) failed:\n${failures.join('\n')}`)
 }
 
@@ -199,12 +218,16 @@ function retimeStaged(dbPath: string, events: PlannedEvent[], start: number): vo
     const set = raw.prepare('UPDATE staging SET timestamp = ? WHERE id = ?')
     const used = new Set<number>()
     for (const e of events) {
+      if (e.unstaged) continue
       const hits = rows.filter((r) => !used.has(r.id) && r.role === e.role && (r.tool_name ?? null) === e.toolName && r.content.includes(e.sig))
       if (hits.length !== 1) throw new Error(`mature journal: event ${e.toolName ?? e.role} "${e.sig.slice(0, 60)}" staged ${hits.length} rows`)
       used.add(hits[0]!.id)
       set.run(start + e.at, hits[0]!.id)
     }
-    if (used.size !== rows.length) throw new Error(`mature journal: ${rows.length - used.size} staged row(s) no planned event accounts for`)
+    if (used.size !== rows.length) {
+      const left = rows.filter((r) => !used.has(r.id)).map((r) => `${r.role}/${r.tool_name ?? '-'}: ${r.content.slice(0, 80)}`)
+      throw new Error(`mature journal: ${rows.length - used.size} staged row(s) no planned event accounts for: ${left.join(' | ')}`)
+    }
   } finally {
     raw.close()
   }
@@ -308,6 +331,13 @@ async function buildInto(sb: Sandbox, opts: BuildOptions): Promise<MatureJournal
     echo(status.payload, 2, 'Tool: mcp__treecontext__treecontext_status\n')
     const orient = await callEchoed(sb, 'treecontext_query', { query: ORIENTATION_QUERY, top_k: 5 })
     echo(orient.payload, 5, 'Tool: mcp__treecontext__treecontext_query\n')
+
+    // 1b. A subagent's hand-back, its stop and its delivery (opt-in).
+    const handBack = opts.handBacks === true ? handBackEvents(sb, sessionId, k, t) : null
+    if (handBack) {
+      events.push(...handBack.events)
+      texts[`s${k}:summary`] = handBackReport(t, k)
+    }
 
     // 2. Turns.
     for (let turn = 0; turn < MATURE.turnsPerSession; turn++) {
@@ -429,6 +459,37 @@ async function buildInto(sb: Sandbox, opts: BuildOptions): Promise<MatureJournal
   return { oldThreadId: ids['s0:user:0'] ?? '', freshPlanId, curatedIds, shellOnlyId, counts, ids, texts, kinds, indexed }
 }
 
+/** The events of one hand-back (see BuildOptions.handBacks), all `ordered`:
+ *  the hooks that write the registry and the stop's report run one after the
+ *  other, before the session's parallel events. The stop's report is staged
+ *  as the subagent's reply (logical key `s{k}:summary`) and the delivery as
+ *  a user row (`s{k}:envelope`); both are retimed with the staged rows. */
+function handBackEvents(sb: Sandbox, sessionId: string, k: number, t: (typeof TOPICS)[number]): { events: PlannedEvent[]; at: number } {
+  const agentId = `agent-mature-s${k}`
+  const report = handBackReport(t, k)
+  const transcript = join(sb.proj, 'transcript.jsonl')
+  const base = { session_id: sessionId, transcript_path: transcript }
+  const at = 30
+  const events: PlannedEvent[] = [
+    { hook: 'session-start', payload: { ...base, hook_event_name: 'SessionStart', source: 'startup', model: 'claude-sonnet-5-5' }, at: 0, role: 'assistant', toolName: null, sig: '', ordered: true, unstaged: true },
+    { hook: 'subagent-start', payload: { ...base, hook_event_name: 'SubagentStart', agent_id: agentId, agent_type: 'general-purpose' }, at, role: 'assistant', toolName: null, sig: '', ordered: true, unstaged: true },
+    {
+      hook: 'subagent-stop',
+      payload: {
+        ...base, hook_event_name: 'SubagentStop', agent_id: agentId, agent_type: 'general-purpose', stop_hook_active: false,
+        agent_transcript_path: join(sb.proj, `agent-${agentId}.jsonl`), last_assistant_message: report,
+      },
+      at: at + 10, role: 'assistant', toolName: null, sig: report.slice(0, 80), key: `s${k}:summary`, ordered: true,
+    },
+    {
+      hook: 'user-prompt-submit',
+      payload: { ...base, hook_event_name: 'UserPromptSubmit', permission_mode: 'default', prompt: `<agent-message from="${agentId}">\n[Subagent hand-back] ${report}\n</agent-message>` },
+      at: at + 20, role: 'user', toolName: null, sig: `[Subagent hand-back] ${report.slice(0, 80)}`, key: `s${k}:envelope`, ordered: true,
+    },
+  ]
+  return { events, at }
+}
+
 /** After a session drains, find each captured planned row's node: same
  *  session, role and tool, content carrying the event's signature. Each
  *  must be exactly one row. */
@@ -442,7 +503,7 @@ function resolveCapturedIds(sb: Sandbox, sessionId: string, events: PlannedEvent
       .map((r) => ({ id: r.node_id, content: decodeContent(r.content), role: r.role, tool: r.tool }))
     const used = new Set<string>()
     for (const e of events) {
-      if (!e.key) continue
+      if (!e.key || e.unstaged) continue
       const hits = rows.filter((r) => !used.has(r.id) && r.role === e.role && (r.tool ?? null) === e.toolName && r.content.includes(e.sig))
       if (hits.length !== 1) throw new Error(`mature journal: ${e.key} matched ${hits.length} captured rows`)
       used.add(hits[0]!.id)
