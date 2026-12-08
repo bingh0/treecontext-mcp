@@ -35,3 +35,10 @@ export const itPosix: typeof it.skip = isWin ? it.skip : it
  *  minutes or hours, so the wider bound on a runner still tells it. One
  *  shared value: the outage steps' own copy (1 s, 8 s on a runner) is this. */
 export const MOMENT_SLACK_S = process.env['CI'] ? 8 : 1
+
+/** The margin, in ms, a test of a bounded wait adds to the bound it asserts. The bound guards a wait that has
+ *  no bound at all (a fresh 7 s behind a connection that has 500 ms left), so what it must tell apart is
+ *  seconds from sub-second, not the exact oversleep. Locally the margin stays the 400 ms the tests were
+ *  written with; on a hosted runner a loaded machine stretches a real wait by more than that (macOS CI run
+ *  47064386507: 1012 ms against a 1000 ms bound). */
+export const HOOK_WAIT_MARGIN_MS = process.env['CI'] ? 1500 : 400

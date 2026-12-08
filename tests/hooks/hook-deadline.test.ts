@@ -24,6 +24,7 @@ import { pragmaValue } from '../../src/persistence/node-sqlite.js'
 import { admitByWrite, bookkeeping, refusedAtAdmission, takeAdmissionRefusal } from '../../src/hooks/admission.js'
 import { recordHookGap, gapLedgerPaths } from '../../src/hooks/gap-ledger.js'
 import { TS_ROOT } from '../journal/proc.js'
+import { HOOK_WAIT_MARGIN_MS } from '../helpers/platform.js'
 
 function sleepMs(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
@@ -284,7 +285,7 @@ describe('a hook connection\'s rules', () => {
         const t0 = Date.now()
         writeStaging(dbPath, { sessionId: 's-behind', role: 'user', content: 'behind the door', timestamp: Date.now() / 1000 })
         const took = Date.now() - t0
-        expect(took, `the staging write waited ${took} ms behind a connection with 500 ms left`).toBeLessThan(500 + HOOK_BUSY_SLICE_MS + 400)
+        expect(took, `the staging write waited ${took} ms behind a connection with 500 ms left`).toBeLessThan(500 + HOOK_BUSY_SLICE_MS + HOOK_WAIT_MARGIN_MS)
         holder.exec('ROLLBACK')
       } finally { holder.close() }
       // Dropped, and marked as such.
@@ -311,7 +312,7 @@ describe('a hook connection\'s rules', () => {
         const payload = buildRehydrationPayload(db, 's-after', 'startup', dbPath)
         const took = Date.now() - t0
         expect(payload).toMatch(/Prior session snapshot/)
-        expect(took, `the claim's staging write waited ${took} ms with 500 ms left`).toBeLessThan(500 + HOOK_BUSY_SLICE_MS + 400)
+        expect(took, `the claim's staging write waited ${took} ms with 500 ms left`).toBeLessThan(500 + HOOK_BUSY_SLICE_MS + HOOK_WAIT_MARGIN_MS)
         db.exec('ROLLBACK')
       } finally { db.close() }
     } finally { rmSync(dir, { recursive: true, force: true }) }
@@ -354,7 +355,7 @@ function freshStore(): { dir: string; dbPath: string } {
 describe.skipIf(process.platform === 'win32')('a hook\'s wait on a real store another process holds', () => {
   const DEADLINE_MS = 1500
   /** One slice's overrun, and the scheduler's share on a loaded runner. */
-  const SLACK_MS = HOOK_BUSY_SLICE_MS + 400
+  const SLACK_MS = HOOK_BUSY_SLICE_MS + HOOK_WAIT_MARGIN_MS
 
   it('a connection handed 10 s of busy_timeout beforehand still gives up by the deadline', async () => {
     const { dir, dbPath } = freshStore()
