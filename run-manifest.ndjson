@@ -194,6 +194,7 @@
 {"file":"features/journal-install.feature","title":"a client that honors the key but has no /config row is told the settings line alone","status":"passed"}
 {"file":"features/journal-install.feature","title":"a corrupt config file is backed up, not destroyed","status":"passed"}
 {"file":"features/journal-install.feature","title":"a file install wrote whole and the developer edited since is kept by uninstall, and said","status":"passed"}
+{"file":"features/journal-install.feature","title":"a file of the developer's beside the reference skill is kept by uninstall, and the skill file goes","status":"passed"}
 {"file":"features/journal-install.feature","title":"a forced reinstall rewrites only the agent it names","status":"passed"}
 {"file":"features/journal-install.feature","title":"a hook the developer added after install keeps its words, and the developer is told when Codex will ask to trust it again","status":"passed"}
 {"file":"features/journal-install.feature","title":"a named hook the developer switched off stays off through a reinstall","status":"passed"}
@@ -230,6 +231,7 @@
 {"file":"features/journal-install.feature","title":"every hook event the client has is wired or named as not captured","status":"passed"}
 {"file":"features/journal-install.feature","title":"existing configuration is merged, never clobbered","status":"passed"}
 {"file":"features/journal-install.feature","title":"hooks-only uninstall keeps the launcher its MCP registration points at","status":"passed"}
+{"file":"features/journal-install.feature","title":"install keeps a script of the developer's whose name starts \"cbm-\" and names it","status":"passed"}
 {"file":"features/journal-install.feature","title":"install lets a headless Codex worker use the tools that read and write, and leaves the four that remove or bring in rows asking","status":"passed"}
 {"file":"features/journal-install.feature","title":"install never wires Gemini CLI, even where its own command and files are there","status":"passed"}
 {"file":"features/journal-install.feature","title":"install never writes the approval the developer set for treecontext_delete to approve [2]","status":"passed"}
@@ -494,6 +496,9 @@
 {"file":"features/journal-reorientation.feature","title":"a notification Claude Code builds with another last section is never a turn the developer typed [1]","status":"passed"}
 {"file":"features/journal-reorientation.feature","title":"a notification Claude Code builds with another last section is never a turn the developer typed [2]","status":"passed"}
 {"file":"features/journal-reorientation.feature","title":"a notification Claude Code builds with another last section is never a turn the developer typed [3]","status":"passed"}
+{"file":"features/journal-reorientation.feature","title":"a notification Claude Code builds with no task id is never a turn the developer typed [1]","status":"passed"}
+{"file":"features/journal-reorientation.feature","title":"a notification Claude Code builds with no task id is never a turn the developer typed [2]","status":"passed"}
+{"file":"features/journal-reorientation.feature","title":"a notification Claude Code builds with no task id is never a turn the developer typed [3]","status":"passed"}
 {"file":"features/journal-reorientation.feature","title":"a pasted log shows as its first line and its length","status":"passed"}
 {"file":"features/journal-reorientation.feature","title":"a retracted chapter summary stays findable by search","status":"passed"}
 {"file":"features/journal-reorientation.feature","title":"a retraction becomes the live pointer and the chapter it names is superseded","status":"passed"}
@@ -501,6 +506,7 @@
 {"file":"features/journal-reorientation.feature","title":"a sprint that pushes the store past its byte budget asks nothing of the developer","status":"passed"}
 {"file":"features/journal-reorientation.feature","title":"a superseded bookmark stays searchable","status":"passed"}
 {"file":"features/journal-reorientation.feature","title":"a task notification whose report quotes its own tags is never a turn the developer typed","status":"passed"}
+{"file":"features/journal-reorientation.feature","title":"after a compaction, a message another Claude session sent is listed apart from the developer's messages","status":"passed"}
 {"file":"features/journal-reorientation.feature","title":"an interval of 0 rounds is echoed back as off [1]","status":"passed"}
 {"file":"features/journal-reorientation.feature","title":"an interval of 1 round is echoed back as a bookmark at every stop [3]","status":"passed"}
 {"file":"features/journal-reorientation.feature","title":"an interval of 1000 rounds and 1 week is echoed back as honored, which is effectively off [4]","status":"passed"}
