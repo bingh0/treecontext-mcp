@@ -6,7 +6,7 @@ Branch `b6/u15-flake-residue`, from `beta.6/scoping` (4278f73). Tests and docume
 ## Built
 
 - Cause 2 (`tests/search-aside.test.ts`, the "statement preparations for a session search" test, `query` helper and
-  the `heldAt` line just after the warm-up): each search runs with `Date.now` held at the moment the warm-up finished
+  the `heldAt` line before the warm-up; see Fix round): each search runs with `Date.now` held at one moment
   (`vi.spyOn(Date, 'now').mockReturnValue(heldAt)`, restored after the call). A comment names `SCHEMA_CHECK_TTL_MS`.
   Reproduced first: a real 5.3 s wait between baseline and the first measurement gave `expected 42 to be 41` (line
   938 of the old file). The review's reading was right: no wrong claim.
@@ -62,3 +62,16 @@ The wider inventory, the shared install, the clock seam of S3 (rejected by the o
 Nothing open. If the continuity scenarios fail again, the fallback in the flake record's row 4 waits for your word.
 
 Counts for new bindings (none added): hollow 0 / half-lit 0 / vacuous 0 / narrowed 0 / unlit 0 / absent 0 / mirror 0.
+
+## Fix round
+
+Review: `docs/build/beta.6/review-u15-flake-residue.md` (FIX FIRST, F1; N1 no change; N2 a nit).
+
+- F1 fixed: `heldAt = Date.now()` is now taken before the warm-up and the warm-up runs on the held clock too
+  (`tests/search-aside.test.ts`, the comment rewritten; `query` always holds). A slow warm-up can no longer put the
+  schema re-read into a later search. D1775's wording ("at one moment taken before its warm-up") and the flake
+  record's row 2 follow.
+- N2 fixed: also left unchanged, `tests/hooks/hook-deadline.test.ts:460` (`1000 + HOOK_BUSY_SLICE_MS`), a guard's read
+  that lands after a release; its bound is the narrowed deadline itself, not a deadline plus margin.
+- N1: no change, as the review says (the brief asked for it).
+- Probe: a 5.3 s wait after the warm-up, before the baseline: green (was red, 41 against 42). Then the two test files: 65 of 65; typecheck held; docket lint 134 (unchanged); release-scan clean.

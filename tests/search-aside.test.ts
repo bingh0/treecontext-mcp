@@ -895,18 +895,17 @@ describe('session-scoped search does not pay for unrelated helpers (#64, D556)',
     // The server reads the store's schema version again once SCHEMA_CHECK_TTL_MS (5 s) has passed since its last
     // read: one more statement preparation (PRAGMA user_version) in whichever search comes after the pause. The
     // count below would then depend on the wall clock (42 against 41 on a slow Windows runner, 13.9 s for a test
-    // that takes 1 s). So each search runs with the clock held at the moment the warm-up finished: the schema
-    // read stays cached for every measured search, as in the baseline, and every statement the search itself
+    // that takes 1 s). So each search, the warm-up included, runs with the clock held at one moment taken before the warm-up: the
+    // schema read is made at that moment and stays cached for every measured search, however long anything takes, and every statement the search itself
     // prepares is still counted. The inserts and the registry writes run on the real clock.
-    let heldAt: number | null = null
+    const heldAt = Date.now()
     const query = async () => {
-      const hold = heldAt === null ? null : vi.spyOn(Date, 'now').mockReturnValue(heldAt)
+      const hold = vi.spyOn(Date, 'now').mockReturnValue(heldAt)
       try { return parseToolResult(await client.callTool({ name: 'treecontext_query', arguments: { query: 'quartzcrystal' } })) } finally { hold?.mockRestore() }
     }
 
     // Warm up one-time FTS vocab table creation before measuring baseline prepares.
     await query()
-    heldAt = Date.now()
     const spy = vi.spyOn(DatabaseSync.prototype, 'prepare')
     // Executions and rows read, not only preparations: a read of the whole
     // registry then filtered prepares the same statements and runs them as often.
