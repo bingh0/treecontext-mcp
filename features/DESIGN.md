@@ -644,6 +644,9 @@ ratification. [ruled: D253] The constraints the build must not cross:
   hook meets a locked store; a file another process writes is read
   after its rename; racing children say they are ready by a file.
   [ruled: D1720]
+  Their second part (beta.6, tests only): a count of prepared statements
+  does not depend on the wall clock, and a bound on a bounded wait takes
+  a margin on a hosted runner. [ruled: D1775]
   And: a shorter copy of the record line in the packet, a compaction
   event delivered again late, the index of Antigravity CLI's read
   echoes, the import's strict arguments against real clients, and the

@@ -892,7 +892,17 @@ describe('session-scoped search does not pay for unrelated helpers (#64, D556)',
     registerSelf(db as never, 'S1', where, 1)
     registerSubagent(db as never, 'S1', 'A', 'reviewer', where, 2)
     retireSubagent(db as never, 'S1', 'A', 3)
-    const query = async () => parseToolResult(await client.callTool({ name: 'treecontext_query', arguments: { query: 'quartzcrystal' } }))
+    // The server reads the store's schema version again once SCHEMA_CHECK_TTL_MS (5 s) has passed since its last
+    // read: one more statement preparation (PRAGMA user_version) in whichever search comes after the pause. The
+    // count below would then depend on the wall clock (42 against 41 on a slow Windows runner, 13.9 s for a test
+    // that takes 1 s). So each search, the warm-up included, runs with the clock held at one moment taken before the warm-up: the
+    // schema read is made at that moment and stays cached for every measured search, however long anything takes, and every statement the search itself
+    // prepares is still counted. The inserts and the registry writes run on the real clock.
+    const heldAt = Date.now()
+    const query = async () => {
+      const hold = vi.spyOn(Date, 'now').mockReturnValue(heldAt)
+      try { return parseToolResult(await client.callTool({ name: 'treecontext_query', arguments: { query: 'quartzcrystal' } })) } finally { hold?.mockRestore() }
+    }
 
     // Warm up one-time FTS vocab table creation before measuring baseline prepares.
     await query()
