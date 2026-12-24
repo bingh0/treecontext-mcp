@@ -10,10 +10,10 @@
  * One fact per event (D1641): nothing here looks for, joins or updates the
  * summarizer's own SubagentStop, which stays a fenced `client-side-call`
  * beside it (D1612); no state is kept between events and nothing is
- * locked. The same event delivered twice stages the same text in the same
- * session, and the store's capture dedup (flat-store.ts `insert`, the
- * session's auto-capture window) keeps one row. An empty or missing
- * summary stages nothing.
+ * locked. The same event delivered again stages the same text in the same
+ * session, and the store keeps one row however late it comes (D1784,
+ * flat-store.ts `compactionSummaryHeld`: the session's summary of that
+ * text, no time limit). An empty or missing summary stages nothing.
  *
  * Claude Code only: Codex CLI's PostCompact carries no summary and its
  * block wires none (codex-hooks.ts); a Codex command that reaches this hook

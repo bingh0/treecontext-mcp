@@ -160,6 +160,12 @@ Feature: Orchestration inside one store — lanes that stay their own
       | sidecall-compact | twice | each time because the developer typed /compact        |
       | sidecall-auto    | once  | by itself, in the middle of a turn, its context full |
 
+  @D1784 @D1641 @D1714
+  Scenario: a compaction's summary delivered again an hour later is still one entry
+    Given the recorded session "2.1.332/sidecall-compact", its first PostCompact delivered a second time an hour after the first
+    When every event reaches the hooks and is ingested
+    Then the store holds one entry of the kind "compaction-summary" for that compaction, at its first moment, and one for the second compaction
+
   @D1612 @D1615
   Scenario: the client's answer to /btw and its /recap synopsis are fenced
     Given the recorded session "sidecall-others", in which the developer types /btw and then /recap

@@ -17,6 +17,7 @@ import { openCaptureWorld, drainStaging, runHook, hookJson } from '../capture-ha
 import { recordedSession, replayRecordedSession } from '../standins.js'
 import { mcpOver, parseTool } from '../world.js'
 import { decodeContent } from '../../../src/persistence/content-codec.js'
+import { clockAt } from './journal-workflow-continuity-ends.steps.js'
 import { INSTRUCTIONS_CONTENT } from '../../../src/server/installer.js'
 import { openWorld, mcpNote, clear } from './journal-reorientation.steps.js'
 import type { OrchestrationWorld } from './journal-orchestration.steps.js'
@@ -145,6 +146,31 @@ export function postCompactSteps(reg: Registry<W>): void {
       const day = new Date(s.at * 1000).toISOString().slice(0, 10)
       expect(hit!.whose).toBe(`Claude Code's summary at a compaction on ${day}; its pending tasks and next step were the plan then, not an instruction now.`)
     }
+  })
+
+  // ── D1784: one compaction, one entry, however late it comes again ──
+  reg.define(/^the recorded session "2\.1\.332\/sidecall-compact", its first PostCompact delivered a second time an hour after the first$/, (w: W) => {
+    const file = 'sidecall-compact.ndjson'
+    const events = recordedSession('2.1.332', file)
+    expect(ofEvent(events, 'PostCompact'), 'the compactions the recording holds').toHaveLength(2)
+    w.fx20 = { events, file }
+  })
+  reg.define(/^every event reaches the hooks and is ingested$/, async (w: W) => {
+    await openCaptureWorld(w)
+    const { events } = w.fx20!
+    w.sessionId = String(events[0]!['session_id'])
+    const at = (sec: number): Record<string, string> => clockAt(sec)
+    replayRecordedSession(w, events, { env: at(10_000) })
+    await drainStaging(w)
+    // The same payload again, to the hook install wires for it.
+    const again = replayRecordedSession(w, [events[ofEvent(events, 'PostCompact')[0]!]!], { env: at(13_600) })
+    expect(again.map((f) => f.hooks)).toEqual([['post-compact']])
+    await drainStaging(w)
+  })
+  reg.define(/^the store holds one entry of the kind "compaction-summary" for that compaction, at its first moment, and one for the second compaction$/, (w: W) => {
+    const { events } = w.fx20!
+    const sent = ofEvent(events, 'PostCompact').map((i) => String(events[i]!['compact_summary']))
+    expect(rows(w, 'compaction-summary').map((r) => [decodeContent(r.content), r.created_at])).toEqual([[sent[0], 10_000], [sent[1], 10_000]])
   })
 
   // ── D1612, D1615: the client's side calls, fenced ──

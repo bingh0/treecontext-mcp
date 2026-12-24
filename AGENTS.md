@@ -625,6 +625,16 @@ node dist/server/cli.js doctor      # after a build
   subagent's and the main agent's) identical calls keep a row each
 - Content in `nodes.content` may be zstd-encoded — decode with
   `persistence/content-codec.ts`, never assume plain text
+- A compaction's summary is one entry, however late the client delivers it
+  again (D1784): `compactionSummaryHeld` (flat-store.ts) folds it into the
+  session's summary of the same text with no time limit, the first keeping
+  its moment; the drain reads this store's own summaries alone, an import
+  and a merge also a copy landed as a side call
+- An imported or merged summary that names no agent type is fenced unless
+  an agent's lane wrote it (D1619, D1785, `landsAsSideCall`): a writer that
+  is absent, its agent id, `main`, `worktree:`, the client's or the
+  store's, or no agent id. A ticket-door worker's `worker`/`worker` is a
+  worker's report (D1786)
 - `metadata.created_at` is the event's moment; `ingested_at` is the
   drain's. Honest timestamps are what make temporal recall trustworthy
 - Tree-era stores (embedding blobs, `backend_mode='tree'`) still open, but

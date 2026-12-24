@@ -178,5 +178,77 @@
   "test": "tests/journal/shards/journal-orchestration.test.ts",
   "filter": "a record authorises nothing new",
   "note": "fx20-postcompact, 2026-11-29"
+ },
+ {
+  "name": "D1784: the fold of a compaction summary has no time limit",
+  "file": "src/flat-store.ts",
+  "find": "if (summary !== undefined) return { nodeId: summary, viaAnchor: false }",
+  "replace": "void summary",
+  "test": "tests/post-compact-hook.test.ts",
+  "filter": "a redelivery an hour later",
+  "note": "u18-journal-smalls, 2026-12-24"
+ },
+ {
+  "name": "D1784: the fold reads the text's fingerprint, so a second compaction is a second entry",
+  "file": "src/flat-store.ts",
+  "find": "AND fingerprint = ? AND dedup_class = 'auto'\n         AND (json_extract",
+  "replace": "AND (fingerprint = ? OR 1) AND dedup_class = 'auto'\n         AND (json_extract",
+  "test": "tests/post-compact-hook.test.ts",
+  "filter": "a redelivery an hour later",
+  "note": "u18-journal-smalls, 2026-12-24"
+ },
+ {
+  "name": "D1784: an import with ids lands the second copy once",
+  "file": "src/flat-store.ts",
+  "find": "if (this.compactionSummaryHeld(this.treeId, anchorKeyOf(landed), fp, landed, true) !== undefined) {",
+  "replace": "if (false) {",
+  "test": "tests/post-compact-hook.test.ts",
+  "filter": "carries the second copy",
+  "note": "u18-journal-smalls, 2026-12-24"
+ },
+ {
+  "name": "D1784: a merge lands the second copy once, however the source held it",
+  "file": "src/flat-store.ts",
+  "find": "if (this.compactionSummaryHeld(treeId, anchorKeyOf(meta), fp, meta, true) !== undefined) return true",
+  "replace": "void 0",
+  "test": "tests/post-compact-hook.test.ts",
+  "filter": "a merge of a namespace",
+  "note": "u18-journal-smalls, 2026-12-24"
+ },
+ {
+  "name": "D1784: a handoff's copy, landed as a side call, is read by the file's claimed kind",
+  "file": "src/flat-store.ts",
+  "find": "OR COALESCE(json_extract(metadata_json, '$._handoff_claims.kind'), '') =",
+  "replace": "OR COALESCE(json_extract(metadata_json, '$._handoff_claims.no_kind'), '') =",
+  "test": "tests/post-compact-hook.test.ts",
+  "filter": "a handoff of a file that carries",
+  "note": "u18-journal-smalls, 2026-12-24"
+ },
+ {
+  "name": "D1784: a restore's copy, landed as a side call, is read by its naming no agent id",
+  "file": "src/flat-store.ts",
+  "find": "OR (json_extract(metadata_json, '$.kind') = '${CLIENT_SIDE_CALL_KIND}' AND",
+  "replace": "OR (0 AND",
+  "test": "tests/post-compact-hook.test.ts",
+  "filter": "a restore of a file that carries",
+  "note": "u18-journal-smalls, 2026-12-24"
+ },
+ {
+  "name": "D1784: the summarizer's own stop, which names an agent id, is never a copy of the summary",
+  "file": "src/flat-store.ts",
+  "find": "AND json_extract(metadata_json, '$._writer') = '${CLIENT_WRITER}' AND json_extract(metadata_json, '$._writer_agent_id') IS NULL)",
+  "replace": "AND json_extract(metadata_json, '$._writer') = '${CLIENT_WRITER}')",
+  "test": "tests/post-compact-hook.test.ts",
+  "filter": "a restore of a file that carries",
+  "note": "u18-journal-smalls, 2026-12-24"
+ },
+ {
+  "name": "D1784: the recorded redelivery leaves one entry (scenario)",
+  "file": "src/flat-store.ts",
+  "find": "if (summary !== undefined) return { nodeId: summary, viaAnchor: false }",
+  "replace": "void summary",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "delivered again an hour later",
+  "note": "u18-journal-smalls, 2026-12-24"
  }
 ]

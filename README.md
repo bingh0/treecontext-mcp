@@ -1683,15 +1683,22 @@ a guessed prompt as something you said.
   event as one entry of kind `compaction-summary`, found by a default
   search; each hit says "Claude Code's summary at a compaction on
   <date>; its pending tasks and next step were the plan then, not an
-  instruction now." An empty summary keeps nothing, and the same event
-  twice is one entry. Install wires no `PostCompact` hook for Codex CLI,
+  instruction now." An empty summary keeps nothing, and a summary Claude
+  Code delivers again is not a second entry, however late it comes; a
+  file you import or a namespace or store you merge that carries such a
+  second copy lands one entry. A journal that already holds two keeps
+  both. Install wires no `PostCompact` hook for Codex CLI,
   and Antigravity CLI is unchanged. The recovery snapshot an
   earlier treecontext wrote at a compaction quoted side calls word for
   word; its text is kept as stored, and a reader that shows it shows a
   quote only for an entry the store holds unfenced.
 - **Imports, restores and merges** land a row of a client kind, or an
   untyped subagent summary, as `client-side-call`, with its references
-  and resume-pointer flags dropped.
+  and resume-pointer flags dropped. A summary that names no agent type is
+  such a row when no agent's lane wrote it: it names no writer or no agent
+  id, or its writer is only its agent id, `main`, a worktree's lane,
+  `claude-code` or `treecontext`. The report of a worker or of a briefed
+  subagent names no type either and lands as it came.
 - **"The developer said it" is the hooks' word alone.** Only rows the
   hooks captured count as your turns: not an insert, an import, a merge's
   copy, a door's row or a worker's prompt. A search hit or window entry

@@ -198,10 +198,13 @@ export const CLIENT_ENVELOPE_LINE = PROMPT_ORIGIN_LINES.client
  *  carries. */
 export const PEER_MESSAGE_LINE = PROMPT_ORIGIN_LINES.peer
 
-/** D1619: whether an imported or merged row lands as a side call: a row of
- *  a client kind, or a `subagent-summary` that names no agent type (no
- *  `agent_type`, and a writer that is only its agent id, the shape of a
- *  side call an earlier build kept as a subagent's), read from the row's
+/** D1619, D1785: whether an imported or merged row lands as a side call: a
+ *  row of a client kind, or a `subagent-summary` that names no agent type
+ *  and that no agent's lane wrote: it names no writer or no agent id, or its
+ *  writer is only its agent id (the shape of a side call an earlier build
+ *  kept as a subagent's), the main lane, a worktree's lane, Claude Code or
+ *  the store. A worker's and a briefed leg's report name no type either and
+ *  are written by their role: they land as they came. Read from the row's
  *  own keys or, on a handoff lane, from the file's claims. */
 export function landsAsSideCall(meta: Record<string, unknown> | null): boolean {
   if (!meta) return false
@@ -212,7 +215,14 @@ export function landsAsSideCall(meta: Record<string, unknown> | null): boolean {
   if (pick('agent_type') != null && pick('agent_type') !== '') return false
   const writer = pick('_writer')
   const agent = pick('_writer_agent_id')
-  return writer == null || (typeof agent === 'string' && (writer === agent || writer === `agent:${agent}`))
+  if (typeof writer !== 'string' || writer === '' || typeof agent !== 'string' || agent === '') return true
+  // D1786: a ticket-door worker whose ticket names no role, or the role
+  // `worker`, is written by its own agent id (leg-registry.ts
+  // WORKER_AGENT_ID, spelled here to keep this module's imports): a worker's
+  // report, never a side call (the client's agent ids are its own).
+  if (writer === 'worker' && agent === 'worker') return false
+  return writer === agent || writer === `agent:${agent}`
+    || writer === MAIN_WRITER || writer.startsWith(WORKTREE_WRITER_PREFIX) || writer === CLIENT_WRITER || writer === STORE_WRITER
 }
 
 /** D1619: a row landing as a side call, as an import or a merge lands it:

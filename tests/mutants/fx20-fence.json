@@ -371,8 +371,8 @@
  {
   "name": "D1619: an untyped subagent summary lands as a side call",
   "file": "src/persistence/session-registry.ts",
-  "find": "  return writer == null || (typeof agent === 'string' && (writer === agent || writer === `agent:${agent}`))",
-  "replace": "  return false",
+  "find": "  return writer === agent || writer === `agent:${agent}`\n    || writer === MAIN_WRITER || writer.startsWith(WORKTREE_WRITER_PREFIX) || writer === CLIENT_WRITER || writer === STORE_WRITER\n",
+  "replace": "  return false\n",
   "test": "tests/client-kinds.test.ts",
   "filter": "a handoff: every client kind",
   "note": "fx20-fence, 2026-11-29"
@@ -1105,5 +1105,113 @@
   "test": "tests/server/handoff-path.test.ts",
   "filter": "the import path that is the file's own name",
   "note": "beta.6 u2-windows, 2026-12-01"
+ },
+ {
+  "name": "D1785: a summary with no writer is fenced",
+  "file": "src/persistence/session-registry.ts",
+  "find": "if (typeof writer !== 'string' || writer === '' || typeof agent !== 'string' || agent === '') return true",
+  "replace": "if (writer === '' || typeof agent !== 'string' || agent === '') return true",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "fenced: no writer",
+  "note": "u18-journal-smalls, 2026-12-24"
+ },
+ {
+  "name": "D1785: an empty writer is no writer",
+  "file": "src/persistence/session-registry.ts",
+  "find": "if (typeof writer !== 'string' || writer === '' || typeof agent !== 'string' || agent === '') return true",
+  "replace": "if (typeof writer !== 'string'  || typeof agent !== 'string' || agent === '') return true",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "fenced: an empty writer",
+  "note": "u18-journal-smalls, 2026-12-24"
+ },
+ {
+  "name": "D1785: a summary with no agent id is fenced",
+  "file": "src/persistence/session-registry.ts",
+  "find": "if (typeof writer !== 'string' || writer === '' || typeof agent !== 'string' || agent === '') return true",
+  "replace": "if (typeof writer !== 'string' || writer === '' || agent === '') return true",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "fenced: no agent id",
+  "note": "u18-journal-smalls, 2026-12-24"
+ },
+ {
+  "name": "D1785: an empty agent id is no agent id",
+  "file": "src/persistence/session-registry.ts",
+  "find": "if (typeof writer !== 'string' || writer === '' || typeof agent !== 'string' || agent === '') return true",
+  "replace": "if (typeof writer !== 'string' || writer === '' || typeof agent !== 'string' ) return true",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "fenced: an empty agent id",
+  "note": "u18-journal-smalls, 2026-12-24"
+ },
+ {
+  "name": "D1785: a writer that is its agent id is fenced",
+  "file": "src/persistence/session-registry.ts",
+  "find": "return writer === agent || writer === `agent:${agent}`",
+  "replace": "return writer === `agent:${agent}`",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "fenced: its agent id as its writer",
+  "note": "u18-journal-smalls, 2026-12-24"
+ },
+ {
+  "name": "D1785: a writer that is its agent id under agent: is fenced",
+  "file": "src/persistence/session-registry.ts",
+  "find": "writer === agent || writer === `agent:${agent}`",
+  "replace": "writer === agent",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "fenced: its agent id under agent:",
+  "note": "u18-journal-smalls, 2026-12-24"
+ },
+ {
+  "name": "D1785: a typeless summary that claims the main lane is fenced",
+  "file": "src/persistence/session-registry.ts",
+  "find": "|| writer === MAIN_WRITER ||",
+  "replace": "||",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "fenced: the main lane",
+  "note": "u18-journal-smalls, 2026-12-24"
+ },
+ {
+  "name": "D1785: one that claims a worktree's lane is fenced",
+  "file": "src/persistence/session-registry.ts",
+  "find": "writer.startsWith(WORKTREE_WRITER_PREFIX) || writer === CLIENT_WRITER",
+  "replace": "writer === CLIENT_WRITER",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "fenced: a worktree",
+  "note": "u18-journal-smalls, 2026-12-24"
+ },
+ {
+  "name": "D1785: one that claims Claude Code is fenced",
+  "file": "src/persistence/session-registry.ts",
+  "find": "|| writer === CLIENT_WRITER || writer === STORE_WRITER",
+  "replace": "|| writer === STORE_WRITER",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "fenced: Claude Code",
+  "note": "u18-journal-smalls, 2026-12-24"
+ },
+ {
+  "name": "D1785: one that claims the store is fenced",
+  "file": "src/persistence/session-registry.ts",
+  "find": "|| writer === CLIENT_WRITER || writer === STORE_WRITER",
+  "replace": "|| writer === CLIENT_WRITER",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "fenced: the store",
+  "note": "u18-journal-smalls, 2026-12-24"
+ },
+ {
+  "name": "D1786: a ticket-door worker whose writer is its own agent id is not fenced",
+  "file": "src/persistence/session-registry.ts",
+  "find": "if (writer === 'worker' && agent === 'worker') return false",
+  "replace": "void 0",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "a ticket-door worker whose writer",
+  "note": "u18-journal-smalls, 2026-12-24"
+ },
+ {
+  "name": "D1785: a file's summary that claims the main agent lands fenced (scenario)",
+  "file": "src/persistence/session-registry.ts",
+  "find": "|| writer === MAIN_WRITER ||",
+  "replace": "||",
+  "test": "tests/journal/shards/journal-handoff.test.ts",
+  "filter": "claims to be the main agent",
+  "note": "u18-journal-smalls, 2026-12-24"
  }
 ]

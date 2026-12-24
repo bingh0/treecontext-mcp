@@ -97,7 +97,7 @@ import {
   CLOSED_BY_WORKFLOW_FINISHING, WRITER_RUN_KEY, type WorkflowLaunch,
   workflowLaneStateOf, markWaiting, placeFromRunFile, readRunFilesFor, waitingLanesOf, PLACED_BY_START, PLACED_BY_LAUNCH, runNamedAgainAt,
 } from './workflow-runs.js'
-import { registryChainOf, hasWorkflowPlacement, registryHasColumn, clientFenceSql, fenceOpenedBy, clientKindLine, isFencedKind, landsAsSideCall, asSideCall, CLIENT_WRITER } from './persistence/session-registry.js'
+import { registryChainOf, hasWorkflowPlacement, registryHasColumn, clientFenceSql, fenceOpenedBy, clientKindLine, isFencedKind, landsAsSideCall, asSideCall, CLIENT_WRITER, CLIENT_SIDE_CALL_KIND, COMPACTION_SUMMARY_KIND } from './persistence/session-registry.js'
 import { countLineBoundsOf, withMovedHistory } from './fork-history-read.js'
 import { ownerOf, laneSpanWithMoved, movedFromOf, branchHeldMarksOf, withReturnedHistory, continuedSpan, takenBackCutSql, spanBeforeJson, plainSpan, type BranchHeld, type LaneRef } from './fork-owner.js'
 import { readRunCensus, runLabelsOf, namespaceOfRun, type RunCensus } from './workflow-run-census.js'
@@ -724,6 +724,9 @@ export class FlatStore implements MemoryStore {
   ): boolean {
     const cls = dedupClassOf(sourceLabel, meta)
     if (cls === 'auto') {
+      // D1784: a merge's two copies of one summary are one, whichever
+      // source they came from (no D1175 keeping apart).
+      if (this.compactionSummaryHeld(treeId, anchorKeyOf(meta), fp, meta, true) !== undefined) return true
       const into = this.autoFoldTarget(treeId, anchorKeyOf(meta), fp, meta, createdAt)
       if (into === undefined) return false
       // D1175: a merge copies a source journal whose own fold already ran.
@@ -799,6 +802,8 @@ export class FlatStore implements MemoryStore {
   private autoFoldTarget(
     treeId: number, sessionKey: string, fp: string, meta: Record<string, unknown> | null, createdAt: number,
   ): { nodeId: string; viaAnchor: boolean } | undefined {
+    const summary = this.compactionSummaryHeld(treeId, sessionKey, fp, meta, false)
+    if (summary !== undefined) return { nodeId: summary, viaAnchor: false }
     const id = callIdOf(meta)
     if (id === null) {
       const anchor = this.persistence.liveAnchor(treeId, sessionKey, fp, createdAt, DEDUP_WINDOW_SECS)
@@ -820,6 +825,38 @@ export class FlatStore implements MemoryStore {
          AND fingerprint = ? AND dedup_class = 'auto' AND json_extract(metadata_json, '$.tool_use_id') = ? LIMIT 1`,
     ).get(treeId, sessionOf(meta), createdAt - DEDUP_WINDOW_SECS, createdAt + DEDUP_WINDOW_SECS, fp, id) as { node_id: string } | undefined
     return own === undefined ? undefined : { nodeId: own.node_id, viaAnchor: false }
+  }
+
+  /**
+   * D1784: the entry a compaction summary folds into, however long ago it
+   * landed: one of the same session and the same text fingerprint that is a
+   * compaction summary, the oldest first; undefined for any other kind.
+   * Claude Code delivers one compaction's summary again, and two
+   * compactions never write the same text.
+   *
+   * The drain reads this store's own summaries alone. With `copies` (an
+   * import or a merge) a copy that was landed as a side call counts too
+   * (D1619): a handoff's by the kind the file claims, a restore's or a
+   * merge's by its naming no agent id, which the summarizer's own stop, of
+   * the same text, does.
+   */
+  private compactionSummaryHeld(
+    treeId: number, sessionKey: string, fp: string, meta: Record<string, unknown> | null, copies: boolean,
+  ): string | undefined {
+    if (meta?.['kind'] !== COMPACTION_SUMMARY_KIND) return undefined
+    const landedCopy = copies
+      ? ` OR COALESCE(json_extract(metadata_json, '$._handoff_claims.kind'), '') = '${COMPACTION_SUMMARY_KIND}'
+          OR (json_extract(metadata_json, '$.kind') = '${CLIENT_SIDE_CALL_KIND}' AND json_extract(metadata_json, '$._handoff_file') IS NULL
+            AND json_extract(metadata_json, '$._writer') = '${CLIENT_WRITER}' AND json_extract(metadata_json, '$._writer_agent_id') IS NULL)`
+      : ''
+    // idx_nodes_session_key (tree_id, session_key, created_at) bounds the
+    // read to the session's rows.
+    const row = this.db.prepare(
+      `SELECT node_id FROM nodes WHERE tree_id = ? AND session_key = ? AND fingerprint = ? AND dedup_class = 'auto'
+         AND (json_extract(metadata_json, '$.kind') = '${COMPACTION_SUMMARY_KIND}'${landedCopy})
+       ORDER BY created_at ASC, rowid ASC LIMIT 1`,
+    ).get(treeId, sessionKey, fp) as { node_id: string } | undefined
+    return row?.node_id
   }
 
   /** D1101: whether a developer turn (a prompt, a task notification: an
@@ -4925,6 +4962,12 @@ export class FlatStore implements MemoryStore {
           // Content is the check only where the file carries no identity
           // (D164): content alone cannot tell a repeat from a second
           // observation, which is the merge defect of 2026-10-05.
+          alreadyPresent++
+          continue
+        }
+        // D1784: a file that carries a compaction's summary a second time,
+        // under another id, lands it once.
+        if (this.compactionSummaryHeld(this.treeId, anchorKeyOf(landed), fp, landed, true) !== undefined) {
           alreadyPresent++
           continue
         }

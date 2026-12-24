@@ -9382,3 +9382,27 @@ D1775 2026-12-08 [V]
   serves: N1
   touches: D1713 D1720
 # the owner's ruling of 2026-12-08, in chat: the coordinator's recommendation, after an adversarial review of a wider proposal that he did not take ("ok"); from unit u15-flake-residue of beta.6 batch 4 (docs/build/beta.6/batch4/u15-flake-residue.md): the first cause was reproduced by holding the test for 5.3 s between its baseline and its first measurement (42 against 41), the old test red and the new one green under that delay, and the new test red again when the product prepared one more statement for each search beside many helpers
+
+D1784 2026-12-02 [V] amends D1641
+  resp:  `D1641` as it stands, with its last sentence made true however late: one summary entry per compaction. A compaction summary the client delivers again is not a second entry: a `compaction-summary` folds into an earlier row of the same session, the same kind and the same text fingerprint, with no time limit, the first keeping its moment; two real compactions never write the same text, so a second compaction stays a second entry; an import (a handoff or a restore) and a merge read the same rule, so a file or a merged store that carries the second copy lands one entry; no migration and no reply key, so a store that already holds two keeps two [V]
+  ->     structural
+  sib:   none -- a compaction whose summary is delivered again long after counting and being found twice is what this prevents, not a behaviour
+  serves: N21 N14
+  touches: D1641 D1714 D1619
+# the owner's ruling of 2026-12-02, by a structured question: the option he chose, in the coordinator's wording (recs-turns, Part 1, "Decided by the north star, reported in a line each", and Part 2, section C5 and B line 10); one of the two small items D1714 left open; built in unit u18-journal-smalls (docs/build/beta.6/u18-journal-smalls.md): src/flat-store.ts `compactionSummaryHeld`; held by tests/post-compact-hook.test.ts and the journal-orchestration scenario tagged `@D1784`
+
+D1785 2026-12-02 [V] amends D1619
+  resp:  `D1619` as it stands, with more of the summaries that name no agent type fenced: an imported or merged `subagent-summary` with no agent type lands as `client-side-call` when its writer is absent, is only its agent id, is the main lane, a worktree's lane, Claude Code or the store, or when it names no agent id; the reports of workers and briefed legs, which name no type either, are not fenced [V]
+  ->     structural
+  sib:   none -- a hand-made file's summary that names no type landing unfenced as the main agent's word is what this prevents, not a behaviour
+  serves: N21 N23 N5 N2
+  touches: D1619 D1714 D378
+# the owner's ruling of 2026-12-02, by a structured question: the option he chose, in the coordinator's wording (recs-turns, Part 1, "Decided by the north star, reported in a line each", and Part 2, section C9 and B line 14, rule B of the draft); one of the two small items D1714 left open; no export writes a row this newly fences (tests/typeless-summary-import.test.ts, one writer at a time); built in `landsAsSideCall` (src/persistence/session-registry.ts); held by tests/client-kinds.test.ts and the journal-handoff scenario tagged `@D1785`
+
+D1786 2026-12-24 [I]
+  resp:  a `subagent-summary` with no agent type whose writer and agent id are both `worker`, the report of a ticket-door worker whose ticket names the role `worker` or no role, is not fenced at an import or a merge, though its writer is only its agent id [I]
+  ->     structural
+  sib:   none -- a worker's report held from a teammate's search because of the name its ticket gave it is what this prevents, not a behaviour
+  serves: N21 N5
+  touches: D1785 D1619 D288
+# the builder's choice (unit u18-journal-smalls), for the owner's read: the ruled words of D1785 fence a writer that is only its agent id and also say a worker's report is not fenced; a ticket-door worker's own agent id is `worker` (leg-registry.ts `WORKER_AGENT_ID`), so for this one name the two met; the client's agent ids are never that word; before this build such a report was fenced at import

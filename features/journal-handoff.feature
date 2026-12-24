@@ -127,6 +127,13 @@ Feature: Handoff between teammates — a file through the shared repository
     And B's search for their words finds neither
     And the packet handed to B's agent names A's chapter summary as the file's newest, never the newer entry
 
+  @D1785 @D1619 @D1714
+  Scenario: a file's summary that claims to be the main agent's lands fenced, and a worker's report does not
+    Given a handoff file from developer A holding a subagent summary that names no agent type and the writer "main", and a worker's report as an export writes it
+    When B imports it
+    Then the summary that names "main" lands as kind "client-side-call"
+    And the worker's report lands as a subagent summary that B's search finds
+
   @D199
   Scenario: a shell command writes the same file
     Given developer A's store holding the chapter summary "plan: wire the login form; next: write its tests"
