@@ -245,11 +245,11 @@
  {
   "name": "fx19-words A2-1: the OUT-OF-SCOPE Deferred entry for the sent-back subagent cites no row",
   "file": "features/OUT-OF-SCOPE.md",
-  "find": "  leg sent back; none exists. Reopens in beta.6. (D1583, D1360, D1363,\n",
-  "replace": "  leg sent back; none exists. Reopens in beta.6. (D1360, D1363,\n",
+  "find": "  stopped registration is found along the chain. (D1583 reversed by\n",
+  "replace": "  stopped registration is found along the chain. (reversed by\n",
   "test": "tests/release-notes-words.test.ts",
   "filter": "12. the hand-back promise",
-  "note": "fx19-words, 2026-11-29; the row's citation taken out"
+  "note": "fx19-words, 2026-11-29; the row's citation taken out; re-aimed by u21-leftovers, 2026-12-24: the entry moved to Roads not taken (D1765)"
  },
  {
   "name": "fx19-words B2-5 D1-4: the killed-and-resumed entry says it reads as stopped with its session",
@@ -299,11 +299,11 @@
  {
   "name": "fx19-words D1581: the old Deferred entry back",
   "file": "features/OUT-OF-SCOPE.md",
-  "find": "- **An Agent-tool subagent sent back to hand back its report, when it is\n",
-  "replace": "- **A run whose session the journal never identified, noticed gone** — held. (D1305, 2026-11-28)\n- **An Agent-tool subagent sent back to hand back its report, when it is\n",
+  "find": "- **Code-static embeddings** — behind a bench gate",
+  "replace": "- **A run whose session the journal never identified, noticed gone** — held. (D1305, 2026-11-28)\n- **Code-static embeddings** — behind a bench gate",
   "test": "tests/release-notes-words.test.ts",
   "filter": "14. a run of a session",
-  "note": "fx19-words, 2026-11-29; the old entry's title back"
+  "note": "fx19-words, 2026-11-29; the old entry's title back; re-aimed by u21-leftovers, 2026-12-24"
  },
  {
   "name": "fx19-words R1: the trust contract says an unread call record is swept once a day old",

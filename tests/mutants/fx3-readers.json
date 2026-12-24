@@ -20,8 +20,8 @@
  {
   "name": "C F-11: leg pointer reads the event's session's row only",
   "file": "src/hooks/post-tool-door.ts",
-  "find": "const reg = registrationSessionOf(db as never, sessionId, agentId)",
-  "replace": "const reg = sessionId",
+  "find": "let reg = registrationSessionOf(db as never, sessionId, agentId)",
+  "replace": "let reg = sessionId",
   "test": "tests/workflow-result-line-hook.test.ts",
   "filter": "C F-11",
   "note": "fx3-readers item 2 (C F-11, D987): legPointerFor reads the leg at the registration a /clear carried to the event's session"

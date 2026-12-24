@@ -38,20 +38,11 @@
  {
   "name": "fx17 D1440: a write to a linked settings.json replaces the link",
   "file": "src/server/installer.ts",
-  "find": "  try { if (lstatSync(filePath).isSymbolicLink()) target = realpathSync(filePath) } catch { /* absent, or pointing nowhere */ }",
+  "find": "  try { isLink = lstatSync(filePath).isSymbolicLink() } catch { /* absent */ }",
   "replace": "  /* a link is not followed */",
   "test": "tests/server/claude-config-dir.test.ts",
   "filter": "a settings.json that links to a file several profiles share",
-  "note": "fx17-config, 2026-11-28; D1440 (the shared file kept)"
- },
- {
-  "name": "fx17 D1440: install leaves the earlier install's block in ~/.claude though nothing reads it",
-  "file": "src/server/installer.ts",
-  "find": "          if (home && home.hooks && home.readers.length === 0) {",
-  "replace": "          if (home && home.hooks && home.readers.length < 0) {",
-  "test": "tests/server/claude-config-dir.test.ts",
-  "filter": "doctor names the directory Claude Code reads holding no hooks",
-  "note": "fx17-config, 2026-11-28; D1440 (one block left)"
+  "note": "fx17-config, 2026-11-28; D1440 (the shared file kept); re-aimed by u21-leftovers, 2026-12-24"
  },
  {
   "name": "fx17 D1440: install takes the block out of a ~/.claude that is a profile of its own",
@@ -137,11 +128,11 @@
  {
   "name": "fx17 D1440 fix R3: a fresh install beside Cursor writes no block where Cursor reads",
   "file": "src/server/installer.ts",
-  "find": "          } else if (home && (home.hooks || home.clients.length > 0)) {",
-  "replace": "          } else if (home && home.hooks) {",
+  "find": "          if (home && (home.hooks || home.clients.length > 0)) {",
+  "replace": "          if (home && home.hooks) {",
   "test": "tests/server/claude-config-dir.test.ts",
   "filter": "a fresh install writes the current block to both files",
-  "note": "fx17-config fix pass, 2026-11-28; ruling 3 (fresh install, an as-is client detected)"
+  "note": "fx17-config fix pass, 2026-11-28; ruling 3 (fresh install, an as-is client detected); re-aimed by u21-leftovers, 2026-12-24"
  },
  {
   "name": "fx17 D1440 fix R3: a kept home block is left as an older build wrote it",

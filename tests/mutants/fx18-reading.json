@@ -2,20 +2,20 @@
  {
   "name": "fx18-reading K reading:110: the builder's line stops saying the row is not written yet",
   "file": "src/hooks/post-tool-door.ts",
-  "find": "its summary row, these words, is not written yet; it is written at its stop (",
-  "replace": "its summary row, these words, is written; it is written at its stop (",
+  "find": "before its own stop: its summary row, these words, is not written yet; it is written at its stop (",
+  "replace": "before its own stop: its summary row, these words, is written; it is written at its stop (",
   "test": "tests/journal/shards/journal-workflow-reading.test.ts",
   "filter": "briefed leg",
-  "note": "fx18-reading, 2026-11-28; the line beside the builder's return says its row is not written yet"
+  "note": "fx18-reading, 2026-11-28; the line beside the builder's return says its row is not written yet; re-aimed by u21-leftovers, 2026-12-24"
  },
  {
   "name": "fx18-reading K reading:110: the builder's line stops saying when the row is written",
   "file": "src/hooks/post-tool-door.ts",
-  "find": "is not written yet; it is written at its stop (${at})",
-  "replace": "is not written yet; it is written at once (${at})",
+  "find": "before its own stop: its summary row, these words, is not written yet; it is written at its stop (${at})",
+  "replace": "before its own stop: its summary row, these words, is not written yet; it is written at once (${at})",
   "test": "tests/journal/shards/journal-workflow-reading.test.ts",
   "filter": "briefed leg",
-  "note": "fx18-reading, 2026-11-28; the line says the row is written at its stop"
+  "note": "fx18-reading, 2026-11-28; the line says the row is written at its stop; re-aimed by u21-leftovers, 2026-12-24"
  },
  {
   "name": "fx18-reading K reading:110: the builder's line names no key",
