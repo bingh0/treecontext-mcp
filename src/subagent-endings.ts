@@ -59,6 +59,11 @@ export const OUTCOME_NO_STOP = 'ended without a stop event'
  *  2026-11-19: "not yet ended" everywhere a reader reads it; the code's
  *  name for it stays LIVE). */
 export const OUTCOME_LIVE = 'not yet ended'
+/** A lane with no end on record whose registration is from before
+ *  0.1.0-beta.5 (D1780): the upgrade never looks back at it (D1460), so
+ *  nothing will ever record its end. Never a lane seen at work since
+ *  (beforeBeta5Of). */
+export const OUTCOME_NO_END = 'no end recorded (from before 0.1.0-beta.5)'
 /** A worker the ticket door saw ended by a signal: the one state "cut"
  *  still names (D547). */
 export const OUTCOME_CUT = 'cut'
@@ -69,7 +74,7 @@ export const OUTCOME_PHANTOM = 'found gone'
 export const OUTCOME_INVALID = 'ended with no valid instructions'
 
 export type SubagentOutcome = typeof OUTCOME_WITH_SUMMARY | typeof OUTCOME_NO_SUMMARY | typeof OUTCOME_NO_STOP | typeof OUTCOME_LIVE
-  | typeof OUTCOME_CUT | typeof OUTCOME_PHANTOM | typeof OUTCOME_INVALID
+  | typeof OUTCOME_NO_END | typeof OUTCOME_CUT | typeof OUTCOME_PHANTOM | typeof OUTCOME_INVALID
 
 /** The mark beside words the client stated (D607, D655): its error, given
  *  as its own, never as the journal's reason. */
@@ -172,6 +177,10 @@ export interface EndingEvidence {
   clientError: string | null
   /** The newest summary row of its lane, by its moment, or null. */
   summaryAt: number | null
+  /** Whether its registration is from before 0.1.0-beta.5 and nothing has
+   *  seen it at work since (beforeBeta5Of, D1781); read only where no end
+   *  is on record. */
+  fromBeforeBeta5?: boolean
 }
 
 export interface EndingReading {
@@ -198,7 +207,8 @@ export interface EndingReading {
  *     subagent, an earlier build's word for the same want of a stop):
  *     "ended without a stop event", settled when and by what noticed it,
  *     the client's stated error beside it as the client's words.
- *  4. Otherwise live.
+ *  4. Otherwise no end is on record: "no end recorded (from before
+ *     0.1.0-beta.5)" for such a registration (D1780), else live.
  */
 export function subagentOutcomeOf(e: EndingEvidence): EndingReading {
   const life = e.resumedAt ?? e.startedAt
@@ -215,10 +225,12 @@ export function subagentOutcomeOf(e: EndingEvidence): EndingReading {
   if (e.ended === ENDED_NO_STOP || (e.ended === 'cut' && e.kind !== 'worker')) {
     return { outcome: OUTCOME_NO_STOP, settledAt: e.noticedAt, settledBy: e.noticedBy, clientWords: e.clientError }
   }
-  return { outcome: OUTCOME_LIVE, ...none }
+  return { outcome: e.fromBeforeBeta5 === true ? OUTCOME_NO_END : OUTCOME_LIVE, ...none }
 }
 
-/** The three outcomes counted apart, and the live (D536). */
+/** The three outcomes counted apart, and the live (D536); a lane from
+ *  before 0.1.0-beta.5 with no end on record is a count of its own, there
+ *  only where one is (D1780). */
 export function outcomeCounts(readings: readonly Pick<EndingReading, 'outcome'>[]): Record<string, number> {
   const out: Record<string, number> = { [OUTCOME_WITH_SUMMARY]: 0, [OUTCOME_NO_SUMMARY]: 0, [OUTCOME_NO_STOP]: 0, [OUTCOME_LIVE]: 0 }
   for (const r of readings) out[r.outcome] = (out[r.outcome] ?? 0) + 1
@@ -237,6 +249,8 @@ interface RawReg {
   workflow_placed_by?: string | null
   workflow_wait?: number | null
   carried_by?: string | null
+  /** NULL or absent: a build before this registration carried it wrote it. */
+  started_schema?: number | null
 }
 
 /** Whether a lane's rows may sit under the sessions that continue its own
@@ -261,8 +275,58 @@ function newestSummaryAt(db: RegistryHandle, span: LaneSpan, agentId: string): {
   } catch { return null }
 }
 
-function evidenceOf(r: RawReg, summaryAt: number | null): EndingEvidence {
+/** The moment the store's first session that records `started_schema` was
+ *  registered (0.1.0-beta.5 on), or null where none is. */
+function firstStampedSessionAt(db: RegistryHandle): number | null {
+  if (!registryHasColumn(db, 'started_schema')) return null
+  return (db.prepare("SELECT MIN(started_at) AS at FROM session_registry WHERE agent_id = '' AND started_schema IS NOT NULL").get() as { at: number | null }).at
+}
+
+/**
+ * The lanes of `rows`, by summaryKey, that are from before 0.1.0-beta.5
+ * (D1780, D1781; one rule for every reader, the start-reads instrument
+ * included). Such a lane has no end on record, its own registration carries
+ * no `started_schema` (the session's stamp is never read: a session from
+ * before, resumed now, starts subagents of today), and it started before
+ * the store's first session that carries one, or the store holds no such
+ * session. And nothing has seen it at work since: a lane resumed
+ * (`resumed_at`), or one holding a captured or staged event of its own at or
+ * after that moment, is never given the label, whatever it started as.
+ * Reads nothing where no registration lacks the stamp; writes nothing.
+ */
+function beforeBeta5Of(db: RegistryHandle, rows: readonly RawReg[], chainOf: (s: string) => readonly string[]): ReadonlySet<string> {
+  let old = rows.filter((r) => r.kind !== 'worker' && (r.started_schema ?? null) === null && (r.resumed_at ?? null) === null
+    && r.stopped_at === null && (r.ended ?? null) === null)
+  if (old.length === 0) return new Set()
+  const first = firstStampedSessionAt(db)
+  if (first !== null) old = old.filter((r) => r.started_at < first)
+  const keys = new Set(old.map((r) => summaryKey(r.session_id, r.agent_id)))
+  if (first === null || old.length === 0) return keys
+  const sessionsOf = (r: RawReg): readonly string[] => (continuesAcrossClear(r) ? chainOf(r.session_id) : [r.session_id])
+  const sessions = [...new Set(old.flatMap(sessionsOf))]
+  const seen = new Set<string>()
+  try {
+    for (const f of db.prepare(
+      `SELECT DISTINCT session_key, json_extract(metadata_json, '$._writer_agent_id') AS agent FROM nodes
+        WHERE session_key IN (${sessions.map(() => '?').join(', ')}) AND created_at >= ?
+          AND json_extract(metadata_json, '$.source') = 'auto-capture' AND COALESCE(json_extract(metadata_json, '$.kind'), '') != ?`,
+    ).all(...sessions, first, SUBAGENT_SUMMARY_KIND) as Array<{ session_key: string; agent: string | null }>) {
+      if (f.agent !== null) seen.add(summaryKey(f.session_key, f.agent))
+    }
+  } catch { /* no rows to read */ }
+  const staged = new Set<string>()
+  try {
+    for (const f of db.prepare('SELECT DISTINCT agent_id FROM staging WHERE agent_id IS NOT NULL AND timestamp >= ?').all(first) as Array<{ agent_id: string }>) staged.add(f.agent_id)
+  } catch { /* no staging */ }
+  for (const r of old) {
+    if (staged.has(r.agent_id) || sessionsOf(r).some((s) => seen.has(summaryKey(s, r.agent_id)))) keys.delete(summaryKey(r.session_id, r.agent_id))
+  }
+  return keys
+}
+
+function evidenceOf(r: RawReg, summaryAt: number | null, fromBeforeBeta5 = false): EndingEvidence {
   return {
+    fromBeforeBeta5,
     kind: r.kind ?? null, startedAt: r.started_at, resumedAt: r.resumed_at ?? null, stoppedAt: r.stopped_at,
     ended: r.ended ?? null, noticedAt: r.noticed_at ?? null, noticedBy: r.noticed_by ?? null, clientError: r.client_error ?? null, summaryAt,
   }
@@ -363,7 +427,8 @@ export function endingOf(db: RegistryHandle, sessionId: string, agentId: string)
   const s = lane?.sessionId ?? sessionId
   const r = db.prepare('SELECT * FROM session_registry WHERE session_id = ? AND agent_id = ?').get(s, agentId) as RawReg | undefined
   if (!r) return null
-  const ev = evidenceOf(r, newestSummaryAt(db, laneSessionsOf(db, r), agentId)?.at ?? null)
+  const ev = evidenceOf(r, newestSummaryAt(db, laneSessionsOf(db, r), agentId)?.at ?? null,
+    beforeBeta5Of(db, [r], (x) => sessionsContinuing(db, x)).has(summaryKey(r.session_id, r.agent_id)))
   return { ...subagentOutcomeOf(ev), evidence: ev }
 }
 
@@ -609,8 +674,7 @@ function newestSummariesOf(db: RegistryHandle, rows: readonly RawReg[], chainOf:
 
 /** The registration columns a lane's reading reads (RawReg). */
 const LANE_READ_COLUMNS: readonly string[] = [
-  'session_id', 'agent_id', 'agent_type', 'kind', 'started_at', 'stopped_at', 'ended', 'noticed_at', 'noticed_by', 'client_error', 'resumed_at', 'workflow_run', 'workflow_wait', 'carried_by',
-]
+  'session_id', 'agent_id', 'agent_type', 'kind', 'started_at', 'stopped_at', 'ended', 'noticed_at', 'noticed_by', 'client_error', 'resumed_at', 'workflow_run', 'workflow_wait', 'carried_by', 'started_schema']
 
 /** The columns `session_registry` carries, read once (empty when the table
  *  does not exist). Replaces repeated `PRAGMA table_info` calls. */
@@ -665,8 +729,9 @@ export function laneRowKey(l: Pick<StoreLane, 'session_id' | 'agent_id'>): strin
 function toStoreLanes(db: RegistryHandle, rows: readonly RawReg[], chainOf: (s: string) => string[]): StoreLane[] {
   if (rows.length === 0) return []
   const newest = newestSummariesOf(db, rows, chainOf)
+  const old = beforeBeta5Of(db, rows, chainOf)
   return rows.map((r) => {
-    const reading = subagentOutcomeOf(evidenceOf(r, newest.get(summaryKey(r.session_id, r.agent_id))?.at ?? null))
+    const reading = subagentOutcomeOf(evidenceOf(r, newest.get(summaryKey(r.session_id, r.agent_id))?.at ?? null, old.has(summaryKey(r.session_id, r.agent_id))))
     const sessions = continuesAcrossClear(r) ? chainOf(r.session_id) : [r.session_id]
     return {
       agent_id: r.agent_id, agent_type: r.agent_type, session_id: r.session_id, sessions, run: r.workflow_run ?? null,
@@ -723,7 +788,9 @@ export function subagentLanesOfSessions(db: RegistryHandle, bounds: ReadonlyMap<
 export function lanesOfRun(db: RegistryHandle, run: string, runFile: RunFileAttempts | null = null): LaneRead[] {
   if (!hasRegistry(db) || !registryHasColumn(db, 'workflow_run')) return []
   const rows = db.prepare('SELECT * FROM session_registry WHERE workflow_run = ? ORDER BY started_at, agent_id').all(run) as Array<RawReg & { cwd?: string | null }>
-  const newest = newestSummariesOf(db, rows, continuingReader(db))
+  const chainOf = continuingReader(db)
+  const newest = newestSummariesOf(db, rows, chainOf)
+  const old = beforeBeta5Of(db, rows, chainOf)
   // D651: each lane's session's own directory, read once per session.
   const sessionCwds = new Map<string, string | null>()
   const sessionCwdOf = (session: string): string | null => {
@@ -735,7 +802,7 @@ export function lanesOfRun(db: RegistryHandle, run: string, runFile: RunFileAtte
   }
   return rows.map((r) => {
     const summary = newest.get(summaryKey(r.session_id, r.agent_id)) ?? null
-    const reading = subagentOutcomeOf(evidenceOf(r, summary?.at ?? null))
+    const reading = subagentOutcomeOf(evidenceOf(r, summary?.at ?? null, old.has(summaryKey(r.session_id, r.agent_id))))
     const life = r.resumed_at ?? r.started_at
     const read: LaneRead = {
       agent_id: r.agent_id, writer: agentStampOf(db, r.session_id, r.agent_type, r.agent_id).writer, session_id: r.session_id,

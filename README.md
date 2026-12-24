@@ -905,7 +905,9 @@ beyond `treecontext install`: the hooks it writes do the capturing.
   a lane whose run is "not yet known", counted in no run until its stop
   event or the client's run file names its run. A subagent with no stop
   event reads "not yet ended", never "running": the journal knows that
-  no stop came, not that work goes on.
+  no stop came, not that work goes on. A lane registered before
+  `0.1.0-beta.5` with no end on record reads "no end recorded (from before
+  0.1.0-beta.5)" instead, and is counted apart.
 - **One line beside the result.** When the notification of a workflow's
   result reaches the prompt, treecontext adds one line (under 3000
   characters): the run, its label, how many subagents ended with a

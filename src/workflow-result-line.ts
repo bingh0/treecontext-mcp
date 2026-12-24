@@ -37,7 +37,7 @@ import { HOOK_CONTEXT_CAP } from './persistence/capture-constants.js'
 import { prefixWithin } from './persistence/json-cut.js'
 export const RESULT_LINE_LIMIT = 3000
 
-export type LaneOutcome = 'summary' | 'no-summary' | 'no-stop' | 'live'
+export type LaneOutcome = 'summary' | 'no-summary' | 'no-stop' | 'live' | 'no-end'
 
 export interface ResultLineSubagent {
   id: string
@@ -166,6 +166,8 @@ function outcomeWords(outcome: LaneOutcome): string {
     case 'live':
       // Choice 2: a subagent still live reads "not yet ended".
       return 'not yet ended'
+    case 'no-end':
+      return 'no end recorded (from before 0.1.0-beta.5)'
   }
 }
 
@@ -357,6 +359,7 @@ export function workflowResultLine(
   let noSummary = 0
   let noStop = 0
   let live = 0
+  let noEnd = 0
 
   for (const subagent of run.subagents) {
     switch (subagent.outcome) {
@@ -372,6 +375,9 @@ export function workflowResultLine(
       case 'live':
         live++
         break
+      case 'no-end':
+        noEnd++
+        break
     }
   }
 
@@ -380,6 +386,10 @@ export function workflowResultLine(
   // Choice 2: the live counted only when there are any.
   if (live > 0) {
     prefix += `, ${live} not yet ended`
+  }
+  // D1780: counted apart, only when there are any.
+  if (noEnd > 0) {
+    prefix += `, ${noEnd} with no end recorded (from before 0.1.0-beta.5)`
   }
   prefix += `; ${plural(run.workers.length, 'worker')} apart from them.`
   prefix += underBriefCounts(run.subagents)

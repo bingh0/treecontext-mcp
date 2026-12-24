@@ -28,7 +28,8 @@
  */
 import { randomUUID } from 'node:crypto'
 import type { RegistryHandle, GitSelf } from './session-registry.js'
-import { hasRegistry, selfOf, agentWriterOf, laneRegistrationOf, stoppedRegistrationAlongChain, workflowRunOfLane } from './session-registry.js'
+import { hasRegistry, selfOf, agentWriterOf, laneRegistrationOf, stoppedRegistrationAlongChain, workflowRunOfLane, registryHasColumn } from './session-registry.js'
+import { SCHEMA_HEAD } from './schema-head.js'
 import { hostProbe, sameProcessStart, MACHINE_PID_NAMESPACE, UNREAD_PID_NAMESPACE, UNREAD_TIME_NAMESPACE, type ProcessProbe } from './process-probe.js'
 import { RUN_META_KEY, KEY_META_KEY } from '../run-kinds.js'
 
@@ -508,11 +509,13 @@ export function registerSubagentLeg(
   if (ref.agentId === '' || ref.agentId === WORKER_AGENT_ID) throw new Error(`A subagent leg needs its own agent id, not "${ref.agentId}"`)
   const self = selfOf(db, ref.sessionId)
   const where = opts.where ?? (self ? { worktree: self.worktree, branch: self.branch, cwd: self.cwd ?? '', toplevel: self.toplevel, commonDir: self.commonDir } : null)
+  // D1781: stamped at the first registration, as registerSubagent does.
+  const marked = registryHasColumn(db, 'started_schema')
   db.prepare(
-    `INSERT INTO session_registry (session_id, agent_id, agent_type, worktree, branch, cwd, toplevel, common_dir, started_at, stopped_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL) ON CONFLICT (session_id, agent_id) DO NOTHING`,
+    `INSERT INTO session_registry (session_id, agent_id, agent_type, worktree, branch, cwd, toplevel, common_dir, started_at${marked ? ', started_schema' : ''}, stopped_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?${marked ? ', ?' : ''}, NULL) ON CONFLICT (session_id, agent_id) DO NOTHING`,
   ).run(ref.sessionId, ref.agentId, ref.role, where?.worktree ?? null, where?.branch ?? null, where?.cwd ?? null,
-    where?.toplevel ?? null, where?.commonDir ?? null, opts.at)
+    where?.toplevel ?? null, where?.commonDir ?? null, opts.at, ...(marked ? [SCHEMA_HEAD] : []))
   db.prepare(
     `UPDATE session_registry SET agent_type = COALESCE(?, agent_type), kind = 'subagent', door = ?, identity = ?,
        run = ?, run_key = ?, key_src = ?, key_candidates = ?, brief_id = ?, checkpointer = ?, checkpointed_by = ?,

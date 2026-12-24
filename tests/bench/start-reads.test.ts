@@ -49,6 +49,7 @@ async function generate(): Promise<{ file: string; dir: string }> {
   registerSelf(raw as never, 's-old', MAIN, 100)
   raw.prepare("UPDATE session_registry SET started_schema = NULL WHERE session_id = 's-old'").run()
   registerSubagent(raw as never, 's-old', 'agold', 'workflow-subagent', MAIN, 101)
+  raw.prepare("UPDATE session_registry SET started_schema = NULL WHERE agent_id = 'agold'").run()
   registerSelf(raw as never, 's-main', MAIN, 1000)
   registerSubagent(raw as never, 's-main', 'agnew', 'workflow-subagent', MAIN, 1001)
   registerSelf(raw as never, 's-wt', WT, 1002)

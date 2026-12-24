@@ -77,7 +77,7 @@ import {
 } from '../runs.js'
 import { KEY_LOOKUP_PARAM } from '../key-lookup.js'
 import { LANE_LIST_PARAM, COUNT_LINE_KEY, BREADCRUMBS_KEY, NOTHING_KEY, NOTHING_ANYWHERE, SEARCH_ASIDE_LIMIT, emittedSize, countLine, composeBreadcrumbs, laneList as composeLaneList } from '../search-aside.js'
-import { OUTCOME_NO_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE } from '../subagent-endings.js'
+import { OUTCOME_NO_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE, OUTCOME_NO_END } from '../subagent-endings.js'
 import { RUN_READ_PAGE } from '../run-read.js'
 import {
   INLINE_EXPORT_CAP, SECRETS_WARNING, buildHandoff, exportRun, checkRunForm, importToldMessage, pathNamesFile, resolveProjectPath, writeHandoffFile,
@@ -1338,7 +1338,7 @@ export function createServer(
         agent_type: z.string().min(1).max(1000).optional().describe('The agent type.'),
         label: z.string().min(1).max(1000).optional().describe('The label the client gave the lane, as given.'),
         run: z.string().min(1).max(1000).optional().describe('The workflow run.'),
-        outcome: z.enum([OUTCOME_NO_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE]).optional().describe('How the lane ended, or that it has not.'),
+        outcome: z.enum([OUTCOME_NO_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE, OUTCOME_NO_END]).optional().describe('How the lane ended, or that it has not.'),
         page: z.number().int().min(1).optional().describe('The page, 1 first.'),
       }).optional().describe(
         'The list of subagent lanes that have no summary, narrowed as given, '

@@ -297,7 +297,11 @@ hand-written models, never the client's word.
   captured assistant row written after the summary and the end, never able
   to cost them; a run file counts only where its
   lines name one of the run's subagents; extra detail nothing depends on.
-  `FlatStore.runLanes` puts each lane's reading in a run export's head
+  `FlatStore.runLanes` puts each lane's reading in a run export's head. A lane with no end on
+  record from before 0.1.0-beta.5 reads `OUTCOME_NO_END` (D1780, D1781:
+  `beforeBeta5Of`, no `started_schema` of its own, started before the first
+  stamped session, not resumed or seen at work since), counted apart; every
+  subagent registration writes `started_schema` from beta.6
 - `src/runs.ts` — a run's reads: checkpoints in effect (an imported
   one's supersedes claim believed), the store's numbering, briefs in
   effect and of a key, a run's open and close, and `RUN_ROWS_SQL`, the

@@ -37,6 +37,11 @@
  *  |                                        | the scenario says the harness does it                       |
  *  | `briefAsAnEarlierBuildWrote`            | the build before beta.5 writing a brief for the catch-all   |
  *  |                                        | role "workflow-subagent", which it did not refuse (D532)    |
+ *  | `registeredByAnEarlierBuild`           | the hooks of a build before beta.5 registering a session    |
+ *  |                                        | and its subagents, none of which ever stopped (D1780): this |
+ *  |                                        | build's registration, then `started_schema` emptied on      |
+ *  |                                        | those rows, which that build did not write. No published    |
+ *  |                                        | build's recorded store holds a subagent left live           |
  *  | `writeFakeClaude`                      | the `claude` on PATH whose `--version` install and doctor   |
  *  |                                        | read (journal-install, D290, D304, D338)                    |
  *  | `writeFakeCodex`                       | the `codex` on PATH whose `--version` install and doctor    |
@@ -355,6 +360,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { WORKER_AGENT_ID, type LegRef, type LegRegistration } from '../../src/persistence/leg-registry.js'
 import { mintTicket, TICKET_ENV, type TicketFields } from '../../src/ticket.js'
 import { hostProbe, type ProcessProbe } from '../../src/persistence/process-probe.js'
+import { registerSelf, registerSubagent } from '../../src/persistence/session-registry.js'
 import { killProbeTree } from '../../src/server/codex-client.js'
 import { spawnWorker, DOOR_LINE_PREFIX, type WorkerRunResult } from '../../src/ticket-door.js'
 import type { FlatStore } from '../../src/flat-store.js'
@@ -2010,4 +2016,25 @@ export function staleCodexTrustRecord(home: string, key: string, hash: string): 
   const toml = join(home, '.codex', 'config.toml')
   const before = existsSync(toml) ? readFileSync(toml, 'utf8') : ''
   writeFileSync(toml, `${before}${before === '' || before.endsWith('\n') ? '' : '\n'}\n[hooks.state.${JSON.stringify(key)}]\ntrusted_hash = ${JSON.stringify(hash)}\n`)
+}
+
+// ── A registration from before 0.1.0-beta.5 (D1780) ───────────────────
+
+/**
+ * A session and its subagents as the hooks of a build before beta.5 left
+ * them: registered at `at` (unix seconds), the subagents never stopped, no
+ * `started_schema` on any of the rows. It stands in for the earlier build
+ * alone, on rows it has just written for a session the store did not hold.
+ */
+export function registeredByAnEarlierBuild(w: { dbPath?: string; proj?: string }, sessionId: string, o: { at: number; subagents: readonly string[] }): void {
+  const db = new DatabaseSync(w.dbPath!)
+  try {
+    if (db.prepare('SELECT 1 FROM session_registry WHERE session_id = ?').get(sessionId) !== undefined) {
+      throw new Error(`the stand-in writes a session the store does not hold; ${sessionId} is held`)
+    }
+    const where = { worktree: null, branch: null, cwd: w.proj!, toplevel: null, commonDir: null }
+    registerSelf(db as never, sessionId, where, o.at)
+    o.subagents.forEach((agentId, i) => registerSubagent(db as never, sessionId, agentId, 'general-purpose', where, o.at + 1 + i))
+    db.prepare('UPDATE session_registry SET started_schema = NULL WHERE session_id = ?').run(sessionId)
+  } finally { db.close() }
 }

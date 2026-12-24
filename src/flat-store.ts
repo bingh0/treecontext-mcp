@@ -108,7 +108,7 @@ import {
   lanesReadingOf, STATE_STOPPED_WITH_SESSION, STATE_STOPPED_BEFORE_FINISHING, runStateFactsOf, runStateFactsFrom, importedRunStateRead,
   RUN_STATE_NOT_CARRIED, type ImportedRunState,
 } from './run-read.js'
-import { settleLiveLanesOfRun, settleLanesOfEarlierLaunch, releaseSettledRepliesOfRun, settleByFailure, failureErrorOf, releaseReply, replyCutMark, turnFailedLine, resumedLine, TURN_FAILED_KIND, RESUMED_KIND, SUBAGENT_REMARKS_KIND, EXTRA_DETAIL_KEY, REMARKS_SOURCE, REMARKS_UNKNOWN, NOTICED_BY_WORKFLOW_RESULT, lanesOfRun, OUTCOME_LIVE, EXTRA_DETAIL_MARK, CLIENT_WORDS_MARK, type LaneRead, laneIdsOfRun, subagentLanesOfStore, subagentLanesOfSessions, hasSubagentLane, type StoreLane, sessionsContinuing, laneRowKey } from './subagent-endings.js'
+import { settleLiveLanesOfRun, settleLanesOfEarlierLaunch, releaseSettledRepliesOfRun, settleByFailure, failureErrorOf, releaseReply, replyCutMark, turnFailedLine, resumedLine, TURN_FAILED_KIND, RESUMED_KIND, SUBAGENT_REMARKS_KIND, EXTRA_DETAIL_KEY, REMARKS_SOURCE, REMARKS_UNKNOWN, NOTICED_BY_WORKFLOW_RESULT, lanesOfRun, OUTCOME_LIVE, OUTCOME_NO_END, EXTRA_DETAIL_MARK, CLIENT_WORDS_MARK, type LaneRead, laneIdsOfRun, subagentLanesOfStore, subagentLanesOfSessions, hasSubagentLane, type StoreLane, sessionsContinuing, laneRowKey } from './subagent-endings.js'
 import {
   DEDUP_WINDOW_SECS,
   autoEntriesFor,
@@ -5728,7 +5728,9 @@ export class FlatStore implements MemoryStore {
     // launches, whatever the run's own lanes read: a later stop's path or
     // run file can place that lane only while the launch is in the store.
     return {
-      now, runLive: (run: string) => lanesOfRun(this.db as never, run).some((l) => l.outcome === OUTCOME_LIVE),
+      // D1780 changes a reading's words, not what the valve keeps: a lane
+      // with no end on record holds its launch under either word.
+      now, runLive: (run: string) => lanesOfRun(this.db as never, run).some((l) => l.outcome === OUTCOME_LIVE || l.outcome === OUTCOME_NO_END),
       runAwaited: (run: string) => waitingLanesOf(this.db, run) > 0,
     }
   }

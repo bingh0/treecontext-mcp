@@ -33,7 +33,7 @@
  */
 import { clientLabel, RUN_READ_PAGE } from './run-read.js'
 import { RESULT_LINE_LIMIT } from './workflow-result-line.js'
-import { OUTCOME_WITH_SUMMARY, OUTCOME_NO_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE, RUN_NOT_YET_KNOWN, laneRowKey, type StoreLane } from './subagent-endings.js'
+import { OUTCOME_WITH_SUMMARY, OUTCOME_NO_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE, OUTCOME_NO_END, RUN_NOT_YET_KNOWN, laneRowKey, type StoreLane } from './subagent-endings.js'
 import { WORKFLOW_SUBAGENT_AGENT_TYPE } from './persistence/session-registry.js'
 
 /** The query tool's parameter that asks for the list of lanes with no
@@ -60,7 +60,7 @@ export function emittedSize(key: string, value: unknown): number {
 }
 
 /** The outcomes a lane with no summary reads as (D536). */
-export const NO_SUMMARY_OUTCOMES: readonly string[] = [OUTCOME_NO_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE]
+export const NO_SUMMARY_OUTCOMES: readonly string[] = [OUTCOME_NO_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE, OUTCOME_NO_END]
 
 /** D636: what the reply says when no row of the store matches the words. */
 export const NOTHING_ANYWHERE =
@@ -81,14 +81,19 @@ const plural = (n: number, one: string, many: string): string => `${String(n)} $
  *  ended, and how to list them; at zero, that no lane lacks one. D748: for a
  *  caller whose session is known the lanes are those of its /clear chain
  *  (`'chain'`) and the line says so, and that the list reaches the whole
- *  store; a caller with no session id is counted store-wide (`'store'`). */
+ *  store; a caller with no session id is counted store-wide (`'store'`).
+ *  D1780: the lanes from before 0.1.0-beta.5 with no end on record are
+ *  counted apart, never as not yet ended, and said only where there are
+ *  any. */
 export function countLine(lanes: readonly Pick<StoreLane, 'outcome'>[], scope: 'chain' | 'store' = 'store'): string {
   const without = lanes.filter((l) => l.outcome !== OUTCOME_WITH_SUMMARY)
   const of = scope === 'chain' ? " of this session's chain" : ''
   if (without.length === 0) return `No subagent lane${of} lacks a summary.`
   const live = without.filter((l) => l.outcome === OUTCOME_LIVE).length
+  const old = without.filter((l) => l.outcome === OUTCOME_NO_END).length
+  const apart = old > 0 ? ` and ${String(old)} with no end recorded, from before 0.1.0-beta.5` : ''
   const reach = scope === 'chain' ? ' (the list reaches the whole store, not only this chain)' : ''
-  return `${plural(without.length, 'subagent lane', 'subagent lanes')}${of} ${without.length === 1 ? 'has' : 'have'} no summary, ${String(live)} of them not yet ended; `
+  return `${plural(without.length, 'subagent lane', 'subagent lanes')}${of} ${without.length === 1 ? 'has' : 'have'} no summary, ${String(live)} of them not yet ended${apart}; `
     + `list them${reach} with treecontext_query and ${LANE_LIST_PARAM}, narrowed by time, agent type, label, run or outcome.`
 }
 
