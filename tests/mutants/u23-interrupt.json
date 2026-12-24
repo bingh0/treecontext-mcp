@@ -84,7 +84,7 @@
   "name": "interrupt: a version that cannot be read takes a working hook out",
   "file": "src/server/claude-event-floors.ts",
   "find": " || (support === 'unreadable' && held)",
-  "replace": "",
+  "replace": " ",
   "test": "tests/journal/shards/journal-install.test.ts",
   "filter": "the interrupt event is wired only",
   "note": "u23 (D1821)"
@@ -120,7 +120,7 @@
   "name": "interrupt: a refused call is said to be stopped by the interrupt",
   "file": "src/interrupted-turn.ts",
   "find": "  if (denial !== null && REFUSED_KINDS.has(denial)) return { ending: 'refused', word: denial }\n",
-  "replace": "",
+  "replace": "\n",
   "test": "tests/hooks/interrupt.test.ts",
   "filter": "a parallel batch",
   "note": "u23 (D1818)"
@@ -138,7 +138,7 @@
   "name": "interrupt: a call that was running is not said to have been",
   "file": "src/interrupted-turn.ts",
   "find": "  if (ended === STOPPED_DURING_RUN) return { ending: 'running', word: ended }\n",
-  "replace": "",
+  "replace": "\n",
   "test": "tests/journal/shards/journal-capture.test.ts",
   "filter": "a call the developer stops with Esc",
   "note": "u23 (D1818)"
