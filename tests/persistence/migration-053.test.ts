@@ -105,7 +105,7 @@ describe('migration 053: any subagent but a worker written after a /clear\'s lin
     expect(existsSync(`${path}.pre-migration-v52.bak`)).toBe(true)
     const db = new DatabaseSync(path)
     try {
-      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 54 })
+      expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 55 })
       expect(db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'trg_session_registry_%' ORDER BY name").all().map((r) => ({ ...r })))
         .toEqual([{ name: 'trg_session_registry_carried' }, { name: 'trg_session_registry_placed' }])
       // No row is rewritten: what 050's trigger left stays as it was.

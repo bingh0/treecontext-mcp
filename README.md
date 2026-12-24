@@ -1575,8 +1575,12 @@ treecontext install --agent agy
   updates itself: it reads 1.5.5 on the machine these sessions were recorded
   on (2026-11-10), and no session of 1.5.5 is recorded.
 - **Known limits:**
-  - agy's own ERROR status on a transcript step is not read, so an MCP call
-    agy reports as failed is classed by its text.
+  - agy's own ERROR status on a transcript step is not read: a failed step
+    is known by the words agy writes for one ("Encountered error in step
+    execution:"), which make its class an error.
+  - A search finds agy's records of treecontext's own calls as it finds
+    Claude Code's: by the tool line, or, for a delete, merge or clear, by
+    what the call was given.
   - An identical second reply within five minutes in the same conversation
     is folded into the first by the journal's ordinary dedup.
   - A payload with no `workspacePaths` is journaled to a store bound to

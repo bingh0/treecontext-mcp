@@ -57,13 +57,20 @@ export function exitClassOf(row: { outcome: string | null; statedBy?: string | n
   return { exitType: classifyExit(row.content), by: 'text' }
 }
 
+/** D1794: how Antigravity CLI's transcript says a step failed, an MCP
+ *  server's refusal of a call among them (tests/fixtures/agy-hooks): its own
+ *  words at the start of a line, then the server's text. agy's events state
+ *  no outcome the entry carries, so the text is all there is to read. */
+const AGY_STEP_ERROR_RE = /(?:^|\n)encountered error in step execution: /
+
 export function classifyExit(toolContent: string): ExitType {
   const lower = toolContent.toLowerCase()
   if (lower.includes('error:') || lower.includes('failed') || lower.includes('fatal:') ||
       lower.includes('panic:') || lower.includes('traceback') || lower.includes('exception') ||
       lower.includes('enoent') || lower.includes('eacces') || lower.includes('eperm') ||
       lower.includes('cannot find') || lower.includes('command not found') ||
-      /exit code [1-9]/.test(lower) || /exited with (?:code )?[1-9]/.test(lower)) {
+      /exit code [1-9]/.test(lower) || /exited with (?:code )?[1-9]/.test(lower) ||
+      AGY_STEP_ERROR_RE.test(lower)) {
     return 'error'
   }
 

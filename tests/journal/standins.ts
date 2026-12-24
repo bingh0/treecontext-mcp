@@ -177,6 +177,17 @@
  *  |                                        | that cannot be read (a transcript agy did not leave         |
  *  |                                        | readable); never a payload's shape, a call, an argument, an |
  *  |                                        | error or an id                                              |
+ *  | `replayRecordedSession` with           | Antigravity CLI calling a treecontext tool the recordings   |
+ *  |   `agyCalls`, and `agyMcpResult`       | hold no call of (a search, an export that succeeds, an      |
+ *  |   (D1792, D1793)                       | import): a recorded `call_mcp_tool` event of the set, by    |
+ *  |                                        | its `stepIdx`, with its `ToolName` and `Arguments` replaced |
+ *  |                                        | by the test's, its `error` as agy has it (empty, or the     |
+ *  |                                        | server's text), and that step's text in the transcript      |
+ *  |                                        | replaced by `agyMcpResult`: agy's own two lines, and on a   |
+ *  |                                        | refused call its own words after them, copied from the      |
+ *  |                                        | recorded call of that kind, then the text this build's      |
+ *  |                                        | server answered the call with. Every other event, line, id  |
+ *  |                                        | and field stays agy's. The result is derived, not recorded  |
  *  | `writeFakeAgy`                         | the `agy` on PATH whose `--version` install and doctor read |
  *  |                                        | (journal-install, journal-clients, D413, D414): it answers  |
  *  |                                        | `--version` with the plan's version and nothing else; every |
@@ -1187,6 +1198,35 @@ export function agyTranscriptOf(e: object, lines?: number): string[] {
   const all = readFileSync(join(m.dir, 'transcripts', `${String(p['conversationId'])}.jsonl`), 'utf8').split('\n').filter((l) => l !== '')
   return lines === undefined ? all : all.slice(0, lines)
 }
+/** A call of a treecontext tool put in a recorded `call_mcp_tool` event's
+ *  place (the header's table): the tool, its arguments, and the text the
+ *  server answered it with, `refused` where the server answered an error. */
+export interface AgyMcpCall { tool: string; args: Record<string, unknown>; reply: string; refused?: boolean }
+
+const agyHeads = new Map<boolean, string>()
+/**
+ * An MCP call's result as Antigravity CLI's transcript holds it: what agy
+ * writes ahead of the server's text, copied from the recorded calls of
+ * 1.5.3's `headless-session` (an insert that succeeded, an export the
+ * server refused), then `reply`. It throws where the recording's own text is
+ * not that head and the server's text and nothing more.
+ */
+export function agyMcpResult(reply: string, refused = false): string {
+  let head = agyHeads.get(refused)
+  if (head === undefined) {
+    const call = recordedSession('1.5.3', 'headless-session.ndjson', 'agy').find((e) => agyEventOf(e) === 'PostToolUse'
+      && (e['toolCall'] as { name: string }).name === 'call_mcp_tool' && (e['error'] !== '') === refused)
+    if (!call) throw new Error(`the recording holds no ${refused ? 'refused ' : ''}call_mcp_tool`)
+    const content = agyTranscriptOf(call).map((l) => JSON.parse(l) as Record<string, unknown>).find((x) => x['step_index'] === call['stepIdx'])!['content'] as string
+    // The server's text: on a refusal, the event's own `error`; else the
+    // insert's reply, one JSON object.
+    const text = refused ? String(call['error']) : content.slice(content.indexOf('{'))
+    if (!content.endsWith(text) || typeof (JSON.parse(text) as Record<string, unknown>)[refused ? 'error' : 'node_id'] !== 'string') throw new Error('the recorded result is not agy\'s head and the server\'s text')
+    head = content.slice(0, content.length - text.length)
+    agyHeads.set(refused, head)
+  }
+  return `${head}${reply}`
+}
 /** The transcript's length when the event fired (null: not yet written). */
 export function agyTranscriptLinesOf(e: object): number | null { return AGY_META.get(e)?.transcriptLines ?? null }
 
@@ -1626,6 +1666,9 @@ export function replayRecordedSession(
     /** D802's bridge (the header's table): this build's reply text to a
      *  recorded treecontext_insert call, by its `tool_use_id`. */
     insertReplies?: Readonly<Record<string, string>>
+    /** agy only (the header's table): by a recorded `call_mcp_tool` event's
+     *  `stepIdx`, the treecontext call put in its place. */
+    agyCalls?: Readonly<Record<number, AgyMcpCall>>
   } = {},
 ): ReplayedEvent[] {
   for (const e of events) {
@@ -1649,8 +1692,15 @@ export function replayRecordedSession(
       if (opts.transcript === 'unreadable') payload['transcriptPath'] = join(dir, 'unreadable', `${String(recorded['conversationId'])}.jsonl`)
       else {
         if (n === null) rmSync(file, { force: true })
-        else writeFileSync(file, agyTranscriptOf(recorded, n).map((l) => `${l}\n`).join(''))
+        else writeFileSync(file, agyTranscriptOf(recorded, n).map((l) => `${opts.agyCalls === undefined ? l : agyLineWith(l, opts.agyCalls)}\n`).join(''))
         payload['transcriptPath'] = file
+      }
+      const put = agyEventOf(recorded) === 'PostToolUse' ? opts.agyCalls?.[recorded['stepIdx'] as number] : undefined
+      if (put !== undefined) {
+        const call = recorded['toolCall'] as { name: string; args: Record<string, unknown> }
+        if (call.name !== 'call_mcp_tool') throw new Error(`agyCalls names step ${String(recorded['stepIdx'])}, which is no call_mcp_tool in the recording`)
+        payload['toolCall'] = { ...call, args: { ...call.args, Arguments: put.args, ToolName: put.tool } }
+        payload['error'] = put.refused ? put.reply : ''
       }
     }
     for (const k of ['transcript_path', 'agent_transcript_path'] as const) {
@@ -1682,6 +1732,14 @@ export function replayRecordedSession(
     out.push({ line, event: client === 'agy' ? agyEventOf(recorded)! : String(payload['hook_event_name']), payload, hooks, startedAt, endedAt: Date.now() / 1000, stdout })
   })
   return out
+}
+
+/** One transcript line, its text replaced where `calls` puts a call at its
+ *  step (replayRecordedSession's `agyCalls`). */
+function agyLineWith(line: string, calls: Readonly<Record<number, AgyMcpCall>>): string {
+  const step = JSON.parse(line) as Record<string, unknown>
+  const put = calls[step['step_index'] as number]
+  return put === undefined ? line : JSON.stringify({ ...step, content: agyMcpResult(put.reply, put.refused) })
 }
 
 /** Unit 18's bridge: each recorded worker session named in a call's

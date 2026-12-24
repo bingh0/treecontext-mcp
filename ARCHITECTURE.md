@@ -348,7 +348,8 @@ failing mid-write). Highlights:
   re-indexes treecontext's own echoes by their arguments; 029 re-marks
   the client's internal agents' reports as `internal-summary` (054
   re-marks those and every untyped, unregistered report, handoff lanes
-  too, as `client-side-call`, and adds the fence's index, D1618); 030
+  too, as `client-side-call`, and adds the fence's index, D1618; 055
+  re-indexes Antigravity CLI's echoes as 028 did the others', D1792); 030
   bounds the recovery snapshot rows a store already holds; 031 and 032
   add legs, workers and runs to the registry; 033 a worker lane's own
   curated index; 034 staging's `tool_use_id`, `outcome` and

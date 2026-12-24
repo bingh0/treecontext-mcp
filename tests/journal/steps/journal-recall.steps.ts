@@ -15,6 +15,7 @@ import { decodeContent } from '../../../src/persistence/content-codec.js'
 import { IngestionLoop } from '../../../src/server/ingestion.js'
 import { maxSupportedVersion } from '../../../src/persistence/migrations/index.js'
 import { RECOVERY_SNAPSHOT_SOURCE, RECOVERY_PREVIEW_LEN, RECOVERY_INDEX_LEN, RECOVERY_QUOTE_CAP } from '../../../src/persistence/recovery-snapshot.js'
+import { agyEventOf, recordedSession, replayRecordedSession } from '../standins.js'
 import { REPLY_CEILING_BYTES } from '../../../src/server/reply-ceiling.js'
 import { columnForIndex } from '../../../src/persistence/fts-columns.js'
 
@@ -37,6 +38,8 @@ export interface RecallWorld extends CaptureWorld {
   label?: string
   /** D261: the parsed results of a search the agent ran, in rank order. */
   hits?: Array<{ nodeId: string; content: string }>
+  /** D1792: the id of the echo Antigravity CLI left of its search. */
+  agyEcho?: string
   /** D286: the recovery snapshot under test, its far token and its source entries. */
   recovery?: { nodeId: string; full: string; farToken: string; previewWord: string; sourceIds: string[]; before?: string }
   /** D287: the serialized reply of the ceiling scenario and the oversized entry's id. */
@@ -449,6 +452,50 @@ export const recallDefiner = (reg: Registry<RecallWorld>): void => {
     const strip = (es: RawEcho[]) => es.map((e) => ({ ...e, stored: e.stored.toString('base64') }))
     expect(strip(again)).toEqual(strip(w.echoesAfterFirstOpen!))
     expect(ftsVocab(w.dbPath!)).toEqual(w.vocabAfterFirstOpen)
+  })
+
+  // ── D1792: agy's echo of a treecontext search, indexed as D269 has it ──
+  // The search is made through the real server; agy's report of it is the
+  // recorded call_mcp_tool of 1.5.3's headless-session with this call put in
+  // its place (`agyCalls`), through the commands of the named hook install
+  // writes and the production drain.
+  const AGY_STEP = 8 // the recording's treecontext_insert, its result at the PostInvocation after it
+  reg.define(/^an Antigravity CLI session whose agent searched the journal for "([^"]+)" and was answered with the note "([^"]+)"$/, async (w: RecallWorld, query$: unknown, note$: unknown) => {
+    const query = String(query$), note = String(note$)
+    await openCaptureWorld(w)
+    const client = await mcpOver(w, { claudeCwd: w.proj!, info: { storePath: w.dbPath! } })
+    w.nodeId = String(parseTool(await client.callTool({ name: 'treecontext_insert', arguments: { content: note, metadata: { type: 'finding' } } }))['node_id'])
+    const args = { query, top_k: 5 }
+    const reply = (await client.callTool({ name: 'treecontext_query', arguments: args }) as { content: Array<{ text: string }> }).content[0]!.text
+    expect((JSON.parse(reply) as { results: Array<{ nodeId: string }> }).results.map((r) => r.nodeId)).toEqual([w.nodeId])
+    const events = recordedSession('1.5.3', 'headless-session.ndjson', 'agy')
+    const at = events.findIndex((e) => agyEventOf(e) === 'PostToolUse' && e['stepIdx'] === AGY_STEP)
+    const fired = replayRecordedSession(w, events, { lines: (l) => l === at || l === at + 1, agyCalls: { [AGY_STEP]: { tool: 'treecontext_query', args, reply } } })
+    expect(fired.map((f) => [f.event, f.hooks])).toEqual([['PostToolUse', ['agy']], ['PostInvocation', ['agy']]])
+    await drainStaging(w)
+    const [id, ...more] = rawAllIds(w, "json_extract(metadata_json, '$.tool_name') = 'call_mcp_tool'")
+    expect(more).toEqual([])
+    // The echo is stored whole: the words of the search and the note it was answered with.
+    const raw = new DatabaseSync(w.dbPath!, { readOnly: true })
+    let stored: string
+    try { stored = decodeContent((raw.prepare('SELECT content FROM nodes WHERE node_id = ?').get(id!) as { content: string | Buffer }).content) } finally { raw.close() }
+    for (const words of [query, note]) expect(stored).toContain(words)
+    w.agyEcho = id!
+  })
+  /** The agent's hits for `query`: the note alone, and no word of it posted
+   *  for the echo, which the agent does reach by its tool line. */
+  const onlyTheNote = async (w: RecallWorld, query: string, hits: Array<{ nodeId: string }>): Promise<void> => {
+    expect(hits.map((h) => h.nodeId), query).toEqual([w.nodeId])
+    for (const word of query.split(' ')) expect(ftsNodeIds(w.dbPath!, word), word).toEqual([w.nodeId])
+    expect((await agentSearch(w, 'call_mcp_tool')).map((h) => h.nodeId), 'control: the search reaches the echo').toContain(w.agyEcho)
+  }
+  reg.define(/^the agent searches for "([^"]+)"$/, async (w: RecallWorld, query$: unknown) => {
+    w.phrase = String(query$)
+    w.hits = await agentSearch(w, w.phrase)
+  })
+  reg.define(/^the note is the only hit$/, async (w: RecallWorld) => { await onlyTheNote(w, w.phrase!, w.hits!) })
+  reg.define(/^a search for "([^"]+)" has the note as its only hit$/, async (w: RecallWorld, query$: unknown) => {
+    await onlyTheNote(w, String(query$), await agentSearch(w, String(query$)))
   })
 
   // Resume pointers.

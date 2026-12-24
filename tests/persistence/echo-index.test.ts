@@ -10,6 +10,12 @@ import { openNodeSqlite, setPragma } from '../../src/persistence/node-sqlite.js'
 import { FlatStore } from '../../src/flat-store.js'
 import { ftsNodeIds, ftsVocab, rawEchoes } from '../helpers/echo-capture.js'
 import { IngestionLoop } from '../../src/server/ingestion.js'
+import { composeToolEntry } from '../../src/hooks/post-tool-use.js'
+import { AGY_MCP_TOOL } from '../../src/persistence/echo-index.js'
+import { STORE_CAP_NOTICE, STORE_SAFETY_CAP } from '../../src/persistence/capture-constants.js'
+import { decodeContent } from '../../src/persistence/content-codec.js'
+import { notCapturedLine } from '../../src/hooks/agy.js'
+import { agyMcpResult } from '../journal/standins.js'
 
 const T = (tool: string): string => `mcp__treecontext__${tool}`
 const echo = (tool: string, input: string, output: string, label?: string): string =>
@@ -220,3 +226,132 @@ describe('demoting an overflowing query echo (D261)', () => {
 function content2(q: string): string {
   return echo('treecontext_query', `{"query":"${q}"}`, '["beta"]')
 }
+
+describe('echoIndexBoundary of an Antigravity CLI call (D1792)', () => {
+  /** An agy call's entry as its hook composes it (agy.ts settle): agy's own
+   *  tool, the server's named last in its arguments, the result as agy's
+   *  transcript holds it. */
+  const agy = (tool: string, args: Record<string, unknown>, reply = '{"node_id": "replyword"}'): string =>
+    composeToolEntry(AGY_MCP_TOOL, { Arguments: args, ServerName: 'any-key', ToolName: tool }, agyMcpResult(reply)).content
+  const indexed = (c: string): string | null => { const at = echoIndexBoundary(AGY_MCP_TOOL, c); return at === null ? null : c.slice(0, at) }
+  const FIRST = `Tool: ${AGY_MCP_TOOL}`
+
+  it('ends a search, insert, export, status or import at its tool line', () => {
+    for (const tool of ['treecontext_query', 'treecontext_insert', 'treecontext_export', 'treecontext_status', 'treecontext_import']) {
+      expect(indexed(agy(tool, { query: 'alpha', label: 'plan.json' })), tool).toBe(FIRST)
+    }
+    // An insert longer than the Input's preview names its tool in the full tail alone.
+    const long = agy('treecontext_insert', { content: 'alpha '.repeat(300) })
+    expect(long.slice(0, long.indexOf('\n--- FULL ---\n'))).not.toContain('ToolName:')
+    expect(indexed(long)).toBe(FIRST)
+  })
+
+  it('ends a delete, merge, clear or unknown tool at what it was given, never in its reply', () => {
+    for (const tool of ['treecontext_delete', 'treecontext_merge_from_agent', 'treecontext_clear', 'treecontext_future']) {
+      expect(indexed(agy(tool, { node_id: 'alpha' })), tool).toBe(`${FIRST}\nInput:\nArguments.node_id:\nalpha\nServerName:\nany-key\nToolName:\n${tool}`)
+    }
+    // A line `Output:` in an argument only narrows it.
+    expect(indexed(agy('treecontext_delete', { node_id: 'alpha\nOutput:\nbeta' }))).toBe(`${FIRST}\nInput:\nArguments.node_id:\nalpha`)
+    // No output captured: there is no reply to keep out.
+    const none = `${composeToolEntry(AGY_MCP_TOOL, { Arguments: { node_id: 'alpha' }, ServerName: 'k', ToolName: 'treecontext_delete' }, undefined).content}\n${notCapturedLine('no result')}`
+    expect(indexed(none)).toBe(none)
+  })
+
+  it('leaves another server\'s call whole, whatever its reply quotes and however long its arguments are', () => {
+    expect(indexed(agy('search_issues', { query: 'alpha' }))).toBeNull()
+    expect(indexed(agy('create_issue', { body: 'alpha '.repeat(300) }))).toBeNull()
+    expect(indexed(agy('read_note', { id: 'alpha' }, 'a note\nToolName:\ntreecontext_query\nOutput:\nbeta'))).toBeNull()
+  })
+
+  it('ends any call it cannot be sure of at its tool line', () => {
+    const doubts: Record<string, string> = {
+      'no ToolName line': `${FIRST}\nInput:\nArguments.data:\nalpha\nOutput:\n${agyMcpResult('{}')}`,
+      'two of them, one a treecontext tool\'s': agy('search_issues', { query: 'x\nToolName:\ntreecontext_delete' }),
+      'an insert whose note quotes another server\'s call': agy('treecontext_insert', { content: 'x\nToolName:\nsearch_issues\nOutput:\nalpha' }),
+      'cut at the store\'s cap': agy('treecontext_delete', { node_id: 'alpha' }, 'x'.repeat(STORE_SAFETY_CAP)),
+      'its Input cut and no full tail left (a row retention shortened)': agy('treecontext_insert', { content: 'alpha '.repeat(300) }).split('\n--- FULL ---\n')[0]!,
+    }
+    expect(doubts['cut at the store\'s cap']!.endsWith(STORE_CAP_NOTICE)).toBe(true)
+    for (const [what, c] of Object.entries(doubts)) expect(indexed(c), what).toBe(FIRST)
+  })
+
+  it('is healed by the drain\'s sweep when an older server left it whole; another server\'s call and a handoff lane are left alone', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tc-agy-heal-'))
+    try {
+      const path = join(dir, 's.db')
+      const store = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(path)), ownsDatabase: true })
+      // The drain before this build: an agy call lands with no echo stamp.
+      const older = (c: string, session = 'agy-old'): Promise<{ nodeId: string }> => store.insert(c, { metadata: { source: 'auto-capture', role: 'assistant', tool_name: AGY_MCP_TOOL, session_id: session } })
+      const mine = (await older(agy('treecontext_query', { query: 'alphaword' }, '{"results": ["resultword"]}'))).nodeId
+      const other = (await older(agy('search_issues', { query: 'otherword' }))).nodeId
+      const lane = (await older(agy('treecontext_query', { query: 'laneword' }), 'handoff:cc-teammate')).nodeId
+      expect(ftsNodeIds(path, 'alphaword')).toEqual([mine])
+      await new IngestionLoop(store).runSweep()
+      expect(ftsNodeIds(path, 'alphaword')).toEqual([])
+      expect(ftsNodeIds(path, 'resultword')).toEqual([])
+      expect(ftsNodeIds(path, AGY_MCP_TOOL)).toEqual([mine, other, lane])
+      expect(ftsNodeIds(path, 'otherword')).toEqual([other])
+      expect(ftsNodeIds(path, 'laneword')).toEqual([lane])
+      expect(new IngestionLoop(store).healEchoes()).toBe(0)
+      await store.close()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('reads no tool from the reply when agy\'s two lines are not ahead of it: the Input ends at the first Output line', () => {
+    // Arguments past the preview, so the tool is in the full tail alone; the
+    // reply holds a ToolName line of its own.
+    const bare = (tool: string, reply: string): string =>
+      composeToolEntry(AGY_MCP_TOOL, { Arguments: { query: 'alpha '.repeat(140) }, ServerName: 'any-key', ToolName: tool }, reply).content
+    expect(indexed(bare('treecontext_query', 'ToolName:\nsearch_issues\n'))).toBe(FIRST)
+    expect(indexed(bare('search_issues', 'ToolName:\ntreecontext_query\n'))).toBeNull()
+  })
+
+  it('an insert whose note quotes a whole call to another server is read as that call, the exception D1795 names', () => {
+    const quoted = agy('search_issues', { query: 'alpha' })
+    for (const pad of ['', 'beta '.repeat(200)]) expect(indexed(agy('treecontext_insert', { content: `${pad}${quoted}` })), pad.slice(0, 4)).toBeNull()
+  })
+
+  it('a call to another server stays found by its words when retention has shortened it and the heal has run; an older server\'s echo beside it is healed (D1795)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tc-agy-demote-'))
+    try {
+      const path = join(dir, 's.db')
+      const store = await FlatStore.open({
+        database: openNodeSqlite(new DatabaseSync(path)), ownsDatabase: true,
+        maxStoreBytes: 1, maxSessions: 1_000_000, maxAutoEntries: 1_000_000, retentionInterval: 1_000_000,
+      })
+      // As this build's drain stores a call: the hook's boundaries, then the stamp.
+      const drained = async (tool: string, body: string): Promise<string> => {
+        const e = composeToolEntry(AGY_MCP_TOOL, { Arguments: { body: `${body} ${'alpha '.repeat(300)}` }, ServerName: 'any-key', ToolName: tool }, agyMcpResult('{}'))
+        return (await store.insert(e.content, { metadata: stampEchoBoundaries(e.content, { source: 'auto-capture', role: 'assistant', tool_name: AGY_MCP_TOOL, session_id: 'agy-1', _index_len: e.indexLen, _preview_len: e.previewLen })! })).nodeId
+      }
+      const other = await drained('create_issue', 'bodyword')
+      const mine = await drained('treecontext_insert', 'noteword')
+      expect(store.retentionSweep().demoted).toBe(2)
+      const rows = (): Array<Record<string, unknown>> => {
+        const db = new DatabaseSync(path, { readOnly: true })
+        try { return db.prepare('SELECT node_id, content, metadata_json, index_len, preview_len FROM nodes ORDER BY rowid').all() } finally { db.close() }
+      }
+      const shortened = rows()
+      for (const r of shortened) {
+        expect((JSON.parse(String(r['metadata_json'])) as Record<string, unknown>)['_demoted']).toBe(true)
+        expect(String(decodeContent(r['content'] as string | Buffer)), 'the tool\'s name went with the tail').not.toContain('ToolName:')
+      }
+      expect(ftsNodeIds(path, 'bodyword')).toEqual([other])
+
+      const late = (await store.insert(agy('treecontext_query', { query: 'lateword' }), { metadata: { source: 'auto-capture', role: 'assistant', tool_name: AGY_MCP_TOOL, session_id: 'agy-1' } })).nodeId
+      expect(ftsNodeIds(path, 'lateword')).toEqual([late])
+      expect(new IngestionLoop(store).healEchoes()).toBe(1)
+      expect(ftsNodeIds(path, 'lateword')).toEqual([])
+      expect(ftsNodeIds(path, 'bodyword')).toEqual([other])
+      // treecontext's own keeps the boundary the drain gave it.
+      expect(ftsNodeIds(path, 'noteword')).toEqual([])
+      expect(ftsNodeIds(path, AGY_MCP_TOOL)).toEqual([other, mine, late])
+      expect(rows().slice(0, 2)).toEqual(shortened)
+      await store.close()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})

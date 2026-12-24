@@ -510,7 +510,9 @@ hand-written models, never the client's word.
   recorded as "unnamed", 045 numbers rows, 046 worker starts, 047 the notes
   index, 048 the recovery snapshot's tool column, 049 the guessed-note
   reclass, 050 the `/clear` carrier, 051 `list_seen_at`, 052 the `/clear`
-  mark's triggers
+  mark's triggers. 053 gives those triggers every subagent but a worker, 054
+  fences the client's own side calls, and 055 re-indexes the treecontext
+  calls Antigravity CLI journaled whole (D1792, `echo-reindex.ts`)
 
 ## Design decisions worth not re-litigating
 
@@ -858,6 +860,17 @@ node dist/server/cli.js doctor      # after a build
   `unregistered` (writer unknown, D421); never read it off a node. A call's
   output is read from agy's transcript at the PostInvocation after its
   PostToolUse (D415), its moment the PostToolUse's; never at the PostToolUse
+- Antigravity CLI journals a treecontext call as `call_mcp_tool`, the tool
+  named on the `ToolName:` line of its Input, last of its arguments, so past
+  the Input's preview it is in the full tail alone (`echo-index.ts`
+  `agyInputOf`). Its output begins with two lines agy writes itself
+  (`Created At:`, `Completed At:`): a reader of a reply steps over exactly
+  those, in an agy row alone (`replyTopOf`, D1793), and its index boundary is
+  `agyIndexBoundary`'s (D1792, D1795), any doubt ending at the first line. An
+  agy call retention has shortened has lost that name with its tail: the echo
+  heal never judges one again (`skipShortenedAgy`), the migrations do, once. A
+  test of an agy echo builds its output with `agyMcpResult` (standins.ts),
+  never from the bare reply
 - A hook takes its client from the command install wrote (`--client
   claude-code`, `--client codex`; hooks/hook-client.ts), never from the
   payload: Codex's payloads are Claude-shaped. Only a client whose events
