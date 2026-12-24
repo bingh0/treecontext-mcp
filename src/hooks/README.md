@@ -171,8 +171,8 @@ never a dependency of the other two hooks on that signal.
   role `assistant`, no agent id, at the event's moment; the drain stamps
   it `_writer: "claude-code"`, a default search finds it and every hit
   says whose it is (D1617). An empty or missing summary stages nothing;
-  the same event delivered twice is one row (the session's capture
-  dedup). Nothing joins it to the summarizer's own `SubagentStop`, which
+  the same summary delivered again, however late, is one row (D1784,
+  `compactionSummaryHeld`). Nothing joins it to the summarizer's own `SubagentStop`, which
   stays fenced beside it; nothing is updated in place, nothing locked. An
   event of a session that waits beside the store waits whole and is
   replayed by the drain (`door-replay.ts`). Claude Code only: Codex CLI's

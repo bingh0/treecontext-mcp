@@ -12,7 +12,12 @@
  * moment. Claude Code only. Temp stores only.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { chmodSync } from 'node:fs'
+import { chmodSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { FlatStore } from '../src/flat-store.js'
+import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { openCaptureWorld, drainStaging, runHook, type CaptureWorld } from './journal/capture-harness.js'
 import { recordedSession, replayRecordedSession } from './journal/standins.js'
 import { rawAll } from './journal/world.js'
@@ -156,4 +161,137 @@ describe('install wires PostCompact for Claude Code alone, and doctor names it w
     expect(claudeCaptureEventsUnwired(older)).toEqual(['PostCompact'])
     expect(claudeUnwiredEventsDetail(['PostCompact'])).toBe('PostCompact (no compaction summary is captured)')
   })
+})
+
+describe('one compaction, one summary entry, however late it is delivered again (D1784)', () => {
+  const HOUR = 3_600
+
+  /** The recorded session replayed at one moment, its first PostCompact
+   *  delivered a second time an hour later, each drained. */
+  async function redelivered(): Promise<{ w: CaptureWorld; sent: string[] }> {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession('2.1.332', 'sidecall-compact.ndjson')
+    w.sessionId = String(events[0]!['session_id'])
+    replayRecordedSession(w, events, { env: clockAt(10_000) })
+    await drainStaging(w)
+    const post = ofEvent(events, 'PostCompact')
+    replayRecordedSession(w, [post[0]!], { env: clockAt(10_000 + HOUR) })
+    await drainStaging(w)
+    return { w, sent: post.map((e) => String(e['compact_summary'])) }
+  }
+
+  it('a redelivery an hour later adds nothing and keeps the first moment; the second compaction stays its own entry', async () => {
+    const { w, sent } = await redelivered()
+    expect(sent).toHaveLength(2)
+    expect(sent[0]).not.toBe(sent[1])
+    expect(rowsOfKind(w, COMPACTION_SUMMARY_KIND).map((r) => [r.text, r.at])).toEqual([[sent[0], 10_000], [sent[1], 10_000]])
+  }, LONG)
+
+  const summary = (text: string, session: string, id: string, at: number) => ({
+    nodeId: id.repeat(32).slice(0, 32), content: text, createdAt: at, updatedAt: at, sourceLabel: 'auto-capture',
+    metadata: { kind: COMPACTION_SUMMARY_KIND, source: 'auto-capture', role: 'assistant', session_id: session, _writer: CLIENT_WRITER, _writer_src: 'hook' },
+  })
+  /** The summarizer's own stop, its text the summary's: a fenced side call
+   *  with an agent id, never a copy of the summary. */
+  const stop = (text: string, session: string) => ({
+    nodeId: 'e'.repeat(32), content: text, createdAt: 90, updatedAt: 90, sourceLabel: 'auto-capture',
+    metadata: { kind: CLIENT_SIDE_CALL_KIND, source: 'auto-capture', role: 'assistant', session_id: session, _writer: CLIENT_WRITER, _writer_agent_id: 'a1b2', _writer_src: 'hook' },
+  })
+  const file = (nodes: unknown[]): string => JSON.stringify({ version: 1, namespace: 'project', exported_by: 'a@host', nodes })
+  const nodes = [
+    stop('one compaction', 's1'),
+    summary('one compaction', 's1', 'a', 100),
+    summary('one compaction', 's1', 'b', 100 + HOUR),
+    summary('another compaction', 's1', 'c', 200 + HOUR),
+    summary('one compaction', 's2', 'd', 300 + HOUR),
+  ]
+  const landed = (s: FlatStore): Array<[string, number]> =>
+    (s.store.database.prepare("SELECT content, created_at FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') IS NULL AND json_extract(metadata_json, '$._handoff_claims._writer_agent_id') IS NULL ORDER BY created_at, rowid").all() as Array<{ content: unknown; created_at: number }>)
+      .map((r) => [decodeContent(r.content as string), r.created_at])
+  const once: Array<[string, number]> = [['one compaction', 100], ['another compaction', 200 + HOUR], ['one compaction', 300 + HOUR]]
+
+  async function fresh(namespace = 'project'): Promise<FlatStore> {
+    const dir = mkdtempSync(join(tmpdir(), 'tc-post-compact-'))
+    const s = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(join(dir, 'treecontext.db'))), ownsDatabase: true, namespace, retentionInterval: 1_000_000_000 })
+    defers.push(async () => { await s.close(); rmSync(dir, { recursive: true, force: true }) })
+    return s
+  }
+
+  for (const door of ['a restore', 'a handoff'] as const) {
+    it(`${door} of a file that carries the second copy lands one entry, and again adds none`, async () => {
+      const s = await fresh()
+      const opts = door === 'a handoff' ? { handoff: { file: 'handoffs/x.json', importer: 'm' } } : {}
+      const first = await s.importJson(file(nodes), opts)
+      expect([first.importedCount, first.alreadyPresent]).toEqual([4, 1])
+      expect(landed(s)).toEqual(once)
+      // Under new ids, over what the store holds: nothing lands.
+      const again = await s.importJson(file([summary('one compaction', 's1', 'f', 500 + HOUR)]), opts)
+      expect([again.importedCount, again.alreadyPresent]).toEqual([0, 1])
+      // A file with no ids carries the same entry: nothing lands.
+      const { nodeId: _id, ...bare } = summary('one compaction', 's1', 'f', 900 + HOUR)
+      expect((await s.importJson(file([bare]), opts)).importedCount).toBe(0)
+      expect(landed(s)).toEqual(once)
+    }, LONG)
+  }
+
+  it('a merge of a namespace that holds the second copy lands one entry, and a store that held it keeps its own', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tc-post-compact-'))
+    const db = openNodeSqlite(new DatabaseSync(join(dir, 'treecontext.db')))
+    const from = await FlatStore.open({ database: db, namespace: 'agent-x', ownsDatabase: false })
+    const to = await FlatStore.open({ database: db, namespace: 'project', ownsDatabase: false })
+    defers.push(async () => { await to.close(); await from.close(); db.close(); rmSync(dir, { recursive: true, force: true }) })
+    // The source holds the two copies as an earlier build left them: written
+    // as rows of another kind, then named compaction summaries.
+    for (const n of nodes.slice(1)) await from.insert(n.content, { metadata: { ...n.metadata, kind: 'note' }, sourceLabel: 'auto-capture', createdAt: n.createdAt })
+    db.prepare("UPDATE nodes SET metadata_json = json_set(metadata_json, '$.kind', ?)").run(COMPACTION_SUMMARY_KIND)
+    const merged = (): unknown[] => db.prepare("SELECT content, created_at FROM nodes WHERE json_extract(metadata_json, '$._merge_label') IS NOT NULL ORDER BY created_at, rowid").all()
+      .map((r) => [decodeContent((r as { content: string }).content), (r as { created_at: number }).created_at])
+    expect(to.mergeFromNamespace('agent-x', { label: 'x' }).importedCount).toBe(3)
+    expect(merged()).toEqual(once)
+    expect(to.mergeFromNamespace('agent-x', { label: 'x' }).importedCount).toBe(0)
+    expect(merged()).toEqual(once)
+  }, LONG)
+})
+
+describe('what the fold of a compaction summary leaves alone (D1784)', () => {
+  /** A session of the recording with nothing captured yet, and its first
+   *  compaction's payload. */
+  async function started(): Promise<{ w: CaptureWorld; events: Array<Record<string, unknown>>; post: Record<string, unknown>; text: string }> {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession('2.1.332', 'sidecall-compact.ndjson')
+    const post = ofEvent(events, 'PostCompact')[0]!
+    w.sessionId = String(post['session_id'])
+    runHook(w, 'session-start', { ...events[0]!, cwd: w.proj }, clockAt(1_000))
+    return { w, events, post, text: String(post['compact_summary']) }
+  }
+
+  it('a summary delivered again after a restore is an entry of its own, not folded into the fenced copy', async () => {
+    const { w, post, text } = await started()
+    // The summary as an export holds it, restored: it lands as a side call.
+    const node = {
+      nodeId: 'a'.repeat(32), content: text, createdAt: 1_010, updatedAt: 1_010, sourceLabel: 'auto-capture',
+      metadata: { kind: COMPACTION_SUMMARY_KIND, source: 'auto-capture', role: 'assistant', session_id: w.sessionId, _writer: CLIENT_WRITER, _writer_src: 'hook' },
+    }
+    await w.store!.importJson(JSON.stringify({ version: 1, namespace: 'project', exported_by: 'a@host', nodes: [node] }))
+    expect(rowsOfKind(w, CLIENT_SIDE_CALL_KIND).map((r) => r.text)).toEqual([text])
+    runHook(w, 'post-compact', { ...post, cwd: w.proj }, clockAt(10_000))
+    await drainStaging(w)
+    expect(rowsOfKind(w, COMPACTION_SUMMARY_KIND).map((r) => [r.text, r.at])).toEqual([[text, 10_000]])
+    expect(rowsOfKind(w, CLIENT_SIDE_CALL_KIND).map((r) => [r.text, r.at])).toEqual([[text, 1_010]])
+  }, LONG)
+
+  it("a developer's prompt that holds the summary's exact text, in the same session, is kept", async () => {
+    const { w, events, post, text } = await started()
+    runHook(w, 'post-compact', { ...post, cwd: w.proj }, clockAt(1_010))
+    await drainStaging(w)
+    const prompt = ofEvent(events, 'UserPromptSubmit')[0]!
+    runHook(w, 'user-prompt-submit', { ...prompt, cwd: w.proj, prompt: text }, clockAt(10_000))
+    await drainStaging(w)
+    const rows = rawAll<Row>(w as never, 'SELECT content, metadata_json, created_at FROM nodes ORDER BY created_at, rowid')
+      .filter((r) => decodeContent(r.content) === text)
+      .map((r) => [(JSON.parse(r.metadata_json) as Record<string, unknown>)['role'], r.created_at])
+    expect(rows).toEqual([['assistant', 1_010], ['user', 10_000]])
+  }, LONG)
 })

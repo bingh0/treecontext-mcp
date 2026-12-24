@@ -17,7 +17,7 @@ import { IngestionLoop } from '../src/server/ingestion.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { SUBAGENT_SUMMARY_KIND } from '../src/run-kinds.js'
 import { CLIENT_ENVELOPE_KIND, PEER_MESSAGE_KIND } from '../src/persistence/capture-marks.js'
-import {
+import { landsAsSideCall,
   CLIENT_SIDE_CALL_KIND, COMPACTION_SUMMARY_KIND, CLIENT_WRITER, INTERNAL_SUMMARY_KIND, CLIENT_KINDS, FENCED_KINDS, STORE_ONLY_KINDS,
   clientKindLine, clientFenceSql, registerSelf, registerSubagent, type GitSelf,
 } from '../src/persistence/session-registry.js'
@@ -345,5 +345,38 @@ describe('every full-text reader carries the fence (D1615, attack F3)', () => {
     const src = readFileSync(join('src', 'flat-store.ts'), 'utf8')
     expect(src).toContain("const filters: string[] = [clientFenceSql('n.metadata_json', fenceOpenedBy(o.metadataFilter))]")
     expect(src).toContain("const where: string[] = ['n.tree_id = ?', clientFenceSql('n.metadata_json', opened)]")
+  })
+})
+
+describe('an imported summary that names no agent type is fenced unless an agent\'s lane wrote it (D1785, D1786)', () => {
+  const summary = (keys: Record<string, unknown>) => ({ kind: SUBAGENT_SUMMARY_KIND, ...keys })
+  it.each([
+    ['no writer', { _writer_agent_id: 'a7' }],
+    ['an empty writer', { _writer: '', _writer_agent_id: 'a7' }],
+    ['a writer that is no name', { _writer: 7, _writer_agent_id: 'a7' }],
+    ['no agent id', { _writer: 'tester' }],
+    ['an empty agent id', { _writer: 'tester', _writer_agent_id: '' }],
+    ['its agent id as its writer', { _writer: 'a7', _writer_agent_id: 'a7' }],
+    ['its agent id under agent:', { _writer: 'agent:a7', _writer_agent_id: 'a7' }],
+    ['the main lane', { _writer: 'main', _writer_agent_id: 'a7' }],
+    ["a worktree's lane", { _writer: 'worktree:feature-login', _writer_agent_id: 'a7' }],
+    ['Claude Code', { _writer: CLIENT_WRITER, _writer_agent_id: 'a7' }],
+    ['the store', { _writer: 'treecontext', _writer_agent_id: 'a7' }],
+  ] as const)('fenced: %s', (_name, keys) => {
+    expect(landsAsSideCall(summary(keys))).toBe(true)
+    // The same claims on a handoff lane are read from the file's claims.
+    expect(landsAsSideCall(summary({ _handoff_claims: keys }))).toBe(true)
+  })
+  it.each([
+    ['a role', { _writer: 'builder', _writer_agent_id: 'a7' }],
+    ['a role that reads as a lane, escaped', { _writer: 'agent:main', _writer_agent_id: 'worker' }],
+    ["a workflow subagent's writer", { _writer: 'a7@a7', _writer_agent_id: 'a7' }],
+    ['a ticket-door worker whose writer is its own agent id', { _writer: 'worker', _writer_agent_id: 'worker' }],
+    ['a row that names its agent type', { _writer: 'main', agent_type: 'tester' }],
+  ] as const)('not fenced: %s', (_name, keys) => {
+    expect(landsAsSideCall(summary(keys))).toBe(false)
+  })
+  it('a row of another kind that names the main lane is not fenced', () => {
+    expect(landsAsSideCall({ kind: 'note', _writer: 'main' })).toBe(false)
   })
 })
