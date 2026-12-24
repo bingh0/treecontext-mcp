@@ -599,6 +599,9 @@ ratification. [ruled: D253] The constraints the build must not cross:
   the project or absolute; a path spelled any other way (a ./, a ..
   segment, a doubled slash) still imports, and its echo is held, so a
   pasted handoff ahead of .. segments is never shown. [ruled: D1629]
+  Amended 2026-12-24: on Antigravity CLI the server's word is read after
+  the two lines agy writes ahead of every reply, those two alone, whole
+  and in order, and in agy's own rows only. [ruled: D1793]
   Amended 2026-11-30 (the owner's ruling after the second attack): "the
   developer said it" is the hooks' word alone. The insert tool writes
   notes: a caller's capture label is dropped and said back, its capture
@@ -1211,7 +1214,8 @@ index is a transcription, not a new decision.
 - a dead peer earns a swallowed write or a shutdown, never a storm; a server serving a client writes its diagnostics to its log file under `~/.treecontext/logs/` only and keeps its stderr for warnings, errors and fatals, because the client records every stderr line as an error; `--debug` stays wired, the log file stays what `doctor --dump-logs` reads, and a hook keeps its diagnostics on stderr [ruled: D258]
 - the design document's canonical home is `features/DESIGN.md`, beside the fence, the ledger and the docket, where the docket lint reads it; the root `DESIGN.md` becomes a one-paragraph pointer to it [ruled: D200]
 - captured tool output ranks like assistant prose: the default role weights are user `1.0`, curated note `1.0`, assistant `0.25`, tool `0.25`, amended 2026-10-10 to `0.1` on the mature-journal arm's sweep (D272), so directives and curated notes outrank the tools' chatter and captured tool output ranks below assistant prose; a weight below one never hides a row, and `role_weights` still tunes each query [ruled: D260, D272]
-- the store's own capture of a treecontext tool call is stored in full and still serves attribution and the writer heal, but enters the search index by its arguments at most and never by results or inserted content, a query, insert, export or status echo by its tool name alone; nothing is indexed twice, and an additive migration re-indexes the echoes a store already holds [ruled: D261, D269]
+- the store's own capture of a treecontext tool call is stored in full and still serves attribution and the writer heal, but enters the search index by its arguments at most and never by results or inserted content, a query, insert, export or status echo by its tool name alone; nothing is indexed twice, and an additive migration re-indexes the echoes a store already holds [ruled: D261, D269] — 2026-12-24: Antigravity CLI's echoes, journaled under its own tool, follow the same rule by the tool their input names, any doubt at the tool line alone, those a store holds re-indexed [ruled: D1792]
+- a call Antigravity CLI's transcript says failed, in the words agy writes for one, a server's refusal among them, is classed an error by its text [ruled: D1794]
 - the handshake keeps its second session-start step, the orientation query, described as recovering the thread around the resume pointers, and its search paragraph states the ranking order as it is; no orientation parameter is added [ruled: D264]
 - a server older than the store's schema steps aside: each drain tick re-reads the schema version after taking the lease, a newer store makes it release lease and claims, warn once and stop ticking, its tool calls reply that the store was migrated and the session should restart, hooks keep staging, and doctor names a staging row whose attempts far exceed the ceiling with its claimant [ruled: D265]
 - a captured tool event's input and output are stored as text, a line a line and a tab a tab, when the client hands them over as an object; an event captured before this rule keeps its stored text [ruled: D270]
@@ -1349,3 +1353,6 @@ newest lines had been prepended out of order.*
 - **2026-12-03** — a message another Claude session sent is that session's (D1767): the envelope constraint in the journal's capture section says so; no other constraint changed.
 - **2026-12-03** — the journal leftovers of beta.6 batch 2 (D1772 to D1774, the owner's rulings of the day): the tool surface says a delete of an id the store does not hold says not found; the envelope constraint says a notification with no task id is the client's in its builder's shapes and that the text after a compaction lists another session's message apart; no other constraint changed.
 - **2026-12-24** — the orientation page's last place goes to the newest live plan (D1776, amending D374, the owner's ruling of 2026-12-02; D1777 for what the ruling left to the build): the lane-search constraint in the orchestration section says so; no other constraint changed.
+- **2026-12-24** — Antigravity CLI's echoes of treecontext calls (D1792, the owner's ruling of 2026-12-02; D1793 and
+  D1794, defects the recordings of the day found): the line on the index says they follow D269's rule, the fence says how
+  the server's word is read on agy, and one line is added on the class of a failed agy call; no other constraint changed.

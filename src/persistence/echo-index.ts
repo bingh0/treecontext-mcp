@@ -12,13 +12,15 @@
  * query's hits, an insert's note, a status call's resume pointers): a
  * query, insert, export or status echo indexes its tool name only, an
  * import echo its tool name and label, a delete, merge or clear echo what
- * it was given.
+ * it was given. Antigravity CLI journals the same calls under its own tool,
+ * `call_mcp_tool`, and its echoes follow the same rule by the tool their
+ * Input names (D1792, agyIndexBoundary).
  *
  * The rule lives in the stamp, never in the recompute: `indexTextFor` keeps
  * slicing at `_index_len`, so every binary, a beta.1 server included,
  * recomputes the same index text on update and delete. This module computes
- * the boundary and the stamp; the drain, the import door and migration 028
- * all call it, so the three cannot drift.
+ * the boundary and the stamp; the drain, the import door, migrations 028 and
+ * 055 and the echo heal all call it, so they cannot drift.
  */
 import { EXPLICIT_INDEX_LEN_KEY, EXPLICIT_PREVIEW_LEN_KEY } from './index-text.js'
 import { FULL_TAIL_SEPARATOR, OUTPUT_SECTION_LABEL, STORE_CAP_NOTICE } from './capture-constants.js'
@@ -87,6 +89,22 @@ export function withReplyFence(text: string, fence: ReplyFence): string {
  *  as the hook composes it (`{content: [...]}`, D270). */
 const CONTENT_WRAPPER_LINE = 'content:\n'
 
+/** Antigravity CLI journals every MCP call under its own tool,
+ *  `call_mcp_tool`, its arguments `{Arguments, ServerName, ToolName}`
+ *  composed as text (agy.ts, D270): the server's tool on a line of its
+ *  own after `ToolName:` (review 12-4 B5, D1624). */
+export const AGY_MCP_TOOL = 'call_mcp_tool'
+
+/** D1793: the two lines Antigravity CLI writes ahead of every tool result
+ *  in its transcript, from which its hook reads a call's output (agy.ts):
+ *  `Created At: <moment>` and `Completed At: <moment>`, in that order, each
+ *  moment UTC to the second, as every result of tests/fixtures/agy-hooks
+ *  has them. A regular expression's source, not anchored. */
+const AGY_RESULT_HEAD = ['Created', 'Completed'].map((w) => `${w} At: \\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z\\n`).join('')
+/** The two lines at the very start of an Output, the reply's own JSON
+ *  object right after them. */
+const AGY_REPLY_HEAD_RE = new RegExp(`^${AGY_RESULT_HEAD}(?=\\{)`)
+
 /**
  * D1623, D1628: the top level of the reply a treecontext echo stages, read
  * from the echo text: its last Output section (the full tail's when the
@@ -100,14 +118,23 @@ const CONTENT_WRAPPER_LINE = 'content:\n'
  * (Codex CLI's NO_RESULT_LINE, Antigravity CLI's not-captured line), so
  * the text after a pasted `Output:` line is never one JSON object
  * (review 12-4 N24, review 12-7 N33).
+ * On an Antigravity CLI call the reply follows agy's own two lines
+ * (AGY_REPLY_HEAD_RE, D1793), stepped over once and only there: with the
+ * lines missing, in another order or shape, or with any text between them
+ * and the reply, the reply says nothing. No other client's Output is
+ * stepped into.
  */
-function replyTopOf(content: string): Record<string, unknown> | null {
+function replyTopOf(toolName: unknown, content: string): Record<string, unknown> | null {
   if (content.includes(`\n${OUTPUT_SECTION_LABEL} [shielded to `)) return null
   const mark = `\n${OUTPUT_SECTION_LABEL}\n`
   const at = content.lastIndexOf(mark)
   if (at === -1) return null
   let out = content.slice(at + mark.length)
-  if (out.startsWith(CONTENT_WRAPPER_LINE)) out = out.slice(CONTENT_WRAPPER_LINE.length)
+  if (toolName === AGY_MCP_TOOL) {
+    const head = AGY_REPLY_HEAD_RE.exec(out)
+    if (head === null) return null
+    out = out.slice(head[0].length)
+  } else if (out.startsWith(CONTENT_WRAPPER_LINE)) out = out.slice(CONTENT_WRAPPER_LINE.length)
   let reply: unknown
   try { reply = JSON.parse(out) } catch { return null }
   if (reply === null || typeof reply !== 'object' || Array.isArray(reply)) return null
@@ -120,8 +147,8 @@ function replyTopOf(content: string): Record<string, unknown> | null {
  * carries no key (a server before this build). Fail closed: only
  * "closed" stamps the echo.
  */
-export function replyFenceOf(content: string): ReplyFence | null {
-  const fence = replyTopOf(content)?.[REPLY_FENCE_KEY]
+export function replyFenceOf(toolName: unknown, content: string): ReplyFence | null {
+  const fence = replyTopOf(toolName, content)?.[REPLY_FENCE_KEY]
   return fence === 'closed' || fence === 'opened' ? fence : null
 }
 
@@ -138,11 +165,6 @@ export const REPLY_FROM_FILE_KEY = 'from_file'
 export const ECHO_OUTPUT_STAND_IN =
   '(not shown: a reply that may quote the text Claude Code writes by itself, from before treecontext held that text back, from a read that asked for it, or carried in by a file. The whole export keeps it as stored.)'
 
-/** Antigravity CLI journals every MCP call under its own tool,
- *  `call_mcp_tool`, its arguments `{Arguments, ServerName, ToolName}`
- *  composed as text (agy.ts, D270): the server's tool on a line of its
- *  own after `ToolName:` (review 12-4 B5, D1624). */
-export const AGY_MCP_TOOL = 'call_mcp_tool'
 const AGY_TOOL_LINE_RE = /(?:^|\n)ToolName:\n(treecontext_[a-z]+(?:_[a-z]+)*)(?=\n|$)/g
 
 /** The treecontext tools an Antigravity CLI call's text names, on every
@@ -168,7 +190,7 @@ export function isReadEcho(toolName: unknown, content: string): boolean {
  *  test is review 12-4 N25: a stamp the fix-round-2 build wrote on every
  *  read echo it drained, an opened read's included, stands for nothing. */
 export function needsEchoReadView(meta: Record<string, unknown> | null | undefined, content: string): boolean {
-  return !!meta && isReadEcho(meta['tool_name'], content) && !(meta[ECHO_OUTPUT_FENCED_KEY] === true && replyFenceOf(content) === 'closed')
+  return !!meta && isReadEcho(meta['tool_name'], content) && !(meta[ECHO_OUTPUT_FENCED_KEY] === true && replyFenceOf(meta['tool_name'], content) === 'closed')
 }
 
 /** What a held import echo shows in its Input's place (D1624, D1628,
@@ -219,7 +241,7 @@ export function importEchoHolds(meta: Record<string, unknown> | null | undefined
   const tool = echoToolOf(meta['tool_name'])
   if (tool === null && agyNamelessEchoHolds(meta['tool_name'], content)) return true
   const agy = tool === null && agyToolsOf(meta['tool_name'], content).includes('treecontext_import')
-  if (tool === 'treecontext_import' || agy) return replyTopOf(content)?.[REPLY_FROM_FILE_KEY] !== true
+  if (tool === 'treecontext_import' || agy) return replyTopOf(meta['tool_name'], content)?.[REPLY_FROM_FILE_KEY] !== true
   return false
 }
 
@@ -301,9 +323,65 @@ function firstLineEnd(content: string): number {
   return nl === -1 ? content.length : nl
 }
 
+/** The end of what a call was given: everything before the first
+ *  `\nOutput:`, else before the full-tail separator, else the whole
+ *  content. An `Output:` line inside an argument only narrows it. */
+function inputEnd(content: string): number {
+  const out = content.indexOf(`\n${OUTPUT_SECTION_LABEL}`)
+  if (out !== -1) return out
+  const full = content.indexOf(`\n${FULL_TAIL_SEPARATOR}\n`)
+  return full === -1 ? content.length : full
+}
+
+/** The Output section of an Antigravity CLI call: agy's own two lines
+ *  follow its label, so an `Output:` line inside an argument is not taken
+ *  for it. */
+const AGY_OUTPUT_RE = new RegExp(`\\n${OUTPUT_SECTION_LABEL}\\n${AGY_RESULT_HEAD}`)
+
+/**
+ * The Input of an Antigravity CLI call, whole: agy names the server's tool
+ * last, so an Input its preview cut (it then ends in `...`) is read from the
+ * full tail. Null when the Input was cut and no tail holds it.
+ */
+function agyInputOf(content: string): string | null {
+  const separator = `\n${FULL_TAIL_SEPARATOR}\n`
+  const inputFrom = (from: number): string => {
+    const rest = content.slice(from)
+    const ends = [rest.search(AGY_OUTPUT_RE), rest.indexOf(separator)].filter((i) => i !== -1)
+    return rest.slice(0, ends.length > 0 ? Math.min(...ends) : inputEnd(rest))
+  }
+  const start = firstLineEnd(content)
+  const shown = inputFrom(start)
+  if (!shown.endsWith('...')) return shown
+  const tail = content.indexOf(separator, start + shown.length)
+  return tail === -1 ? null : inputFrom(tail + separator.length)
+}
+
+/**
+ * D1792: where the index text of an Antigravity CLI MCP call ends, or null
+ * for another server's call, indexed as any tool call is. The tool is read
+ * from the `ToolName:` lines of the call's Input alone (agyInputOf), never
+ * from its reply. A treecontext search, insert, export, status or import
+ * ends at the first line (agy writes no Label line, so an import is found by
+ * its tool line only); a delete, merge or clear (and any other treecontext
+ * tool) at the end of what it was given. Any doubt ends at the first line: a
+ * call cut at the store's cap, an Input whose `ToolName:` line is missing or
+ * cut away, more than one such line with a treecontext tool among them.
+ */
+function agyIndexBoundary(content: string): number | null {
+  const first = firstLineEnd(content)
+  if (content.includes(STORE_CAP_NOTICE)) return first
+  const lines = (agyInputOf(content) ?? '').split('\n')
+  const named = lines.flatMap((l, i) => (l === 'ToolName:' ? [lines[i + 1] ?? ''] : []))
+  if (named.length > 0 && !named.some((t) => ECHO_TOOL_RE.test(t))) return null
+  if (named.length !== 1 || FIRST_LINE_TOOLS.has(named[0]!) || named[0] === 'treecontext_import') return first
+  return inputEnd(content)
+}
+
 /**
  * Where an echo's index text ends, in UTF-16 code units on the exact
- * stored string, or null when `toolName` is not a treecontext echo.
+ * stored string, or null when `toolName` is not a treecontext echo. An
+ * Antigravity CLI call follows agyIndexBoundary (D1792).
  *
  * - delete, merge_from_agent, clear (and any other treecontext tool):
  *   the end of the Input section, everything before the first `\nOutput:`
@@ -314,6 +392,7 @@ function firstLineEnd(content: string): number {
  *   Label line and so matches its tool name only.
  */
 export function echoIndexBoundary(toolName: unknown, content: string): number | null {
+  if (toolName === AGY_MCP_TOOL) return agyIndexBoundary(content)
   const tool = echoToolOf(toolName)
   if (tool === null) return null
   const first = firstLineEnd(content)
@@ -325,10 +404,7 @@ export function echoIndexBoundary(toolName: unknown, content: string): number | 
     }
     return first
   }
-  const out = content.indexOf(`\n${OUTPUT_SECTION_LABEL}`)
-  if (out !== -1) return out
-  const full = content.indexOf(`\n${FULL_TAIL_SEPARATOR}\n`)
-  return full === -1 ? content.length : full
+  return inputEnd(content)
 }
 
 /**

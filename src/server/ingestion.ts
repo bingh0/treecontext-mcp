@@ -984,7 +984,7 @@ export class IngestionLoop {
           // left unstamped and shown with its Output held back. An
           // Antigravity CLI read echo is one by the tool its Input names
           // (D1624).
-          if (isReadEcho(meta['tool_name'], row.content) && replyFenceOf(row.content) === 'closed') meta[ECHO_OUTPUT_FENCED_KEY] = true
+          if (isReadEcho(meta['tool_name'], row.content) && replyFenceOf(meta['tool_name'], row.content) === 'closed') meta[ECHO_OUTPUT_FENCED_KEY] = true
 
           // D190: the writer the hook payload named — a subagent's
           // agent_type (its role, the lane) and agent_id — is stamped by

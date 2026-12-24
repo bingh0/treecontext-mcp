@@ -78,6 +78,19 @@ Feature: Journal recall — a cold-started agent recovers prior context
     And every echo's stored content is unchanged, byte for byte
     And opening the store again leaves the echoes exactly as the first open left them
 
+  @D269 @D1624 @D1792
+  Scenario: an Antigravity CLI echo of a treecontext search is found by neither its words nor its results
+    Given an Antigravity CLI session whose agent searched the journal for "wombat export" and was answered with the note "wombat export: kestrel ledger"
+    When the agent searches for "kestrel ledger"
+    Then the note is the only hit
+    And a search for "wombat export" has the note as its only hit
+    # Antigravity CLI journals the call under its own tool, `call_mcp_tool`,
+    # and names treecontext's in the arguments. Its echoes follow the rule
+    # above by that name: a search, insert, export, status or import is found
+    # by its tool line only (it writes no Label line for an import), a
+    # delete, merge or clear by what it was given, and those a store already
+    # holds are re-indexed (tests/persistence/migration-055.test.ts).
+
   @D6
   Scenario: a keyword recalls the exact prior finding, not a paraphrase
     Given a prior session recorded a specific finding naming a symbol or file

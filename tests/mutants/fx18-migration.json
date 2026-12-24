@@ -45,19 +45,19 @@
  {
   "name": "m053: not on the ladder",
   "file": "src/persistence/migrations/index.ts",
-  "find": "m051, m052, m053, m054]",
-  "replace": "m051, m052, m054]",
+  "find": "m051, m052, m053, m054, m055]",
+  "replace": "m051, m052, m054, m055]",
   "test": "tests/persistence/migration-053.test.ts",
-  "note": "fx18-migration (item M, D1520): the head is 53; re-aimed in fx20-fence fix round 2 (the head is 54)"
+  "note": "fx18-migration (item M, D1520): the head is 53; re-aimed in fx20-fence fix round 2 (the head is 54); re-aimed in u20-agy-echoes (the head is 55)"
  },
  {
   "name": "m053: hooks' head left at 52",
   "file": "src/persistence/schema-head.ts",
-  "find": "export const SCHEMA_HEAD = 54",
-  "replace": "export const SCHEMA_HEAD = 53",
+  "find": "export const SCHEMA_HEAD = 55",
+  "replace": "export const SCHEMA_HEAD = 54",
   "test": "tests/persistence/migration-053.test.ts",
   "filter": "the hooks' head says the ladder's head",
-  "note": "fx18-migration (item M, D1520): SCHEMA_HEAD equals the ladder's head; re-aimed in fx20-fence fix round 2 (the head is 54)"
+  "note": "fx18-migration (item M, D1520): SCHEMA_HEAD equals the ladder's head; re-aimed in fx20-fence fix round 2 (the head is 54); re-aimed in u20-agy-echoes (the head is 55)"
  },
  {
   "name": "m053: replay carries no Agent-tool subagent",

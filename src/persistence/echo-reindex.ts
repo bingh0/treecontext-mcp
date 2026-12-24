@@ -2,16 +2,17 @@ import type { Database } from './database.js'
 import { decodeContent } from './content-codec.js'
 import { indexTextFor, applyLiftedBoundaries, EXPLICIT_INDEX_LEN_KEY, EXPLICIT_PREVIEW_LEN_KEY } from './index-text.js'
 import { columnForIndex, ftsColumnValues, FTS_COLUMNS } from './fts-columns.js'
-import { stampEchoBoundaries } from './echo-index.js'
+import { AGY_MCP_TOOL, stampEchoBoundaries } from './echo-index.js'
 import { liftBoundary, parseMeta } from '../dedup-identity.js'
 
 /**
  * D261's row-level re-stamp and re-index of a stored treecontext echo,
- * spelled once for its two callers: migration 028, which ran it over every
- * echo a store held at the upgrade, and the beta.2 drain's echo heal
- * (D265), which runs it over echoes a still-running older server drained
- * after that upgrade — rows that missed the boundary stamp and were
- * indexed with their results.
+ * spelled once for its callers: migration 028, which ran it over every
+ * echo a store held at the upgrade; migration 055 (D1792), which runs it
+ * over the calls Antigravity CLI journaled as `call_mcp_tool`; and the
+ * drain's echo heal (D265), which runs it over echoes a still-running
+ * older server drained after an upgrade — rows that missed the boundary
+ * stamp and were indexed with their results.
  *
  * The boundary is the shared helper's (stampEchoBoundaries), so the drain,
  * the migration and the heal cannot drift. The OLD index text is
@@ -41,14 +42,18 @@ export interface EchoReindexer {
 /**
  * `skipHandoffLanes`: the heal leaves handoff lanes alone (the import door
  * stamps what a file carries; identity, not this, decides there); the
- * migration covered every lane, as it always did.
+ * migrations cover every lane. `agyOnly`: migration 055 reads Antigravity
+ * CLI's calls alone, so it decodes and writes nothing in a store with none.
  */
-export function echoReindexer(db: Database, opts: { skipHandoffLanes: boolean }): EchoReindexer {
+export function echoReindexer(db: Database, opts: { skipHandoffLanes: boolean; agyOnly?: boolean }): EchoReindexer {
+  // A coarse SQL filter: agy's one MCP tool, or the suffix mark (LIKE's `_`
+  // escaped); the shared predicate inside stampEchoBoundaries decides.
   const page = db.prepare(
     'SELECT rowid, content, metadata_json, index_col, index_len, preview_len FROM nodes ' +
       "WHERE rowid > ? AND json_valid(metadata_json) " +
       "AND json_extract(metadata_json, '$.source') = 'auto-capture' " +
-      "AND json_extract(metadata_json, '$.tool_name') LIKE ? ESCAPE '\\' " +
+      `AND (json_extract(metadata_json, '$.tool_name') = '${AGY_MCP_TOOL}'` +
+      (opts.agyOnly ? ') ' : " OR json_extract(metadata_json, '$.tool_name') LIKE '%\\_\\_treecontext\\_%' ESCAPE '\\') ") +
       (opts.skipHandoffLanes ? "AND (session_key IS NULL OR substr(session_key, 1, 8) != 'handoff:') " : '') +
       'ORDER BY rowid LIMIT ?',
   )
@@ -57,13 +62,10 @@ export function echoReindexer(db: Database, opts: { skipHandoffLanes: boolean })
     `INSERT INTO nodes_fts(nodes_fts, rowid, ${FTS_COLUMNS.join(', ')}) VALUES ('delete', ?, ?, ?, ?, ?)`,
   )
   const ftsInsert = db.prepare(`INSERT INTO nodes_fts(rowid, ${FTS_COLUMNS.join(', ')}) VALUES (?, ?, ?, ?, ?)`)
-  // A coarse SQL filter on the suffix mark (LIKE's `_` escaped); the
-  // shared predicate inside stampEchoBoundaries decides.
-  const pattern = '%\\_\\_treecontext\\_%'
 
   return {
     pass(after: number, limit: number): EchoReindexPass {
-      const rows = page.all(after, pattern, limit) as Array<{
+      const rows = page.all(after, limit) as Array<{
         rowid: number; content: unknown; metadata_json: string; index_col: number | null
         index_len: number | null; preview_len: number | null
       }>

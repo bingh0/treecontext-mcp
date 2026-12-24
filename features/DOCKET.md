@@ -9443,3 +9443,26 @@ D1786 2026-12-24 [I]
   serves: N21 N5
   touches: D1785 D1619 D288
 # the builder's choice (unit u18-journal-smalls), for the owner's read: the ruled words of D1785 fence a writer that is only its agent id and also say a worker's report is not fenced; a ticket-door worker's own agent id is `worker` (leg-registry.ts `WORKER_AGENT_ID`), so for this one name the two met; the client's agent ids are never that word; before this build such a report was fenced at import
+
+D1792 2026-12-24 [V]
+  resp:  Antigravity CLI's records of treecontext calls, journaled under its own tool `call_mcp_tool`, enter the search index as Claude Code's do (`D269`): a search, an insert, an export, a status and an import by their tool line only, the import with no label since agy writes no Label line; a delete, a merge and a clear by what they were given; replies never; the tool is read from the `ToolName:` line of the call's Input, never from its reply, and any doubt goes to the tool line alone: a call cut at the store's cap, an Input with no such line or with it cut away, more than one such line with a treecontext tool among them; another server's call is indexed whole, as before; records already stored are re-indexed by an additive migration (`055`), their stored text untouched, and one an older server drains after the upgrade is healed as `D265` heals the others [V]
+  ->     structural
+  sib:   none -- a search answered with agy's record of an earlier search, found by the words it was asked or the results it was given, is what this prevents, not a behaviour
+  serves: N4 N1 N17
+  touches: D269 D261 D1624 D1714 D265
+# the owner's ruling of 2026-12-02, by a structured question: the option he chose, in the coordinator's wording (recs-turns, Part 1, "Decided by the north star, reported in a line each", and Part 2, section C6a and B lines 11 and 12); closes the agy item of D1714; built in unit u20-agy-echoes (docs/build/beta.6/u20-agy-echoes.md): src/persistence/echo-index.ts `agyIndexBoundary`, src/persistence/echo-reindex.ts, src/persistence/migrations/055_agy_echo_index.ts; held by the journal-recall scenario tagged `@D1792`, tests/persistence/echo-index.test.ts, tests/persistence/migration-055.test.ts and tests/agy-echoes.test.ts
+
+D1793 2026-12-24 [I]
+  resp:  the word of the answering server that `D1623` and `D1628` read from an echo's reply is read on Antigravity CLI too: agy's Output begins with two lines of its own, `Created At: <moment>` and `Completed At: <moment>`, each moment written `YYYY-MM-DDTHH:MM:SSZ`, and in a `call_mcp_tool` row alone those two lines, in that order, whole, once and with the reply's own JSON object right after them, are stepped over before the reply is read; an agy echo whose Output has them missing, in another order or shape, or with any other text before the reply stays held, a reply that itself begins with such lines included; no other client's Output is stepped into [I]
+  ->     structural
+  sib:   none -- an agy search or export whose reply says "closed", or an agy import the server says it read from a file, held as if the server had said nothing, is what this prevents, not a behaviour
+  serves: N21 N1
+  touches: D1622 D1623 D1624 D1628 D415
+# a defect, found by the driven recordings of 2026-12-24 (Antigravity CLI 1.6.4) and there since agy 1.5.3: every tool result in the transcripts of tests/fixtures/agy-hooks (23) begins with the two lines, and the reader parsed them as part of the reply, so no agy echo ever got the word (it failed on the held side: nothing leaked); the binding that should have caught it staged agy's echoes with the bare reply, a shape agy does not produce; built in unit u20-agy-echoes: src/persistence/echo-index.ts `replyTopOf`; held by tests/agy-echoes.test.ts and tests/read-echo-view.test.ts; not covered, and in that unit's hand-over for the owner: an agy status echo stays held, since its reply names the store's own file and `D1624`'s rule on such files exempts only calls that name treecontext in their tool's name
+
+D1794 2026-12-24 [I]
+  resp:  a call whose output says, at the start of a line, "Encountered error in step execution: ", the words Antigravity CLI writes in its transcript for a step that failed, an MCP server's refusal among them, is classed an error by its text, as `D404` has the text decide where the client states no outcome; before, such a refusal was classed a success unless the server's own words held one of the others [I]
+  ->     structural
+  serves: N3 N2
+  touches: D404 D415
+# found by the recordings of 2026-12-24 and held by the 1.5.3 fixture (`headless-session`, the refused export); built in unit u20-agy-echoes: src/server/event-processing.ts `classifyExit`; not built: agy's PostToolUse also carries the server's words in its `error` field, and its transcript marks the step `ERROR`, which would be the client's own word, but reading either is a new rule about agy's events

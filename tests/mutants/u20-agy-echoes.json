@@ -1,0 +1,164 @@
+[
+ {
+  "name": "agy echo: the index boundary has no agy branch",
+  "file": "src/persistence/echo-index.ts",
+  "find": "  if (toolName === AGY_MCP_TOOL) return agyIndexBoundary(content)\n",
+  "replace": "\n",
+  "test": "tests/journal/shards/journal-recall.test.ts",
+  "filter": "an Antigravity CLI echo",
+  "note": "u20 (D1792): the search is found by its words and results"
+ },
+ {
+  "name": "agy echo: a delete indexed by its first line only",
+  "file": "src/persistence/echo-index.ts",
+  "find": "  if (named.length !== 1 || FIRST_LINE_TOOLS.has(named[0]!) || named[0] === 'treecontext_import') return first\n",
+  "replace": "  return first\n",
+  "test": "tests/agy-echoes.test.ts",
+  "filter": "a delete is found",
+  "note": "u20 (D1792): the id it was given is lost to the search"
+ },
+ {
+  "name": "agy echo: an import indexed by its arguments",
+  "file": "src/persistence/echo-index.ts",
+  "find": " || named[0] === 'treecontext_import') return first",
+  "replace": ") return first",
+  "test": "tests/persistence/echo-index.test.ts",
+  "filter": "at its tool line",
+  "note": "u20 (D1792): a pasted handoff is searchable by the echo"
+ },
+ {
+  "name": "agy echo: another server's call taken for treecontext's",
+  "file": "src/persistence/echo-index.ts",
+  "find": "  if (named.length > 0 && !named.some((t) => ECHO_TOOL_RE.test(t))) return null\n",
+  "replace": "\n",
+  "test": "tests/persistence/echo-index.test.ts",
+  "filter": "another server",
+  "note": "u20 (D1792)"
+ },
+ {
+  "name": "agy echo: a cut Input is not read from the full tail",
+  "file": "src/persistence/echo-index.ts",
+  "find": "  return tail === -1 ? null : inputFrom(tail + separator.length)",
+  "replace": "  return null",
+  "test": "tests/persistence/echo-index.test.ts",
+  "filter": "another server",
+  "note": "u20 (D1792): a long call to another server loses its words"
+ },
+ {
+  "name": "agy echo: an Output line in an argument taken for the reply",
+  "file": "src/persistence/echo-index.ts",
+  "find": "const ends = [rest.search(AGY_OUTPUT_RE), rest.indexOf(separator)]",
+  "replace": "const ends = [inputEnd(rest)]",
+  "test": "tests/persistence/echo-index.test.ts",
+  "filter": "cannot be sure of",
+  "note": "u20 (D1792): an insert quoting another call is read as that call"
+ },
+ {
+  "name": "agy echo: a call cut at the cap is trusted",
+  "file": "src/persistence/echo-index.ts",
+  "find": "  if (content.includes(STORE_CAP_NOTICE)) return first\n",
+  "replace": "\n",
+  "test": "tests/persistence/echo-index.test.ts",
+  "filter": "cannot be sure of",
+  "note": "u20 (D1792)"
+ },
+ {
+  "name": "agy reply: two lines of any kind are stepped over",
+  "file": "src/persistence/echo-index.ts",
+  "find": "const AGY_REPLY_HEAD_RE = new RegExp(`^${AGY_RESULT_HEAD}(?=\\\\{)`)",
+  "replace": "const AGY_REPLY_HEAD_RE = /^[^\\n]*\\n[^\\n]*\\n(?=\\{)/",
+  "test": "tests/agy-echoes.test.ts",
+  "filter": "only agy's two lines",
+  "note": "u20 (D1793)"
+ },
+ {
+  "name": "agy reply: the head is not required",
+  "file": "src/persistence/echo-index.ts",
+  "find": "    if (head === null) return null\n    out = out.slice(head[0].length)\n",
+  "replace": "    if (head !== null) out = out.slice(head[0].length)\n",
+  "test": "tests/agy-echoes.test.ts",
+  "filter": "only agy's two lines",
+  "note": "u20 (D1793): a bare reply, a shape agy does not write, gives a word"
+ },
+ {
+  "name": "agy reply: text between the head and the reply is dropped",
+  "file": "src/persistence/echo-index.ts",
+  "find": "(?=\\\\{)`)",
+  "replace": "[^{]*(?=\\\\{)`)",
+  "test": "tests/agy-echoes.test.ts",
+  "filter": "only agy's two lines",
+  "note": "u20 (D1793): a third line, or a reply beginning as they do, is stepped into"
+ },
+ {
+  "name": "agy reply: the head is stepped over in every client's row",
+  "file": "src/persistence/echo-index.ts",
+  "find": "  if (toolName === AGY_MCP_TOOL) {\n    const head = AGY_REPLY_HEAD_RE.exec(out)\n    if (head === null) return null\n    out = out.slice(head[0].length)\n  } else if",
+  "replace": "  const head = AGY_REPLY_HEAD_RE.exec(out)\n  if (head !== null) out = out.slice(head[0].length)\n  else if (toolName === AGY_MCP_TOOL) return null\n  else if",
+  "test": "tests/agy-echoes.test.ts",
+  "filter": "no other client",
+  "note": "u20 (D1793)"
+ },
+ {
+  "name": "agy reply: the head is never stepped over (the defect)",
+  "file": "src/persistence/echo-index.ts",
+  "find": "    out = out.slice(head[0].length)\n",
+  "replace": "\n",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "`call_mcp_tool` echo",
+  "note": "u20 (D1793): the rebound case of review 12-4 B5 sees the defect it missed"
+ },
+ {
+  "name": "agy reply: the head is never stepped over, an import by path",
+  "file": "src/persistence/echo-index.ts",
+  "find": "    if (head === null) return null\n    out = out.slice(head[0].length)\n",
+  "replace": "    return null\n",
+  "test": "tests/read-echo-view.test.ts",
+  "filter": "says the server read the handoff from a file",
+  "note": "u20 (D1793): the rebound controls of D1628 see the defect they missed"
+ },
+ {
+  "name": "m055: the pre-filter not widened to agy's tool",
+  "file": "src/persistence/echo-reindex.ts",
+  "find": "json_extract(metadata_json, '$.tool_name') = '${AGY_MCP_TOOL}'",
+  "replace": "0",
+  "test": "tests/persistence/migration-055.test.ts",
+  "filter": "re-indexes each agy echo",
+  "note": "u20 (D1792)"
+ },
+ {
+  "name": "the echo heal's pre-filter not widened to agy's tool",
+  "file": "src/persistence/echo-reindex.ts",
+  "find": "json_extract(metadata_json, '$.tool_name') = '${AGY_MCP_TOOL}'",
+  "replace": "0",
+  "test": "tests/persistence/echo-index.test.ts",
+  "filter": "is healed by the drain",
+  "note": "u20 (D1792, D265)"
+ },
+ {
+  "name": "m055: handoff lanes left out",
+  "file": "src/persistence/migrations/055_agy_echo_index.ts",
+  "find": "skipHandoffLanes: false",
+  "replace": "skipHandoffLanes: true",
+  "test": "tests/persistence/migration-055.test.ts",
+  "filter": "re-indexes each agy echo",
+  "note": "u20 (D1792)"
+ },
+ {
+  "name": "m055: every client's echoes rewritten",
+  "file": "src/persistence/migrations/055_agy_echo_index.ts",
+  "find": ", agyOnly: true",
+  "replace": " ",
+  "test": "tests/persistence/migration-055.test.ts",
+  "filter": "no agy call",
+  "note": "u20 (D1792): a store with no agy row is written"
+ },
+ {
+  "name": "agy refusal: agy's words for a failed step not read",
+  "file": "src/server/event-processing.ts",
+  "find": " ||\n      AGY_STEP_ERROR_RE.test(lower)",
+  "replace": " ",
+  "test": "tests/agy-echoes.test.ts",
+  "filter": "classed an error",
+  "note": "u20 (D1794)"
+ }
+]
