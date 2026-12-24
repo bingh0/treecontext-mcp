@@ -166,4 +166,13 @@ describe('a call agy\'s MCP server refused (D1794)', () => {
     expect(classOf('treecontext_export')).toEqual([['error', 'text']])
     expect(classOf('treecontext_insert')).toEqual([['success', 'text']])
   }, 120_000)
+
+  it('the same words inside a line, as a note that quotes them has them, make no error', async () => {
+    const w = await world()
+    const client = await mcpOver(w, { claudeCwd: w.proj!, info: { storePath: w.dbPath! } })
+    const { nodeId } = await w.store!.insert('note: agy wrote Encountered error in step execution: and stopped', { metadata: { type: 'finding' } })
+    const { row } = await agyCall(w, client, 'treecontext_export', { node_id: nodeId })
+    expect(row.content).toContain('agy wrote Encountered error in step execution: and stopped')
+    expect([row.metadata['exit_type'], row.metadata['exit_by']]).toEqual(['success', 'text'])
+  }, 120_000)
 })

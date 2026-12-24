@@ -341,14 +341,17 @@ const AGY_OUTPUT_RE = new RegExp(`\\n${OUTPUT_SECTION_LABEL}\\n${AGY_RESULT_HEAD
 /**
  * The Input of an Antigravity CLI call, whole: agy names the server's tool
  * last, so an Input its preview cut (it then ends in `...`) is read from the
- * full tail. Null when the Input was cut and no tail holds it.
+ * full tail. Null when the Input was cut and no tail holds it. Where agy's two
+ * lines are not found the Input ends at the first `Output:` line, so the reply
+ * is never read as the Input (D1795).
  */
 function agyInputOf(content: string): string | null {
   const separator = `\n${FULL_TAIL_SEPARATOR}\n`
   const inputFrom = (from: number): string => {
-    const rest = content.slice(from)
-    const ends = [rest.search(AGY_OUTPUT_RE), rest.indexOf(separator)].filter((i) => i !== -1)
-    return rest.slice(0, ends.length > 0 ? Math.min(...ends) : inputEnd(rest))
+    const until = content.indexOf(separator, from)
+    const section = content.slice(from, until === -1 ? content.length : until)
+    const output = section.search(AGY_OUTPUT_RE)
+    return section.slice(0, output === -1 ? inputEnd(section) : output)
   }
   const start = firstLineEnd(content)
   const shown = inputFrom(start)

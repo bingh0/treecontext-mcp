@@ -21,6 +21,7 @@ import { maxSupportedVersion } from '../../src/persistence/migrations/index.js'
 import { composeToolEntry } from '../../src/hooks/post-tool-use.js'
 import { decodeContent } from '../../src/persistence/content-codec.js'
 import { AGY_MCP_TOOL } from '../../src/persistence/echo-index.js'
+import { ECHO_REINDEX_PAGE } from '../../src/persistence/echo-reindex.js'
 
 type Raw = { node_id: string; content: Buffer | string; metadata_json: string; index_len: number | null; preview_len: number | null; index_col: number | null; updated_at: number }
 
@@ -118,5 +119,35 @@ describe('migration 055 (D1792)', () => {
     expect(versionOf(path)).toBe(maxSupportedVersion)
     expect(rowsOf(path)).toEqual(rows)
     expect(ftsVocab(path)).toEqual(vocab)
+  })
+
+  it('reads to the end of a store with more agy calls than one page holds, the last in a handoff lane', async () => {
+    const path = pathOf()
+    const s = await open(path)
+    const ids: string[] = []
+    for (let i = 0; i <= ECHO_REINDEX_PAGE; i++) ids.push(await agy(s, 'treecontext_query', { query: `pageword n${i}` }, '{"results": []}', i === ECHO_REINDEX_PAGE ? 'handoff:teammate' : 'agy-1'))
+    await s.close()
+    rewind(path)
+    expect(ftsNodeIds(path, 'pageword')).toHaveLength(ECHO_REINDEX_PAGE + 1)
+    await (await open(path)).close()
+    expect(ftsNodeIds(path, 'pageword')).toEqual([])
+    expect(ftsNodeIds(path, AGY_MCP_TOOL).sort()).toEqual([...ids].sort())
+  }, 60_000)
+
+  it('a call retention shortened before the upgrade, the tool\'s name gone with its tail, goes to its tool line whichever server it went to (D1795)', async () => {
+    const path = pathOf()
+    const s = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(path)), ownsDatabase: true, retentionInterval: 1_000_000, maxStoreBytes: 1, maxSessions: 1_000_000, maxAutoEntries: 1_000_000 })
+    const mine = await agy(s, 'treecontext_insert', { content: `noteword ${'pad '.repeat(400)}` }, '{"node_id": "x"}')
+    const other = await agy(s, 'create_issue', { body: `bodyword ${'pad '.repeat(400)}` }, '{}')
+    expect(s.retentionSweep().demoted).toBe(2)
+    await s.close()
+    rewind(path)
+    const before = rowsOf(path)
+    expect(ftsNodeIds(path, 'noteword')).toEqual([mine])
+    expect(ftsNodeIds(path, 'bodyword')).toEqual([other])
+    await (await open(path)).close()
+    for (const word of ['noteword', 'bodyword']) expect(ftsNodeIds(path, word), word).toEqual([])
+    expect(ftsNodeIds(path, AGY_MCP_TOOL)).toEqual([mine, other])
+    expect(rowsOf(path).map((r) => decodeContent(r.content))).toEqual(before.map((r) => decodeContent(r.content)))
   })
 })

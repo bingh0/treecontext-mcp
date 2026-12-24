@@ -44,8 +44,14 @@ export interface EchoReindexer {
  * stamps what a file carries; identity, not this, decides there); the
  * migrations cover every lane. `agyOnly`: migration 055 reads Antigravity
  * CLI's calls alone, so it decodes and writes nothing in a store with none.
+ * `skipShortenedAgy`: the heal leaves an agy call retention has shortened as
+ * it is (D1795). agy names the server's tool last, so the name goes with the
+ * text retention took out: judged again from what is left, a call to another
+ * server would be a doubt and lose its words, though the drain judged it from
+ * its whole text; and a treecontext call keeps the boundary it was given,
+ * which demotion never widens. The migrations judge such a row once.
  */
-export function echoReindexer(db: Database, opts: { skipHandoffLanes: boolean; agyOnly?: boolean }): EchoReindexer {
+export function echoReindexer(db: Database, opts: { skipHandoffLanes: boolean; agyOnly?: boolean; skipShortenedAgy?: boolean }): EchoReindexer {
   // A coarse SQL filter: agy's one MCP tool, or the suffix mark (LIKE's `_`
   // escaped); the shared predicate inside stampEchoBoundaries decides.
   const page = db.prepare(
@@ -53,6 +59,7 @@ export function echoReindexer(db: Database, opts: { skipHandoffLanes: boolean; a
       "WHERE rowid > ? AND json_valid(metadata_json) " +
       "AND json_extract(metadata_json, '$.source') = 'auto-capture' " +
       `AND (json_extract(metadata_json, '$.tool_name') = '${AGY_MCP_TOOL}'` +
+      (opts.skipShortenedAgy ? " AND json_extract(metadata_json, '$._demoted') IS NOT 1" : '') +
       (opts.agyOnly ? ') ' : " OR json_extract(metadata_json, '$.tool_name') LIKE '%\\_\\_treecontext\\_%' ESCAPE '\\') ") +
       (opts.skipHandoffLanes ? "AND (session_key IS NULL OR substr(session_key, 1, 8) != 'handoff:') " : '') +
       'ORDER BY rowid LIMIT ?',
@@ -113,9 +120,9 @@ export function echoReindexer(db: Database, opts: { skipHandoffLanes: boolean; a
  * The echo heal (D265 follow-up): after an upgrade, a still-running older
  * server keeps draining, and the echoes it drains miss the D261 boundary
  * — indexed with their results, with nothing else to heal them. Heals up
- * to `limit` echo rows past rowid `after`, outside handoff lanes, inside
- * one transaction. Idempotent.
+ * to `limit` echo rows past rowid `after`, outside handoff lanes and but for
+ * the agy calls retention has shortened, inside one transaction. Idempotent.
  */
 export function healEchoIndex(db: Database, after: number, limit = ECHO_REINDEX_PAGE): EchoReindexPass {
-  return db.transaction(() => echoReindexer(db, { skipHandoffLanes: true }).pass(after, limit))
+  return db.transaction(() => echoReindexer(db, { skipHandoffLanes: true, skipShortenedAgy: true }).pass(after, limit))
 }

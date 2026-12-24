@@ -47,8 +47,8 @@
  {
   "name": "agy echo: an Output line in an argument taken for the reply",
   "file": "src/persistence/echo-index.ts",
-  "find": "const ends = [rest.search(AGY_OUTPUT_RE), rest.indexOf(separator)]",
-  "replace": "const ends = [inputEnd(rest)]",
+  "find": "    return section.slice(0, output === -1 ? inputEnd(section) : output)\n",
+  "replace": "    return section.slice(0, inputEnd(section))\n",
   "test": "tests/persistence/echo-index.test.ts",
   "filter": "cannot be sure of",
   "note": "u20 (D1792): an insert quoting another call is read as that call"
@@ -160,5 +160,59 @@
   "test": "tests/agy-echoes.test.ts",
   "filter": "classed an error",
   "note": "u20 (D1794)"
+ },
+ {
+  "name": "agy echo: with agy's two lines missing the reply is read as the Input",
+  "file": "src/persistence/echo-index.ts",
+  "find": "output === -1 ? inputEnd(section) : output)",
+  "replace": "output === -1 ? section.length : output)",
+  "test": "tests/persistence/echo-index.test.ts",
+  "filter": "reads no tool from the reply",
+  "note": "u20 fix round (D1792, review N4): a search whose reply holds a ToolName line is indexed whole"
+ },
+ {
+  "name": "agy echo: the ToolName lines are read from the whole entry",
+  "file": "src/persistence/echo-index.ts",
+  "find": "(agyInputOf(content) ?? '').split(",
+  "replace": "content.split(",
+  "test": "tests/persistence/echo-index.test.ts",
+  "filter": "quotes a whole call",
+  "note": "u20 fix round (D1795): the exception the row names, and where it comes from"
+ },
+ {
+  "name": "the echo heal judges a shortened agy call again",
+  "file": "src/persistence/echo-reindex.ts",
+  "find": "skipHandoffLanes: true, skipShortenedAgy: true",
+  "replace": "skipHandoffLanes: true",
+  "test": "tests/persistence/echo-index.test.ts",
+  "filter": "retention has shortened it",
+  "note": "u20 fix round (D1795, review N1): a call to another server drops out of search"
+ },
+ {
+  "name": "m055: a call retention shortened is left whole",
+  "file": "src/persistence/echo-reindex.ts",
+  "find": "(opts.skipShortenedAgy ? ",
+  "replace": "(true ? ",
+  "test": "tests/persistence/migration-055.test.ts",
+  "filter": "shortened before the upgrade",
+  "note": "u20 fix round (D1795): the skip is the heal's alone"
+ },
+ {
+  "name": "m055: stops after the first page",
+  "file": "src/persistence/migrations/055_agy_echo_index.ts",
+  "find": "      after = r.last\n",
+  "replace": "      after = r.last\n      break\n",
+  "test": "tests/persistence/migration-055.test.ts",
+  "filter": "more agy calls than one page",
+  "note": "u20 fix round (D1792, review N2)"
+ },
+ {
+  "name": "agy refusal: the words count anywhere in a line",
+  "file": "src/server/event-processing.ts",
+  "find": "/(?:^|\\n)encountered error in step execution: /",
+  "replace": "/encountered error in step execution: /",
+  "test": "tests/agy-echoes.test.ts",
+  "filter": "inside a line",
+  "note": "u20 fix round (D1794, review N3)"
  }
 ]

@@ -863,9 +863,11 @@ node dist/server/cli.js doctor      # after a build
   `agyInputOf`). Its output begins with two lines agy writes itself
   (`Created At:`, `Completed At:`): a reader of a reply steps over exactly
   those, in an agy row alone (`replyTopOf`, D1793), and its index boundary is
-  `agyIndexBoundary`'s (D1792), any doubt ending at the first line. A test of
-  an agy echo builds its output with `agyMcpResult` (standins.ts), never from
-  the bare reply
+  `agyIndexBoundary`'s (D1792, D1795), any doubt ending at the first line. An
+  agy call retention has shortened has lost that name with its tail: the echo
+  heal never judges one again (`skipShortenedAgy`), the migrations do, once. A
+  test of an agy echo builds its output with `agyMcpResult` (standins.ts),
+  never from the bare reply
 - A hook takes its client from the command install wrote (`--client
   claude-code`, `--client codex`; hooks/hook-client.ts), never from the
   payload: Codex's payloads are Claude-shaped. Only a client whose events
