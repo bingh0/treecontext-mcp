@@ -195,3 +195,24 @@ describe('what the valve keeps is unchanged (D1781)', () => {
     expect((store as unknown as { launchGate(): { runLive(run: string): boolean } }).launchGate().runLive('r1')).toBe(true)
   })
 })
+
+describe('two clauses of the rule (D1781)', () => {
+  it('the boundary is the first stamped session\'s own row: a stamped subagent before it does not move it', async () => {
+    const { store, raw } = await world()
+    earlierBuild(raw, 'old', 100, [])
+    // A resumed old session's subagent of today: stamped, its session not.
+    registerSubagent(raw as never, 'old', 'today', 'general-purpose', WHERE, 900)
+    registerSubagent(raw as never, 'old', 'between', 'general-purpose', WHERE, 950)
+    unstamp(raw, 'old', 'between')
+    registerSelf(raw as never, 'new', WHERE, 1000)
+    expect(outcomes(store)).toEqual({ today: OUTCOME_LIVE, between: OUTCOME_NO_END })
+  })
+
+  it('a staged event older than the first stamped session does not count as work seen since', async () => {
+    const { store, raw } = await world()
+    earlierBuild(raw, 'old', 100, ['quiet'])
+    registerSelf(raw as never, 'new', WHERE, 1000)
+    raw.prepare("INSERT INTO staging (session_id, role, content, tool_name, timestamp, agent_id) VALUES ('old', 'tool_result', 'x', 'Bash', 500, 'quiet')").run()
+    expect(outcomes(store)).toEqual({ quiet: OUTCOME_NO_END })
+  })
+})
