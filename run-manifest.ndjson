@@ -473,6 +473,7 @@
 {"file":"features/journal-recall.feature","title":"a tool event's searchable reach extends past its displayed preview","status":"passed"}
 {"file":"features/journal-recall.feature","title":"a treecontext echo is found by its arguments, never by its results","status":"passed"}
 {"file":"features/journal-recall.feature","title":"a very long conversational message is findable by any of its words","status":"passed"}
+{"file":"features/journal-recall.feature","title":"an Antigravity CLI echo of a treecontext search is found by neither its words nor its results","status":"passed"}
 {"file":"features/journal-recall.feature","title":"an entry asked for by the first eight characters of its id is found, and the reply names the whole id","status":"passed"}
 {"file":"features/journal-recall.feature","title":"an id's first characters that fit several entries are never guessed","status":"passed"}
 {"file":"features/journal-recall.feature","title":"an import echo is found by its label and tool name, never by the handoff it carried","status":"passed"}
@@ -519,12 +520,14 @@
 {"file":"features/journal-reorientation.feature","title":"doctor names a locked store as the cause with one command","status":"passed"}
 {"file":"features/journal-reorientation.feature","title":"no turn since the bookmark is said in one line","status":"passed"}
 {"file":"features/journal-reorientation.feature","title":"status labels each live pointer with its kind","status":"passed"}
+{"file":"features/journal-reorientation.feature","title":"status labels each live pointer with the kind its writer gave it","status":"passed"}
 {"file":"features/journal-reorientation.feature","title":"the default interval trips when the newest checkpoint is 0 rounds and 0 minutes old [5]","status":"passed"}
 {"file":"features/journal-reorientation.feature","title":"the default interval trips when the newest checkpoint is 0 rounds and 45 minutes old [4]","status":"passed"}
 {"file":"features/journal-reorientation.feature","title":"the default interval trips when the newest checkpoint is 19 rounds and 44 minutes old [1]","status":"passed"}
 {"file":"features/journal-reorientation.feature","title":"the default interval trips when the newest checkpoint is 19 rounds and 46 minutes old [2]","status":"passed"}
 {"file":"features/journal-reorientation.feature","title":"the default interval trips when the newest checkpoint is 20 rounds and 0 minutes old [3]","status":"passed"}
 {"file":"features/journal-reorientation.feature","title":"the developer sees early that the session is being journaled","status":"passed"}
+{"file":"features/journal-reorientation.feature","title":"the packet after a /clear opens with the label of the pointer it shows","status":"passed"}
 {"file":"features/journal-reorientation.feature","title":"the packet after a clear carries the chapter, the bookmark and the tail","status":"passed"}
 {"file":"features/journal-reorientation.feature","title":"the packet says what it could not read when the store is locked","status":"passed"}
 {"file":"features/journal-reorientation.feature","title":"the stop hook asks for a bookmark when the interval has elapsed","status":"passed"}
