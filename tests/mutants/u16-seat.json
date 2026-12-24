@@ -133,5 +133,14 @@
    "test": "tests/bench/start-reads.test.ts",
    "filter": "gives no rank to a target",
    "note": "u16-seat, 2026-12-24"
+ },
+ {
+  "name": "u16 D1776 [16]: past the pool the /clear chain is ignored, the newest of the second match seated",
+  "file": "src/flat-store.ts",
+  "find": "        const first = preferred.find((id) => past.has(id))\n",
+  "replace": "        const first = [...past.keys()][0]\n",
+  "test": "tests/newest-plan-seat.test.ts",
+  "filter": "each session of the checkout gets its own",
+  "note": "u16-seat fix round, 2026-12-24"
  }
 ]

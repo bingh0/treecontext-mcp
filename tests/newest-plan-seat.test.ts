@@ -168,6 +168,22 @@ describe('the session\'s own pointer before a newer one of another session in th
   })
 })
 
+describe('the session\'s own pointer first where every plan is past the candidate pool (D1776)', () => {
+  it('each session of the checkout gets its own, though another\'s is newer', async () => {
+    const w = await world()
+    const mine = await w.pointer('plan: omega, and a good many other words that make this one a weaker match', 7200)
+    const theirs = await w.pointer('plan: omega, and a good many other words of the other session beside it', 3600, { session_id: 'n' })
+    await w.turns(60)
+    // The pool of 50 holds neither.
+    const pool = await w.page({ topK: 50, recencyWeight: 0, chapterPlacement: false })
+    expect(pool).toHaveLength(50)
+    expect(pool).not.toContain(mine)
+    expect(pool).not.toContain(theirs)
+    expect((await w.page({ laneSession: 'm' }))[2]).toBe(mine)
+    expect((await w.page({ laneSession: 'n' }))[2]).toBe(theirs)
+  })
+})
+
 describe('the query tool names the session that searches (D1776)', () => {
   it('for the session\'s own agent, and for a caller answered as the session\'s own agent because it cannot be told apart', async () => {
     const w = await world()
@@ -279,6 +295,8 @@ describe('what the seat costs', () => {
       const earned = await w.page({ chapterPlacement: false }, p.text)
       const deep = await w.page({ topK: 400, chapterPlacement: false }, p.text)
       const best = deep.find((id) => pointers.has(id))
+      // A model of the rule before D1776, not the old code: a page of 400 draws a wider pool than the old query's,
+      // so fusion ranks the pointers differently and `changed` is the model's number.
       const before = earned.some((id) => pointers.has(id)) || best === undefined ? earned : [...earned.slice(0, 2), best]
       const page = await w.page({ laneSession: 'd19' }, p.text)
       // The seat changes the last place alone.

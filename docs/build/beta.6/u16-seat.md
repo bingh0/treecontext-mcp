@@ -40,7 +40,9 @@ own lane, with 40 live pointers. The corpus is SYNTHETIC (the mature-journal voc
 - Against no seat at all, 16 of 80 do. The seat took the last place of all 80 pages: 44 by the newest pointer and 36 by
   a later one, because the newest shared no word. The note's "2 in 80" is a comparison with the old rule (71 to 69 in
   its table), not the whole cost of keeping a place. In that table the whole cost was 7 of 80 (76 to 69).
-- The third hit differed from the old rule's on 61 of 80 pages.
+- The third hit differed from the old rule's on 69 of 80 pages, run through the base's own `query` (fix round). The
+  test prints 61: its `before` is a model of the old rule, built from a page of 400 whose wider pool ranks the
+  pointers differently. The bound it holds (at most 2 lost) comes out the same either way: 0.
 - The real figure is the coordinator's instrument run after the merge.
 
 Time: over a synthetic store of 20,000 entries and 40 pointers, the median search took 21.7 ms against 15.1 ms with no
@@ -59,7 +61,7 @@ does not grow with the pointers (own test, 2 against 40).
 - C1: the beyond-pool query "first restricted to chain pointers". One query over all preferred pointers, chosen from in
   the seat's order, gives the same answer with one statement.
 - "About 2 in 80 ordinary lookups lose their third hit": see above, it is against the old rule only.
-- F4: "one start never shows two different plans" holds for the `/clear` chain, with the two exceptions in D1777.
+- F4: "one start never shows two different plans" holds for the `/clear` chain, with the three exceptions in D1777.
 
 ## Tried and rejected
 
@@ -111,8 +113,9 @@ report's words are the test's, not a recording's).
 
 - The instrument on a real store: the coordinator's, after the merge. A baseline taken before this unit read the target
   without a session, so compare lanes where the newest session holds the newest pointer or none.
-- `src/server/instructions.ts` still says "after a restart your own chapter is in the orientation search's results". It
-  holds wherever "chapter" means any pointer that is not a bookmark, which is what the next unit relabels. Left to it.
+- `src/server/instructions.ts:225` still says "after a restart your own chapter is in the orientation search's
+  results". It is untrue where a newer decision or constraint takes the place (the case the owner accepted). Left to
+  the next unit, whose brief must name the line.
 
 ## For the owner
 
@@ -121,4 +124,33 @@ report's words are the test's, not a recording's).
    against 57). Recommendation: decide after the coordinator's run on your store; if the difference shows there too,
    drop the fallback, since an older plan is not what you asked to see.
 2. **After a `/branch` and then a `/clear`**, the packet can show the original's chapter while the search shows the
-   checkout's newest. Recommendation: accept; the ruling names the `/clear` chain, and the case is rare.
+   checkout's newest. Recommendation: accept; the ruling names the `/clear` chain, and the case is rare. D1777 names
+   two more cases where the two differ: an entry whose writer the journal could not tell apart, and a `/clear` chain
+   that crosses from one checkout to another (the packet reads the chain with no lane condition).
+3. **The cost you accepted was "about 2 in 80 ordinary lookups lose their third hit".** The build's numbers, on the
+   made-up lane of 80 lookups:
+   - against the rule before: 0 of 80 lose the entry they were looking for (the figure you accepted compares these two);
+   - against a page with no kept place at all: 16 of 80 lose it (66 show it with no place kept, 50 with the old rule
+     and with the new one; the note worked out 7);
+   - the place itself is taken on all 80 pages, and the third hit differs from the old rule's on 69.
+   Recommendation: keep the ruling, and read the real cost from the coordinator's run on your store, in these terms,
+   before deciding item 1.
+
+## Fix round (2026-12-24)
+
+A new agent, after `review-u16-seat.md` and the u16 section of `gate-batch5.md`. Nothing under `src/` changed.
+
+- **Gate 1 / review N1.** New test in `tests/newest-plan-seat.test.ts`, "each session of the checkout gets its own":
+  two sessions, 60 better turns, the pool of 50 first shown to hold neither plan. Mutant row 16 of
+  `tests/mutants/u16-seat.json` (`const first = [...past.keys()][0]`), run by name: RED, control GREEN. This was the
+  one absent binding: the builder's count "absent 0" above was 1, and is 0 now.
+- **Gate 2 / N5.** "always" is out of the changelog headline.
+- **Gate 3 / N2.** The comment under D1776 says what "two in eighty" compares with. The figures are item 3 under
+  "For the owner".
+- **Gate 4 / N4.** D1777 names the third case, a `/clear` chain that crosses checkouts.
+- **Gate 5 / N3.** The cost test's comment says `before` is a model. The 69 was measured again here: the same corpus
+  through the base's `src/` in a temporary probe, since deleted (own row 50, third hit changed 69, lost 0; lost
+  against no seat 16, the same under the old rule).
+- **N5, `src/server/instructions.ts:225`: not changed.** The gate carries it to the next unit; it is agent-facing
+  charter wording under `src/`. The line under "Not done" is corrected.
+
