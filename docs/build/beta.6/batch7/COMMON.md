@@ -14,3 +14,14 @@ hold for this batch, with these changes.
   put to him ("i agree with the recs"). A row for a behaviour your brief names as ruled is `[V]` citing that;
   anything you add beyond it is `[I]`.
 - The outside tester is never named in a committed file: "the tester".
+- The docket lint is ALWAYS run with the corpus: `npx docketry lint features/DOCKET.md --corpus features`. Say the
+  count before and after in the hand-over. Batch 6 let two findings through because a builder and a reviewer ran
+  it without.
+- `tests/mutation-table-guard.test.ts` fails on a mutant row whose `find` text is no longer in its source file.
+  Run it after your last change: a row of another unit that your change made stale is yours to re-aim.
+- The schema head is 55 (unit u20's migration). The next free number is 056.
+- Batch 6 is merged into the base. Unit u21 changed the fence entries on the Windows session identity (D598,
+  D1799) and on the server's notice at exit (the Declined entry; D1798), and rows D1797 to D1803 are new: read them
+  as they stand before you change what they say. D1799's fence sentence ("reopens when that design is put to the
+  owner and accepted") was met by the owner's ruling of 2026-12-24.
+- Docket numbers D1804 to D1809 are the coordinator's. D1804 to D1806 ratify D1777, D1781 and D1786.

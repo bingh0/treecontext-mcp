@@ -452,7 +452,7 @@ export const clientsDefiner = (reg: Registry<ClientsWorld>): void => {
   reg.define(/^the documentation the teammate reads promises no capture of their session$/, (w: ClientsWorld) => {
     // The README: Antigravity CLI's matrix row is documented only, and the
     // team section says plainly that other agents get the tools, not capture.
-    // LF-normalized so the character-count window below means the same on an
+    // LF-normalized so the section's end below is found the same way on an
     // autocrlf (Windows) checkout.
     const readme = readFileSync(join(TS_ROOT, 'README.md'), 'utf8').replace(/\r\n/g, '\n')
     const agy = parseMatrix(readme).find(r => r.client === 'Antigravity CLI')
@@ -465,7 +465,13 @@ export const clientsDefiner = (reg: Registry<ClientsWorld>): void => {
     // D412, D413: capture is verified live on Claude Code, on Codex CLI from
     // 0.167.0 and on Antigravity CLI from 1.5.3; a teammate on an older agy,
     // or on agy with its hooks not installed (this teammate), gets the tools only.
-    expect(team.slice(0, 3000).replace(/\s+/g, ' ')).toMatch(/Capture is verified live on Claude Code, on Codex CLI from 0\.167\.0 with its hooks trusted, and on Antigravity CLI from 1\.5\.3\.\*\* A teammate on [^.]*older Codex or Antigravity CLI, or on either with its hooks not installed, gets the tools[^.]*nothing of their session is captured/)
+    // The sentence is looked for in the team section itself, up to the next
+    // heading: a count of characters from the section's start went red when a
+    // paragraph above the sentence grew (the label of D1788), with the
+    // sentence unchanged.
+    const teamEnd = team.indexOf('\n### ', 1)
+    expect(teamEnd, 'README: no heading follows the team section').toBeGreaterThan(0)
+    expect(team.slice(0, teamEnd).replace(/\s+/g, ' ')).toMatch(/Capture is verified live on Claude Code, on Codex CLI from 0\.167\.0 with its hooks trusted, and on Antigravity CLI from 1\.5\.3\.\*\* A teammate on [^.]*older Codex or Antigravity CLI, or on either with its hooks not installed, gets the tools[^.]*nothing of their session is captured/)
     // And the block install wrote into agy's own instructions file,
     // ~/.gemini/GEMINI.md, which the teammate's agent reads every session:
     // capture is Claude Code's, and Codex's or agy's only where their hooks

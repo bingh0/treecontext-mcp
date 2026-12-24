@@ -57,7 +57,9 @@ Also in this unit:
   `src/hooks/`, `src/server/installer.ts`, the fixtures).
 - The status reply's shape and the rename of `other_lanes`: a later unit. You change what status says of the
   session, not how the reply is laid out.
-- The exit notice (D1581, D1584): it does not reopen. The fence's reason is reworded as the design says.
+- The exit notice (D1581, D1584): it does not reopen. The fence's reason is reworded as the design says, starting
+  from the entry as unit u21 left it (D1798, and the Declined entry's cited line, which a mutant row quotes: keep
+  that line). The fence entry on the Windows report (D1799) is replaced by the row that ends D598's deferral.
 - Route 5 of the design (the lane without the session) is not built.
 
 ## Proof
