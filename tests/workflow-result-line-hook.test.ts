@@ -312,6 +312,33 @@ describe('the states earlier units brought in', () => {
     expect(added).toContain(`writer "${summary!.writer}", run "r1"`)
   }, 120_000)
 
+  it('C F-11 with no stop event: a leg a /clear carried and not stopped when its report arrives gets its line beside it (D987)', async () => {
+    // COMPOSED, said as such: the case above with the recording's
+    // SubagentStop (line 12) left out, so the carried leg has not stopped
+    // when its report arrives. A stopped leg is also found along the
+    // /clear chain (D1765); one with no stop is found only at the
+    // registration the /clear carried. The notification itself then
+    // settles it as ended without a stop event.
+    const w = world()
+    await openCaptureWorld(w)
+    await w.store!.writeBrief('find the callers', { run: 'r1', key: 'login-form', role: 'general-purpose', by: 'main' })
+    const clear = recordedSession('2.1.327', 'terminal-clear-stop-restart.ndjson')
+    const bg = recordedSession('2.1.327', 'agent-tool-background-return.ndjson')
+    const s1 = String(clear[0]!['session_id']), s2 = String(clear[27]!['session_id'])
+    const [result] = resultLines(bg)
+    const startLine = bg.findIndex((e) => e['hook_event_name'] === 'SubagentStart')
+    const stopLine = bg.findIndex((e) => e['hook_event_name'] === 'SubagentStop')
+    expect(stopLine).toBe(12)
+    const agent = String(bg[startLine]!['agent_id'])
+    const call = bg.findIndex((e) => e['hook_event_name'] === 'PreToolUse' && e['tool_name'] === 'Agent')
+    replayRecordedSession(w, clear, { lines: (l) => l <= 19 })
+    replayRecordedSession(w, bg, { lines: (l) => l === call || l === startLine, sessionId: s1 })
+    replayRecordedSession(w, clear, { lines: (l) => l >= 20 && l <= 27 })
+    const fired = replayRecordedSession(w, bg, { lines: (l) => l > 8 && l !== stopLine && l <= result!, sessionId: s2 })
+    expect(q(w, 'SELECT session_id, carried_by, stopped_at, ended FROM session_registry WHERE agent_id = ?', agent)).toEqual([{ session_id: s1, carried_by: s2, stopped_at: null, ended: 'no-stop' }])
+    expect(addedContext(fired, result!)).toContain(`the general-purpose leg of the run "r1" (agent ${agent})`)
+  }, 120_000)
+
   it('a workflow subagent registered under its role\'s brief is named with the brief\'s run and key, though it ended with a summary', async () => {
     // COMPOSED, said as such: the developer's brief for the role "reviewer",
     // written through the library, then workflow-named-agent-type (2.1.328:

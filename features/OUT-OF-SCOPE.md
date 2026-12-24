@@ -283,8 +283,9 @@ re-decided, and the previous text is in git history.
   of its own registered has no client process on record, so it is never
   noticed gone. The scenario row "is noticed gone" is struck. The stdio
   server noticing at its exit that its own client has gone, and settling
-  only the runs it can prove were its own, is open for beta.6 as an
-  improvement, not owed. Reopens in beta.6 when that design is attacked
+  only the runs it can prove were its own, was open for beta.6 as an
+  improvement, not owed, and is not built there. Reopens with the work
+  on Windows session identity, when that design is attacked
   and holds, or when a user reports such a run. (D1581, D1580, D1305,
   2026-11-29) Not built in beta.6: a settle made at exit before the
   journal had caught up would say "never identified" of a session about
@@ -439,9 +440,10 @@ re-decided, and the previous text is in git history.
   client (capture, session start, search, checkpoints) is reopened;
   workflows, legs and a bookmark ask from Codex CLI's stop hook stay
   here until the owner decides whether Codex becomes a second supported
-  main client. (D1800, 2026-12-24) Reopens when the
+  main client. Reopens when the
   visionary's own use moves to a Codex CLI or an Antigravity CLI main
-  agent, or a user asks for it. (D596, D618, 2026-11-18)
+  agent, or a user asks for it. (D596, D618, 2026-11-18; D1800,
+  2026-12-24)
 - **Further capture candidates** — further Claude Code events as things
   to capture, the client's own file of persisted output, and how an exit
   is classed in VS Code and in Cursor. Reopens when a user reports a

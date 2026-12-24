@@ -31,14 +31,14 @@ afterEach(async () => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true })
 })
 
-async function world(): Promise<{ store: FlatStore; raw: DatabaseSync }> {
+async function world(): Promise<{ store: FlatStore; raw: DatabaseSync; file: string }> {
   const dir = mkdtempSync(join(tmpdir(), 'tc-old-lanes-'))
   dirs.push(dir)
   const file = join(dir, 'treecontext.db')
   const store = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(file)), ownsDatabase: true, retentionInterval: 1_000_000 })
   const raw = new DatabaseSync(file)
   closers.push(async () => { raw.close(); await store.close() })
-  return { store, raw }
+  return { store, raw, file }
 }
 
 /** As an earlier build left them: no `started_schema` on the session's rows. */
@@ -214,5 +214,29 @@ describe('two clauses of the rule (D1781)', () => {
     registerSelf(raw as never, 'new', WHERE, 1000)
     raw.prepare("INSERT INTO staging (session_id, role, content, tool_name, timestamp, agent_id) VALUES ('old', 'tool_result', 'x', 'Bash', 500, 'quiet')").run()
     expect(outcomes(store)).toEqual({ quiet: OUTCOME_NO_END })
+  })
+
+  it('a staged event at the first stamped session\'s own second counts as work seen since', async () => {
+    const { store, raw } = await world()
+    earlierBuild(raw, 'old', 100, ['edge'])
+    registerSelf(raw as never, 'new', WHERE, 1000)
+    raw.prepare("INSERT INTO staging (session_id, role, content, tool_name, timestamp, agent_id) VALUES ('old', 'tool_result', 'x', 'Bash', 1000, 'edge')").run()
+    expect(outcomes(store)).toEqual({ edge: OUTCOME_LIVE })
+  })
+
+  it('work in any namespace of the store counts: two lanes, their captured rows in two namespaces', async () => {
+    const { store, raw, file } = await world()
+    const side = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(file)), ownsDatabase: true, retentionInterval: 1_000_000, namespace: 'side' })
+    closers.push(async () => { await side.close() })
+    earlierBuild(raw, 'old', 100, ['here', 'there'])
+    registerSelf(raw as never, 'new', WHERE, 1000)
+    for (const [into, agent] of [[store, 'here'], [side, 'there']] as const) {
+      await into.insert(`call of ${agent}`, {
+        createdAt: 1500, sourceLabel: 'auto-capture',
+        metadata: { session_id: 'old', source: 'auto-capture', tool_name: 'Bash', _writer_agent_id: agent },
+      })
+    }
+    expect(raw.prepare('SELECT COUNT(DISTINCT tree_id) AS n FROM nodes').get()).toEqual({ n: 2 })
+    expect(outcomes(store)).toEqual({ here: OUTCOME_LIVE, there: OUTCOME_LIVE })
   })
 })
