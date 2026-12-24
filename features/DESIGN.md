@@ -682,6 +682,17 @@ ratification. [ruled: D253] The constraints the build must not cross:
   Amended 2026-12-01 (at the release of beta.5): what the next beta
   starts from is a file in the repository; a check of the documentation
   against the release notes is a step of every release. [ruled: D1717]
+  Amended 2026-12-24 (beta.6, the record only). A compaction while a
+  workflow runs was probed, and nothing beyond what `D650` says is
+  promised. [ruled: D1797] The server's notice at its exit is not built
+  in beta.6. [ruled: D1798] The session id read as ambiguous on Windows
+  is taken up as a defect, its design made in beta.6. [ruled: D1799]
+  Core-path polish of Codex CLI and Antigravity CLI as main clients is
+  reopened; workflows, legs and a bookmark ask from their side stay
+  deferred. [ruled: D1800] Antigravity CLI refuses a field beside the
+  three of its tool call, and the import's strict arguments held against
+  real sessions. [ruled: D1801, D1802] The worker skills are not released
+  with beta.6 and are scoped first. [ruled: D1803]
   Amended 2026-11-28: on Claude Code a treecontext call's agent is read
   from the call's own record before any time rule. Install wires
   PreToolUse for treecontext's own tools to a hook that writes one file

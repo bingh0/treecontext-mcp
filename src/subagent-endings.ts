@@ -308,7 +308,7 @@ function beforeBeta5Of(db: RegistryHandle, rows: readonly RawReg[], chainOf: (s:
   try {
     for (const f of db.prepare(
       `SELECT DISTINCT session_key, json_extract(metadata_json, '$._writer_agent_id') AS agent FROM nodes
-        WHERE session_key IN (${sessions.map(() => '?').join(', ')}) AND created_at >= ?
+        WHERE tree_id IN (SELECT tree_id FROM trees) AND session_key IN (${sessions.map(() => '?').join(', ')}) AND created_at >= ?
           AND json_extract(metadata_json, '$.source') = 'auto-capture' AND COALESCE(json_extract(metadata_json, '$.kind'), '') != ?`,
     ).all(...sessions, first, SUBAGENT_SUMMARY_KIND) as Array<{ session_key: string; agent: string | null }>) {
       if (f.agent !== null) seen.add(summaryKey(f.session_key, f.agent))

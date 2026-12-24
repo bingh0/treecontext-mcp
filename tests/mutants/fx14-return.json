@@ -2,11 +2,11 @@
  {
   "name": "fx14-return D1360 [1]: a hand-back after the subagent's own stop is refused, so the first stop's text stays its summary",
   "file": "src/subagent-endings.ts",
-  "find": "AND ended IS NULL AND (stopped_at IS NULL${afterStop})`)",
-  "replace": "AND ended IS NULL AND (stopped_at IS NULL)`)",
+  "find": "? ` OR (stopped_at <= ? AND ${ofNoWorkflow}${",
+  "replace": "? ` OR (stopped_at <= ? AND 0 AND ${ofNoWorkflow}${",
   "test": "tests/agent-tool-handback-return.test.ts",
   "filter": "has the hand-back as its one summary",
-  "note": "fx14-return, 2026-11-28"
+  "note": "fx14-return, 2026-11-28; re-aimed by u21-leftovers, 2026-12-24"
  },
  {
   "name": "fx14-return D1360 [2]: the stop after the hand-back is not told from any other, so the lane holds two summaries",
@@ -56,11 +56,11 @@
  {
   "name": "fx14-return D1360 [6]: the hand-back after the stop is not read as the summary (the continuity row's Then)",
   "file": "src/subagent-endings.ts",
-  "find": "AND ended IS NULL AND (stopped_at IS NULL${afterStop})`)",
-  "replace": "AND ended IS NULL AND (stopped_at IS NULL)`)",
+  "find": "? ` OR (stopped_at <= ? AND ${ofNoWorkflow}${",
+  "replace": "? ` OR (stopped_at <= ? AND 0 AND ${ofNoWorkflow}${",
   "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
   "filter": "an Agent-tool subagent still working is left not yet ended",
-  "note": "fx14-return, 2026-11-28"
+  "note": "fx14-return, 2026-11-28; re-aimed by u21-leftovers, 2026-12-24"
  },
  {
   "name": "fx14-return D1360 [7]: the first stop's text is dropped from the lane instead of kept as its history",
@@ -74,20 +74,20 @@
  {
   "name": "fx14-return D1360 [8]: a structured reply after a stop is held as a hand-back is (T5 guard)",
   "file": "src/subagent-endings.ts",
-  "find": "const cols = reply.tool === HANDBACK_TOOL_NAME ? tableCols : null",
+  "find": "const cols = handback ? tableCols : null",
   "replace": "const cols = tableCols",
   "test": "tests/subagent-endings.test.ts",
   "filter": "a held reply is released wherever the subagent ends",
-  "note": "fx14-return, 2026-11-28"
+  "note": "fx14-return, 2026-11-28; re-aimed by u21-leftovers, 2026-12-24"
  },
  {
   "name": "fx14-return D1360 [9]: a workflow lane's hand-back after its stop is held (T5 guard)",
   "file": "src/subagent-endings.ts",
-  "find": "OR (stopped_at <= ? AND workflow_run IS NULL AND",
-  "replace": "OR (stopped_at <= ? AND",
+  "find": "? ` OR (stopped_at <= ? AND ${ofNoWorkflow}${",
+  "replace": "? ` OR (stopped_at <= ? AND COALESCE(workflow_wait, 0) = 0${",
   "test": "tests/subagent-endings.test.ts",
   "filter": "a held reply is released wherever the subagent ends",
-  "note": "fx14-return, 2026-11-28"
+  "note": "fx14-return, 2026-11-28; re-aimed by u21-leftovers, 2026-12-24"
  },
  {
   "name": "fx14-return D1361 [1]: the prompt hook does not read an <agent-message>, so no pointer beside a leg's report",
@@ -146,11 +146,11 @@
  {
   "name": "fx14-return D1360 [10]: a hand-back's hold reads the registry's columns a second time (R-3, property 3)",
   "file": "src/subagent-endings.ts",
-  "find": "const cols = reply.tool === HANDBACK_TOOL_NAME ? tableCols : null",
-  "replace": "const cols = reply.tool === HANDBACK_TOOL_NAME ? registryColumns(db) : null",
+  "find": "const cols = handback ? tableCols : null",
+  "replace": "const cols = handback ? registryColumns(db) : null",
   "test": "tests/agent-tool-handback-return.test.ts",
   "filter": "property 3",
-  "note": "fx14-return fix round, 2026-11-28"
+  "note": "fx14-return fix round, 2026-11-28; re-aimed by u21-leftovers, 2026-12-24"
  },
  {
   "name": "fx14-return D1361 [5]: a prompt that begins with the tag is the client's whatever follows it (R-2, the frame)",

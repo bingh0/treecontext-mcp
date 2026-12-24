@@ -283,10 +283,15 @@ re-decided, and the previous text is in git history.
   of its own registered has no client process on record, so it is never
   noticed gone. The scenario row "is noticed gone" is struck. The stdio
   server noticing at its exit that its own client has gone, and settling
-  only the runs it can prove were its own, is open for beta.6 as an
-  improvement, not owed. Reopens in beta.6 when that design is attacked
+  only the runs it can prove were its own, was open for beta.6 as an
+  improvement, not owed, and is not built there. Reopens with the work
+  on Windows session identity, when that design is attacked
   and holds, or when a user reports such a run. (D1581, D1580, D1305,
-  2026-11-29)
+  2026-11-29) Not built in beta.6: a settle made at exit before the
+  journal had caught up would say "never identified" of a session about
+  to be identified. The route could reach a session no hook registered
+  on Linux and macOS, not on Windows, and it is taken up again with the
+  work on Windows session identity. (D1798, D1581, 2026-12-24)
 
 ## Deferred
 
@@ -419,29 +424,35 @@ re-decided, and the previous text is in git history.
   developer calls a problem: at a session's start, on a search reply, on
   the line beside a workflow's result, or at the first open after an
   upgrade. (D566, 2026-11-18)
-- **The conversation compacted while a workflow runs** — never probed,
-  and nothing is promised for it. Reopens when a probe shows what the
-  journal receives when the developer compacts the conversation while a
-  workflow runs. (D595, 2026-11-18)
+- **The conversation compacted while a workflow runs** — probed, from
+  Claude Code 2.1.332: the run's lanes and counts are as they were, the
+  client's summarizer is marked as the client's own, and nothing more is
+  promised. Reopens when a user reports a need for more. (D595, D650,
+  2026-11-18; D1797, 2026-12-24)
 - **Codex CLI and Antigravity CLI as the main client** — any work on
   either as the main client is deferred, in the visionary's words, and
   with it either as the main agent of a workflow or as its legs: legs
   on either, their send-backs, a clear or a resume, a session-start
   packet and orientation cost for an Antigravity main, and a call that
   client refuses. A worker of either client started through the ticket
-  door is not main-client work and stays as built. Reopens when the
+  door is not main-client work and stays as built. For beta.6, what
+  driven recordings find wanting on the core path of either as the main
+  client (capture, session start, search, checkpoints) is reopened;
+  workflows, legs and a bookmark ask from Codex CLI's stop hook stay
+  here until the owner decides whether Codex becomes a second supported
+  main client. Reopens when the
   visionary's own use moves to a Codex CLI or an Antigravity CLI main
-  agent, or a user asks for it. (D596, D618, 2026-11-18)
+  agent, or a user asks for it. (D596, D618, 2026-11-18; D1800,
+  2026-12-24)
 - **Further capture candidates** — further Claude Code events as things
   to capture, the client's own file of persisted output, and how an exit
   is classed in VS Code and in Cursor. Reopens when a user reports a
   need for one of them. (D597, 2026-11-18)
 - **A session id read as ambiguous on Windows** — the beta tester's
-  report of a session resumed after an upgrade is not scoped here.
-  Reopens when the tester answers what was asked on the issue: whether
-  other sessions were alive, the doctor's output, and how the two rows'
-  sessions were identified; it is then taken up as a defect or as a
-  doctor line. (D598, 2026-11-18)
+  report of a session resumed after an upgrade. His answers are in: it
+  is taken up as a defect, its design made in beta.6, and no fix is
+  promised yet. Reopens to the build when that design is put to the owner
+  and accepted. (D598, 2026-11-18; D1799, 2026-12-24)
 
 - **The docket lint's older findings** — the findings the docket lint
   reports in rulings, ledger rows and fence entries from before the

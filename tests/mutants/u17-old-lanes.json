@@ -106,5 +106,41 @@
   "replace": "\n",
   "test": "tests/old-lanes.test.ts",
   "note": "u17 (D1780): a handoff file's count is shown as given"
+ },
+ {
+  "name": "old lanes: a stamped subagent moves the boundary",
+  "file": "src/subagent-endings.ts",
+  "find": "FROM session_registry WHERE agent_id = '' AND started_schema IS NOT NULL\")",
+  "replace": "FROM session_registry WHERE started_schema IS NOT NULL\")",
+  "test": "tests/old-lanes.test.ts",
+  "filter": "a stamped subagent before it does not move it",
+  "note": "u21-leftovers (review of u17, round 2, N1; D1781): the first stamped session's own row is the boundary"
+ },
+ {
+  "name": "old lanes: a staged event of any age counts as work since",
+  "file": "src/subagent-endings.ts",
+  "find": "WHERE agent_id IS NOT NULL AND timestamp >= ?').all(first)",
+  "replace": "WHERE agent_id IS NOT NULL AND timestamp >= ?').all(0)",
+  "test": "tests/old-lanes.test.ts",
+  "filter": "a staged event older than",
+  "note": "u21-leftovers (review of u17, round 2, N1; D1781): only work at or after the first stamped session counts"
+ },
+ {
+  "name": "old lanes: a staged event at the boundary's own second is not work since",
+  "file": "src/subagent-endings.ts",
+  "find": "WHERE agent_id IS NOT NULL AND timestamp >= ?').all(first)",
+  "replace": "WHERE agent_id IS NOT NULL AND timestamp > ?').all(first)",
+  "test": "tests/old-lanes.test.ts",
+  "filter": "own second counts as work seen since",
+  "note": "u21-leftovers fix round (review N5; D1781): at or after the first stamped session"
+ },
+ {
+  "name": "old lanes: work is looked for in one namespace only",
+  "file": "src/subagent-endings.ts",
+  "find": "WHERE tree_id IN (SELECT tree_id FROM trees) AND session_key IN",
+  "replace": "WHERE tree_id IN (SELECT tree_id FROM trees LIMIT 1) AND session_key IN",
+  "test": "tests/old-lanes.test.ts",
+  "filter": "work in any namespace of the store counts",
+  "note": "u21-leftovers fix round (review N5; D1781): the index clause reads every tree"
  }
 ]
