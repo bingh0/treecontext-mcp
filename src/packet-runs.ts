@@ -45,6 +45,9 @@ export interface PacketRun {
   /** Every subagent with no stop event yet, oldest start first, each with the label the client's run file gave it. */
   notYetEnded: Array<{ id: string; label: string | null }>
   noStop: number
+  /** Of `notYetEnded`, those from before 0.1.0-beta.5 (D1780): the packet's
+   *  line counts them apart; the status's entry counts them as it did. */
+  noEnd?: ReadonlySet<string>
   /** When the journal last heard from any of the run's subagents, or null. */
   lastHeard: number | null
   /** Lanes that wait for their run and may be this run's: counted in none (D669). */
@@ -63,7 +66,8 @@ function packetRunOf(census: RunCensus): PacketRun {
     run: census.run,
     label: typeof label === 'string' && label !== '' ? label : null,
     total: census.subagents.length,
-    notYetEnded: census.subagents.filter((s) => s.outcome === 'live').map((s) => ({ id: s.id, label: s.label })),
+    notYetEnded: census.subagents.filter((s) => s.outcome === 'live' || s.outcome === 'no-end').map((s) => ({ id: s.id, label: s.label })),
+    noEnd: new Set(census.subagents.filter((s) => s.outcome === 'no-end').map((s) => s.id)),
     noStop: census.lanes.filter((l) => l.outcome === OUTCOME_NO_STOP).length,
     lastHeard: census.lastHeard,
     notYetKnown: census.notYetKnown,
@@ -85,9 +89,17 @@ function heardWords(r: PacketRun, nowSec: number): string {
   return r.lastHeard === null ? 'the journal has heard from none of its subagents' : `last heard from at ${heardAt(r.lastHeard, nowSec)}`
 }
 
+/** The run as the packet's words give it (D1780): the lanes from before
+ *  0.1.0-beta.5 are not named among the not yet ended. */
+function packetShown(r: PacketRun): PacketRun {
+  return { ...r, notYetEnded: r.notYetEnded.filter((s) => r.noEnd?.has(s.id) !== true) }
+}
+
 function runLine(r: PacketRun, nowSec: number): string {
-  const ended = r.total - r.notYetEnded.length
-  return `Workflow run "${r.run}" (${labelWords(r.label)}), still open: ${plural(r.total, 'subagent')}, ${ended} ended, ${r.notYetEnded.length} not yet ended, ${r.noStop} gave no stop; ${heardWords(r, nowSec)}.${(r.notYetKnown ?? 0) > 0 ? ` ${plural(r.notYetKnown!, 'lane')} whose run is not yet known may be its own, counted in none.` : ''}`
+  const old = r.noEnd?.size ?? 0
+  const ended = r.total - r.notYetEnded.length - old
+  const apart = old > 0 ? `, ${old} with no end recorded (from before 0.1.0-beta.5)` : ''
+  return `Workflow run "${r.run}" (${labelWords(r.label)}), still open: ${plural(r.total, 'subagent')}, ${ended} ended, ${r.notYetEnded.length} not yet ended${apart}, ${r.noStop} gave no stop; ${heardWords(r, nowSec)}.${(r.notYetKnown ?? 0) > 0 ? ` ${plural(r.notYetKnown!, 'lane')} whose run is not yet known may be its own, counted in none.` : ''}`
 }
 
 function pointer(s: { id: string; label: string | null }): string {
@@ -126,7 +138,8 @@ const lineLen = (lines: readonly string[]): number => lines.reduce((m, l) => m +
  * leave the section empty: the run heard from most recently is always named
  * with its counts (D539: a run is not dropped to make room).
  */
-export function composeRunsSection(runs: readonly PacketRun[], room: number, nowSec: number): string[] {
+export function composeRunsSection(all: readonly PacketRun[], room: number, nowSec: number): string[] {
+  const runs = all.map(packetShown)
   if (runs.length === 0) return []
   const base = (r: PacketRun): string => runLine(r, nowSec)
   const full = [...runs.map((r) => base(r) + namesPart(r, r.notYetEnded.length)), READ_LINE]

@@ -971,10 +971,11 @@ selected (D613, D614).
 - **Three outcomes for a subagent, and no settlement is final.** Ended
   with a summary, stopped leaving no summary, ended without a stop
   event; the journal gives no reason of its own and passes on the
-  client's stated one as the client's. A subagent that acts again under
-  the same id is live again in its one lane; a stalled attempt and its
-  retry are two subagents, joined only as enrichment. [ruled: D536,
-  D607, D608, D611] The client's failure event outranks its list: no
+  client's stated one as the client's. A lane from before beta.5 with no
+  end on record is said to be so. [ruled: D1780, D1781] A subagent that
+  acts again under the same id is live again in its one lane; a stalled
+  attempt and its retry are two subagents, joined only as enrichment.
+  [ruled: D536, D607, D608, D611] The client's failure event outranks its list: no
   later list brings back a subagent a failure named. [ruled: D702] The build registers the client's
   failure event, and install wires it (`StopFailure`). [chosen]
 - **Every row stands on its own, and complete beats quick.** A row

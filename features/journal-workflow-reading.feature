@@ -446,3 +446,15 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
     Given the workflow run "r7" of 3 subagents still open, "agent-a01", "agent-a02" and "agent-a03" having made 1 tool call each, the last two returning after the developer typed /clear
     When the developer asks the session after the /clear to reorient and its agent reads the run "r7"
     Then the agent that reads the run sees 1 tool call under each of "agent-a01", "agent-a02" and "agent-a03", each naming its own subagent as writer
+
+  @D556 @D1780
+  Scenario: lanes from before beta.5 whose end was never recorded are said to be so, not "not yet ended"
+    Given a store holding 6 subagent lanes registered before 0.1.0-beta.5 that never sent a stop, and 2 lanes of today still running
+    When the main agent makes an ordinary search
+    Then the search reply's last line counts 2 lanes not yet ended and 6 with no end recorded, from before 0.1.0-beta.5
+
+  @D556 @D1780
+  Scenario: a session from before beta.5, resumed now, has its new subagents read as running
+    Given a session registered before 0.1.0-beta.5 and resumed with this release, with a subagent at work
+    When the main agent lists the lanes with no summary that are not yet ended
+    Then that subagent's lane is listed

@@ -20,7 +20,7 @@ import { runMovedOf, runConversationFrom, laneMovedFrom } from './fork-history-r
 import { clientWordsOfRun, type ClientWords } from './workflow-client-words.js'
 import {
   lanesOfRun, readRunFile, clientDetailOfRun, sessionStopNoticerOf, runFileCandidates, laneIdsOfRun,
-  OUTCOME_WITH_SUMMARY, OUTCOME_NO_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE, type LaneRead,
+  OUTCOME_WITH_SUMMARY, OUTCOME_NO_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE, OUTCOME_NO_END, type LaneRead,
 } from './subagent-endings.js'
 import { runOpenOf, runClosesOf, CHECKPOINT_NUMBER_KEY, type RunReadHandle as RunsHandle } from './runs.js'
 import { RUN_META_KEY, KEY_META_KEY, CHECKPOINT_KIND, ARCHIVED_RUN_KEY, ARCHIVED_PART_KEY, ARCHIVED_RUN_CALLS } from './run-kinds.js'
@@ -40,6 +40,7 @@ export function laneOutcomeOf(outcome: string): LaneOutcome {
     case OUTCOME_WITH_SUMMARY: return 'summary'
     case OUTCOME_NO_SUMMARY: return 'no-summary'
     case OUTCOME_LIVE: return 'live'
+    case OUTCOME_NO_END: return 'no-end'
     case OUTCOME_NO_STOP:
     default: return 'no-stop'
   }

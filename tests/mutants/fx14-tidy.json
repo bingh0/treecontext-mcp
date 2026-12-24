@@ -29,8 +29,8 @@
  {
   "name": "fx14 D491: the packet's line of a run counts one subagent too many not yet ended",
   "file": "src/packet-runs.ts",
-  "find": "${r.notYetEnded.length} not yet ended, ${r.noStop} gave no stop",
-  "replace": "${r.notYetEnded.length + 1} not yet ended, ${r.noStop} gave no stop",
+  "find": "${r.notYetEnded.length} not yet ended${apart}",
+  "replace": "${r.notYetEnded.length + 1} not yet ended${apart}",
   "test": "tests/journal/shards/journal-workflow-reading.test.ts",
   "filter": "the packet after a /clear carries a section on the runs still open",
   "note": "fx14-tidy, 2026-11-28"
@@ -74,8 +74,8 @@
  {
   "name": "fx14 D491: the packet names the subagents that ended",
   "file": "src/packet-runs.ts",
-  "find": "notYetEnded: census.subagents.filter((s) => s.outcome === 'live')",
-  "replace": "notYetEnded: census.subagents.filter((s) => s.outcome === 'live' || s.outcome !== 'live')",
+  "find": "s.outcome === 'live' || s.outcome === 'no-end').map((s) => ({",
+  "replace": "s.outcome === 'live' || s.outcome !== 'live').map((s) => ({",
   "test": "tests/journal/shards/journal-workflow-reading.test.ts",
   "filter": "the packet after a /clear carries a section on the runs still open",
   "note": "fx14-tidy, 2026-11-28"

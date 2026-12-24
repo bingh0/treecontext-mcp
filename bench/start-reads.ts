@@ -65,7 +65,7 @@ import { clientFenceSql } from '../src/persistence/session-registry.js'
 import { agentMessageFromOf } from '../src/door-tools.js'
 import { readTaskNotificationOf } from '../src/workflow-runs.js'
 import { SUBAGENT_SUMMARY_KIND } from '../src/run-kinds.js'
-import { OUTCOME_LIVE } from '../src/subagent-endings.js'
+import { OUTCOME_LIVE, OUTCOME_NO_END } from '../src/subagent-endings.js'
 import { CLIENT_ENVELOPE_KIND } from '../src/persistence/capture-marks.js'
 import { PACKET_BUDGET_CHARS, buildClearPacket, localDateOf, selfLines, sessionChain } from '../src/checkpoints.js'
 import { PACKET_RECORD_LINE } from '../src/record-guidance.js'
@@ -127,7 +127,7 @@ export interface StartReadsReport {
   clear: { chains: number; all: Spread; withRuns: Spread }
   notYetEnded: {
     lanesListed: number; live: number
-    /** C7: no `started_schema` of its own and started before the store's first stamped session. */
+    /** C7: the lanes the library reads as "no end recorded (from before 0.1.0-beta.5)". */
     liveBeforeBeta5: number; liveSinceBeta5: number
     /** The design draft's marker: the lane's session has a self row with no `started_schema`. */
     liveOfUnstampedSession: number
@@ -399,26 +399,13 @@ async function measure(store: FlatStore, raw: DatabaseSync, file: string, nowSec
     } catch { /* a chain the packet cannot read is left out of the spread */ }
   }
 
-  // ── Lanes "not yet ended", split as C7 reads them ──
-  const stamped = hasSchema
-    ? (raw.prepare("SELECT MIN(started_at) AS at FROM session_registry WHERE agent_id = '' AND started_schema IS NOT NULL").get() as { at: number | null }).at
-    : null
+  // ── Lanes with no end on record, split as C7 reads them: the library's own reading (D1780, D1781) ──
   const unstampedSessions = new Set(hasSchema
     ? (raw.prepare("SELECT session_id FROM session_registry WHERE agent_id = '' AND started_schema IS NULL").all() as Array<{ session_id: string }>).map((r) => r.session_id)
     : selves.map((s) => s.session_id))
-  const ownStamp = new Map<string, number | null>()
-  if (hasSchema) {
-    for (const r of raw.prepare("SELECT session_id, agent_id, started_schema FROM session_registry WHERE agent_id != ''").all() as Array<{ session_id: string; agent_id: string; started_schema: number | null }>) {
-      ownStamp.set(`${r.session_id}\u0000${r.agent_id}`, r.started_schema)
-    }
-  }
   const lanesListed = store.subagentLanes()
-  const live = lanesListed.filter((l) => l.outcome === OUTCOME_LIVE)
-  let before = 0
-  for (const l of live) {
-    const own = ownStamp.get(`${l.session_id}\u0000${l.agent_id}`) ?? null
-    if (own === null && (stamped === null || l.started_at < stamped)) before++
-  }
+  const live = lanesListed.filter((l) => l.outcome === OUTCOME_LIVE || l.outcome === OUTCOME_NO_END)
+  const before = live.filter((l) => l.outcome === OUTCOME_NO_END).length
 
   const pointerRows = count(raw, "SELECT COUNT(*) AS c FROM nodes WHERE (json_extract(metadata_json, '$.next_session') = 1 OR json_extract(metadata_json, '$.status') = 'active')")
   return {
@@ -497,7 +484,7 @@ export function renderReport(r: StartReadsReport, baseline?: StartReadsReport | 
   l.push(`clear packet, ${r.clear.chains} chains: ${spread(r.clear.all)}`)
   l.push(`clear packet, chains with open runs: ${spread(r.clear.withRuns)}`)
   const n = r.notYetEnded
-  l.push(`subagent lanes: ${n.lanesListed} listed, ${n.live} not yet ended; of those, from before beta.5 by C7: ${n.liveBeforeBeta5}, since: ${n.liveSinceBeta5}; of a session with no started_schema: ${n.liveOfUnstampedSession}`)
+  l.push(`subagent lanes: ${n.lanesListed} listed, ${n.live} with no end on record; of those, from before beta.5 by C7: ${n.liveBeforeBeta5}, since: ${n.liveSinceBeta5}; of a session with no started_schema: ${n.liveOfUnstampedSession}`)
   l.push('acceptance:')
   for (const a of acceptanceOf(r, baseline)) l.push(`  ${a.verdict}: ${a.name} (${a.detail})`)
   return l.join('\n')

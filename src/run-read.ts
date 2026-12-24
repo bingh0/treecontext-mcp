@@ -34,7 +34,7 @@
  * Where the rulings were silent, the builder's picks are marked "choice N"
  * where they are made; the list is in the unit's report.
  */
-import { RUN_NOT_YET_KNOWN, OUTCOME_WITH_SUMMARY, OUTCOME_NO_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE, CLIENT_WORDS_MARK, EXTRA_DETAIL_MARK, RUN_FILE_SOURCE, LABEL_UNKNOWN, outcomeCounts, clientDetailOfRun, type LaneRead } from './subagent-endings.js'
+import { RUN_NOT_YET_KNOWN, OUTCOME_WITH_SUMMARY, OUTCOME_NO_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE, OUTCOME_NO_END, CLIENT_WORDS_MARK, EXTRA_DETAIL_MARK, RUN_FILE_SOURCE, LABEL_UNKNOWN, outcomeCounts, clientDetailOfRun, type LaneRead } from './subagent-endings.js'
 import type { RunCensus } from './workflow-run-census.js'
 import { quoteClientText, type ResultLineSubagent } from './workflow-result-line.js'
 import { WORKFLOW_LABEL_KEY } from './workflow-runs.js'
@@ -294,6 +294,8 @@ export function runReadOf(census: RunCensus, o: RunReadOptions = {}): RunRead {
     // Choice 2: "not yet ended" is the one word for a subagent with no
     // stop event at the read (the owner's ruling of 2026-11-19).
     [OUTCOME_LIVE]: count(OUTCOME_LIVE),
+    // D1780: a count of its own, only where a lane reads so.
+    ...(count(OUTCOME_NO_END) > 0 ? { [OUTCOME_NO_END]: count(OUTCOME_NO_END) } : {}),
     under_a_brief: briefed.length,
     workers: workers.length,
   }
@@ -441,6 +443,7 @@ export function runStateFactsOf(census: RunCensus, heldBy: string, heldAt: numbe
       stopped_leaving_no_summary: count(OUTCOME_NO_SUMMARY),
       ended_without_a_stop_event: count(OUTCOME_NO_STOP),
       [OUTCOME_LIVE]: live.length,
+      ...(count(OUTCOME_NO_END) > 0 ? { [OUTCOME_NO_END]: count(OUTCOME_NO_END) } : {}),
     } as RunStateFacts['counts'],
     not_yet_ended: notYetEnded,
     ...(live.length > notYetEnded.length ? { not_yet_ended_not_listed: live.length - notYetEnded.length } : {}),
@@ -461,6 +464,7 @@ export function runStateFactsFrom(v: unknown): RunStateFacts | null {
   if (typeof f['run'] !== 'string' || typeof f['held_by'] !== 'string' || typeof f['held_at'] !== 'number' || typeof f['state'] !== 'string') return null
   if (c === null || typeof c !== 'object' || Array.isArray(c)) return null
   if (!['subagents', 'ended_with_a_summary', 'stopped_leaving_no_summary', 'ended_without_a_stop_event', OUTCOME_LIVE].every((k) => isCount(c[k]))) return null
+  if (c[OUTCOME_NO_END] !== undefined && !isCount(c[OUTCOME_NO_END])) return null
   if (!Array.isArray(f['not_yet_ended'])) return null
   const notYetEnded = (f['not_yet_ended'] as unknown[]).flatMap((e): NotYetEndedFact[] => {
     if (e === null || typeof e !== 'object' || Array.isArray(e)) return []

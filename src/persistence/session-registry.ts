@@ -27,6 +27,7 @@
  */
 import { createHash } from 'node:crypto'
 import { PROMPT_ORIGIN_LINES } from '../door-tools.js'
+import { SCHEMA_HEAD } from './schema-head.js'
 
 /** The table, created by migration 027. Hooks never create it (JF-8): on
  *  a store the ladder has not reached, registration is skipped and the
@@ -392,7 +393,10 @@ export function registryHeldSession(db: RegistryHandle, sessionId: string): bool
  *  build that recorded a session's start, written at the session's first
  *  registration and never changed by a later one (a resume re-registers
  *  the same id). NULL on a session registered before 045: the doctor's
- *  "Session ends" row leaves such sessions out (session-ends.ts). */
+ *  "Session ends" row leaves such sessions out (session-ends.ts, which
+ *  reads self rows only). From beta.6 a subagent's first registration
+ *  writes it too, so its lane is never read as one from before beta.5
+ *  (D1781, subagent-endings.ts beforeBeta5Of). */
 export const SESSION_START_SCHEMA_COLUMNS: Array<[name: string, decl: string]> = [['started_schema', 'INTEGER']]
 
 /** The first schema whose registrations carry `started_schema`. */
@@ -424,11 +428,14 @@ export function registerSelf(db: RegistryHandle, sessionId: string, self: GitSel
 export function registerSubagent(
   db: RegistryHandle, sessionId: string, agentId: string, agentType: string | null, self: GitSelf, at: number,
 ): void {
+  // D1781: the build's schema, at the first registration only; a later one
+  // never writes it, so a lane an earlier build registered keeps none.
+  const marked = registryHasColumn(db, 'started_schema')
   db.prepare(
-    `INSERT INTO session_registry (session_id, agent_id, agent_type, worktree, branch, cwd, toplevel, common_dir, started_at, stopped_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+    `INSERT INTO session_registry (session_id, agent_id, agent_type, worktree, branch, cwd, toplevel, common_dir, started_at${marked ? ', started_schema' : ''}, stopped_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?${marked ? ', ?' : ''}, NULL)
      ON CONFLICT (session_id, agent_id) DO UPDATE SET agent_type = excluded.agent_type, stopped_at = NULL`,
-  ).run(sessionId, agentId, agentType, self.worktree, self.branch, self.cwd, self.toplevel, self.commonDir, at)
+  ).run(sessionId, agentId, agentType, self.worktree, self.branch, self.cwd, self.toplevel, self.commonDir, at, ...(marked ? [SCHEMA_HEAD] : []))
 }
 
 /** Retire a subagent (SubagentStop). Returns whether a live one was retired. */

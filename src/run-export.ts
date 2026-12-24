@@ -410,7 +410,7 @@ export interface RunStateFacts {
   named_again_at?: number
   /** The read's own state word (run-read.ts runStateWordOf). */
   state: string
-  counts: { subagents: number; ended_with_a_summary: number; stopped_leaving_no_summary: number; ended_without_a_stop_event: number; 'not yet ended': number }
+  counts: { subagents: number; ended_with_a_summary: number; stopped_leaving_no_summary: number; ended_without_a_stop_event: number; 'not yet ended': number; 'no end recorded (from before 0.1.0-beta.5)'?: number }
   not_yet_ended: NotYetEndedFact[]
   not_yet_ended_not_listed?: number
   /** D669: lanes that may be this run's, none counted in it. */
@@ -444,10 +444,12 @@ export function runStateText(f: RunStateFacts): string {
   const more = c['not yet ended'] - listed.length
   const ids = listed.length === 0 ? '' : ` (${listed.join(', ')}${more > 0 ? `, and ${String(more)} more` : ''})`
   const resumed = f.not_yet_ended.filter((s) => s.resumed === true).length
+  const old = c['no end recorded (from before 0.1.0-beta.5)'] ?? 0
   return `treecontext: the workflow run ${JSON.stringify(f.run)} as ${f.held_by} held it when it exported it: ${f.state}; `
     + `${String(c.subagents)} subagent${c.subagents === 1 ? '' : 's'} seen to start: ${String(c.ended_with_a_summary)} ended with a summary, `
     + `${String(c.stopped_leaving_no_summary)} stopped leaving no summary, ${String(c.ended_without_a_stop_event)} ended without a stop event, `
     + `${String(c['not yet ended'])} not yet ended${ids}`
+    + (old > 0 ? `, ${String(old)} with no end recorded (from before 0.1.0-beta.5)` : '')
     + (c['not yet ended'] > 0 ? `; ${noSummaryWords(c['not yet ended'], resumed)}` : '') + '.'
 }
 
