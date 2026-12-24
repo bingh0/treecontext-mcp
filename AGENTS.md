@@ -629,7 +629,9 @@ node dist/server/cli.js doctor      # after a build
   again (D1784): `compactionSummaryHeld` (flat-store.ts) folds it into the
   session's summary of the same text with no time limit, the first keeping
   its moment; the drain reads this store's own summaries alone, an import
-  and a merge also a copy landed as a side call
+  and a merge also a copy landed as a side call (so a redelivery after a
+  restore or a merge brought the first in, or after retention demoted or
+  evicted the first, is a second entry)
 - An imported or merged summary that names no agent type is fenced unless
   an agent's lane wrote it (D1619, D1785, `landsAsSideCall`): a writer that
   is absent, its agent id, `main`, `worktree:`, the client's or the

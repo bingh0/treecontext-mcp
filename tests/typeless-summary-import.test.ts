@@ -8,6 +8,10 @@
  * `subagent-summary`: the SubagentStop hook's staged row (the drain),
  * FlatStore.retireWorkflowLane, retireHooksLeg and retireWorker, and an
  * import or a merge of one of those rows. Temp stores only.
+ * So no export of a subagent's or a worker's report is newly fenced. One
+ * other row can be: beta.1 to beta.4 let the insert tool keep a caller's
+ * `subagent-summary` kind, so their journals may hold the main agent's own
+ * note of that kind (writer `main`, no agent id), which D1785 fences.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'

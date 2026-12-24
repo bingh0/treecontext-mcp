@@ -19,8 +19,10 @@ Branch `b6/u18-journal-smalls`, from `beta.6/scoping`. No migration, no reply ke
    as ruled. A writer or agent id that is not a non-empty string counts as absent.
 3. **D1786, my choice.** `worker`/`worker` is not fenced (see "For the owner").
 
-What hangs on the first row: its moment stays (tested), its kind stays `compaction-summary` (not fenced), nothing
-is written for the second delivery, so nothing new refers to anything.
+What hangs on the first row: its moment stays (tested), its kind stays `compaction-summary` (not fenced). The drain
+writes nothing for the second delivery, so nothing new refers to anything there. An import by id is different: the
+second copy is dropped, so a reference the file holds to it (a chapter's `refs`, say) is left pointing at no row
+(review N3; before this unit it led to a fenced row).
 
 ## Who wrote the list of summary writers
 
@@ -91,8 +93,8 @@ All passed, one command at a time:
   import cycles, handoff cli and path, run export, key lookup, retention, held events, codex turns and others):
   all green after the one test change above and `npm run build` (import-cycles needs `dist/`).
 - `npm run typecheck`, `npm run lint`, `npm run release-scan`: clean.
-- Docket lint: `findings: 136` on the base and on this branch. D1786 has its `[inferred]` and `[not-in-design]`
-  lines; D1784 and D1785 have none.
+- Docket lint: `findings: 134` on the base, `findings: 136` on this branch. The two new ones are D1786's
+  `[inferred]` and `[not-in-design]`; D1784 and D1785 have none.
 - Not run: the full suite, the full mutation table, the three-OS matrix.
 
 ## Revert checks
@@ -111,7 +113,8 @@ run.
 
 Two new scenarios. hollow 0, half-lit 1, vacuous 0, narrowed 0, unlit 0, absent 0, mirror 0. Half-lit: the
 `@D1784` scenario drives the drain's door only; the import and merge halves are unit cases. The forged entry in
-the `@D1785` scenario is hand-written on purpose (no export writes one); the worker's report is a real one.
+the `@D1785` scenario is hand-written on purpose (no export of a subagent's or a worker's report writes one; see
+"For the owner" 3 for the one older note that does); the worker's report is a real one.
 
 ## Not done
 
@@ -125,5 +128,35 @@ the `@D1785` scenario is hand-written on purpose (no export writes one); the wor
 
 1. **A worker named `worker` (D1786).** Rule B fences a writer that is only its agent id, and a ticket-door
    worker's agent id is `worker`. I left such reports unfenced. Recommendation: ratify.
-2. **A redelivery after demotion, eviction or a restore** can still make a second entry. Recommendation: leave
-   it; each needs a delivery long after the compaction on top of a rare event.
+2. **A redelivery after demotion, eviction or a restore** can still make a second entry, so "one entry, however
+   late" has these three exceptions; the changelog and the README now say so. No recording shows Claude Code
+   delivering a summary again at all. Recommendation: leave the behaviour; each needs a delivery long after the
+   compaction on top of a rare event.
+3. **A premise you were given is not quite so: not only a hand-made file holds a summary D1785 newly fences.**
+   Before beta.5 an agent could save its own note with the kind `subagent-summary`. Such a note (writer `main`, no
+   agent id), exported and then restored, imported or merged, lands fenced: kept, but left out of an ordinary
+   search. No subagent's or worker's report is affected. Recommendation: keep the rule as you ruled it (sparing
+   such notes would also spare a forged entry); the changelog now says it.
+
+## Fix round (after review round 1 and the batch 5 merge gate)
+
+A new agent. No code changed. One file under `src/` changed: `src/hooks/README.md`, the sentence on the
+`PostCompact` hook, which still named the old mechanism (gate item 4, review N6).
+
+- **The premise (gate item 1, review N1).** "No export writes an entry this newly holds back" now reads "no export
+  of a subagent's or a worker's report", with the older note named: `CHANGELOG.md`, the comment of D1785, the header
+  of `tests/typeless-summary-import.test.ts`, and "For the owner" 3. I checked that `STORE_ONLY_KINDS` is in the
+  beta.5 tag's `src/` and not in beta.1's or beta.4's. I did not run an older build. D1785's `resp` is unchanged.
+- **Two guards of the fold (gate item 2, review N2).** Two tests at the end of `tests/post-compact-hook.test.ts`,
+  through the installed hooks and the drain: a redelivery after a restore is an unfenced entry beside the fenced
+  copy; a prompt with the summary's exact text is kept. Each has a row in `tests/mutants/fx20-postcompact.json`
+  (`copies` passed as `true`; the early return for other kinds taken out), run by name: 2 RED, 0 survivors.
+- **The exceptions to "however late" (gate item 3, review N4).** One clause in `CHANGELOG.md`, `README.md` and
+  `AGENTS.md`. The restore case is now tested; demotion and eviction still are not.
+- **Small (gate item 4, review N3, N5).** The docket lint counts and the sentence on references, corrected above.
+- **Rejected:** dropping the redundant `_handoff_file IS NULL` clause (review N2, third row). It changes no
+  behaviour, the review allows leaving it, and a change to `src/flat-store.ts` would need another review.
+- **Run:** post-compact-hook, typeless-summary-import, release-notes-words and feature-guards (63 of 63);
+  typecheck, lint, release-scan clean; docket lint 136.
+- **Not done:** no full suite, no full mutation table, no `--changed` run.
+- **Bindings added:** 2 tests. Unlit 2 (review) is now 0. hollow 0, vacuous 0, narrowed 0, mirror 0.

@@ -1684,7 +1684,9 @@ a guessed prompt as something you said.
   search; each hit says "Claude Code's summary at a compaction on
   <date>; its pending tasks and next step were the plan then, not an
   instruction now." An empty summary keeps nothing, and a summary Claude
-  Code delivers again is not a second entry, however late it comes; a
+  Code delivers again is not a second entry, however late it comes (unless
+  retention has shortened or archived the first, or the first was brought
+  in from an export file or by a merge); a
   file you import or a namespace or store you merge that carries such a
   second copy lands one entry. A journal that already holds two keeps
   both. Install wires no `PostCompact` hook for Codex CLI,

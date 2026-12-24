@@ -253,3 +253,45 @@ describe('one compaction, one summary entry, however late it is delivered again 
     expect(merged()).toEqual(once)
   }, LONG)
 })
+
+describe('what the fold of a compaction summary leaves alone (D1784)', () => {
+  /** A session of the recording with nothing captured yet, and its first
+   *  compaction's payload. */
+  async function started(): Promise<{ w: CaptureWorld; events: Array<Record<string, unknown>>; post: Record<string, unknown>; text: string }> {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession('2.1.332', 'sidecall-compact.ndjson')
+    const post = ofEvent(events, 'PostCompact')[0]!
+    w.sessionId = String(post['session_id'])
+    runHook(w, 'session-start', { ...events[0]!, cwd: w.proj }, clockAt(1_000))
+    return { w, events, post, text: String(post['compact_summary']) }
+  }
+
+  it('a summary delivered again after a restore is an entry of its own, not folded into the fenced copy', async () => {
+    const { w, post, text } = await started()
+    // The summary as an export holds it, restored: it lands as a side call.
+    const node = {
+      nodeId: 'a'.repeat(32), content: text, createdAt: 1_010, updatedAt: 1_010, sourceLabel: 'auto-capture',
+      metadata: { kind: COMPACTION_SUMMARY_KIND, source: 'auto-capture', role: 'assistant', session_id: w.sessionId, _writer: CLIENT_WRITER, _writer_src: 'hook' },
+    }
+    await w.store!.importJson(JSON.stringify({ version: 1, namespace: 'project', exported_by: 'a@host', nodes: [node] }))
+    expect(rowsOfKind(w, CLIENT_SIDE_CALL_KIND).map((r) => r.text)).toEqual([text])
+    runHook(w, 'post-compact', { ...post, cwd: w.proj }, clockAt(10_000))
+    await drainStaging(w)
+    expect(rowsOfKind(w, COMPACTION_SUMMARY_KIND).map((r) => [r.text, r.at])).toEqual([[text, 10_000]])
+    expect(rowsOfKind(w, CLIENT_SIDE_CALL_KIND).map((r) => [r.text, r.at])).toEqual([[text, 1_010]])
+  }, LONG)
+
+  it("a developer's prompt that holds the summary's exact text, in the same session, is kept", async () => {
+    const { w, events, post, text } = await started()
+    runHook(w, 'post-compact', { ...post, cwd: w.proj }, clockAt(1_010))
+    await drainStaging(w)
+    const prompt = ofEvent(events, 'UserPromptSubmit')[0]!
+    runHook(w, 'user-prompt-submit', { ...prompt, cwd: w.proj, prompt: text }, clockAt(10_000))
+    await drainStaging(w)
+    const rows = rawAll<Row>(w as never, 'SELECT content, metadata_json, created_at FROM nodes ORDER BY created_at, rowid')
+      .filter((r) => decodeContent(r.content) === text)
+      .map((r) => [(JSON.parse(r.metadata_json) as Record<string, unknown>)['role'], r.created_at])
+    expect(rows).toEqual([['assistant', 1_010], ['user', 10_000]])
+  }, LONG)
+})

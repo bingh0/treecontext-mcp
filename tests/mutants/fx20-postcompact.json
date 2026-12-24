@@ -250,5 +250,23 @@
   "test": "tests/journal/shards/journal-orchestration.test.ts",
   "filter": "delivered again an hour later",
   "note": "u18-journal-smalls, 2026-12-24"
+ },
+ {
+   "name": "D1784: the drain's fold reads this store's own summaries alone, never a fenced copy",
+   "file": "src/flat-store.ts",
+   "find": "const summary = this.compactionSummaryHeld(treeId, sessionKey, fp, meta, false)",
+   "replace": "const summary = this.compactionSummaryHeld(treeId, sessionKey, fp, meta, true)",
+   "test": "tests/post-compact-hook.test.ts",
+   "filter": "delivered again after a restore",
+   "note": "u18-journal-smalls fix round, 2026-12-24"
+ },
+ {
+   "name": "D1784: only a compaction summary folds with no time limit, never a prompt of the same text",
+   "file": "src/flat-store.ts",
+   "find": "if (meta?.['kind'] !== COMPACTION_SUMMARY_KIND) return undefined",
+   "replace": "void 0",
+   "test": "tests/post-compact-hook.test.ts",
+   "filter": "holds the summary",
+   "note": "u18-journal-smalls fix round, 2026-12-24"
  }
 ]
