@@ -159,3 +159,70 @@ Counts now: hollow 0, half-lit 1, vacuous 0, narrowed 0, unlit 0, absent 1 (the 
 new build has opened the store, a hook may not write this line in the store, so it becomes a capture-gap entry, and
 doctor's "Capture debt" counts it from then on. Recommendation: accept it for beta.6; the window is short and the
 changelog says it.
+
+## Fix round 2
+
+By a new agent, on `docs/build/beta.6/review-u23-interrupt-2.md` (round 2, FIX FIRST). Both findings are fixed.
+
+1. **A call the client marks `stopped_before_run`** has an ending of its own, `before` (src/interrupted-turn.ts): "Result:
+   none. The turn was interrupted before this call ran (Claude Code's transcript says so)."; in the turn's line, "Stopped
+   before it ran"; and a place in `stopped_calls`. In D1818, the README, docs/hooks/claude-code.md and the changelog.
+2. **The turn's end that was read is not denied, and not waited for.**
+   - The closing line counts with or without `interruptedMessageId`. Without it, only the client's own line does
+     (`rowSource` `harness`), since a developer can type the words.
+   - A message the closing line names that has no line counts as not cut off when an assistant line stands before the
+     closing line in what was read. The review's version took one from anywhere in the file; a later turn's line, there
+     on a second delivery, would then have counted.
+   - With no id and no call seen, the message is the turn's last assistant message. Without that, a tail that held only
+     a text line of the message, its calls cut off, would have read as whole.
+   - The reader now says `closed` beside `whole`, and the hook stops waiting at `closed`: a message whose beginning lies
+     before the 4 MiB does not come with time. The line then says "What was read of Claude Code's transcript, its end,
+     may not hold the whole of the interrupted message, so a call it stopped may be missing here." In D1820.
+
+**Provenance.** The fixture holds neither shape, and no recording in the repository does. The new test rows are a MODEL,
+hand-written and named so in the test's header and titles: they show what the reader does with such rows, never what the
+client writes. The only evidence for the shapes is the second review's reading of the client's transcripts (counts). **A
+driven recording is asked for: an Esc during a parallel batch, and a call declined at its prompt.** It would also show
+whether `Interrupt` fires at a declined prompt, which only the hooks reference says. I took no line from any transcript
+on this machine and read none. So the review's 25 real turns were not read again with the code as built, which differs
+from its trial in the two points above.
+
+A reviewer may question:
+
+- A line first written because the turn's end was not there is not rewritten by a second reading that shows the end but
+  not the message's beginning: both are `calls_read` `partial`, which counts as knowing no more.
+- That the hook does not wait is bound by time: the wait is called in the test's process and must return in less than its
+  2 s. The mutant that waits is RED.
+- Note 3 of the review: D1818's comment, the fence, the scenario's comment and the fixtures' README now say that the
+  rule was checked once against the client's transcripts and is in no recording kept here.
+
+Tests: `tests/hooks/interrupt.test.ts` 19; with it the mutation table's guard, feature-guards, release-notes-words,
+hook-imports, hook-budget-locked, readme-commands, the event lists, the forks' recordings and guards,
+failed-refused-calls, derive-transcript-ends, installer and flat-store-server: 468 of 468. The shards `journal-capture`,
+`journal-install`, `journal-clients`, `journal-workflow-continuity`: 337 of 337. Typecheck, lint and release-scan clean;
+docket lint with the corpus 149, as before the round. Mutants: 10 rows added, 3 re-aimed, the unit's 34 run with `--all`:
+34 RED; they stand for the revert checks. No full suite, no client driven, and the table's other rows were not run.
+
+Counts now: hollow 0, half-lit 1, vacuous 0, narrowed 0, unlit 0, absent 1 (the worker's lane), mirror 1.
+
+**For the owner, 8: the `claude` on PATH may not be the Claude Code the developer runs.** Found on 2026-12-24 on the
+tester's Windows machine (counts only, from a read-only collector): `claude --version` on his PATH says 2.1.299, while
+the client he runs is the editor extension at 2.1.357. Install and doctor read the first. So install would not wire
+`Interrupt` for a client that has it, would take out an entry that is there, and says that Claude Code 2.1.299 has no
+such event. The idle-compaction key's floors are read from the same number: at 2.1.299 the key is still written (floor
+2.1.290) and only the words on how to turn it back on are the older client's (2.1.302); with a PATH version below
+2.1.290 the key would not be written at all. Nothing is built for this. One thing bears on every answer: if both clients
+read the same settings file, which I did not check, an entry written for the extension also reaches the older `claude`,
+which then shows its warning dialog at every interactive start.
+
+| Answer | What it costs |
+|---|---|
+| Keep it as built | Such a developer gets no `Interrupt` hook and is told so of the wrong client. The way out is his: upgrade the `claude` on PATH, then run install again |
+| Keep it, and say in install's and doctor's lines that the version is that of the `claude` on PATH, and that an editor extension has its own | A few words and their tests. He still gets no hook until he upgrades |
+| An option by which he tells install his client's version | An option to document and keep; only a developer who has read of it is helped |
+| Take the version from the client's own transcripts (`clientVersionOf`, src/field-check.ts, reads one) and keep it for install and doctor | An undocumented field, and a new stored fact. The first install still knows nothing, so install must be run twice. Where two clients differ, a rule for which one counts |
+| Look for the extension's folder | An undocumented layout, different per editor and for remote hosts; folders of removed versions can mislead |
+| Write the entry whatever the version | Every developer on a client older than 2.1.335 gets the warning dialog at every start; it takes back the floor of D1821 |
+
+Recommendation: the second for beta.6, if you want anything there; the fourth is the one that would solve it, later.
+This also bears on question 1 above, the extension with no `claude` on PATH.
