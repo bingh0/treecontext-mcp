@@ -14,7 +14,7 @@ the owner's ruling of 2026-12-02) and D1789 (`[I]`). D1790 and D1791 are not use
   (`src/checkpoints.ts` `buildClearPacket`), with its first letter capitalised.
 - Guidance: one sentence in the reference skill's checkpoint paragraph (`src/server/instructions.ts`) and in the
   block install writes (`src/server/installer.ts` `INSTRUCTIONS_CONTENT`). The card is unchanged.
-- The skill's sentence on what a restart finds now reads: "after a restart your lane's newest live pointer that is
+- The skill's sentence on what a restart finds (as first built; reworded in the fix round, below) read: "after a restart your lane's newest live pointer that is
   not a bookmark and shares a word with the orientation search is in its results, not promised first."
 - Charter: two scenarios in `features/journal-reorientation.feature` (`@D1788`), bound in
   `tests/journal/steps/journal-reorientation.steps.ts`. `tests/pointer-label.test.ts` is new.
@@ -73,10 +73,11 @@ release-notes test and `tests/pointer-label.test.ts` were run again after that).
   `journal-orchestration`: 70 passed. `journal-forks`, `journal-workflow-reading`, `journal-workflows`,
   `journal-workflow-continuity`: 260 passed.
 - `npm run typecheck`, `npm run lint`, `npm run release-scan`: clean. No full suite.
-- Docket lint: 79 findings before; after, one more, the `[inferred]` mark of D1789.
+- Docket lint: this was run without `--corpus features` and missed two findings; see the fix round.
 
 Packet worst case, measured by `tests/packet-worst-case.test.ts`: 7733 characters with "Chapter summary", 7767
-with a 32-character kind word (34 more); 9267 with the stale briefs at 1500, under the client's 10000.
+with a 32-character kind word of the basic plane (34 more); 9267 with the stale briefs at 1500. A word of 32 characters
+outside that plane is 66 more: see the fix round.
 
 ## Revert checks and mutants
 
@@ -99,3 +100,40 @@ the unit test alone. The restart sentence of the skill has no binding of its own
 - Should the fresh start's lines and the packet's later "the chapter summary" mentions use the label too? I
   recommend the fresh start's own lines and its line of other lanes, in a later unit: the same pointer is otherwise
   called two things by status and by a restart. The "Since the ..." lines can stay.
+
+## Fix round (2026-12-24, after the review and the merge gate)
+
+### Done
+
+- Gate 1, docket lint: D1788 now serves N24 too, and `features/DESIGN.md` has a dated sentence on the label under
+  "Two kinds of checkpoint", tagged `[ruled: D1788, D1789]`, with its dated line at the end. With the corpus:
+  `npx docketry lint features/DOCKET.md --corpus features` gives 140 findings, 139 on the base `ea1f298`; the one
+  added is D1789's `[inferred]` mark (the two outputs compared line by line).
+- Gate 2, review N6: the reference skill says "after a restart your own session's newest live pointer that is not a
+  bookmark, else your lane's, is in the orientation search's results when it shares a word with that search, not
+  promised first." `tests/pointer-label.test.ts` holds the words.
+- Gate 3: the changelog entry says that the packet's other lines and a fresh start still say "chapter summary".
+- N2: blanks at the ends of a kind word are removed, so blanks only are no kind (D1789 says so).
+- N3: the label `selfLines` passed and nothing read is gone.
+- N4: the comments on `checkpointKindLabel` and `ResumePointer.kind` are true again.
+- N5: the worst-case test's kind word is now 32 code points of two units each. Measured: 7799 characters, 9299 with
+  the stale briefs at 1500, under the client's 10000 (7733 and 9233 with "Chapter summary").
+- Mutant rows 8 to 11: blanks kept; the old restart sentence; the seat taking only what is labelled "chapter
+  summary"; the packet's chapter chosen by the label.
+
+N1 is not changed in code: the brief gives `PACKET_RECORD_LINE` to a later unit (added below). No finding rejected.
+
+### Proof
+
+- All 11 rows of `tests/mutants/u19-label.json` run by name with `--all`: 11 RED, 0 survivor, controls green.
+- `pointer-label`, `server/instructions-drift`, `server/installer`, `packet-worst-case`, `feature-guards`,
+  `release-notes-words`, `session-registry`: 337 passed. Shards `journal-reorientation`, `journal-agent-surface`,
+  `journal-install`: 186 passed.
+- Typecheck, lint, release-scan: clean. `tests/mutation-table-guard.test.ts` is not on this branch (u21's). No full
+  suite.
+
+### For the owner (added)
+
+- The packet's record line (`PACKET_RECORD_LINE`, "A chapter summary or bookmark here is the plan to resume") no
+  longer names a packet that opens "Resume pointer (decision)". Recommendation: the unit that rewrites it says
+  "The resume pointer or bookmark here is the plan to resume."
