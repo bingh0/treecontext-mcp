@@ -69,6 +69,13 @@ describe('agy\'s echo of a read or an import says what the server said (D1793)',
     expect(opened.row.metadata[ECHO_OUTPUT_FENCED_KEY]).toBeUndefined()
     expect(shownOf(w, opened.row.nodeId).endsWith(`\nOutput:\n${ECHO_OUTPUT_STAND_IN}`)).toBe(true)
 
+    // A status says "closed" too, and names the store's own file: held by D1624's
+    // rule on such files, which Claude Code's echo of a status is exempt from
+    // (left as it is, for the owner: docs/build/beta.6/u20-agy-echoes.md).
+    const status = await agyCall(w, client, 'treecontext_status', {})
+    expect(status.row.metadata[ECHO_OUTPUT_FENCED_KEY]).toBe(true)
+    expect(shownOf(w, status.row.nodeId).endsWith(`\nOutput:\n${ECHO_OUTPUT_STAND_IN}`)).toBe(true)
+
     const byPath = await agyCall(w, client, 'treecontext_import', { path: 'plan.json' })
     expect((JSON.parse(byPath.reply) as Record<string, unknown>)[REPLY_FROM_FILE_KEY]).toBe(true)
     expect(shownOf(w, byPath.row.nodeId)).toBe(byPath.row.content)
