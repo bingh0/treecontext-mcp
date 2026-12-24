@@ -119,8 +119,8 @@
  {
   "name": "D527: a subagent of the saved workflow is registered under no lane of its own (rows 0|1 and 1|0)",
   "file": "src/persistence/session-registry.ts",
-  "find": "  ).run(sessionId, agentId, agentType, self.worktree, self.branch, self.cwd, self.toplevel, self.commonDir, at)\n}\n\n/** Retire a subagent",
-  "replace": "  ).run(sessionId, agentId + '-x', agentType, self.worktree, self.branch, self.cwd, self.toplevel, self.commonDir, at)\n}\n\n/** Retire a subagent",
+  "find": "  ).run(sessionId, agentId, agentType, self.worktree, self.branch, self.cwd, self.toplevel, self.commonDir, at, ...(marked ? [SCHEMA_HEAD] : []))\n}\n\n/** Retire a subagent",
+  "replace": "  ).run(sessionId, agentId + '-x', agentType, self.worktree, self.branch, self.cwd, self.toplevel, self.commonDir, at, ...(marked ? [SCHEMA_HEAD] : []))\n}\n\n/** Retire a subagent",
   "test": "tests/journal/shards/journal-workflows.test.ts",
   "filter": "running a workflow of",
   "note": "fx9-bind-workflows, 2026-11-27 (rows of category B that waited for a recording)"

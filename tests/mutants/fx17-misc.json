@@ -299,8 +299,8 @@
  {
   "name": "fx17 r-search-3: the count line says none of the lanes is not yet ended",
   "file": "src/search-aside.ts",
-  "find": "${String(live)} of them not yet ended; `",
-  "replace": "${String(0)} of them not yet ended; `",
+  "find": "${String(live)} of them not yet ended",
+  "replace": "${String(0)} of them not yet ended",
   "test": "tests/search-caller-recorded-3.test.ts",
   "filter": "each reviewer of the main checkout's run searches its own lane alone, and the worktree's main agent is told its trails and its lanes with no summary",
   "note": "fx17-misc, 2026-11-28; the worktree main's count line"

@@ -82,5 +82,29 @@
   "replace": "l.outcome === OUTCOME_LIVE),",
   "test": "tests/old-lanes.test.ts",
   "note": "u17 (D1781): what the valve keeps changes with the words"
+ },
+ {
+  "name": "old lanes: the tool's outcome filter refuses the reading",
+  "file": "src/server/server.ts",
+  "find": "OUTCOME_LIVE, OUTCOME_NO_END]).optional()",
+  "replace": "OUTCOME_LIVE]).optional()",
+  "test": "tests/old-lanes.test.ts",
+  "note": "u17 (D1780): an agent cannot narrow to the old lanes"
+ },
+ {
+  "name": "old lanes: a carried lane is looked for in its own session only",
+  "file": "src/subagent-endings.ts",
+  "find": "(continuesAcrossClear(r) ? chainOf(r.session_id) : [r.session_id])\n  const sessions",
+  "replace": "[r.session_id]\n  const sessions",
+  "test": "tests/old-lanes.test.ts",
+  "note": "u17 (D1781): a lane at work after a /clear reads as old"
+ },
+ {
+  "name": "old lanes: a damaged count in a handoff file is taken",
+  "file": "src/run-read.ts",
+  "find": "if (c[OUTCOME_NO_END] !== undefined && !isCount(c[OUTCOME_NO_END])) return null\n",
+  "replace": "\n",
+  "test": "tests/old-lanes.test.ts",
+  "note": "u17 (D1780): a handoff file's count is shown as given"
  }
 ]

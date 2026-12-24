@@ -447,7 +447,7 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
     When the developer asks the session after the /clear to reorient and its agent reads the run "r7"
     Then the agent that reads the run sees 1 tool call under each of "agent-a01", "agent-a02" and "agent-a03", each naming its own subagent as writer
 
-  @D556 @D1460 @D1780
+  @D556 @D1780
   Scenario: lanes from before beta.5 whose end was never recorded are said to be so, not "not yet ended"
     Given a store holding 6 subagent lanes registered before 0.1.0-beta.5 that never sent a stop, and 2 lanes of today still running
     When the main agent makes an ordinary search

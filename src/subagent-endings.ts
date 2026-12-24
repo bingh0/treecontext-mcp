@@ -674,7 +674,8 @@ function newestSummariesOf(db: RegistryHandle, rows: readonly RawReg[], chainOf:
 
 /** The registration columns a lane's reading reads (RawReg). */
 const LANE_READ_COLUMNS: readonly string[] = [
-  'session_id', 'agent_id', 'agent_type', 'kind', 'started_at', 'stopped_at', 'ended', 'noticed_at', 'noticed_by', 'client_error', 'resumed_at', 'workflow_run', 'workflow_wait', 'carried_by', 'started_schema']
+  'session_id', 'agent_id', 'agent_type', 'kind', 'started_at', 'stopped_at', 'ended', 'noticed_at', 'noticed_by', 'client_error', 'resumed_at', 'workflow_run', 'workflow_wait', 'carried_by', 'started_schema',
+]
 
 /** The columns `session_registry` carries, read once (empty when the table
  *  does not exist). Replaces repeated `PRAGMA table_info` calls. */

@@ -3,6 +3,8 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
+import { createServer } from '../src/server/server.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { FlatStore } from '../src/flat-store.js'
 import { registerSelf, registerSubagent, type GitSelf } from '../src/persistence/session-registry.js'
@@ -99,6 +101,20 @@ describe('which lanes are from before beta.5 (D1780, D1781)', () => {
     expect(outcomes(store)).toEqual({ resumed: OUTCOME_LIVE, captured: OUTCOME_LIVE, staged: OUTCOME_LIVE, quiet: OUTCOME_NO_END, summed: OUTCOME_NO_END })
   })
 
+  it('a lane carried across a /clear is seen at work under the session that continues it', async () => {
+    const { store, raw } = await world()
+    earlierBuild(raw, 'old', 100, ['carried'])
+    registerSelf(raw as never, 'new', WHERE, 1000)
+    raw.prepare("UPDATE session_registry SET carried_by = 'new' WHERE agent_id = 'carried'").run()
+    raw.prepare("INSERT INTO store_config (key, value) VALUES ('session_chain:new', ?)").run(JSON.stringify('old'))
+    expect(outcomes(store)).toEqual({ carried: OUTCOME_NO_END })
+    await store.insert('call after the /clear', {
+      createdAt: 1500, sourceLabel: 'auto-capture',
+      metadata: { session_id: 'new', source: 'auto-capture', tool_name: 'Bash', _writer_agent_id: 'carried' },
+    })
+    expect(outcomes(store)).toEqual({ carried: OUTCOME_LIVE })
+  })
+
   it('a lane with an end on record reads by it, and reading writes nothing', async () => {
     const { store, raw } = await world()
     earlierBuild(raw, 'old', 100, ['stopped', 'gone', 'open'])
@@ -123,6 +139,21 @@ describe('the readers of an old lane (D1780)', () => {
     expect(list(OUTCOME_LIVE)).toEqual(['a3'])
   })
 
+  it('the tool takes the reading as a value of its outcome filter', async () => {
+    const { store, raw } = await world()
+    earlierBuild(raw, 'old', 100, ['a1'])
+    registerSubagent(raw as never, 'old', 'a2', 'general-purpose', WHERE, 200)
+    const server = createServer(store, {})
+    const [ct, st] = InMemoryTransport.createLinkedPair()
+    const client = new Client({ name: 'old-lanes', version: '0' })
+    await server.connect(st)
+    await client.connect(ct)
+    closers.push(async () => { await client.close(); await server.close() })
+    const reply = await client.callTool({ name: 'treecontext_query', arguments: { list_lanes_with_no_summary: { outcome: OUTCOME_NO_END } } })
+    const body = JSON.parse((reply.content as Array<{ text: string }>)[0]!.text) as { list_lanes_with_no_summary: { lanes: Array<{ agent_id: string }> } }
+    expect(body.list_lanes_with_no_summary.lanes.map((l) => l.agent_id)).toEqual(['a1'])
+  })
+
   it('a run\'s read, its export head and the state an export carries count them apart', async () => {
     const { raw } = await world()
     earlierBuild(raw, 'old', 100, ['a1'])
@@ -139,6 +170,8 @@ describe('the readers of an old lane (D1780)', () => {
     expect(facts.not_yet_ended.map((s) => s.agent_id)).toEqual(['a2'])
     expect(runStateText(facts)).toContain('1 not yet ended (a2), 1 with no end recorded (from before 0.1.0-beta.5); ')
     expect(runStateFactsFrom(JSON.parse(JSON.stringify(facts)))!.counts).toEqual(facts.counts)
+    // A damaged count in a handoff file is refused, not shown as given.
+    expect(runStateFactsFrom({ ...facts, counts: { ...facts.counts, [OUTCOME_NO_END]: 'many' } })).toBeNull()
   })
 
   it('the packet\'s run line and the line beside a result count them apart, and name none as not yet ended', () => {
