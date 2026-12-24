@@ -19,6 +19,8 @@ import { registerSelf, type GitSelf } from '../src/persistence/session-registry.
 import { createServer } from '../src/server/server.js'
 import { buildClearPacket } from '../src/checkpoints.js'
 import { pointerLabel } from '../src/references.js'
+import { SKILL_REFERENCE_BODY } from '../src/server/instructions.js'
+import { INSTRUCTIONS_CONTENT } from '../src/server/installer.js'
 import { parseToolResult } from './helpers/mcp-result.js'
 
 let dir: string
@@ -90,6 +92,14 @@ describe('the readers of the label (D1788)', () => {
     } finally {
       raw.close()
       await store.close()
+    }
+  })
+})
+
+describe('the agent is asked for a kind of its own (D1788)', () => {
+  it('the reference skill and the block install writes say it in the same words', () => {
+    for (const text of [SKILL_REFERENCE_BODY, INSTRUCTIONS_CONTENT]) {
+      expect(text.replace(/\s+/g, ' ')).toContain('give a ruling or a constraint its own `kind`, such as "decision".')
     }
   })
 })
