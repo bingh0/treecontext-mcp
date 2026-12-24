@@ -649,6 +649,13 @@ describe('a receiver\'s count and older files (D586, #48 again; the coordinator\
     const file = buildHandoff(sender.store! as never, { form: 'skeleton', run, project: 'p', path: 'run.json' }).text
     const noId = editFile(file, (n) => { delete n.metadata['_writer_agent_id'] })
     const b = await importInto(noId, 'B')
+    // D1785: a summary naming no agent id now lands fenced. An earlier build
+    // landed it as a summary, so the store it left is composed here by
+    // putting the kind back, and the count still reads that row.
+    expect(rowsOf(b, "SELECT COUNT(*) AS n FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'subagent-summary'")).toEqual([{ n: 0 }])
+    const db = new DatabaseSync(b.dbPath!)
+    db.exec("UPDATE nodes SET metadata_json = json_set(metadata_json, '$.kind', 'subagent-summary') WHERE json_extract(metadata_json, '$._handoff_claims.kind') = 'subagent-summary'")
+    db.close()
     expect(parse(buildHandoff(b.store! as never, { form: 'summaries', project: 'p', path: 'x.json' }).text).workflow_summaries_left_out?.count).toBe(1)
     // The receiver ran the same recording itself: its local lane has the imported one's agent id.
     const { w: receiver } = await parallelSender()
