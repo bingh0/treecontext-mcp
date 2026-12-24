@@ -578,7 +578,10 @@ shards is listed in `vitest.config.ts`.
   mutant that is not RED: fix the binding (or the row, if the mutant is
   stale or changes nothing) and run again; it skips what is already RED on
   unchanged files. It prints each run's time and names slow targets: narrow
-  a slow target before adding more mutants to it. A reviewer's hand
+  a slow target before adding more mutants to it. A row
+  whose `find` text is no longer in its source file exactly once fails
+  `tests/mutation-table-guard.test.ts`: re-aim it in the change that moved
+  the code. A reviewer's hand
   mutations go into the table as rows, not into a scratch script.
 - Run long commands in the foreground with a time limit, never in the
   background with a sleep loop.

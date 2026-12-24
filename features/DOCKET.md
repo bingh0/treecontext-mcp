@@ -9443,3 +9443,52 @@ D1786 2026-12-24 [I]
   serves: N21 N5
   touches: D1785 D1619 D288
 # the builder's choice (unit u18-journal-smalls), for the owner's read: the ruled words of D1785 fence a writer that is only its agent id and also say a worker's report is not fenced; a ticket-door worker's own agent id is `worker` (leg-registry.ts `WORKER_AGENT_ID`), so for this one name the two met; the client's agent ids are never that word; before this build such a report was fenced at import
+
+D1797 2026-12-24 [I]
+  resp:  the probe `D595` waits for is made: a compaction while a workflow runs is recorded from Claude Code `2.1.332`, and `D650` says what the journal does with it; nothing beyond `D650` is promised for a compaction while a workflow runs [I]
+  ->     structural
+  serves: N33 N34
+  touches: D595 D650
+# from the coordinator's notes (recs-smalls, Part 1 item 9 and Part 2 sections C5, E and F unit S1), "'compacted while a workflow runs' is now recorded, and nothing more is promised", accepted by the owner on 2026-12-02 with that group; written here by unit u21-leftovers of beta.6 build batch 6, the wording the builder's; the recording is `tests/fixtures/claude-code-hooks/2.1.332/compact-during-workflow.ndjson`, replayed by the scenario of `D650`; the new reopening condition on the fence (a user reports a need for more) is the builder's, as `D595`'s own was met and none was ruled in its place
+
+D1798 2026-12-24 [I]
+  resp:  the server's notice at its exit that its own client has gone (`D1581`) is not built in `beta.6`: a settle made at exit, before the drain has caught up, would say "never identified" of a session the journal was about to identify, for a case the owner called improbable; a correction of the record beside `D1464`: that a session no hook registered has no beacon to tie it to its server holds only on Windows, since on Linux and macOS the prompt hook writes a beacon where none is, so the route could reach such a session there; it is taken up again with the work on Windows session identity (`D598`) [I]
+  ->     structural
+  serves: N33 N34
+  touches: D1464 D1581 D1584 D1305 D598
+# from the coordinator's notes (recs-smalls, Part 1 item 8 and Part 2 sections A9, C3 and E), "the server noticing at exit that its client has gone: stays out", accepted by the owner on 2026-12-02 with that group; written here by unit u21-leftovers, the wording the builder's; a dated correction, not an edit of `D1464`'s comment; checked in the source: src/hooks/user-prompt-submit.ts writes the pid-keyed beacon where none exists (`rewrite: false`), and src/session-beacon.ts says why that rung never fires on Windows; `D1305` held the other route, writing the client's process onto the run row, and did not decline it
+
+D1799 2026-12-24 [I]
+  resp:  the tester's answers that `D598` waits for are in: the report of a session id read as ambiguous on Windows is taken up as a defect, not as a doctor line, and its design is made in `beta.6`; no fix is promised by this row [I]
+  ->     structural
+  serves: N33
+  touches: D598 D515 D540
+# from the coordinator's notes (recs-smalls, Part 1 item 4 and Part 2 sections C8 and E), a design note in beta.6, attacked by a second reader and then put to the owner, as he accepted on 2026-12-02; written here by unit u21-leftovers, the wording the builder's; the design and its attack are outside the repository and were not yet put to him when this was written
+
+D1800 2026-12-24 [V]
+  resp:  the direction for `beta.6`: what driven recordings find wanting in Codex CLI or Antigravity CLI as the main client on the core path (capture, session start, search, checkpoints) is reopened; workflows and legs run from a Codex CLI or an Antigravity CLI main, and a bookmark ask from Codex CLI's stop hook, stay deferred until the owner decides whether Codex becomes a second supported main client [V]
+  ->     structural
+  serves: N38 N35
+  touches: D618 D1733 D596 D410 D411
+# the owner's ruling of 2026-12-02, by a structured question: the option he chose, in the coordinator's wording (recs-smalls, Part 1 item 3 and Part 2 unit S11); over polish with no row, and over polish of workers only; what it adds to `D1733`: `D1733` holds the evaluation of those clients as main clients and no promise of the raise, and says nothing of building what the recordings find, nor of what stays deferred meanwhile; the rest of `D618` stands
+
+D1801 2026-12-24 [I]
+  resp:  `D1712`'s open question, whether Antigravity CLI can send an outer field of `call_mcp_tool` that an import's echo would show, is answered: Antigravity CLI `1.6.4` refuses, at its own check of the tool's arguments, a call that carries a field beside its three; no `PostToolUse` event follows and the server receives nothing, so no import echo can carry one, and nothing is built [I]
+  ->     structural
+  serves: N1
+  touches: D1712 D1719 D1628
+# from a driven recording of 2026-12-24 (two tries: in one the model declined to make the call, in the other Antigravity CLI refused it); the recording is outside the repository and not yet read for private text; row T7 of the coordinator's notes (recs-turns, Part 2 section E), as an answer; the owner has not read it; written by unit u21-leftovers
+
+D1802 2026-12-24 [I]
+  resp:  the import's refusal of an argument it does not know is checked against real sessions of Codex CLI `0.180.0` and Antigravity CLI `1.6.4`, importing by `path` and by `data`: each sent only declared arguments, and nothing is loosened [I]
+  ->     structural
+  serves: N1 N21
+  touches: D1714 D1628
+# from the driven recordings of 2026-12-24, outside the repository and not yet read for private text; row T8 of the coordinator's notes (recs-turns, Part 2 section E), as an answer; one call of each client named `path`, `label` and `read_only` together and was refused as designed; the owner has not read it; written by unit u21-leftovers
+
+D1803 2026-12-24 [V] amends D1734
+  resp:  the worker skills of `D1734` and the worker-commands file of `D1742` are not released with `0.1.0-beta.6`: they are scoped formally first, the developer's own skills and the probe of `2026-12-01` being evidence for that scope and not its design; the scope runs beside `beta.6`, and neither waits for the other [V]
+  ->     structural
+  serves: N1 N21
+  touches: D1734 D1742
+# the owner's ruling of 2026-12-24, in chat, in the coordinator's wording; it amends `D1734`'s "open for `0.1.0-beta.6`"; written by unit u21-leftovers
