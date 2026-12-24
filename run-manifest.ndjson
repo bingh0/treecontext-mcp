@@ -170,6 +170,7 @@
 {"file":"features/journal-handoff.feature","title":"500 entries exported inline write 500 and state 0 omitted [2]","status":"passed"}
 {"file":"features/journal-handoff.feature","title":"a file born in this store imports without failing","status":"passed"}
 {"file":"features/journal-handoff.feature","title":"a file's entries of the client's own text land fenced, whatever they claim","status":"passed"}
+{"file":"features/journal-handoff.feature","title":"a file's summary that claims to be the main agent's lands fenced, and a worker's report does not","status":"passed"}
 {"file":"features/journal-handoff.feature","title":"a handoff is announced in the packet from the sender's universal timestamps and a skewed clock is disclosed","status":"passed"}
 {"file":"features/journal-handoff.feature","title":"a shell command writes the same file","status":"passed"}
 {"file":"features/journal-handoff.feature","title":"a whole journal of any size lands in a file without transiting the conversation","status":"passed"}
@@ -389,6 +390,7 @@
 {"file":"features/journal-orchestration.feature","title":"a chapter a program wrote through the library in a worktree's session is the worktree's in every reader","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"a chapter whose writer could not be identified is set apart as writer unknown in every lane","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"a client without hooks retires its chapter from before the upgrade, and the retirement says who, what, when and how","status":"passed"}
+{"file":"features/journal-orchestration.feature","title":"a compaction's summary delivered again an hour later is still one entry","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"a dedup hit from another lane records no reference on the surviving row, and the reply says so","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"a dedup hit never arms another lane's resume pointer","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"a dedup hit's echo from another lane leaves the surviving row's writer and lane as they were","status":"passed"}
@@ -446,6 +448,8 @@
 {"file":"features/journal-orchestration.feature","title":"the other lanes are counted and at most three named with 1 other lanes [2]","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"the other lanes are counted and at most three named with 3 other lanes [3]","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"the other lanes are counted and at most three named with 5 other lanes [4]","status":"passed"}
+{"file":"features/journal-orchestration.feature","title":"the seat takes the session's own newest pointer before a newer one of another session in the checkout","status":"passed"}
+{"file":"features/journal-orchestration.feature","title":"the session's newest plan is on the orientation page though older decisions and reports match better","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"the session-start hook registers self and the server stamps rows from it","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"two hundred helpers do not displace the main checkout's own thread","status":"passed"}
 {"file":"features/journal-policy.feature","title":"a contributor can add but never remove","status":"passed"}
@@ -906,12 +910,14 @@
 {"file":"features/journal-workflow-reading.feature","title":"a search that misses everywhere carries the count line alone, and more words find the record","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"a search whose caller cannot be told is answered as the session's own agent's","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"a search with no match anywhere says so","status":"passed"}
+{"file":"features/journal-workflow-reading.feature","title":"a session from before beta.5, resumed now, has its new subagents read as running","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"a workflow run's default export of 8 subagents says how many summaries it holds","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"a workflow subagent of a named agent type searches its role's earlier trail and the plan as today","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"a workflow subagent's prompt travels only in a whole export","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"a workflow's result does not arrive with nothing from treecontext beside it","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"every ordinary search reply ends with a count of 0 lanes with no summary, 0 not yet ended [1]","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"every ordinary search reply ends with a count of 3 lanes with no summary, 3 not yet ended [2]","status":"passed"}
+{"file":"features/journal-workflow-reading.feature","title":"lanes from before beta.5 whose end was never recorded are said to be so, not \"not yet ended\"","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"no subagent's row reads as another's after a /clear","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"the breadcrumbs and the count line go to a session's own agent and to no subagent","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"the briefs give way first, to one line","status":"passed"}
