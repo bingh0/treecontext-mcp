@@ -290,7 +290,7 @@
  {
   "name": "fx13 D1240: a caller that cannot be told is answered from the whole store, not its own agent's lane (D646; reading:378's hits cannot show it at the recorded top 3)",
   "file": "src/server/server.ts",
-  "find": "            if (placed) {\n              queryOpts.lane = placed\n              scopeNote = {\n                lane: placed,\n                searched: laneWords(placed),\n                caller:",
+  "find": "            if (placed) {\n              queryOpts.lane = placed\n              if (cc.ccSessionId !== null) queryOpts.laneSession = cc.ccSessionId\n              scopeNote = {\n                lane: placed,\n                searched: laneWords(placed),\n                caller:",
   "replace": "            if (placed) {\n              scopeNote = {\n                lane: placed,\n                searched: laneWords(placed),\n                caller:",
   "test": "tests/search-aside.test.ts",
   "filter": "a caller that cannot be told is answered as the session's own agent",

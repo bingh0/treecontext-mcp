@@ -1,0 +1,146 @@
+[
+ {
+   "name": "u16 D1776 [1]: the seat goes to the best-ranked own pointer, not the newest",
+   "file": "src/flat-store.ts",
+   "find": "      const order = this.seatOrder(reach.ownPointers, opts?.laneSession)\n",
+   "replace": "      const order = out.map((h) => h.nodeId).filter((id) => reach.ownPointers.has(id))\n",
+   "test": "tests/newest-plan-seat.test.ts",
+   "filter": "the newest takes it, not the older pointer that shares more words",
+   "note": "u16-seat, 2026-12-24"
+ },
+ {
+   "name": "u16 D1776 [2]: the best-ranked again, through the scenario",
+   "file": "src/flat-store.ts",
+   "find": "      const order = this.seatOrder(reach.ownPointers, opts?.laneSession)\n",
+   "replace": "      const order = out.map((h) => h.nodeId).filter((id) => reach.ownPointers.has(id))\n",
+   "test": "tests/journal/shards/journal-orchestration.test.ts",
+   "filter": "the session's newest plan is on the orientation page",
+   "note": "u16-seat, 2026-12-24"
+ },
+ {
+   "name": "u16 D1776 [3]: the /clear chain is not read first",
+   "file": "src/flat-store.ts",
+   "find": "    return [...ids.filter(mine), ...ids.filter((id) => !mine(id))]\n",
+   "replace": "    return mine('') ? [] : ids\n",
+   "test": "tests/newest-plan-seat.test.ts",
+   "filter": "reads the whole /clear chain",
+   "note": "u16-seat, 2026-12-24"
+ },
+ {
+   "name": "u16 D1776 [4]: the /clear chain is not read first, through the scenario",
+   "file": "src/flat-store.ts",
+   "find": "    return [...ids.filter(mine), ...ids.filter((id) => !mine(id))]\n",
+   "replace": "    return mine('') ? [] : ids\n",
+   "test": "tests/journal/shards/journal-orchestration.test.ts",
+   "filter": "the seat takes the session's own newest pointer",
+   "note": "u16-seat, 2026-12-24"
+ },
+ {
+   "name": "u16 D1776 [5]: the pointer need not share a word with the search",
+   "file": "src/flat-store.ts",
+   "find": "      if (at >= 0) seat = inPool.get(order[at]!)!\n",
+   "replace": "      if (order.length > 0) seat = sift([{ ...(this.db.prepare('SELECT rowid, node_id, created_at, metadata_json, session_key, index_len, preview_len, source_label FROM nodes WHERE node_id = ?').get(order[0]!) as unknown as SlimRow), score: 0 }])[0] ?? null\n",
+   "test": "tests/newest-plan-seat.test.ts",
+   "filter": "a page the search's words fill without the pointer",
+   "note": "u16-seat, 2026-12-24"
+ },
+ {
+   "name": "u16 D1776 [6]: the seat is taken at top_k 1",
+   "file": "src/flat-store.ts",
+   "find": "const SEAT_MIN_PLACES = 2\n",
+   "replace": "const SEAT_MIN_PLACES = 1\n",
+   "test": "tests/newest-plan-seat.test.ts",
+   "filter": "never takes the first place",
+   "note": "u16-seat, 2026-12-24"
+ },
+ {
+   "name": "u16 D1776 [7]: the seat is the first place",
+   "file": "src/flat-store.ts",
+   "find": "    return [...page.slice(0, page.length - 1), seat]\n",
+   "replace": "    return [seat, ...page.slice(0, page.length - 1)]\n",
+   "test": "tests/newest-plan-seat.test.ts",
+   "filter": "never takes the first place",
+   "note": "u16-seat, 2026-12-24"
+ },
+ {
+   "name": "u16 D1776 [8]: an older pointer on the page stands in for the newest",
+   "file": "src/flat-store.ts",
+   "find": "      const inPool = new Map(out.map((h) => [h.nodeId, h]))\n",
+   "replace": "      if (out.slice(0, topK).some((h) => reach.ownPointers.has(h.nodeId))) order.length = 0\n      const inPool = new Map(out.map((h) => [h.nodeId, h]))\n",
+   "test": "tests/newest-plan-seat.test.ts",
+   "filter": "an older live decision on the page does not stand in",
+   "note": "u16-seat, 2026-12-24"
+ },
+ {
+   "name": "u16 D1776 [9]: the newest is looked for past the pool only where the pool holds none",
+   "file": "src/flat-store.ts",
+   "find": "      if (preferred.length > 0 && rows.length >= poolLimit) {\n",
+   "replace": "      if (at < 0 && rows.length >= poolLimit) {\n",
+   "test": "tests/newest-plan-seat.test.ts",
+   "filter": "the newest takes it from past the candidate pool",
+   "note": "u16-seat, 2026-12-24"
+ },
+ {
+   "name": "u16 D1776 [10]: only a pointer of no kind or kind chapter is seated",
+   "file": "src/flat-store.ts",
+   "find": "if (checkpointKindOf(meta) === 'chapter' && laneOfRow",
+   "replace": "if ((meta?.['kind'] === undefined || meta['kind'] === 'chapter') && laneOfRow",
+   "test": "tests/newest-plan-seat.test.ts",
+   "filter": "a decision that is the newest takes it",
+   "note": "u16-seat, 2026-12-24"
+ },
+ {
+   "name": "u16 D1776 [11]: a bookmark is seated",
+   "file": "src/flat-store.ts",
+   "find": "if (checkpointKindOf(meta) === 'chapter' && laneOfRow",
+   "replace": "if (laneOfRow",
+   "test": "tests/newest-plan-seat.test.ts",
+   "filter": "a newer bookmark never does",
+   "note": "u16-seat, 2026-12-24"
+ },
+ {
+   "name": "u16 D1776 [12]: the query tool does not name the session for its own agent",
+   "file": "src/server/server.ts",
+   "find": "              if (cc.ccSessionId !== null) queryOpts.laneSession = cc.ccSessionId\n              scopeNote = {\n                lane: placed,\n                searched: laneWords(placed),\n                widen:",
+   "replace": "              scopeNote = {\n                lane: placed,\n                searched: laneWords(placed),\n                widen:",
+   "test": "tests/newest-plan-seat.test.ts",
+   "filter": "the query tool names the session",
+   "note": "u16-seat, 2026-12-24"
+ },
+ {
+   "name": "u16 D1776 [13]: nor for a caller answered as the session's own agent",
+   "file": "src/server/server.ts",
+   "find": "              if (cc.ccSessionId !== null) queryOpts.laneSession = cc.ccSessionId\n              scopeNote = {\n                lane: placed,\n                searched: laneWords(placed),\n                caller:",
+   "replace": "              scopeNote = {\n                lane: placed,\n                searched: laneWords(placed),\n                caller:",
+   "test": "tests/newest-plan-seat.test.ts",
+   "filter": "the query tool names the session",
+   "note": "u16-seat, 2026-12-24"
+ },
+ {
+   "name": "u16 D1778 [14]: the instrument's target passes over the /clear chain",
+   "file": "bench/start-reads.ts",
+   "find": "    const order = [...plans.filter(mine), ...plans.filter((p) => !mine(p))]\n",
+   "replace": "    const order = mine(plans[0]!) ? plans : plans\n",
+   "test": "tests/bench/start-reads.test.ts",
+   "filter": "the /clear chain read",
+   "note": "u16-seat, 2026-12-24"
+ },
+ {
+   "name": "u16 D1778 [15]: the instrument reads the seat's last place on the deep list as a rank",
+   "file": "bench/start-reads.ts",
+   "find": "RANK_DEPTH + 1, lane, self.session_id)).slice(0, RANK_DEPTH)",
+   "replace": "RANK_DEPTH, lane, self.session_id))",
+   "test": "tests/bench/start-reads.test.ts",
+   "filter": "gives no rank to a target",
+   "note": "u16-seat, 2026-12-24"
+ },
+ {
+  "name": "u16 D1776 [16]: past the pool the /clear chain is ignored, the newest of the second match seated",
+  "file": "src/flat-store.ts",
+  "find": "        const first = preferred.find((id) => past.has(id))\n",
+  "replace": "        const first = [...past.keys()][0]\n",
+  "test": "tests/newest-plan-seat.test.ts",
+  "filter": "each session of the checkout gets its own",
+  "note": "u16-seat fix round, 2026-12-24"
+ }
+]

@@ -398,6 +398,14 @@ export interface QueryOptions {
    */
   lane?: string
   /**
+   * D1776: the session that searches its lane (`lane`): the last place of
+   * a relevance page goes to the newest live pointer of this session and
+   * the sessions it continues across a /clear before a newer one of
+   * another session in the same checkout. Omitted: the lane's newest.
+   * Read only with `lane`. FlatStore only.
+   */
+  laneSession?: string
+  /**
    * W4: symmetric read-time neighbor expansion — 0 (off) to 10 entries
    * each side of a hit, from the same session, plus the W9 anchor.
    * Library semantics: omitted = off (explicit-args API). The MCP server

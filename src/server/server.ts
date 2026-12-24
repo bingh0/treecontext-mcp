@@ -1550,6 +1550,7 @@ export function createServer(
             const placed = cc.ccSessionId !== null && !cc.ambiguous && typeof scoping.placedLaneOf === 'function' ? scoping.placedLaneOf(cc.ccSessionId) : null
             if (placed) {
               queryOpts.lane = placed
+              if (cc.ccSessionId !== null) queryOpts.laneSession = cc.ccSessionId
               scopeNote = {
                 lane: placed,
                 searched: laneWords(placed),
@@ -1577,6 +1578,7 @@ export function createServer(
             const placed = (stamp.src === 'self' || (stamp.src === 'call' && stamp.agentId === undefined)) && cc.ccSessionId !== null && !cc.ambiguous ? scoping.placedLaneOf(cc.ccSessionId) : null
             if (placed) {
               queryOpts.lane = placed
+              if (cc.ccSessionId !== null) queryOpts.laneSession = cc.ccSessionId
               scopeNote = {
                 lane: placed,
                 searched: laneWords(placed),

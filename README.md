@@ -746,9 +746,13 @@ expect.
   worker's return) and the handoffs imported there, never a helper's tool
   calls. Other lanes are counted (`other_lane_count`) and at most three are
   named, never their text; `scope: "all"` widens a search or the status.
-  After a restart your own chapter is among the orientation search's
-  results (it may be given the last place of a page of two or more), not
-  promised first. A row belongs to the checkout its session ran in,
+  A search in your lane keeps the last place of a page of two or more for
+  your newest live resume pointer that is not a bookmark (a chapter
+  summary, or a decision or a constraint left for the next session if that
+  is newer): your own session's, over its `/clear`s, before the
+  checkout's, where it shares a word with the search and is not on the
+  page already. So after a restart the orientation search shows your
+  newest plan, not promised first. A row belongs to the checkout its session ran in,
   stamped or not, rows a program writes through the library under that
   session's id included; a program writing with no session writes into
   main's lane, an unstamped row under a session that ran in no checkout

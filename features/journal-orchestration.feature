@@ -25,7 +25,8 @@ Feature: Orchestration inside one store — lanes that stay their own
   recorded); D379 of 2026-11-03 (one lane rule for every reader); D391 of
   2026-11-09 (a curated dedup hit modifies no other lane's row); D908 of
   2026-11-22 (a fresh start carries its lane's bookmark newer than its
-  chapter, after the chapter). Group
+  chapter, after the chapter); D1776 of 2026-12-02 (the orientation page's
+  last place goes to the newest live plan). Group
   orientation (D168) is deferred with groups configuration (D209), no scenario yet.
 
   @D147
@@ -334,6 +335,25 @@ Feature: Orchestration inside one store — lanes that stay their own
     # R8a: found, never contradicted. The panel and the packet carry the
     # lead; the search's rank is observed and recorded, not promised,
     # since common words are discounted once the store passes 256 rows.
+
+  @D374 @D1776
+  Scenario: the session's newest plan is on the orientation page though older decisions and reports match better
+    Given a main checkout session whose newest live chapter summary of today says "plan: ship the status reply; next: the migration test"
+    And 30 live decisions and findings of the main lane from the past three weeks, each saying what to do next
+    And a workflow's subagent that handed back a long report three weeks ago, saying what it worked on and its next step
+    When a new session in the main checkout searches "what was I working on, what was the next step"
+    Then today's chapter summary is among the three hits, in the last place or higher
+    # The three hits would hold none of it by their words alone, and a live
+    # decision among them does not stand in for it.
+
+  @D374 @D1776 @D216
+  Scenario: the seat takes the session's own newest pointer before a newer one of another session in the checkout
+    Given two sessions in the main checkout, each holding a live chapter summary, the other session's written later
+    And later turns of both sessions that match the search better than either chapter summary
+    When the first session, after a clear, searches words both chapters hold
+    Then the first session's own chapter takes the page's last place
+    And it is the chapter the first session's packet shows after the clear
+    And a session with no chapter of its own gets the other session's, the checkout's newest
 
   @D375
   Scenario: a fresh start adopts a recovery snapshot only from its own lane
