@@ -551,6 +551,13 @@ describe('what a note moved out of another window\'s session says beside its ses
     expect(rowOf(r)).toMatchObject({ key: 'A', meta: { _writer_src: 'unregistered', _by_src: 'pending' } })
     expect(rowOf(r).meta).not.toHaveProperty('opened_by')
   })
+
+  it('a stated limit (README, "Windows and sessions"): a run opened under the one recent window\'s session, taken as sure, keeps the name it was given', async () => {
+    onlyB(MAIN, WT)
+    const r = await insert(await serverOf(), null, 'opening', { metadata: { kind: 'run-open', run: 'r1' } })
+    await echo(r, 'A')
+    expect(rowOf(r)).toMatchObject({ key: 'A', meta: { _writer: 'main', _writer_src: 'echo', opened_by: 'worktree:wt' } })
+  })
 })
 
 describe('the two heals of one echo fail apart (D1814)', () => {

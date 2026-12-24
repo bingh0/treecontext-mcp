@@ -1,7 +1,7 @@
 # u22-windows-identity: hand-over
 
-Branch `b6/u22-windows-identity`, from `beta.6/scoping` (5061fcc). Docket D1810 to D1815, all `[V]`, citing the ruling
-of 2026-12-24; what is the builder's inside each row is named in its comment. No migration. Nothing was run on
+Branch `b6/u22-windows-identity`, from `beta.6/scoping` (5061fcc). Docket D1810 to D1815, `[V]`, citing the ruling
+of 2026-12-24; what is the builder's stands apart in D1822, `[I]` (second fix round). No migration. Nothing was run on
 Windows.
 
 ## Built
@@ -168,3 +168,47 @@ re-aimed, RED.
 session at all (where it knows one, its own replace them). A copied `_cc_session_src` of `pid` there would keep the
 echo out. That is older than this unit and in no finding. Recommendation: drop both at the same door in a later unit,
 after a look at which programs without hooks pass them on purpose.
+
+## Fix round 2
+
+By a new agent, on the second review (`review-u22-windows-identity-2.md`, five notes) and the merge gate
+(`gate-batch7.md`, items 1 to 6 and the cheap ones). All taken, none rejected. **Item 2 did not need its fallback.** The
+one change under `src/` is in `healWriterFromEcho` (`src/persistence/writer-heal.ts`, with three names added to that file's
+imports). Nothing was run on Windows.
+
+| Gate item | Review 2 | Done |
+|---|---|---|
+| 1. The other window's checkout and branch | note 1 | Where the row was displaced, `_worktree` and `_branch` are removed and read from the echo's own registration, as an insert reads them: the session's self, a worker's, else the subagent's own |
+| 2. `main` as exact for a session no hook registered | note 2 | Such a row ends as its own insert would have stamped it: `_writer_src` `unregistered`, no `_writer`, `_identity`, checkout or branch; the first stamp in `_writer_stamped`; what it did in its first lane undone; a run it opened stays "not yet known". A second echo changes nothing |
+| 3. D1811's promise | note 3 | "where several sessions are live" added |
+| 4. The builder's choices | - | Moved out of D1810, D1811, D1813 and D1814 into D1822 `[I]`, with the owner's questions 7 (an old record names the agent) and 9 (the two keys kept), and items 1 and 2; tagged in `features/DESIGN.md` |
+| 5. The README on `/clear` | - | It can by chance be linked to an earlier session that is not the one before it; not measured, not repaired yet. The same clause in the changelog, `docs/session-identity.md`, `AGENTS.md` and D1812's comment |
+| 6. The changelog's two clauses | - | The list stands beside "a call with no such file"; "a note is corrected a moment later, where the hooks capture the call"; "corrected whole" is now "its session, its writer, its checkout and its branch" |
+| Cheap: a failed session heal | note 5 | A test makes the session heal throw and sees the writer healed; a row |
+| Cheap: the forks' record writer | - | `leaveCallRecord` in `tests/journal/standins.ts`, with its row in the table |
+| Cheap: D1811 `amends D1240` | - | Now a plain structural row that touches both; the lint's list no longer names it |
+
+Review 2's note 4 (the changelog's sentence on testing) stands as written, as the gate says: true before the matrix, and the
+entry is released only when the wrapper test is green on the Windows lane.
+
+**Tests:** 9 added to `tests/session-told-by-call.test.ts` (39 now): the gate's four probes that were wrong, the reverse case,
+a subagent's note, a run's open, the failed heal, and one stated limit. **Mutants:** 8 rows added (D1822 [1] to [7], D1814
+[8]), 38 in the unit's file, all RED, with the three re-aimed rows and every other row on `writer-heal.ts`.
+
+**Found by running, not repaired:** a run opened or closed by a call filed as sure under the other window keeps that window's
+name in `opened_by` or `closed_by`, where the two are in different checkouts: the echo names only a run row whose name is
+still pending. In no finding. It is in D1822, the README, the changelog and a test. Recommendation: with the mark on retirements
+(the gate's owner question 2), in a later unit.
+
+**Left, for a reviewer:** a note filed as sure under a headless worker's session and moved out by its echo keeps that worker's
+`_parent` and `_cwd`: both reviews name the two keys only. Read in the source, not run. And the echo of a note folded into
+another (`exactStampOf`) still names `main` where no hook registered its session; that is older, and outside the function.
+
+**Runs**, one file at a time, all green: `session-told-by-call`, `session-identity`, `session-through-wrappers` (both POSIX trees),
+`echo-heal`, `writer-heal-call-echo`, `dedup-rulings`, `lane-door`, `legs-and-runs`, `checkpoint-cap`, `workflow-runs`,
+`background-subagent`, `forks-entry`, `forks-followups`, `session-registry`, `references`, `row-integrity`, `search-aside`,
+`feature-guards`, `release-notes-words`, `mutation-table-guard`, `readme-commands`, `import-cycles`; the shards session-echo, forks,
+orchestration, workers. Typecheck, lint, release-scan clean. No full suite. **Docket lint with the corpus: 144 before, 145 after**;
+the one is D1822's `[inferred]`.
+
+**For the owner:** nothing new to decide beyond the gate's list. D1822 is the row its questions 2 and 4 to 9 ratify.
