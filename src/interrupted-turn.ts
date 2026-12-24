@@ -101,11 +101,11 @@ export function readInterruptedTurn(transcript: string, promptId: string, fromSt
   const target = closing !== undefined ? text(closing['interruptedMessageId'])
     : messageOf(turn.filter((r) => callsIn(r).length > 0).at(-1) ?? {})
   const first = target === null ? -1 : rows.findIndex((r) => r['type'] === 'assistant' && messageOf(r) === target)
-  // The whole of the message is in what was read: the file's start, the
-  // turn's own prompt, or an earlier message's line is there before it.
-  const startSeen = fromStart
-    || turn.some((r) => r['type'] === 'user' && resultsIn(r).length === 0 && text(r['interruptedMessageId']) === null)
-    || (first > 0 && rows.slice(0, first).some((r) => r['type'] === 'assistant'))
+  // The whole of the message is in what was read: the file's start, or an
+  // earlier message's line before it. Never a `user` line: the client writes
+  // text lines of its own after a call's line too, and a call's result before
+  // the next call's line of the same message, so one shows no beginning.
+  const startSeen = fromStart || (first > 0 && rows.slice(0, first).some((r) => r['type'] === 'assistant'))
   const results = new Map<string, { row: Row; block: Row; alone: boolean }>()
   for (const row of rows) {
     const found = resultsIn(row)
@@ -168,8 +168,17 @@ export type CallsKnown =
   | { read: 'never'; why: string }
   | { read: 'partial' | 'whole'; calls: ReadonlyArray<Pick<InterruptedCall, 'id' | 'name' | 'ending'>> }
 
-/** What the line says of each way a call ended, in this order. Only the
- *  first three were stopped by the interrupt. */
+/** The endings of a call the interrupt left with no result. The others were
+ *  over without it: refused, in error, or ended. */
+const STOPPED: ReadonlySet<CallEnding> = new Set(['running', 'stopped', 'none'])
+
+/** The ids of the calls the interrupt stopped, as the line's row keeps them
+ *  (`stopped_calls`): never a call its text says the interrupt did not stop. */
+export function stoppedCallsOf(k: CallsKnown): string[] {
+  return 'calls' in k ? k.calls.filter((c) => STOPPED.has(c.ending)).map((c) => c.id) : []
+}
+
+/** What the line says of each way a call ended, in this order. */
 const GROUPS: ReadonlyArray<readonly [CallEnding, string]> = [
   ['running', 'Stopped while running'],
   ['stopped', 'Stopped with it, whether it had started not known'],

@@ -187,5 +187,32 @@
   "test": "tests/journal/shards/journal-install.test.ts",
   "filter": "every hook event the client has is wired",
   "note": "u23 (D1821, D402)"
+ },
+ {
+  "name": "interrupt: any user line in the tail stands for the message's beginning",
+  "file": "src/interrupted-turn.ts",
+  "find": "  const startSeen = fromStart || (first > 0 && rows.slice(0, first).some((r) => r['type'] === 'assistant'))",
+  "replace": "  const startSeen = fromStart || turn.some((r) => r['type'] === 'user' && resultsIn(r).length === 0 && text(r['interruptedMessageId']) === null) || (first > 0 && rows.slice(0, first).some((r) => r['type'] === 'assistant'))",
+  "test": "tests/hooks/interrupt.test.ts",
+  "filter": "a tail that may begin inside",
+  "note": "u23 (D1818, D1820: the review's finding 2)"
+ },
+ {
+  "name": "interrupt: a user line before a later call of the message stands for its beginning",
+  "file": "src/interrupted-turn.ts",
+  "find": "(first > 0 && rows.slice(0, first).some((r) => r['type'] === 'assistant'))",
+  "replace": "(first > 0)",
+  "test": "tests/hooks/interrupt.test.ts",
+  "filter": "a tail that may begin inside",
+  "note": "u23 (D1818, D1820: the review's finding 2)"
+ },
+ {
+  "name": "interrupt: the stored list holds every call the line names",
+  "file": "src/interrupted-turn.ts",
+  "find": "k.calls.filter((c) => STOPPED.has(c.ending)).map((c) => c.id)",
+  "replace": "k.calls.map((c) => c.id)",
+  "test": "tests/hooks/interrupt.test.ts",
+  "filter": "the stored list holds the calls",
+  "note": "u23 (D1819: the review's finding 3)"
  }
 ]

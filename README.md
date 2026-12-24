@@ -1670,7 +1670,8 @@ stopped, and that a reply it had begun is not kept. Not covered: a Claude
 Code older than 2.1.335 (doctor says so); an interrupt Claude Code sends
 no event for (while it is exiting, or when you send queued messages with
 Ctrl+Enter); a call a subagent was running; and a transcript that does not
-show the call within 2 seconds, where the line says a call may be missing.
+show the call within 2 seconds, or not in its last 4 MiB, where the line
+says a call may be missing.
 Every captured call carries the client's id for it as `tool_use_id`.
 "In full" means in full as the client hands it over: Claude Code 2.1.319
 gives a hook at most the first 30,000 characters of a shell command's

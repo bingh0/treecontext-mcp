@@ -819,8 +819,8 @@ re-decided, and the previous text is in git history.
   could not read; an interrupt the client sends no event for (while it is
   exiting, or by `Ctrl+Enter` with queued messages); the running call of a
   subagent stopped with the turn, alone or with its workflow; and a call
-  the transcript does not show within the hook's wait, where the line says
-  one may be missing. A batch of parallel calls cut by an interrupt is
+  the transcript does not show within the hook's wait, or not in the last
+  4 MiB the hook reads, where the line says one may be missing. A batch of parallel calls cut by an interrupt is
   journaled by the rule read from single calls: no recording holds one.
   Reopens for the partial reply when a user asks for it. (D1816 to D1821,
   2026-12-24)

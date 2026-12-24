@@ -41,7 +41,7 @@ import { hookClientFrom, CLAUDE_CODE_CLIENT } from './hook-client.js'
 import { NO_RESULT_MARK } from '../persistence/capture-marks.js'
 import { readClientFile } from '../subagent-endings.js'
 import {
-  readInterruptedTurn, interruptedCallLine, interruptedTurnLine, interruptWordsOf, type CallsKnown, type InterruptedCall, type InterruptedTurnRead,
+  readInterruptedTurn, interruptedCallLine, interruptedTurnLine, interruptWordsOf, stoppedCallsOf, type CallsKnown, type InterruptedCall, type InterruptedTurnRead,
 } from '../interrupted-turn.js'
 import { dbg } from '../debug.js'
 
@@ -119,7 +119,7 @@ export async function handleInterrupt(input: Record<string, unknown>, at: number
   const write = (calls: CallsKnown): void => {
     door!.store.recordInterruptedTurn({
       sessionId, agentId, agentType, promptId, at, text: line(calls), words, read: calls.read,
-      stoppedCalls: 'calls' in calls ? calls.calls.map((c) => c.id) : [],
+      stoppedCalls: stoppedCallsOf(calls),
     })
   }
   const first: CallsKnown = unread === null ? { read: 'not-yet' } : { read: 'never', why: unread }

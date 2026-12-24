@@ -41,8 +41,8 @@ async function world(): Promise<CaptureWorld> {
 const envOf = (w: CaptureWorld): NodeJS.ProcessEnv => sandboxedSpawnEnv(w.home!, { TREECONTEXT_BINDINGS_FILE: join(w.home!, '.treecontext', 'bindings.json') })
 /** The recorded event at the world's paths, a field of it changed where a test says so. */
 const at = (w: CaptureWorld, e: Record<string, unknown>, path: string, change: Record<string, unknown> = {}): Record<string, unknown> => ({ ...e, cwd: w.proj, transcript_path: path, ...change })
-const fire = (w: CaptureWorld, payload: Record<string, unknown>, client = 'claude-code'): void => {
-  const r = spawnSync(process.execPath, nodeTsArgs(CLI_TS, ['hook', 'interrupt', '--client', client]), { input: JSON.stringify(payload), env: envOf(w), cwd: TS_ROOT, encoding: 'utf8', timeout: 60_000 })
+const fire = (w: CaptureWorld, payload: Record<string, unknown>, client = 'claude-code', hook = 'interrupt'): void => {
+  const r = spawnSync(process.execPath, nodeTsArgs(CLI_TS, ['hook', hook, '--client', client]), { input: JSON.stringify(payload), env: envOf(w), cwd: TS_ROOT, encoding: 'utf8', timeout: 60_000 })
   expect(r.status, r.stderr).toBe(0)
   expect(r.stdout).toBe('')
 }
@@ -113,10 +113,62 @@ describe('which calls of a turn its interrupt stopped', () => {
     const rows = model([{ id: 'c1' }, { id: 'c2' }])
     expect(read(rows.slice(2), 'p1', false)).toMatchObject({ whole: false, calls: [{ id: 'c2' }] })
     expect(read(rows.slice(-1), 'p1', false)).toEqual({ whole: false, calls: [] })
-    // The turn's prompt, or an earlier message, before it: nothing of it is cut.
-    expect(read(rows, 'p1', false).whole).toBe(true)
+    // A text line of the client's stands after a call's line too, and a call's
+    // result before the next call's line of its message: neither, and no
+    // other `user` line, shows that nothing of the message is cut.
+    const meta = JSON.stringify({ type: 'user', promptId: 'p1', isMeta: true, message: { role: 'user', content: [{ type: 'text', text: 'a line of the client\'s' }] } })
+    expect(read([meta, rows.at(-1)!], 'p1', false)).toEqual({ whole: false, calls: [] })
+    expect(read([meta, ...rows.slice(2)], 'p1', false)).toMatchObject({ whole: false, calls: [{ id: 'c2' }] })
+    // An earlier message before it: nothing of it is cut.
     expect(read([...model([{ id: 'early' }], { closing: false, message: 'msg_0' }).slice(1), ...rows.slice(1)], 'p1', false).whole).toBe(true)
   })
+})
+
+describe("what the line's row and the entries keep", () => {
+  it('the stored list holds the calls the interrupt stopped, not one it did not (the recorded event, a model of the transcript)', async () => {
+    const w = await world()
+    const path = clientTranscriptAsItStood(w, VERSION, FILE)
+    writeFileSync(path, model([
+      { id: 'c-rule', result: { toolDenialKind: 'permission-rule' } },
+      { id: 'c-input', result: {} },
+      { id: 'c-done', result: {}, isError: false },
+      { id: 'c-run', result: { toolDenialKind: 'user-rejected', toolCallEnded: 'stopped_during_run' } },
+      { id: 'c-word', result: { toolDenialKind: 'user-rejected' } },
+      { id: 'c-none' },
+    ], { promptId: TURN_ONE }).map((l) => `${l}\n`).join(''))
+    fire(w, at(w, CALL_TURN, path))
+    const [line] = linesOf(w)
+    expect(line!.metadata).toMatchObject({ calls_read: 'whole', stopped_calls: ['c-run', 'c-word', 'c-none'] })
+    // Each of the six is named in the text, and has an entry of its own.
+    expect(line!.content).toContain('Refused before it ran, not stopped by the interrupt: Bash (c-rule).')
+    expect(staged(w).map((r) => r['tool_use_id'])).toEqual(['c-rule', 'c-input', 'c-done', 'c-run', 'c-word', 'c-none'])
+    for (const r of staged(w)) expect(line!.content).toContain(`(${String(r['tool_use_id'])})`)
+  }, 60_000)
+
+  it('a result that lands later resolves the call\'s entry, both rows kept (a recorded success, its session and call id changed)', async () => {
+    const w = await world()
+    const path = clientTranscriptAsItStood(w, VERSION, FILE, 2)
+    fire(w, at(w, CALL_TURN, path))
+    await drainStaging(w)
+    const success = recordedSession('2.1.321', 'success-reading-like-trouble.ndjson').find((e) => e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'Bash')!
+    fire(w, at(w, success, path, { session_id: CALL_TURN['session_id'], tool_use_id: CALL }), 'claude-code', 'post-tool-use')
+    await drainStaging(w)
+    const rows = rawJournal(w).filter((r) => r.metadata['tool_use_id'] === CALL)
+    const [stopped, result] = [rows.find((r) => r.metadata['captured_from'] === 'no-result')!, rows.find((r) => r.metadata['captured_from'] === undefined)!]
+    expect(rows).toHaveLength(2)
+    expect(stopped.metadata).toMatchObject({ resolved_by: result.nodeId, resolved_how: 'result' })
+  }, 60_000)
+
+  it('an event that names a subagent gets its line in that lane and reads no transcript (the recorded event, an agent id added)', async () => {
+    const w = await world()
+    const event = at(w, CALL_TURN, clientTranscriptAsItStood(w, VERSION, FILE), { agent_id: 'a1b2', agent_type: 'reviewer' })
+    fire(w, event)
+    fire(w, event)
+    expect(linesOf(w)).toHaveLength(1)
+    expect(linesOf(w)[0]!.metadata).toMatchObject({ _writer_agent_id: 'a1b2', calls_read: 'never', stopped_calls: [] })
+    expect(linesOf(w)[0]!.content).toContain('The event names a subagent')
+    expect(staged(w)).toEqual([])
+  }, 60_000)
 })
 
 describe('the event delivered again', () => {
@@ -194,11 +246,20 @@ describe('what the hook reads', () => {
     expect(linesOf(w)[0]!.content).toContain('Claude Code\'s transcript could not be read, so a call it stopped may be missing here.')
   }, 60_000)
 
-  it('the end of a long transcript, the call in it', async () => {
+  it('the end of a long transcript: the call in it, after an earlier message; or the call before what is read, which the line says may be so', async () => {
     const w = await world()
     const path = clientTranscriptAsItStood(w, VERSION, FILE)
     const filler = `${JSON.stringify({ type: 'file-history-snapshot', pad: 'x'.repeat(64 * 1024) })}\n`
-    writeFileSync(path, filler.repeat(Math.ceil(INTERRUPT_TAIL_BYTES / filler.length) + 1) + LINES.map((l) => `${l}\n`).join(''))
+    const long = filler.repeat(Math.ceil(INTERRUPT_TAIL_BYTES / filler.length) + 1)
+    // The call's own lines out of reach, then a text line and the closing one.
+    writeFileSync(path, [...LINES.slice(0, 3), long.trimEnd(), LINES[0]!, LINES[3]!].map((l) => `${l}\n`).join(''))
+    fire(w, at(w, CALL_TURN, path))
+    expect(linesOf(w)[0]!.metadata).toMatchObject({ calls_read: 'partial', stopped_calls: [] })
+    expect(linesOf(w)[0]!.content).toContain('a call it stopped may be missing here')
+    expect(linesOf(w)[0]!.content).not.toContain('No call was stopped')
+    // An earlier message's line (hand-written) in what is read, before the turn.
+    const earlier = model([{ id: 'early' }], { closing: false, promptId: 'p0', message: 'msg_0' })
+    writeFileSync(path, long + [...earlier, ...LINES].map((l) => `${l}\n`).join(''))
     fire(w, at(w, CALL_TURN, path))
     expect(linesOf(w)[0]!.metadata).toMatchObject({ calls_read: 'whole', stopped_calls: [CALL] })
   }, 60_000)
