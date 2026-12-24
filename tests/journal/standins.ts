@@ -262,6 +262,21 @@
  *  |                                        | back to kill(0) elsewhere, where a zombie reads alive.     |
  *  |                                        | `runTestMadeHook` hands it a hook run the test makes,      |
  *  |                                        | named so at the call                                       |
+ *  | `startClientWindow`                    | one window of Claude Code with this build installed (D1810, |
+ *  |   (tests/helpers/standin-window.ts)    | D1812): a process that starts the MCP server its entry in   |
+ *  |                                        | `~/.claude.json` names and runs each installed hook command |
+ *  |                                        | of `~/.claude/settings.json` through the shell the client   |
+ *  |                                        | runs it with (`/bin/sh -c`, Git Bash, PowerShell), so the   |
+ *  |                                        | real launcher and the real wrappers run (`.cmd` on          |
+ *  |                                        | Windows), this build compiled behind them. Each event it is |
+ *  |                                        | handed is a recorded one, by the rules of                   |
+ *  |                                        | `replayRecordedSession` (the same rewrites, the matchers    |
+ *  |                                        | read from the settings file); each MCP message is sent as   |
+ *  |                                        | the test gives it, a recorded request unless the step says  |
+ *  |                                        | otherwise. It sets `CLAUDE_PID` and `CLAUDE_PROJECT_DIR`    |
+ *  |                                        | for hooks, as the client documents. `passingShell` (POSIX): |
+ *  |                                        | a shell that forks is left between it and what it starts,   |
+ *  |                                        | the process tree Windows always has                         |
  *  | `replayPerSession` with `oldInstall`   | an install from before the fork's start was wired: the      |
  *  |   (`withoutForkStart`)                 | block install writes with its SessionStart entry for the    |
  *  |                                        | source `fork` taken out, so a fork's start reaches no hook  |
@@ -380,7 +395,7 @@ import { placeBuiltPackage } from '../helpers/built-package.js'
 import { TS_ROOT } from './proc.js'
 import { type RunWorld, briefFor, subagentStartHook, liveProcess } from './run-world.js'
 import { type CaptureWorld, runHook, hookJson } from './capture-harness.js'
-import { claudeHooksBlock, hookScriptContent } from '../../src/server/installer.js'
+import { claudeHooksBlock, hookScriptContent, hookShellFor } from '../../src/server/installer.js'
 import { codexHooksBlock } from '../../src/server/codex-hooks.js'
 import { agyHooksBlock } from '../../src/server/agy-hooks.js'
 import { readCodexHooksTrust, type CodexListedHook } from '../../src/server/codex-client.js'
@@ -2030,6 +2045,101 @@ function commandsIn(block: ReturnType<typeof claudeHooksBlock>, payload: Record<
     if (matches) for (const h of m.hooks) out.push(h.command)
   }
   return out
+}
+
+// ── A window of Claude Code behind the installed wrappers (D1810) ──────
+
+/** One window: its process, the events it fires, its server's replies. */
+export interface ClientWindow {
+  /** The window's own process id. */
+  pid: number
+  /** Fire recorded events (their lines), each at every installed command
+   *  that matches it; `sessionId` and `insertReplies` as
+   *  replayRecordedSession has them. Returns what each hook printed. */
+  fire(events: Array<Record<string, unknown>>, lines: number[], o?: { sessionId?: string; insertReplies?: Readonly<Record<string, string>> }): Promise<string[]>
+  /** Send one JSON-RPC message to the window's server; its reply. */
+  send(message: Record<string, unknown>): Promise<Record<string, unknown> | null>
+  /** Close the server's stdin, wait for it and end the window. */
+  end(): Promise<void>
+}
+
+/** The shell Claude Code runs a hook command with on this system, as the
+ *  installer reads the client's own rule (installer.ts hookShellFor). */
+function clientHookShell(): { file: string; args: string[] } {
+  if (process.platform !== 'win32') return { file: '/bin/sh', args: ['-c'] }
+  if (hookShellFor() === 'powershell') return { file: 'powershell.exe', args: ['-NoProfile', '-Command'] }
+  const known = [process.env['ProgramFiles'] ?? 'C:\\Program Files', process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)', join(process.env['LOCALAPPDATA'] ?? '', 'Programs')]
+    .map((d) => join(d, 'Git', 'bin', 'bash.exe')).find((f) => existsSync(f))
+  return { file: known ?? 'bash.exe', args: ['-c'] }
+}
+
+/** Start a window over an installed home (the header's table). The caller
+ *  has run `treecontext install` there and placed this build
+ *  (placeBuiltPackage). */
+export function startClientWindow(w: CaptureWorld, o: { passingShell?: boolean } = {}): ClientWindow {
+  const settings = JSON.parse(readFileSync(join(w.home!, '.claude', 'settings.json'), 'utf8')) as { hooks: ReturnType<typeof claudeHooksBlock> }
+  const entry = (JSON.parse(readFileSync(join(w.home!, '.claude.json'), 'utf8')) as { mcpServers: { treecontext: { command: string; args: string[] } } }).mcpServers.treecontext
+  const env = sandboxedSpawnEnv(w.home!, { TREECONTEXT_BINDINGS_FILE: join(w.home!, '.treecontext', 'bindings.json') })
+  const config = { server: { command: entry.command, args: entry.args }, hookShell: clientHookShell(), passingShell: o.passingShell === true }
+  const child = spawn(process.execPath, nodeTsArgs(join(TS_ROOT, 'tests', 'helpers', 'standin-window.ts'), [JSON.stringify(config)]), { cwd: w.proj!, env, stdio: ['pipe', 'pipe', 'pipe'] })
+  let stderr = ''
+  child.stderr.on('data', (d: Buffer) => { stderr += d.toString() })
+  const answers = new Map<number, (a: Record<string, unknown>) => void>()
+  let buffered = ''
+  child.stdout.on('data', (d: Buffer) => {
+    buffered += d.toString()
+    for (let i = buffered.indexOf('\n'); i >= 0; i = buffered.indexOf('\n')) {
+      const a = JSON.parse(buffered.slice(0, i)) as { id: number }
+      buffered = buffered.slice(i + 1)
+      answers.get(a.id)?.(a as unknown as Record<string, unknown>)
+      answers.delete(a.id)
+    }
+  })
+  let gone = false
+  child.once('exit', () => { gone = true; for (const f of answers.values()) f({ error: `the window's process ended\n${stderr}` }); answers.clear() })
+  let n = 0
+  const ask = (op: Record<string, unknown>): Promise<Record<string, unknown>> => new Promise((done, fail) => {
+    if (gone) { fail(new Error(`the window's process has ended\n${stderr}`)); return }
+    const id = ++n
+    const t = setTimeout(() => { answers.delete(id); fail(new Error(`the window answered nothing within 120 s to ${JSON.stringify(op).slice(0, 300)}\n${stderr}`)) }, 120_000)
+    answers.set(id, (a) => { clearTimeout(t); if (a['error'] !== undefined) fail(new Error(String(a['error']))); else done(a) })
+    child.stdin.write(`${JSON.stringify({ id, ...op })}\n`)
+  })
+  const win: ClientWindow = {
+    pid: child.pid!,
+    fire: async (events, lines, f = {}) => {
+      const printed: string[] = []
+      for (const line of lines) {
+        const recorded = events[line]!
+        if (RECORDED.get(recorded) !== 'claude-code') throw new Error('a window was handed an event that is not one of Claude Code\'s recorded events (D402)')
+        const payload: Record<string, unknown> = { ...recorded, cwd: w.proj }
+        for (const k of ['transcript_path', 'agent_transcript_path'] as const) if (typeof recorded[k] === 'string') payload[k] = replayedTranscriptPath(w, recorded, k)
+        if (f.sessionId !== undefined) payload['session_id'] = f.sessionId
+        if (f.insertReplies !== undefined) bridgeInsertReplies(payload, f.insertReplies)
+        for (const command of commandsIn(settings.hooks, payload)) {
+          const r = await ask({ op: 'hook', command, payload: JSON.stringify(payload), env: { CLAUDE_PROJECT_DIR: w.proj! } })
+          if (r['status'] !== 0) throw new Error(`${command} for line ${line} (${String(payload['hook_event_name'])}) exited ${String(r['status'])}\n${String(r['stderr'])}`)
+          printed.push(String(r['stdout']))
+        }
+      }
+      return printed
+    },
+    send: async (message) => {
+      const reply = (await ask({ op: 'mcp', message }))['reply'] as Record<string, unknown> | null
+      if (reply !== null && 'exited' in reply) throw new Error(`the window's server exited ${String(reply['exited'])}\n${String(reply['stderr'])}`)
+      return reply
+    },
+    end: async () => {
+      if (gone) return
+      const closed = new Promise<void>((r) => child.once('close', () => r()))
+      const forced = setTimeout(() => killProbeTree(child), 20_000)
+      try { await ask({ op: 'end' }) } catch { /* its exit is waited for below */ }
+      await closed
+      clearTimeout(forced)
+    },
+  }
+  w.defer(() => win.end())
+  return win
 }
 
 // ── The developer trusting Codex's hooks with /hooks (D406, D407) ──────

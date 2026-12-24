@@ -284,14 +284,20 @@ re-decided, and the previous text is in git history.
   noticed gone. The scenario row "is noticed gone" is struck. The stdio
   server noticing at its exit that its own client has gone, and settling
   only the runs it can prove were its own, was open for beta.6 as an
-  improvement, not owed, and is not built there. Reopens with the work
-  on Windows session identity, when that design is attacked
+  improvement, not owed, and is not built there. Reopens when a design
+  of that notice is attacked
   and holds, or when a user reports such a run. (D1581, D1580, D1305,
   2026-11-29) Not built in beta.6: a settle made at exit before the
   journal had caught up would say "never identified" of a session about
-  to be identified. The route could reach a session no hook registered
-  on Linux and macOS, not on Windows, and it is taken up again with the
-  work on Windows session identity. (D1798, D1581, 2026-12-24)
+  to be identified. The work on Windows session identity (D1810) does
+  not bring it back. The server now learns which sessions its calls came
+  from, and three things still stand in the way: it learns nothing of a
+  session that made no treecontext call, or of a /clear after the last
+  one; a closed stdin does not show that the client is gone, and on
+  Windows the server has no client process to check; and Claude Code ends
+  the server's processes there soon after it closes stdin, too soon to
+  count on the journal catching up first. (D1798, D1815, D1581,
+  2026-12-24)
 
 ## Deferred
 
@@ -448,11 +454,6 @@ re-decided, and the previous text is in git history.
   to capture, the client's own file of persisted output, and how an exit
   is classed in VS Code and in Cursor. Reopens when a user reports a
   need for one of them. (D597, 2026-11-18)
-- **A session id read as ambiguous on Windows** — the beta tester's
-  report of a session resumed after an upgrade. His answers are in: it
-  is taken up as a defect, its design made in beta.6, and no fix is
-  promised yet. Reopens to the build when that design is put to the owner
-  and accepted. (D598, 2026-11-18; D1799, 2026-12-24)
 
 - **The docket lint's older findings** — the findings the docket lint
   reports in rulings, ledger rows and fence entries from before the
@@ -677,8 +678,9 @@ re-decided, and the previous text is in git history.
   capture on `2.1.330` for a main agent's call and an Agent-tool
   subagent's. The journal reads it at the insert tool to match a
   folded call's echo to the fold it remembered (D802), and in every
-  tool's handler to find the call's own record of who makes it (D1240),
-  as a hint: used where present and shaped as a call id, and otherwise
+  tool's handler to find the call's own record of who makes it (D1240)
+  and, where nothing tells the server its session exactly, of which
+  session made it (D1810), as a hint: used where present and shaped as a call id, and otherwise
   the match falls back to session and the nearest moment and the caller
   to the time rule (D240), which Codex CLI, Antigravity CLI and older
   clients always use. Watched in the field (`call-id`: a call that
@@ -686,7 +688,7 @@ re-decided, and the previous text is in git history.
   a release stops sending it or sends an id its hooks do not give the
   call. A thing the client does and has not promised, held under the
   owner's ruling on undocumented signals (D668). (D837, 2026-11-21;
-  D1243, 2026-11-28)
+  D1243, 2026-11-28; D1810, 2026-12-24)
 - **The order of a call and its PreToolUse hook, and who a hook names** —
   the call record (D1240) rests on two things Claude Code documents: a
   PreToolUse command hook runs to its end before the client goes on
@@ -698,7 +700,8 @@ re-decided, and the previous text is in git history.
   subagent reads as the main agent. Watched in the field (`call-record`:
   calls in a row that carry the client's id and find no record while the
   settings wire the hook; `call-echo`: the echo of an insert its call's
-  record stamped, D1350, naming another agent than the record had).
+  record stamped, D1350, naming another agent, or another session
+  (D1813), than the record had).
   Reopens when the field check reports either
   sign, or a recording shows a call answered before its hook ended.
   (D1242, 2026-11-28)
@@ -1415,6 +1418,17 @@ re-decided, and the previous text is in git history.
   row its history and its end the first stop's, and across a /clear the
   stopped registration is found along the chain. (D1583 reversed by
   D1765, 2026-12-03)
+- Declined alternatives, a deferral taken up, a session id read as
+  ambiguous on Windows — deferred on 2026-11-18 until the beta tester
+  answered; his answers showed a defect, and it ended there: where
+  nothing tells the server its session exactly, the call's own record
+  names it, for that call. Two alternatives were left: the id Claude Code
+  puts in the server's environment, which by its own documentation stays
+  at the first id after a /clear, and a search upwards through the
+  server's parents. Still open, and in no entry of the build: a /clear on
+  Windows is not linked to the session before it, until the tester's
+  machine shows what a reload of the window sends. (D598 reversed by
+  D1815, 2026-12-24)
 
 - Declined alternatives, a deferral taken up, a self registration's stop
   moment — declined on 2026-11-09 until session ends were ruled, and
@@ -2121,3 +2135,6 @@ gate's fence of a subagent sent back to hand back (D1583) added one
 Deferred entry.
 The build of beta.6 (2026-12-03, D1765) ended that Deferred entry, taken
 up from the 2.1.335 recordings, and moved it to the roads not taken.
+The owner's ruling of 2026-12-24 on Windows session identity (D1810 to
+D1815) ended the Deferred entry of D598, moved it to the roads not taken,
+and reworded the Declined entry of the server's notice at its exit.

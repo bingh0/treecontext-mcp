@@ -1169,6 +1169,36 @@ export class IngestionLoop {
               }
               const echo = extractInsertEcho(row.content, row.previewLen)
               if (echo) {
+                // D1814: the session heal runs first. A row filed under a
+                // guessed session (another window's) is moved to the
+                // session its echo names, and only then is its writer
+                // healed: the writer heal refuses a row of another session,
+                // and every step of it (whose bookmark a bookmark retires,
+                // whose lane a pointer is in) reads the row's session. The
+                // other order either left such a row's writer unhealed for
+                // good, or, with that refusal relaxed, let one window retire
+                // the other's live bookmark. Its own try, so that a failed
+                // session heal does not cost the row its writer.
+                let outcome: ReturnType<typeof this.ctx.store.healCuratedSessionIdentity> | null = null
+                try {
+                  outcome = this.ctx.store.healCuratedSessionIdentity({
+                    nodeId: echo.nodeId,
+                    echoSessionId: row.sessionId,
+                    // D904: the echoing subagent's row at its present owner.
+                    ...(row.agentId != null ? { laneSessionId: this.laneSessionOf(row) ?? row.sessionId } : {}),
+                    echoTs: row.timestamp,
+                    deduplicated: echo.deduplicated,
+                    // D391: a hit's echo heals only from the survivor's lane.
+                    agentId: row.agentId ?? null,
+                    agentType: row.agentType ?? null,
+                  })
+                  dbg('ingest', 'echo heal', { node: echo.nodeId, outcome, deduplicated: echo.deduplicated })
+                } catch (sessionErr) {
+                  if (sessionErr instanceof SchemaVersionError) throw sessionErr
+                  dbg('ingest', 'echo heal failed (row keeps its ladder attribution)', {
+                    error: sessionErr instanceof Error ? sessionErr.message : String(sessionErr),
+                  })
+                }
                 // D190 (F1): the echo carries the CALLER's agent fields, so
                 // it names the row's writer exactly; the insert-time stamp
                 // was the registry's reading. Its own try: a failed writer
@@ -1182,8 +1212,9 @@ export class IngestionLoop {
                   })
                   dbg('ingest', 'writer heal', { node: echo.nodeId, ...healed })
                   // D1350's sign S3: the call's own record and its echo
-                  // named different agents (the echo won); seen working
-                  // again the next time they agree.
+                  // named different agents, or different sessions (D1813;
+                  // the echo won); seen working again the next time they
+                  // agree.
                   if (healed.callAgreed !== undefined) {
                     try {
                       if (healed.callAgreed) noteWorking(this.ctx.store.database, 'call-echo', row.timestamp)
@@ -1201,18 +1232,6 @@ export class IngestionLoop {
                     error: writerErr instanceof Error ? writerErr.message : String(writerErr),
                   })
                 }
-                const outcome = this.ctx.store.healCuratedSessionIdentity({
-                  nodeId: echo.nodeId,
-                  echoSessionId: row.sessionId,
-                  // D904: the echoing subagent's row at its present owner.
-                  ...(row.agentId != null ? { laneSessionId: this.laneSessionOf(row) ?? row.sessionId } : {}),
-                  echoTs: row.timestamp,
-                  deduplicated: echo.deduplicated,
-                  // D391: a hit's echo heals only from the survivor's lane.
-                  agentId: row.agentId ?? null,
-                  agentType: row.agentType ?? null,
-                })
-                dbg('ingest', 'echo heal', { node: echo.nodeId, outcome, deduplicated: echo.deduplicated })
                 // §7.8: the correlation itself — this session's call
                 // touched this row, so this session's server serves this
                 // row's tree — is namespace evidence whatever the
@@ -1223,7 +1242,7 @@ export class IngestionLoop {
                 // 'outside-window' and 'unreadable' too — the heal
                 // refused its own sanity checks, so the publisher does
                 // not trade on them. Publish so hooks resolve pid-free.
-                if (CORRELATED_ECHO_OUTCOMES.has(outcome)) {
+                if (outcome !== null && CORRELATED_ECHO_OUTCOMES.has(outcome)) {
                   this.publishSessionNamespace(row.sessionId, this.ctx.store.nodeNamespace(echo.nodeId), 'insert-heal')
                 }
               }

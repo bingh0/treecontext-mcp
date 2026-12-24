@@ -33,6 +33,19 @@
 > before rewriting it and records the link in the store
 > (`session_chain:<id>`, `src/checkpoints.ts`) — the beacon is the only
 > place that link exists.
+>
+> **Since 0.1.0-beta.6 (D1810 to D1815)** the ladder of §3 has one more
+> rung and one fewer reader. After the exact rungs (`explicit`, `pid`) and
+> before the beacon guesses comes **`call`**: the session the call's own
+> record names, the file Claude Code's PreToolUse hook writes for each
+> treecontext call (`src/hooks/call-record.ts`), found by the id the
+> client puts in the request, used for that call alone and only while it
+> is fresh. And on Windows rung 1 is not read at all: no hook and no
+> server there share a parent, so a match could only be a number the
+> system gave out again. A `call` session is not final: the echo still
+> checks it. The echo's two heals run session first, writer second, so a
+> row filed under a guess is healed whole. What is left on Windows: the
+> `/clear` link above is never found there.
 
 ## 1. The defect
 

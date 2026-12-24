@@ -28,6 +28,11 @@ import { WORKER_AGENT_ID } from './persistence/leg-registry.js'
  *  session_key column all group "unresolved" rows together under it. */
 export const NO_SESSION = '__nosession__'
 
+/** The key a caller's `session_id` is kept under where the server resolved
+ *  the caller's session itself (D1664, server.ts): the row is keyed to the
+ *  resolved session. */
+export const CLAIMED_SESSION_KEY = 'claimed_session_id'
+
 // Session-key grouping (docs/session-identity.md §3, Fix
 // 1). `session_id` and `_cc_session_id` are the SAME namespace (both hold
 // the real Claude Code session UUID) — `session_id` on hook-captured

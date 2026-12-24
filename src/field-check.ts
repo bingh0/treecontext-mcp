@@ -49,8 +49,9 @@
  * D1350 adds the one the insert's stamp at the call rests on, seen at the
  * drain:
  *  - `call-echo`: the echo of an insert its call's own record stamped named
- *    another agent (by id) than the record had (writer-heal.ts
- *    `callAgreed`; the echo wins); seen working again when an echo agrees.
+ *    another agent (by id), or another session (D1813), than the record had
+ *    (writer-heal.ts `callAgreed`; the echo wins); seen working again when an
+ *    echo agrees.
  * D1614 adds the one the allow-list of side calls rests on, seen at a stop:
  *  - `fork-label`: a subagent's stop carried as its agent type one of the
  *    client's own fork labels (session-registry.ts CLIENT_FORK_LABELS): the
@@ -119,7 +120,7 @@ export const ASSUMPTION_WORDS: Record<AssumptionId, string> = {
   'worker-door-line': 'the output the client reports for a Bash call that ran `treecontext run` and waited holds the door\'s line naming the worker',
   'call-id': 'a treecontext call\'s request carries the client\'s own id for the call (`_meta` `claudecode/toolUseId`), the id its PreToolUse hook gives it',
   'call-record': 'the PreToolUse hook install wires leaves a record of who makes each treecontext call',
-  'call-echo': 'a treecontext call\'s own record and its echo name the same agent',
+  'call-echo': 'a treecontext call\'s own record and its echo name the same agent of the same session',
   'fork-label': 'the client\'s own side calls reach the subagent stop event with no agent type',
 }
 
@@ -138,7 +139,7 @@ const SIGN_WORDS: Record<AssumptionId, (f: FieldFinding) => string> = {
   'worker-door-line': (f) => `a Bash call${f.task !== null ? ` (${f.task})` : ''} that ran \`treecontext run\` and waited for its worker${f.run !== null ? ` of the run ${f.run}` : ''} reported an output with no line of the door's`,
   'call-id': (f) => `a treecontext call${f.task !== null ? ` (${f.task})` : ''} came with no id of the client's while the record its PreToolUse wrote for it was there`,
   'call-record': (f) => `${f.agents ?? 'several'} treecontext calls in a row carried the client's id but found no record of their caller, though the settings wire the hook that writes it`,
-  'call-echo': (f) => `the echo of a treecontext insert${f.task !== null ? ` (${f.task})` : ''} named another agent than the call's own record had, and the row was moved to the echo's`,
+  'call-echo': (f) => `the echo of a treecontext insert${f.task !== null ? ` (${f.task})` : ''} named another agent or session than the call's own record had, and the row was moved to the echo's`,
   'fork-label': (f) => `a subagent's stop carried the agent type "${f.task ?? 'unknown'}", one of the client's own fork labels; its report was fenced as the client's side call, but the tool calls it made, if any, are kept unfenced as that type's trail`,
 }
 

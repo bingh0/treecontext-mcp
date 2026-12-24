@@ -110,11 +110,11 @@
  {
   "name": "fx14 D1350 S3: the heal reads every call stamp as agreeing",
   "file": "src/persistence/writer-heal.ts",
-  "find": "if (before.src === 'call') result.callAgreed = (meta['_writer_agent_id'] ?? null) === (next['_writer_agent_id'] ?? null)",
-  "replace": "if (before.src === 'call') result.callAgreed = true",
+  "find": "result.callAgreed = (meta['_writer_agent_id'] ?? null) === (next['_writer_agent_id'] ?? null)",
+  "replace": "result.callAgreed = true",
   "test": "tests/insert-caller-recorded.test.ts",
   "filter": "a record and its echo that disagree",
-  "note": "fx14-insert, 2026-11-28"
+  "note": "fx14-insert, 2026-11-28; re-aimed by u22-windows-identity, 2026-12-24"
  },
  {
   "name": "fx14 D1352: the record is not written beside the project directory's store",

@@ -59,6 +59,8 @@ import { UNKNOWN_PREDECESSOR } from '../../../src/hooks/session-start.js'
 import { unlistedByOfSessionStop } from '../../../src/subagent-endings.js'
 import { sessionEndNoticer, sessionGoneNoticer } from '../../../src/session-ends.js'
 import { claudeHooksBlock } from '../../../src/server/installer.js'
+import { pidRungReadableOn } from '../../../src/session-beacon.js'
+import { writeCallRecord } from '../../../src/hooks/call-record.js'
 
 export interface ForksWorld extends CaptureWorld, InstallWorld {
   fk?: Fk
@@ -425,21 +427,32 @@ const snapshotOf = (w: CaptureWorld, session: string): string => JSON.stringify(
 ])
 
 /** An agent's call through the tools, made by the test as the agent of the
- *  session whose client `c` is: the server resolves the calling session
- *  by its client's process (the beacon, server.ts resolveCcSessionId), as
- *  a server the client started does. */
+ *  session whose client `c` is: on Linux and macOS the server resolves the
+ *  calling session by its client's process (the beacon, server.ts
+ *  resolveCcSessionId), as a server the client started does; on Windows, by
+ *  the call's own record (callAt; D1810, D1812). */
 async function toolsOf(w: ForksWorld, c: SessionClient): Promise<Awaited<ReturnType<typeof mcpOver>>> {
   return mcpOver(w, { claudePid: c.pid, claudeCwd: w.proj!, info: { storePath: w.dbPath! } })
 }
 
+let callsMade = 0
 /** A tool call made at the moment `at` (the agent's clock, Date only: the
  *  hooks ran at the moments the steps named, yesterday, and the server
- *  reads its client's session by a beacon those hooks stamped then). */
-async function callAt(client: Awaited<ReturnType<typeof mcpOver>>, at: number, name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+ *  reads its client's session by a beacon those hooks stamped then), by the
+ *  agent of the session `who`: with the record its client's PreToolUse hook
+ *  leaves before every treecontext call, and the id its request then
+ *  carries, as each recorded call has both (live-caller, r-search-2 to 4).
+ *  No recording holds a call made in a fork, so the call and its id are the
+ *  test's. */
+async function callAt(w: ForksWorld, who: string, client: Awaited<ReturnType<typeof mcpOver>>, at: number, name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const sessionId = fkOf(w).sessions[who]
+  expect(sessionId, `no session ${who}`).toBeDefined()
+  const callId = `toolu_forks${++callsMade}`
+  expect(writeCallRecord(w.dbPath!, { sessionId: sessionId!, agentId: null, agentType: null, toolName: `mcp__treecontext__${name}`, callId, at })).toBe(true)
   vi.useFakeTimers({ toFake: ['Date'] })
   try {
     vi.setSystemTime(new Date(at * 1000))
-    return parseTool(await client.callTool({ name, arguments: args }))
+    return parseTool(await client.callTool({ name, arguments: args, _meta: { 'claudecode/toolUseId': callId } }))
   } finally { vi.useRealTimers() }
 }
 
@@ -852,7 +865,7 @@ export const forksDefiner = (reg: Registry<ForksWorld>): void => {
     const fk = await branchUpToEnd(w, BRANCH_CLEAR)
     const tools = await toolsOf(w, fk.clients[fk.sessions['S1']!]!)
     fk.notes = { chapter: 'Chapter: the branch probe runs the three-subagent workflow; next, clear in the branch and read its result.' }
-    const r = await callAt(tools, yesterdayLocal(10) + branchLines(fk.events).end - 1, 'treecontext_insert', { content: fk.notes['chapter'], metadata: { next_session: true } })
+    const r = await callAt(w, 'S1', tools, yesterdayLocal(10) + branchLines(fk.events).end - 1, 'treecontext_insert', { content: fk.notes['chapter'], metadata: { next_session: true } })
     expect(r['stored'], JSON.stringify(r)).not.toBe(false)
     expect(sql(w, 'SELECT session_key FROM nodes WHERE content = ?', fk.notes['chapter']!)).toEqual([{ session_key: fk.sessions['S1'] }])
     await branchFires(w)
@@ -927,8 +940,8 @@ export const forksDefiner = (reg: Registry<ForksWorld>): void => {
     const tools = await toolsOf(w, fk.clients[fk.sessions['S1']!]!)
     fk.notes = { chapter: 'Chapter: the fork probe wires the three-subagent workflow; next, read its result.', bookmark: 'Bookmark: waiting on slow1 and slow2 of the probe workflow.' }
     const at = yesterdayLocal(10) + fk.events.findIndex((e) => e['hook_event_name'] === 'SessionEnd')
-    const chapter = await callAt(tools, at, 'treecontext_insert', { content: fk.notes['chapter'], metadata: { next_session: true } })
-    const bookmark = await callAt(tools, at + 1, 'treecontext_insert', { content: fk.notes['bookmark'], metadata: { kind: 'bookmark' } })
+    const chapter = await callAt(w, 'S1', tools, at, 'treecontext_insert', { content: fk.notes['chapter'], metadata: { next_session: true } })
+    const bookmark = await callAt(w, 'S1', tools, at + 1, 'treecontext_insert', { content: fk.notes['bookmark'], metadata: { kind: 'bookmark' } })
     for (const r of [chapter, bookmark]) expect(r['stored'], JSON.stringify(r)).not.toBe(false)
     for (const text of [fk.notes['chapter'], fk.notes['bookmark']]) {
       expect(sql(w, 'SELECT session_key FROM nodes WHERE content = ?', text!), 'the note is S1\'s').toEqual([{ session_key: fk.sessions['S1'] }])
@@ -995,7 +1008,7 @@ export const forksDefiner = (reg: Registry<ForksWorld>): void => {
     await branchFires(w)
     const fk = fkOf(w)
     const tools = await toolsOf(w, fk.clients[fk.sessions['S2']!]!)
-    fk.search = await callAt(tools, lastFired(fk) + 30, 'treecontext_query', { query: 'workflow' })
+    fk.search = await callAt(w, 'S2', tools, lastFired(fk) + 30, 'treecontext_query', { query: 'workflow' })
   })
 
   const COUNT_LINES: Record<string, string> = {
@@ -1033,12 +1046,12 @@ export const forksDefiner = (reg: Registry<ForksWorld>): void => {
     expect(fk.clients[fk.sessions['S2']!]).toBe(client)
     const tools = await toolsOf(w, client)
     const before = 'Note: written in the original before the /branch.'
-    expect(await callAt(tools, lastFired(fk) + 30, 'treecontext_insert', { content: before })).not.toMatchObject({ stored: false })
+    expect(await callAt(w, 'S1', tools, lastFired(fk) + 30, 'treecontext_insert', { content: before })).not.toMatchObject({ stored: false })
     expect(sql<{ s: string; src: string }>(w, "SELECT session_key AS s, json_extract(metadata_json, '$._cc_session_src') AS src FROM nodes WHERE content = ?", before))
-      .toEqual([{ s: fk.sessions['S1'], src: 'pid' }])
+      .toEqual([{ s: fk.sessions['S1'], src: pidRungReadableOn(process.platform) ? 'pid' : 'call' }])
     await branchFires(w)
     const text = 'Note: written in the branch after the /branch.'
-    const r = await callAt(tools, lastFired(fk) + 30, 'treecontext_insert', { content: text })
+    const r = await callAt(w, 'S2', tools, lastFired(fk) + 30, 'treecontext_insert', { content: text })
     expect(r['stored'], JSON.stringify(r)).not.toBe(false)
     fk.notes = { ...fk.notes, note: text }
   })
@@ -1555,7 +1568,7 @@ const copiesDefiner = (reg: Registry<ForksWorld>): void => {
     fire(w, 0, start - 2, yesterdayLocal(10))
     const tools = await toolsOf(w, fk.clients[fk.sessions['S1']!]!)
     fk.notes = { chapter: 'Chapter: the echo probe answered one; next, fork it with --fork-session.' }
-    const r = await callAt(tools, yesterdayLocal(10) + start, 'treecontext_insert', { content: fk.notes['chapter'], metadata: { next_session: true } })
+    const r = await callAt(w, 'S1', tools, yesterdayLocal(10) + start, 'treecontext_insert', { content: fk.notes['chapter'], metadata: { next_session: true } })
     expect(r['stored'], JSON.stringify(r)).not.toBe(false)
     fire(w, start - 1, start - 1, yesterdayLocal(10) + start + 1)
     await drainStaging(w)
@@ -1749,13 +1762,13 @@ const copiesDefiner = (reg: Registry<ForksWorld>): void => {
     }
     await copyStarts(w)
     const tools = await toolsOf(w, fk.clients[fk.sessions['S2']!]!)
-    fk.search = await callAt(tools, fk.at['start']! + 30, 'treecontext_query', { query: 'workflow' })
+    fk.search = await callAt(w, 'S2', tools, fk.at['start']! + 30, 'treecontext_query', { query: 'workflow' })
   })
 
   const noteIn = async (w: ForksWorld, who: 'S1' | 'S2', text: string): Promise<void> => {
     const fk = fkOf(w)
     const tools = await toolsOf(w, fk.clients[fk.sessions[who]!]!)
-    const r = await callAt(tools, lastFired(fk) + 30, 'treecontext_insert', { content: text })
+    const r = await callAt(w, who, tools, lastFired(fk) + 30, 'treecontext_insert', { content: text })
     expect(r['stored'], JSON.stringify(r)).not.toBe(false)
     fk.notes = { ...fk.notes, note: text }
   }
@@ -2137,7 +2150,7 @@ const otherForksDefiner = (reg: Registry<ForksWorld>): void => {
     const c = fk.clients[fk.sessions['S2']!]!
     const text = 'Note: written in the branch after the event that linked it.'
     const tools = await toolsOf(w, c)
-    const r = await callAt(tools, fk.at['result']! + 30, 'treecontext_insert', { content: text })
+    const r = await callAt(w, 'S2', tools, fk.at['result']! + 30, 'treecontext_insert', { content: text })
     expect(r['stored'], JSON.stringify(r)).not.toBe(false)
     expect(sql(w, "SELECT session_key, json_extract(metadata_json, '$._cc_session_id') AS cc FROM nodes WHERE content = ?", text)).toEqual([{ session_key: fk.sessions['S2'], cc: fk.sessions['S2'] }])
     const s3 = 'f0f0f0f0-0000-4000-8000-00000000c1ea'
@@ -2202,7 +2215,7 @@ const otherForksDefiner = (reg: Registry<ForksWorld>): void => {
     fire(w, 0, start - 2, yesterdayLocal(10))
     const tools = await toolsOf(w, fk.clients[fk.sessions['S1']!]!)
     fk.notes = { c1: 'Chapter c1: the echo probe answered one; next, fork it.' }
-    const r = await callAt(tools, yesterdayLocal(10) + start, 'treecontext_insert', { content: fk.notes['c1'], metadata: { next_session: true } })
+    const r = await callAt(w, 'S1', tools, yesterdayLocal(10) + start, 'treecontext_insert', { content: fk.notes['c1'], metadata: { next_session: true } })
     expect(r['stored'], JSON.stringify(r)).not.toBe(false)
     fk.notes['c1-id'] = sql<{ node_id: string }>(w, 'SELECT node_id FROM nodes WHERE content = ?', fk.notes['c1']!)[0]!.node_id
     fire(w, start - 1, start - 1, yesterdayLocal(10) + start + 1)
@@ -2225,7 +2238,7 @@ const otherForksDefiner = (reg: Registry<ForksWorld>): void => {
     // with nothing put in place of buildClearPacket's own line.
     fk.notes = { ...fk.notes, plain: plainClearPacketOf(w, [s3, fk.sessions['S2']!]) }
     const tools = await toolsOf(w, c)
-    const r = await callAt(tools, at + 30, 'treecontext_insert', { content: 'Chapter: the copy goes on from its /clear.', metadata: { next_session: true } })
+    const r = await callAt(w, 'S3', tools, at + 30, 'treecontext_insert', { content: 'Chapter: the copy goes on from its /clear.', metadata: { next_session: true } })
     expect(r['stored'], JSON.stringify(r)).not.toBe(false)
     expect(sql(w, 'SELECT session_key FROM nodes WHERE content = ?', 'Chapter: the copy goes on from its /clear.')).toEqual([{ session_key: s3 }])
   })

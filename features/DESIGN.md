@@ -715,6 +715,14 @@ ratification. [ruled: D253] The constraints the build must not cross:
   whatever its turn launches after. The record is also written beside
   the store of the session's project directory where the event's
   directory is bound to another. [ruled: D1350, D1351, D1352]
+  Amended 2026-12-24, the session: where nothing tells the server its
+  session exactly, as on Windows, where neither it nor a hook is the
+  client's own child, the call's record names the session too, for that
+  call and while it is fresh; the server never reads its parent's process
+  number on Windows; and a note's echo sets its session first and its
+  writer after, so a guess is put right whole and touches no other
+  window's bookmark or chapter. [ruled: D1810, D1811, D1812, D1813,
+  D1814]
 - **Deferred, after the betas**: nothing of the beta.2 set remains
   unbuilt (references, the file-bound handoff, doctor per client, self
   registration and the subagent set all landed on 2026-10-08); what
@@ -1373,3 +1381,6 @@ newest lines had been prepended out of order.*
   what the ruling left to the build; D1793 and D1794, defects the recordings of the day found): the line on the index says
   they follow D269's rule and how the tool is read, the fence says how
   the server's word is read on agy, and one line is added on the class of a failed agy call; no other constraint changed.
+- **2026-12-24** — a call's own record names its session where nothing exact does (D1810 to D1815, amending D1240 and
+  D1350, ending D598's deferral, the owner's ruling of 2026-12-24): the constraint on who makes a treecontext call says
+  so; no other constraint changed.

@@ -31,6 +31,7 @@ import {
   readSessionBeacon,
   listSessionBeacons,
   resolveCcSessionId,
+  pidRungReadableOn,
   sessionsDir,
   writeNamespaceAnnotation,
   readNamespaceAnnotation,
@@ -41,6 +42,28 @@ import { nsLeaseLiveFor } from '../src/persistence/leases.js'
 import { registerSelf } from '../src/persistence/session-registry.js'
 import { recordForkLink } from '../src/persistence/fork-links.js'
 import { actOnSessionEnd, recordClearLink } from '../src/session-ends.js'
+import { writeCallRecord } from '../src/hooks/call-record.js'
+
+/**
+ * How a server of each system tells its session (D1810, D1812): by its
+ * client's process on Linux and macOS; on Windows, where no hook and no
+ * server ever share a parent, by the call's own record, which the client's
+ * PreToolUse hook leaves before each treecontext call. Both are run on every
+ * system through the server's platform knob, so the Windows reading is held
+ * where it is developed and the POSIX one on the Windows lane.
+ */
+const SYSTEMS = [
+  { platform: 'linux', src: 'pid', withRecord: false },
+  { platform: 'win32', src: 'call', withRecord: true },
+] as const
+let callN = 0
+/** The record the client's PreToolUse leaves for one call of a session's own
+ *  agent, and the id its request then carries. */
+function recordedCall(dbPath: string, sessionId: string, tool: string): { _meta: Record<string, string> } {
+  const callId = `toolu_identity${++callN}`
+  expect(writeCallRecord(dbPath, { sessionId, agentId: null, agentType: null, toolName: `mcp__treecontext__${tool}`, callId, at: Date.now() / 1000 })).toBe(true)
+  return { _meta: { 'claudecode/toolUseId': callId } }
+}
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function parseToolResult(res: any): any {
@@ -123,6 +146,25 @@ describe('resolveCcSessionId: resolution ladder', () => {
     writeSessionBeacon(dbPath, 222, 'cc-other', '/proj', { rewrite: true }) // decoy, different pid
     const r = resolveCcSessionId(dbPath, { claudePid: 111, stdio: true })
     expect(r).toEqual({ ccSessionId: 'cc-own', src: 'pid' })
+  })
+
+  it('rung 1 is not read where the wrappers cannot exec (Windows): a marker under the server\'s own parent number is a dead hook\'s whose number came again (D1812)', () => {
+    expect([pidRungReadableOn('win32'), pidRungReadableOn('linux'), pidRungReadableOn('darwin')]).toEqual([false, true, true])
+    writeSessionBeacon(dbPath, 111, 'cc-stranger', '/proj', { rewrite: true })
+    writeSessionBeacon(dbPath, 222, 'cc-live', '/proj', { rewrite: true })
+    const r = resolveCcSessionId(dbPath, { claudePid: 111, stdio: true, pidRung: false })
+    expect(r.src).toBe('beacon-ambiguous')
+    expect(resolveCcSessionId(dbPath, { claudePid: 111, stdio: true, pidRung: false, callSession: 'cc-live' })).toEqual({ ccSessionId: 'cc-live', src: 'call' })
+  })
+
+  it('the call\'s record (D1810) comes after every exact rung and before every guess', () => {
+    writeSessionBeacon(dbPath, 111, 'cc-own', '/proj', { rewrite: true })
+    const o = { claudePid: 111, stdio: true, callSession: 'cc-record' }
+    expect(resolveCcSessionId(dbPath, o)).toEqual({ ccSessionId: 'cc-own', src: 'pid' })
+    expect(resolveCcSessionId(dbPath, { ...o, explicitCcSessionId: 'cc-explicit' })).toEqual({ ccSessionId: 'cc-explicit', src: 'explicit' })
+    // One live marker of another session: unanimous, and still a guess.
+    expect(resolveCcSessionId(dbPath, { ...o, claudePid: 999 })).toEqual({ ccSessionId: 'cc-record', src: 'call' })
+    expect(resolveCcSessionId(join(dir, 'none', 'treecontext.db'), { ...o, claudePid: 999 })).toEqual({ ccSessionId: 'cc-record', src: 'call' })
   })
 
   it('rung 2 (explicit) always wins, even with a matching pid beacon present', () => {
@@ -330,7 +372,7 @@ describe('getSessionKey (flat-store.ts sessionOf) grouping — hook events, new 
   })
 })
 
-describe('end-to-end: treecontext_insert resolves _cc_session_id via the pid beacon and windows with its conversation', () => {
+describe.each(SYSTEMS)('end-to-end on $platform: treecontext_insert resolves _cc_session_id ($src) and windows with its conversation', ({ platform, src, withRecord }) => {
   let dir: string
   let dbPath: string
   let db: Database
@@ -366,6 +408,7 @@ describe('end-to-end: treecontext_insert resolves _cc_session_id via the pid bea
       info: { storePath: dbPath },
       sessionId: 'mcp-connection-abc',
       claudePid: FAKE_CLAUDE_PID,
+      clientPlatform: platform,
     })
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
     const client = new Client({ name: 'test', version: '0' })
@@ -376,6 +419,7 @@ describe('end-to-end: treecontext_insert resolves _cc_session_id via the pid bea
       await client.callTool({
         name: 'treecontext_insert',
         arguments: { content: 'needleE2e curated decision about the fix' },
+        ...(withRecord ? recordedCall(dbPath, realCcSession, 'treecontext_insert') : {}),
       }),
     )
     const noteId: string = insertRes.node_id
@@ -386,7 +430,7 @@ describe('end-to-end: treecontext_insert resolves _cc_session_id via the pid bea
     expect(meta._session_id).toBe('mcp-connection-abc')
     expect(meta._conn_id).toBe('mcp-connection-abc')
     expect(meta._cc_session_id).toBe(realCcSession)
-    expect(meta._cc_session_src).toBe('pid')
+    expect(meta._cc_session_src).toBe(src)
     expect(meta._cc_session_ambiguous).toBeUndefined()
 
     const queryRes = parseToolResult(
@@ -409,6 +453,7 @@ describe('end-to-end: treecontext_insert resolves _cc_session_id via the pid bea
       info: { storePath: dbPath },
       sessionId: 'mcp-connection-xyz',
       claudePid: FAKE_CLAUDE_PID,
+      clientPlatform: platform,
     })
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
     const client = new Client({ name: 'test', version: '0' })
@@ -438,7 +483,10 @@ describe('end-to-end: treecontext_insert resolves _cc_session_id via the pid bea
 // screen's) rewrote the beacon; the original's next prompt only refreshes
 // it (rewrite: false keeps the id it finds), so the beacon names the
 // screen's session for the rest of the process's life.
-describe('the warm server and a beacon that names another session (G-4, D1170)', () => {
+// On Windows no server is told by the beacon, so none is kept: each note is
+// told by its own call's record, and the same notes land in the same
+// sessions (D1812).
+describe.each(SYSTEMS)('the warm server and a beacon that names another session, on $platform (G-4, D1170)', ({ platform, src, withRecord }) => {
   let dir: string
   let dbPath: string
   let db: Database
@@ -453,7 +501,7 @@ describe('the warm server and a beacon that names another session (G-4, D1170)',
     dbPath = join(dir, 'treecontext.db')
     db = openNodeSqlite(new DatabaseSync(dbPath))
     store = await FlatStore.open({ database: db, ownsDatabase: true })
-    const server = createServer(store, { info: { storePath: dbPath }, sessionId: 'mcp-conn', claudePid: CLIENT_PID })
+    const server = createServer(store, { info: { storePath: dbPath }, sessionId: 'mcp-conn', claudePid: CLIENT_PID, clientPlatform: platform })
     const [a, b] = InMemoryTransport.createLinkedPair()
     client = new Client({ name: 'g4', version: '0' })
     await server.connect(b)
@@ -466,8 +514,10 @@ describe('the warm server and a beacon that names another session (G-4, D1170)',
     rmSync(dir, { recursive: true, force: true })
   })
 
-  const note = async (text: string): Promise<{ session: unknown; src: unknown }> => {
-    const id = (parseToolResult(await client.callTool({ name: 'treecontext_insert', arguments: { content: text } })) as { node_id: string }).node_id
+  /** A note written by the agent of the session `by`, whose PreToolUse left
+   *  the call's record where the system's server reads one. */
+  const note = async (by: string, text: string): Promise<{ session: unknown; src: unknown }> => {
+    const id = (parseToolResult(await client.callTool({ name: 'treecontext_insert', arguments: { content: text }, ...(withRecord ? recordedCall(dbPath, by, 'treecontext_insert') : {}) })) as { node_id: string }).node_id
     const m = JSON.parse((db.prepare('SELECT metadata_json FROM nodes WHERE node_id = ?').get(id) as { metadata_json: string }).metadata_json) as Record<string, unknown>
     return { session: m['_cc_session_id'], src: m['_cc_session_src'] }
   }
@@ -482,56 +532,56 @@ describe('the warm server and a beacon that names another session (G-4, D1170)',
 
   it('a /clear: the old session\'s end recorded, the server files the next note under the new session (B-3)', async () => {
     starts('S1', 100)
-    expect(await note('g4 note one, before the clear')).toEqual({ session: 'S1', src: 'pid' })
+    expect(await note('S1', 'g4 note one, before the clear')).toEqual({ session: 'S1', src })
     ends('S1', 200, 'clear')
     recordClearLink(db as never, 'S2', 'S1')
     starts('S2', 201)
-    expect(await note('g4 note two, after the clear')).toEqual({ session: 'S2', src: 'pid' })
+    expect(await note('S2', 'g4 note two, after the clear')).toEqual({ session: 'S2', src })
   })
 
   it('a /clear whose end the store does not hold yet: the link alone moves the server to the new session', async () => {
     starts('S1', 100)
-    expect(await note('g4 link note one')).toEqual({ session: 'S1', src: 'pid' })
+    expect(await note('S1', 'g4 link note one')).toEqual({ session: 'S1', src })
     recordClearLink(db as never, 'S2', 'S1')
     starts('S2', 201)
-    expect(await note('g4 link note two')).toEqual({ session: 'S2', src: 'pid' })
+    expect(await note('S2', 'g4 link note two')).toEqual({ session: 'S2', src })
   })
 
   it('a /resume typed inside the running client: the old session ended, the server files under the resumed one', async () => {
     starts('S0', 50)
     ends('S0', 60, 'prompt_input_exit')
     starts('S1', 100)
-    expect(await note('g4 resume note one')).toEqual({ session: 'S1', src: 'pid' })
+    expect(await note('S1', 'g4 resume note one')).toEqual({ session: 'S1', src })
     ends('S1', 200, 'resume')
     starts('S0', 201)
-    expect(await note('g4 resume note two')).toEqual({ session: 'S0', src: 'pid' })
+    expect(await note('S0', 'g4 resume note two')).toEqual({ session: 'S0', src })
   })
 
   it('a /branch whose end the store does not hold yet: its branch link alone moves the server to the branch', async () => {
     starts('S1', 100)
-    expect(await note('g4 branch note one')).toEqual({ session: 'S1', src: 'pid' })
+    expect(await note('S1', 'g4 branch note one')).toEqual({ session: 'S1', src })
     recordForkLink(db as never, 'S2', { origin: 'S1', kind: 'branch', sign: 'test', at: 201, start: 'seen' })
     starts('S2', 201)
-    expect(await note('g4 branch note two')).toEqual({ session: 'S2', src: 'pid' })
+    expect(await note('S2', 'g4 branch note two')).toEqual({ session: 'S2', src })
   })
 
   it('G-4: a session that starts and ends under the same client while the original goes on takes none of the original\'s notes (D893)', async () => {
     starts('S1', 100)
-    expect(await note('g4 screen note one, in the original')).toEqual({ session: 'S1', src: 'pid' })
+    expect(await note('S1', 'g4 screen note one, in the original')).toEqual({ session: 'S1', src })
     starts('X', 150) // the claude agents screen's session, the same client process
     ends('X', 160, 'other')
     writeSessionBeacon(dbPath, CLIENT_PID, 'S1', dir, { rewrite: false }) // S1's next prompt
     expect(readSessionBeacon(dbPath, CLIENT_PID)?.cc_session_id, 'the beacon after the original\'s own prompt').toBe('X')
-    expect(await note('g4 screen note two, in the original after the visit')).toEqual({ session: 'S1', src: 'pid' })
-    expect(await note('g4 screen note three, later still')).toEqual({ session: 'S1', src: 'pid' })
+    expect(await note('S1', 'g4 screen note two, in the original after the visit')).toEqual({ session: 'S1', src })
+    expect(await note('S1', 'g4 screen note three, later still')).toEqual({ session: 'S1', src })
   })
 
   it('a copy (/fork) under the same client process continues nothing: the original keeps its notes (D893)', async () => {
     starts('S1', 100)
-    expect(await note('g4 copy note one')).toEqual({ session: 'S1', src: 'pid' })
+    expect(await note('S1', 'g4 copy note one')).toEqual({ session: 'S1', src })
     recordForkLink(db as never, 'S2', { origin: 'S1', kind: 'copy', sign: 'test', at: 201, start: 'seen' })
     starts('S2', 201)
-    expect(await note('g4 copy note two, in the original')).toEqual({ session: 'S1', src: 'pid' })
+    expect(await note('S1', 'g4 copy note two, in the original')).toEqual({ session: 'S1', src })
   })
 
   it('the store is read for it on the mismatch path only, once a write (property 3: the count)', async () => {
@@ -539,14 +589,14 @@ describe('the warm server and a beacon that names another session (G-4, D1170)',
     const real = store.sessionGaveWayTo.bind(store)
     store.sessionGaveWayTo = (a: string, b: string) => { reads += 1; return real(a, b) }
     starts('S1', 100)
-    await note('g4 count note one')
-    await note('g4 count note two, the beacon still names S1')
+    await note('S1', 'g4 count note one')
+    await note('S1', 'g4 count note two, the beacon still names S1')
     expect(reads, 'no read while the beacon names the cached session').toBe(0)
     starts('X', 150)
-    await note('g4 count note three, the beacon names X')
-    expect(reads).toBe(1)
-    await note('g4 count note four')
-    expect(reads).toBe(2)
+    await note('S1', 'g4 count note three, the beacon names X')
+    expect(reads, 'a server told by the call\'s record never asks').toBe(src === 'pid' ? 1 : 0)
+    await note('S1', 'g4 count note four')
+    expect(reads).toBe(src === 'pid' ? 2 : 0)
   })
 })
 

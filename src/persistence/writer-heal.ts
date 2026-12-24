@@ -50,7 +50,8 @@ import { laneSessionsOfNote } from '../fork-owner.js'
 import { settleFoldByItsEcho, settleFoldsOfSurvivor, restoredFrom, type RestoredNote } from './fold-memory.js'
 import { CURATED_INDEX_WHERE, CURATED_DUP_CLASS, GUESSED_CURATED_CLASS, SUBAGENT_CURATED_CLASS, LANE_TWINS_SQL, isGuessedWriterSrc } from './curated-index.js'
 import { sessionChainWith } from '../checkpoints.js'
-import { agentStampOf, selfOf, selfWriterOf } from './session-registry.js'
+import { agentStampOf, callerSessionAgrees, selfOf, selfWriterOf } from './session-registry.js'
+import { forkLinkOf, walksFork } from './fork-links.js'
 import { capRefusalsOf, confirmedCapRefusal, legOf, legWriterOf, workerOfSession, settleLegKey, unsettleLegKey, recordOpenedRun, WORKER_AGENT_ID } from './leg-registry.js'
 import {
   storeSupersedesFor, runOpenLine, runCloseLine, BY_SRC_KEY, BY_PENDING, BY_ECHO, RUN_OPEN_KIND, RUN_CLOSE_KIND,
@@ -76,9 +77,10 @@ export interface WriterHealResult {
   supersededByNewer?: string
   /** A run open's or close's `by`, pending at insert, set by this echo. */
   runBy?: string
-  /** D1350: the row was stamped at the call by its own record (`call`), and
-   *  the echo named the same agent (`true`) or another (`false`, the field
-   *  check's sign `call-echo`: the echo wins, as any heal does). */
+  /** D1350, D1813: the row was stamped at the call by its own record
+   *  (`call`), and the echo named the same agent of the same session (`true`)
+   *  or another agent or session (`false`, the field check's sign
+   *  `call-echo`: the echo wins, as any heal does). */
   callAgreed?: boolean
 }
 
@@ -272,6 +274,30 @@ function exactStampOf(db: Database, opts: { echoSessionId: string; laneSessionId
   return { _writer: selfWriterOf(self), _writer_src: 'echo' }
 }
 
+/** The session a row was filed under at its insert where its echo has just
+ *  named another (`_cc_session_prev`, the session heal, which the drain runs
+ *  first; D1814), or null. Read only while the writer is not healed yet: a
+ *  replayed echo finds the row's own state. */
+function displacedSessionOf(meta: Record<string, unknown>): string | null {
+  const prev = meta['_cc_session_prev']
+  return meta['_writer_src'] !== 'echo' && typeof prev === 'string' && prev !== '' ? prev : null
+}
+
+/** A row's metadata as its insert filed it, under the session its echo
+ *  displaced: what its lane was while it acted on other rows. */
+function filedUnder(meta: Record<string, unknown>, session: string): Record<string, unknown> {
+  return { ...meta, _cc_session_id: session, ...(meta['session_id'] !== undefined ? { session_id: session } : {}) }
+}
+
+/** Whether a call's record naming `recorded` and its echo naming `echoed`
+ *  are one conversation: the same session, or one the echo's continues
+ *  across a /clear or as a branch made while the call was running. */
+function oneConversation(db: Database, echoed: string, recorded: string): boolean {
+  if (callerSessionAgrees(db as never, echoed, recorded)) return true
+  const link = forkLinkOf(db as never, echoed)
+  return walksFork(link) && link.origin === recorded
+}
+
 export function healWriterFromEcho(db: Database, opts: {
   nodeId: string
   echoSessionId: string
@@ -331,7 +357,10 @@ export function healWriterFromEcho(db: Database, opts: {
     if (!meta) return { outcome: 'unreadable' }
     // Same session: a row the server attributed to another session is
     // not this echo's to re-stamp. A row it could not attribute at all
-    // (no session) is the one the session heal adopts from this echo.
+    // (no session) is the one the session heal adopts from this echo, and
+    // one filed under a guess is moved to the echo's by that heal, which
+    // the drain runs before this one (D1814). A row still under a guess is
+    // never healed here: every step below reads the row's session.
     const rowSession = sessionOf(meta)
     if (rowSession !== NO_SESSION && rowSession !== opts.echoSessionId) return { outcome: 'other-session' }
 
@@ -352,7 +381,10 @@ export function healWriterFromEcho(db: Database, opts: {
     const agentOf = isAgent ? opts.agentId : worker ? WORKER_AGENT_ID : null
     const before = { writer: (meta['_writer'] as string | undefined) ?? null, src: (meta['_writer_src'] as string | undefined) ?? null }
     const laneOf = laneReader(db)
-    const oldLane = laneOf(meta)
+    // D1814: the lane the insert acted in, read under the session it was
+    // filed under, so what it did there is put right (steps 1 to 3).
+    const displaced = displacedSessionOf(meta)
+    const oldLane = laneOf(displaced === null ? meta : filedUnder(meta, displaced))
     const next: Record<string, unknown> = { ...meta, _writer: writer, _writer_src: 'echo' }
     if (agentOf !== null) next['_writer_agent_id'] = agentOf
     else delete next['_writer_agent_id']
@@ -370,8 +402,13 @@ export function healWriterFromEcho(db: Database, opts: {
     // echo that names another agent for the same call is the sign that the
     // record or the request's id broke (D1242, D1243). The echo wins, as
     // for any stamp. Agents are compared by id alone: a record and an echo
-    // of a main thread started with `--agent` both carry no id.
-    if (before.src === 'call') result.callAgreed = (meta['_writer_agent_id'] ?? null) === (next['_writer_agent_id'] ?? null)
+    // of a main thread started with `--agent` both carry no id. D1813: a
+    // record that named another session than its echo is the same sign, or
+    // two main agents of two sessions would agree.
+    if (before.src === 'call') {
+      result.callAgreed = (meta['_writer_agent_id'] ?? null) === (next['_writer_agent_id'] ?? null)
+        && (displaced === null || oneConversation(db, opts.echoSessionId, displaced))
+    }
     if (newLane !== oldLane) {
       const sel = db.prepare('SELECT created_at, read_only, metadata_json FROM nodes WHERE node_id = ? AND tree_id = ?')
       const upd = db.prepare('UPDATE nodes SET metadata_json = ?, updated_at = ? WHERE node_id = ?')
