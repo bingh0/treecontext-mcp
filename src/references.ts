@@ -257,12 +257,12 @@ export const POINTER_KIND_WORD_CHARS = 32
  *  listed, seated or handed off reads the two-valued checkpoint kind. The word
  *  is the writer's, or an import's sender's, so its control, format and line
  *  characters are removed (it is printed on one line of the packet) and it is
- *  cut to 32 code points. A kind that is no text, or empty once cleaned, is
- *  no kind (D1789). */
+ *  cut to 32 code points, the blanks at its ends removed first. A kind that
+ *  is no text, or empty once cleaned, is no kind (D1789). */
 export function pointerLabel(meta: Record<string, unknown> | null | undefined): string {
   const kind = meta?.['kind']
   if (kind === 'bookmark') return 'bookmark'
-  const word = typeof kind === 'string' ? kind.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '') : ''
+  const word = typeof kind === 'string' ? kind.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '').trim() : ''
   if (word === '' || word === 'chapter') return 'chapter summary'
   return `resume pointer (${[...word].slice(0, POINTER_KIND_WORD_CHARS).join('')})`
 }

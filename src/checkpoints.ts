@@ -82,7 +82,8 @@ export function placeChaptersAboveBookmarks<T>(items: readonly T[], kindOf: (ite
   return out
 }
 
-/** The label status and the packet print for a kind. */
+/** A checkpoint kind in words: the packet's later lines and the stop hook's
+ *  request. Status and the packet's opening line print `pointerLabel`. */
 export function checkpointKindLabel(kind: CheckpointKind): string {
   return kind === 'bookmark' ? 'bookmark' : 'chapter summary'
 }
@@ -944,7 +945,7 @@ export function selfLines(
     } else if (!brief) lines.push('No chapter summary, bookmark or brief exists for the main lane yet; it starts fresh.')
     else lines.push('The main lane has no chapter summary of its own yet; it starts from the brief.')
   }
-  const others = summarizeLanes(pointers.filter((p) => p.laneKey !== own).map((p) => ({ laneKey: p.laneKey, kind: p.kind, label: pointerLabel(p.metadata), createdAt: p.createdAt })))
+  const others = summarizeLanes(pointers.filter((p) => p.laneKey !== own).map((p) => ({ laneKey: p.laneKey, kind: p.kind, createdAt: p.createdAt })))
   if (others.length > 0) lines.push(otherLanesLine(others, nowSec))
   return lines
 }

@@ -44,6 +44,10 @@ describe('pointerLabel (D1788, D1789)', () => {
     expect(pointerLabel({ kind: 'user\n\u0000\u001b\u009b\u2028\u2029\u202e-constraint\r\t' })).toBe('resume pointer (user-constraint)')
     expect(pointerLabel({ kind: '\n\u0007' })).toBe('chapter summary')
     expect(pointerLabel({ kind: 'chap\nter' })).toBe('chapter summary')
+    // Blanks only are no kind, and blanks at the ends are no part of the word.
+    expect(pointerLabel({ kind: '   ' })).toBe('chapter summary')
+    expect(pointerLabel({ kind: ' chapter ' })).toBe('chapter summary')
+    expect(pointerLabel({ kind: '  decision ' })).toBe('resume pointer (decision)')
     expect(pointerLabel({ kind: 'k'.repeat(32) })).toBe(`resume pointer (${'k'.repeat(32)})`)
     expect(pointerLabel({ kind: 'k'.repeat(33) })).toBe(`resume pointer (${'k'.repeat(32)})`)
     // Removed first, then cut: the removed characters take none of the 32.
@@ -93,6 +97,12 @@ describe('the readers of the label (D1788)', () => {
       raw.close()
       await store.close()
     }
+  })
+})
+
+describe('the reference skill on a restart (D1776)', () => {
+  it('names the session\'s own newest pointer before the lane\'s', () => {
+    expect(SKILL_REFERENCE_BODY.replace(/\s+/g, ' ')).toContain("after a restart your own session's newest live pointer that is not a bookmark, else your lane's, is in the orientation search's results when it shares a word with that search, not promised first.")
   })
 })
 

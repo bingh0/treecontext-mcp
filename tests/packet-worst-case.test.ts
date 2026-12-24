@@ -32,8 +32,9 @@ const STALE_BRIEFS_MOST = 1500
 
 it.each([
   ['chapter summary', 'Chapter summary', undefined],
-  // D1788: the longest label, a kind word cut to its 32 characters.
-  ['resume pointer of the longest kind word', `Resume pointer (${'k'.repeat(32)})`, 'k'.repeat(80)],
+  // D1788: the longest label, a kind word cut to its 32 code points, each
+  // two units of the string the packet is measured in.
+  ['resume pointer of the longest kind word', `Resume pointer (${'\u{1F600}'.repeat(32)})`, '\u{1F600}'.repeat(80)],
 ])('the worst /clear packet stays under the client\'s cap with the %s and the bookmark whole', async (_name, opening, kind) => {
   const w: CaptureWorld = { defer: (f) => { defers.push(f) } }
   await openCaptureWorld(w)

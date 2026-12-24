@@ -61,5 +61,41 @@
   "test": "tests/pointer-label.test.ts",
   "filter": "status names each pointer",
   "note": "u19-label, 2026-12-24"
+ },
+ {
+  "name": "u19 D1789 [8]: blanks kept in the kind word",
+  "file": "src/references.ts",
+  "find": ".trim() : ''",
+  "replace": " : ''",
+  "test": "tests/pointer-label.test.ts",
+  "filter": "cuts the word at 32 code points",
+  "note": "u19-label fix round, 2026-12-24"
+ },
+ {
+  "name": "u19 D1776 [9]: the skill's restart sentence names the lane's newest first",
+  "file": "src/server/instructions.ts",
+  "find": "after a restart your own session\\'s newest live pointer",
+  "replace": "after a restart your lane\\'s newest live pointer",
+  "test": "tests/pointer-label.test.ts",
+  "filter": "session's own newest pointer before",
+  "note": "u19-label fix round, 2026-12-24"
+ },
+ {
+  "name": "u19 D1788 [10]: the seat takes only what is labelled a chapter summary",
+  "file": "src/flat-store.ts",
+  "find": "if (checkpointKindOf(meta) === 'chapter' && laneOfRow(",
+  "replace": "if (pointerLabel(meta) === 'chapter summary' && laneOfRow(",
+  "test": "tests/journal/shards/journal-reorientation.test.ts",
+  "filter": "status labels each live pointer with the kind its writer gave it",
+  "note": "u19-label fix round, 2026-12-24"
+ },
+ {
+  "name": "u19 D1788 [11]: the packet's chapter is chosen by the label",
+  "file": "src/checkpoints.ts",
+  "find": "    : `COALESCE(json_extract(metadata_json, '$.kind'), '') != '${BOOKMARK_KIND}'`\n",
+  "replace": "    : `COALESCE(json_extract(metadata_json, '$.kind'), '') IN ('', 'chapter')`\n",
+  "test": "tests/journal/shards/journal-reorientation.test.ts",
+  "filter": "the label of the pointer it shows",
+  "note": "u19-label fix round, 2026-12-24"
  }
 ]

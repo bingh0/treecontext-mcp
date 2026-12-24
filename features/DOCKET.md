@@ -9448,12 +9448,12 @@ D1788 2026-12-24 [V] amends D158
   resp:  `D158` as it stands, with a live resume pointer named by the kind its writer gave it: "bookmark" for the kind "bookmark"; "chapter summary" for the kind "chapter" or no kind; otherwise "resume pointer (decision)" with the writer's word, cut to `32` characters; status says it against each pointer, and the opening line of the packet after a `/clear` uses the same label; only the label changes: what is listed, what is given the search's kept place, what is handed off and what the packet holds read the two kinds of `D158` as before (`D1776`, `D275`, `D378`); the reference skill and the block install writes ask agents to give a ruling or a constraint its own kind [V]
   ->     structural
   sib:   none -- twenty rulings each called a chapter summary, so that an agent reading status cannot tell the plan from them, is what this prevents, not a behaviour
-  serves: N1 N21 N23
+  serves: N1 N21 N23 N24
   touches: D158 D372 D1712 D1719 D1776
 # the owner's ruling of 2026-12-02, by a structured question: the option he chose, in the coordinator's wording (recs-reads, Part 1 item 2, "A pointer is labelled by the kind its writer gave it"); he gave up, as the item says, that a ruling written with no kind is still called a chapter summary; the road he left: the kind deciding what counts as a chapter everywhere; closes the item of `D1712` on the label of a pointer that holds a ruling, ratified open by `D1719`; from unit u19-label of beta.6 batch 6 (docs/build/beta.6/u19-label.md): src/references.ts `pointerLabel`; held by the two journal-reorientation scenarios tagged `@D1788`, tests/pointer-label.test.ts and the rows of tests/mutants/u19-label.json
 
 D1789 2026-12-24 [I]
-  resp:  the bounds of `D1788`: status's block of other lanes names each lane's newest pointer by the same label; control, format, line and paragraph separator characters are removed from the writer's word before it is cut, the `32` characters are code points, and a kind that is not text, or is empty once cleaned, is no kind; the fresh start's own lines and its line of other lanes, the packet's later lines that say "the chapter summary" and the stop hook's request keep the two-valued words [I]
+  resp:  the bounds of `D1788`: status's block of other lanes names each lane's newest pointer by the same label; control, format, line and paragraph separator characters are removed from the writer's word before it is cut, as are the blanks at its ends, the `32` characters are code points, and a kind that is not text, or is empty once cleaned, is no kind; the fresh start's own lines and its line of other lanes, the packet's later lines that say "the chapter summary" and the stop hook's request keep the two-valued words [I]
   ->     structural
   sib:   none -- a kind word from an imported file that breaks the packet's opening line into lines of its own is what this prevents, not a behaviour
   serves: N21 N5

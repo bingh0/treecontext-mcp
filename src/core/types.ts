@@ -176,8 +176,9 @@ export interface ResumePointer {
   preview: string
   metadata: Record<string, unknown> | null
   createdAt: number
-  /** The checkpoint kind (D158): a bookmark carries metadata.kind
-   *  "bookmark"; every other pointer is a chapter summary. */
+  /** The checkpoint kind (D158), what is selected by: a bookmark carries
+   *  metadata.kind "bookmark"; every other pointer counts as a chapter
+   *  summary, whatever its readers name it (`pointerLabel`, D1788). */
   kind?: 'chapter' | 'bookmark'
   /** Entries this pointer superseded, newest first — a retraction names
    *  the chapter it took back (D185). Absent when it superseded none. */
