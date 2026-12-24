@@ -4,9 +4,9 @@ Branch `b6/u21-leftovers`, from `beta.6/scoping`. No scenario, no migration. One
 
 ## 1. The mutation table
 
-**Count:** 13 stale rows of 1275 at the base, over every file of `tests/mutants/`. Batch 5's merge added none
+**Count:** 13 stale rows of 1276 at the base, over every file of `tests/mutants/`. Batch 5's merge added none
 beyond the reviews' 13 (fx14-return 5, fx17-config 3, fx18-reading 2, fx19-words 2, fx3-readers 1).
-**After:** 0 stale of 1276 (12 re-aimed, 1 removed, 2 added in part 2), and the guard holds it at 0.
+**After:** 0 stale of 1277 (12 re-aimed, 1 removed, 2 added in part 2), and the guard holds it at 0.
 
 **Guard:** `tests/mutation-table-guard.test.ts`, a file of its own. It applies the runner's rule
 (`source.split(find).length - 1 === 1`, scripts/mutation-check.mjs) and that the source and target files exist. It
@@ -128,5 +128,38 @@ of C F-11, a gap that was there before) / absent 0 / mirror 0.
    in one line.
 2. **The worker skills (D1803)** have no entry on the fence. Recommendation: add one only if their scope is not
    started before beta.6 is released.
-3. **A carried leg still running when its report arrives after a `/clear`** has no test of its pointer line.
-   Recommendation: one test case in a later unit.
+3. **A carried leg with no stop event when its report arrives after a `/clear`:** its line has a test since the fix
+   round. The line says the leg "left no summary row in the store; its key lookup says how it ended". In the case
+   tested, the same notification has settled the leg as ended without a stop event, so the journal has an ending
+   for it, though no stop of the leg's was ever seen. The words are older than this unit. Recommendation: look at
+   them in a later unit.
+
+## Fix round
+
+After the review (round 1) and the merge gate (`gate-batch6.md`, section u21-leftovers). Nothing under `src/`.
+
+- **Gate 1 (review N1).** New case `C F-11 with no stop event` in `tests/workflow-result-line-hook.test.ts`:
+  composed (the recording without the subagent's `SubagentStop`), and says so. It asserts the line names the leg and
+  the run "r1". New row in `fx3-readers.json` with the plain mutation, RED; the wider row is kept, RED. The paragraph
+  above saying the first read is held by no test is out of date. The review called the leg "still running"; in the
+  journal the notification itself settles it `no-stop`, which the case asserts.
+- **Gate 2 (review N2).** The fence's Declined entry: "was open for beta.6 ... and is not built there. Reopens with
+  the work on Windows session identity, when that design is attacked and holds, or when a user reports such a run."
+  The line the mutant row quotes is kept.
+- **Gate 3 (N3, N4).** The Codex and Antigravity entry's `D1800, 2026-12-24` moved into the trailing parenthetical.
+  Row totals above corrected to 1276 and 1277.
+- **N5, both.** Two cases in `tests/old-lanes.test.ts` and two rows in `u17-old-lanes.json`, both RED: a staged
+  event at the first stamped session's own second counts (`>` for `>=`), and captured rows in a second namespace
+  count (`SELECT tree_id FROM trees LIMIT 1`).
+- **Rejected:** nothing.
+
+**Mutant rows run by name:** 10 selected, 10 RED, 0 SURVIVOR, 0 UNCLEAR, 31 s: the 3 new ones, the wider C F-11,
+the 4 rows of `fx19-words.json` that mutate the fence, and the 2 rows part 2 added. The table holds 1280 rows.
+
+**Tests:** `old-lanes`, `workflow-result-line-hook`, `mutation-table-guard`, `release-notes-words` (test 14 reads the
+fence's citation), `feature-guards`, `subagent-endings`, `search-aside`: 209 passed. Typecheck, lint, release-scan
+clean. Docket lint with the corpus (`npx docketry lint features/DOCKET.md --corpus features`): 143 findings, as
+before the fix round. Not run: the full suite, the full mutation table.
+
+New bindings after the fix: hollow 0 / half-lit 0 / vacuous 0 / narrowed 1 (the guard does not check a row's filter)
+/ unlit 0 / absent 0 / mirror 0.
