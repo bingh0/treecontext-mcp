@@ -33,6 +33,7 @@ import { laneOfRow, UNKNOWN_LANE } from '../../../src/references.js'
 import { TICKET_ENV } from '../../../src/ticket.js'
 import { CALL_RECORD_WHY } from '../../../src/server/server.js'
 import { postCompactSteps } from './journal-orchestration-fx20.steps.js'
+import { newestPlanSeatSteps } from './journal-orchestration-seat.steps.js'
 import { PACKET_RECORD_LINE } from '../../../src/record-guidance.js'
 
 // ── journal-orchestration ───────────────────────────────────────────────
@@ -385,6 +386,8 @@ export const orchestrationDefiner = (reg: Registry<OrchestrationWorld>): void =>
   // D1640 to D1644: the compaction summary, the side calls of three
   // recordings, and a record authorising nothing new (their own file).
   postCompactSteps(reg as never)
+  // D1776: the last place of the orientation page (its own file).
+  newestPlanSeatSteps(reg as never)
   // ── D186: one hop deep, the rest on request ──
   reg.define(/^an entry A, an entry B that names A, and an entry C that names B$/, async (w) => {
     await openWorld(w)

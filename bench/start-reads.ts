@@ -16,11 +16,16 @@
  *   npm run bench:startreads -- --synthetic   the mature-journal generator with one hand-back a session
  *
  * What it reads, per placed lane (the main checkout and each worktree):
- *  - the seat's target as the design's C1 defines it: the lane's newest live
- *    non-bookmark pointer: its kind, age, rank for the orientation query at
- *    the served defaults (fusion 0.25, top_k 3, lane scope), whether it is
- *    on the page of three, and whether an older pointer with no kind or kind
- *    "chapter" exists;
+ *  - the seat's target as the build defines it (D1776, D1777), for the lane's
+ *    newest session: the newest live non-bookmark pointer that shares a word
+ *    with the orientation query, that session's own /clear chain's first,
+ *    else the lane's: its kind, age, rank for the orientation query at the
+ *    served defaults (fusion 0.25, top_k 3, lane scope), whether it is on the
+ *    page of three, whether an older pointer with no kind or kind "chapter"
+ *    exists, and how many pointers the seat prefers to it share no word with
+ *    the query. Where no pointer shares one, the target is the first the seat
+ *    prefers, with no rank and off the page. The match is asked of the store
+ *    pointer by pointer, never read from the seat;
  *  - the page's own kinds and ages, and whether one report takes two places
  *    on it (an envelope whose `agent-message from` id or task id matches a
  *    summary on the same page);
@@ -100,6 +105,8 @@ export interface Target {
   onPage: boolean
   /** An older live pointer of the lane with no kind or kind "chapter". */
   olderChapterLike: boolean
+  /** Pointers the seat prefers to this one that share no word with the search (D1778); all of the lane's where none shares one. */
+  preferredUnmatched: number
 }
 
 export interface LaneReading {
@@ -234,7 +241,7 @@ export async function measureCopy(file: string, nowSec: number): Promise<StartRe
   }
 }
 
-interface LivePointer { nodeId: string; kind: string; createdAt: number; metadata: Record<string, unknown> | null }
+interface LivePointer { nodeId: string; session: string | null; kind: string; createdAt: number; metadata: Record<string, unknown> | null }
 
 /** Every live pointer of one lane, newest first, with no cap: `status` cuts its list to 20 (MAX_RESUME_POINTERS),
  *  which would hide the count and any older chapter. The same rows and order as status reads. */
@@ -251,7 +258,7 @@ function livePointersOf(raw: DatabaseSync, lane: PlacedLane): LivePointer[] {
   for (const r of rows) {
     const meta = parseMeta(r.metadata_json)
     if (laneOfRow(meta, placed.get(r.session_key ?? '')) !== own) continue
-    out.push({ nodeId: r.node_id, kind: checkpointKindOf(meta), createdAt: r.created_at, metadata: meta })
+    out.push({ nodeId: r.node_id, session: r.session_key, kind: checkpointKindOf(meta), createdAt: r.created_at, metadata: meta })
   }
   return out
 }
@@ -261,8 +268,12 @@ function count(raw: DatabaseSync, sql: string, ...p: Array<string | number>): nu
 }
 
 async function measure(store: FlatStore, raw: DatabaseSync, file: string, nowSec: number): Promise<StartReadsReport> {
-  const queryAt = (text: string, topK: number, lane: PlacedLane): Promise<QueryResult[]> =>
-    store.query(text, { topK, lane, recencyWeight: DEFAULT_RECENCY_WEIGHT, conversationWindow: 0 })
+  const queryAt = (text: string, topK: number, lane: PlacedLane, session: string): Promise<QueryResult[]> =>
+    store.query(text, { topK, lane, laneSession: session, recencyWeight: DEFAULT_RECENCY_WEIGHT, conversationWindow: 0 })
+  /** Whether the search matches this pointer at all, asked over the rows of its own moment with no seat. */
+  const matches = async (text: string, lane: PlacedLane, p: LivePointer): Promise<boolean> =>
+    (await store.query(text, { topK: RANK_DEPTH, lane, timeRange: { after: p.createdAt, before: p.createdAt }, chapterPlacement: false, conversationWindow: 0 }))
+      .some((h) => h.nodeId === p.nodeId)
 
   const runOfTask = new Map<string, string>()
   try {
@@ -298,22 +309,30 @@ async function measure(store: FlatStore, raw: DatabaseSync, file: string, nowSec
   let allBytes: number | null = null
   for (const [lane, self] of laneSessions) {
     const pointers = livePointersOf(raw, lane)
-    // The seat's target: the newest live pointer that is not a bookmark (C1).
-    const at = pointers.findIndex((p) => p.kind !== 'bookmark')
-    const targetPtr = at >= 0 ? pointers[at]! : null
+    // The seat's target (D1776): the lane's live pointers that are not bookmarks in the seat's order, the session's
+    // own /clear chain first, each newest first; the first of them the search matches (D1777), else the first.
+    const chain = new Set(sessionChain(raw as never, self.session_id))
+    const plans = pointers.filter((p) => p.kind !== 'bookmark')
+    const mine = (p: LivePointer): boolean => chain.has(p.session ?? '')
+    const order = [...plans.filter(mine), ...plans.filter((p) => !mine(p))]
     let target: Target | null = null
     let page: QueryResult[] = []
     try {
-      page = await queryAt(ORIENTATION_QUERY, PAGE, lane)
+      page = await queryAt(ORIENTATION_QUERY, PAGE, lane, self.session_id)
+      let found = 0
+      while (found < order.length && !await matches(ORIENTATION_QUERY, lane, order[found]!)) found++
+      const targetPtr = order[found] ?? order[0]
       if (targetPtr) {
-        const deep = await queryAt(ORIENTATION_QUERY, RANK_DEPTH, lane)
+        // One place past the depth: the seat gives a target ranked past the list its last place, which is no rank.
+        const deep = (await queryAt(ORIENTATION_QUERY, RANK_DEPTH + 1, lane, self.session_id)).slice(0, RANK_DEPTH)
         const rank = deep.findIndex((h) => h.nodeId === targetPtr.nodeId)
         target = {
           kind: kindWord(targetPtr.metadata?.['kind']),
           ageDays: days(nowSec, targetPtr.createdAt),
           rank: rank >= 0 ? rank + 1 : null,
           onPage: page.some((h) => h.nodeId === targetPtr.nodeId),
-          olderChapterLike: pointers.slice(at + 1).some((p) => {
+          preferredUnmatched: found,
+          olderChapterLike: pointers.slice(pointers.indexOf(targetPtr) + 1).some((p) => {
             const k = p.metadata?.['kind']
             return k === undefined || k === null || k === 'chapter'
           }),
@@ -363,6 +382,7 @@ async function measure(store: FlatStore, raw: DatabaseSync, file: string, nowSec
   }
   const step = Math.max(1, Math.floor(turns.length / PROMPT_SAMPLE))
   const sample = turns.filter((_, i) => i % step === 0).slice(0, PROMPT_SAMPLE)
+  const mainSession = laneSessions.get(MAIN_WRITER)?.session_id ?? ''
   let ownAt1 = 0
   let ownAt3 = 0
   let doubledPages = 0
@@ -370,8 +390,8 @@ async function measure(store: FlatStore, raw: DatabaseSync, file: string, nowSec
   for (const t of sample) {
     const q = t.text.slice(0, PROMPT_CHARS)
     try {
-      const one = await queryAt(q, 1, MAIN_WRITER)
-      const three = await queryAt(q, PAGE, MAIN_WRITER)
+      const one = await queryAt(q, 1, MAIN_WRITER, mainSession)
+      const three = await queryAt(q, PAGE, MAIN_WRITER, mainSession)
       if (one.some((h) => h.nodeId === t.id)) ownAt1++
       const on = three.some((h) => h.nodeId === t.id)
       if (on) ownAt3++
@@ -488,7 +508,7 @@ export function renderReport(r: StartReadsReport, baseline?: StartReadsReport | 
     const t = lane.target
     l.push(t === null
       ? '  seat target: none (no live non-bookmark pointer)'
-      : `  seat target: kind ${t.kind}, ${t.ageDays} days old, rank ${t.rank ?? `not in the first ${RANK_DEPTH}`}, ${t.onPage ? 'on' : 'off'} the page of ${PAGE}; an older pointer with no kind or kind chapter: ${t.olderChapterLike ? 'yes' : 'no'}`)
+      : `  seat target: kind ${t.kind}, ${t.ageDays} days old, rank ${t.rank ?? `not in the first ${RANK_DEPTH}`}, ${t.onPage ? 'on' : 'off'} the page of ${PAGE}; an older pointer with no kind or kind chapter: ${t.olderChapterLike ? 'yes' : 'no'}; pointers preferred to it that share no word with the search: ${t.preferredUnmatched}`)
     l.push(`  page of ${PAGE}: ${lane.page.length === 0 ? 'empty' : lane.page.map((p) => `${p.kind} ${p.ageDays}d`).join(', ')}; doubled reports: ${lane.doubledOnPage}`)
     l.push(`  status: ${lane.statusBytes ?? 'unmeasured'} bytes; startup packet: ${lane.startupPacketChars ?? 'unmeasured'} chars`)
   }

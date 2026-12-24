@@ -516,6 +516,10 @@ const DF_PRUNE_MIN_DOCS = 256
  *  — the canonical session-start query is mostly such tokens. */
 const DF_PRUNE_FRACTION = 0.5
 
+/** The fewest places a page must have for its last one to be the seat of
+ *  the newest live pointer (D374, D1776): a page of one keeps its best hit. */
+const SEAT_MIN_PLACES = 2
+
 /**
  * Fold the cross-writer supersedes targets (D169) into an insert's
  * supersession outcome: when the row landed they are its references
@@ -931,13 +935,14 @@ export class FlatStore implements MemoryStore {
   }
 
   /** The lane's one-hop reach (laneReferencedIds) and its own live
-   *  chapter summaries, the ones a scoped search keeps a seat for: of the
-   *  pointers its search finds, the chapters (never a bookmark) that are
-   *  the lane's own as every reader reads a lane (D379, references.ts
-   *  laneOfRow), so a chapter the search finds but status gives another
-   *  lane (an `ambiguous` writer's, a role's, an import) is never seated
-   *  as the session's own (R12). The reach itself stays the scope's. */
-  private laneReach(lane: PlacedLane): { ids: string[]; ownChapters: Set<string> } {
+   *  pointers that are not bookmarks (a chapter, a decision, a plan alike),
+   *  newest first, each with its session: the ones a scoped search keeps a
+   *  seat for. Of the pointers its search finds, they are the lane's own as
+   *  every reader reads a lane (D379, references.ts laneOfRow), so one the
+   *  search finds but status gives another lane (an `ambiguous` writer's, a
+   *  role's, an import) is never seated as the session's own (R12). The
+   *  reach itself stays the scope's. */
+  private laneReach(lane: PlacedLane): { ids: string[]; ownPointers: Map<string, string | null> } {
     this.ensureOpen()
     const checkout = checkoutOfLane(lane)
     const briefName = checkout ?? MAIN_WRITER
@@ -960,19 +965,32 @@ export class FlatStore implements MemoryStore {
          AND ${clientFenceSql('metadata_json')}`,
     ).all(this.treeId, briefName) as Array<{ node_id: string; metadata_json: string | null }>
     const ids = new Set<string>()
-    const ownChapters = new Set<string>()
+    const ownPointers = new Map<string, string | null>()
     const laneKey = lane === MAIN_WRITER ? MAIN_LANE : lane
     const placed = placementsOf(this.db, pointers.map((r) => r.session_key))
     for (const r of pointers) {
       const meta = parseMeta(r.metadata_json)
       for (const ref of refIdsOf(meta)) ids.add(ref)
-      if (checkpointKindOf(meta) === 'chapter' && laneOfRow(meta, placed.get(r.session_key ?? '')) === laneKey) ownChapters.add(r.node_id)
+      if (checkpointKindOf(meta) === 'chapter' && laneOfRow(meta, placed.get(r.session_key ?? '')) === laneKey) ownPointers.set(r.node_id, r.session_key)
     }
     for (const r of briefs) {
       ids.add(r.node_id)
       for (const ref of refIdsOf(parseMeta(r.metadata_json))) ids.add(ref)
     }
-    return { ids: [...ids], ownChapters }
+    return { ids: [...ids], ownPointers }
+  }
+
+  /** D1776: the lane's own live pointers in the order the seat prefers
+   *  them: those of the caller's own session and the sessions it continues
+   *  across a /clear (D216, the chain the /clear packet's chapter is read
+   *  over) first, then the rest of the lane's, each newest first. The chain
+   *  is read only where there is more than one pointer to choose from. */
+  private seatOrder(ownPointers: ReadonlyMap<string, string | null>, session: string | undefined): string[] {
+    const ids = [...ownPointers.keys()]
+    if (ids.length < 2 || session === undefined) return ids
+    const chain = new Set(registryChainOf(this.db, session))
+    const mine = (id: string): boolean => chain.has(ownPointers.get(id) ?? '')
+    return [...ids.filter(mine), ...ids.filter((id) => !mine(id))]
   }
 
   /** D190: how a row written through the tools by `sessionId` is stamped,
@@ -3563,24 +3581,31 @@ export class FlatStore implements MemoryStore {
     }
     const out = sift(rows)
 
-    // D374: a lane's own live chapter the search matches that ranks past
-    // the candidate pool (common words discounted in a large store, or
-    // many better-matching rows) is found by a match of its own over those
-    // chapters alone, under the same filters and scope, and offered to the
-    // seat after every candidate; its score is its own. Only where the pool
-    // holds none of them and the seat would run.
-    const own = reach?.ownChapters
-    let beyondPool: SlimHit | null = null
-    // A page of one place keeps its best hit (the seat's own rule): no
-    // second match where neither page could take a seat.
+    // D374, D1776: the pointer the seat goes to: the first, in the seat's
+    // order (the session's own chain, then the lane, each newest first), that
+    // the search matches under the same filters and scope. A pointer the
+    // candidate pool holds is matched; one it does not hold may still match
+    // past it (common words discounted in a large store, or many better
+    // rows), so where the pool is full the pointers the seat prefers to the
+    // one it found there are matched by a query of their own, over those
+    // rows alone. The seated row keeps its own score.
+    // A page of one place keeps its best hit (the seat's own rule): nothing
+    // is read where neither page could take a seat.
     const seatK = adaptive ? adaptiveMax : topK
-    if (own && own.size > 0 && phrase && sortBy === 'relevance' && opts?.chapterPlacement !== false && seatK >= 2
-      && rows.length >= poolLimit && !out.some((h) => own.has(h.nodeId))) {
-      const ids = [...own]
-      const found = sift(this.db.prepare(
-        `${slimSelect}${fromClause} WHERE ${where.join(' AND ')} AND n.node_id IN (${ids.map(() => '?').join(',')}) ORDER BY score ASC LIMIT ?`,
-      ).all(...selectParams, ...params, ...ids, ids.length) as unknown as SlimRow[])
-      beyondPool = found[0] ?? null
+    let seat: SlimHit | null = null
+    if (reach && phrase && sortBy === 'relevance' && opts?.chapterPlacement !== false && seatK >= SEAT_MIN_PLACES) {
+      const order = this.seatOrder(reach.ownPointers, opts?.laneSession)
+      const inPool = new Map(out.map((h) => [h.nodeId, h]))
+      const at = order.findIndex((id) => inPool.has(id))
+      const preferred = at < 0 ? order : order.slice(0, at)
+      if (at >= 0) seat = inPool.get(order[at]!)!
+      if (preferred.length > 0 && rows.length >= poolLimit) {
+        const past = new Map(sift(this.db.prepare(
+          `${slimSelect}${fromClause} WHERE ${where.join(' AND ')} AND n.node_id IN (${preferred.map(() => '?').join(',')}) ORDER BY n.created_at DESC, n.rowid DESC LIMIT ?`,
+        ).all(...selectParams, ...params, ...preferred, preferred.length) as unknown as SlimRow[]).map((h) => [h.nodeId, h]))
+        const first = preferred.find((id) => past.has(id))
+        if (first !== undefined) seat = past.get(first)!
+      }
     }
 
     let hits = out
@@ -3632,9 +3657,9 @@ export class FlatStore implements MemoryStore {
         : computeAdaptiveCount(hits.map((r) => r.similarity), topK, adaptiveMax)
       const finalK = Math.max(1, Math.min(applied.k, adaptiveMax, hits.length))
       opts?.onAdaptive?.({ returnedK: finalK, confidence: applied.confidence, flat: applied.flat })
-      hits = this.seatOwnChapter(this.placeChapters(hits, phrase, sortBy, opts?.chapterPlacement), finalK, reach?.ownChapters, phrase, sortBy, opts?.chapterPlacement, beyondPool)
+      hits = this.seatOwnChapter(this.placeChapters(hits, phrase, sortBy, opts?.chapterPlacement), finalK, seat)
     } else {
-      hits = this.seatOwnChapter(this.placeChapters(hits, phrase, sortBy, opts?.chapterPlacement), topK, reach?.ownChapters, phrase, sortBy, opts?.chapterPlacement, beyondPool)
+      hits = this.seatOwnChapter(this.placeChapters(hits, phrase, sortBy, opts?.chapterPlacement), topK, seat)
     }
 
     // Fetch + decode content for the RETURNED hits only.
@@ -3819,30 +3844,19 @@ export class FlatStore implements MemoryStore {
     return placeChaptersAboveBookmarks(hits, (h) => searchCheckpointKindOf(h.metadata, h.sourceLabel))
   }
 
-  /** D374: a lane-scoped relevance page of two or more places that holds
-   *  none of the lane's own live chapter summaries the search matched
-   *  gives its last place to the best ranked of them, never the first:
-   *  a page of one place keeps its best hit. Never on a temporal listing,
-   *  and never past the filters: the chapter is taken from the filtered
-   *  candidates only. No score or count changes: the seated chapter keeps
-   *  its own score and the page its length. Where fusion and placement
-   *  put it when it made the cut. A chapter ranked past the candidate pool
-   *  reaches `ordered` last, from query()'s own match over the lane's
-   *  chapters under the same filters. */
-  private seatOwnChapter<T extends { nodeId: string }>(
-    ordered: T[], k: number, own: Set<string> | undefined,
-    phrase: string | null | undefined, sortBy: string, enabled: boolean | undefined,
-    beyondPool: T | null = null,
-  ): T[] {
+  /** D374 as D1776 amends it: a lane-scoped relevance page of two or more
+   *  places gives its last place to `seat`, the newest of the lane's own
+   *  live pointers (never a bookmark) the search matched, the session's own
+   *  chain's first, unless the page already holds it; an older pointer on
+   *  the page does not stand in for it. Never the first place: a page of
+   *  one keeps its best hit. Never on a temporal listing and never past the
+   *  filters (query() picks `seat` from filtered matches only, and picks
+   *  none for a listing). No score or count changes: the seated entry keeps
+   *  its own score and the page its length. */
+  private seatOwnChapter<T extends { nodeId: string }>(ordered: T[], k: number, seat: T | null): T[] {
     const page = ordered.slice(0, k)
-    if (!own || own.size === 0 || !phrase || sortBy !== 'relevance' || enabled === false || k < 2) return page
-    if (page.some((h) => own.has(h.nodeId))) return page
-    const chapter = ordered.find((h) => own.has(h.nodeId))
-    if (chapter) return [...page.slice(0, k - 1), chapter]
-    // From beyond the pool it takes the page's last place, never one more
-    // (no count changes): a page the filters left shorter keeps its length,
-    // and a page of fewer than two places takes no seat.
-    return beyondPool !== null && page.length >= 2 ? [...page.slice(0, page.length - 1), beyondPool] : page
+    if (seat === null || page.length < SEAT_MIN_PLACES || page.some((h) => h.nodeId === seat.nodeId)) return page
+    return [...page.slice(0, page.length - 1), seat]
   }
 
   private matchesMeta(

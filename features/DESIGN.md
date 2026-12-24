@@ -485,6 +485,12 @@ ratification. [ruled: D253] The constraints the build must not cross:
   not as a leak; what a search covers is unchanged. [ruled: D1610] An
   export of one entry by id counts that entry in the session's
   statistics, as every other export does. [ruled: D1609]
+  Amended 2026-12-24 (the owner's ruling of 2026-12-02): the last place of
+  a lane-scoped relevance page of two or more goes to the newest live
+  resume pointer that is not a bookmark and shares a word with the
+  search, the session's own (over its `/clear` chain) before the
+  checkout's, whatever other live pointer the page holds; first place is
+  still not promised. [ruled: D1776, D1777]
   Amended 2026-11-29 (amending the 2026-10-10 amendment above, D263): the
   client's own text is kept whole and fenced. A SubagentStop that names
   no agent type is the client's side call unless a registration for its
@@ -1341,3 +1347,4 @@ newest lines had been prepended out of order.*
 - **2026-12-03** — a task notification ends at its closing line (D1754, amending D1669) and the client's tags are catalogued as a test (D1755): the envelope constraint in the journal's capture section says so; no other constraint changed.
 - **2026-12-03** — a message another Claude session sent is that session's (D1767): the envelope constraint in the journal's capture section says so; no other constraint changed.
 - **2026-12-03** — the journal leftovers of beta.6 batch 2 (D1772 to D1774, the owner's rulings of the day): the tool surface says a delete of an id the store does not hold says not found; the envelope constraint says a notification with no task id is the client's in its builder's shapes and that the text after a compaction lists another session's message apart; no other constraint changed.
+- **2026-12-24** — the orientation page's last place goes to the newest live plan (D1776, amending D374, the owner's ruling of 2026-12-02; D1777 for what the ruling left to the build): the lane-search constraint in the orchestration section says so; no other constraint changed.

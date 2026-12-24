@@ -807,9 +807,14 @@ node dist/server/cli.js doctor      # after a build
 - A search by a session's own agent placed in a checkout is scoped to its
   lane (`QueryOptions.lane`, read from the registry, D374); the lane's
   one-hop reach is read once per search and shared by the hits and every
-  window. A scoped relevance page keeps a seat for the lane's own live
-  chapter the search matched (`seatOwnChapter`): the last place, never
-  first by rule. A worker of the ticket door, a caller that cannot be told
+  window. A scoped relevance page of two or more keeps its last place,
+  never the first by rule, for the newest of the lane's own live pointers
+  that is not a bookmark and that the search matched, whatever other
+  pointer the page holds (`seatOrder`, `seatOwnChapter`; D1776, D1777): the
+  searching session's own /clear chain's first (`QueryOptions.laneSession`,
+  named by the query tool), else the lane's. Never pick it by rank, and
+  look past the candidate pool for every pointer preferred to the one the
+  pool holds. A worker of the ticket door, a caller that cannot be told
   apart (D240) and an unplaced caller search the whole store, the reply's
   `scope` saying which
 - Antigravity CLI's hook commands are `tc-agy <Event> --client agy`: the

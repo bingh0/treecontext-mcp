@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { openNodeSqlite } from '../../src/persistence/node-sqlite.js'
 import { FlatStore } from '../../src/flat-store.js'
-import { registerSelf, registerSubagent, type GitSelf } from '../../src/persistence/session-registry.js'
+import { registerSelf, registerSubagent, SESSION_LINK_PREFIX, type GitSelf } from '../../src/persistence/session-registry.js'
 import { SUBAGENT_SUMMARY_KIND } from '../../src/run-kinds.js'
 import type { QueryResult } from '../../src/core/types.js'
 import {
@@ -85,12 +85,12 @@ describe('the start-reads instrument on a generated store', () => {
     expect(r.store).toMatchObject({ placedLanes: 2, selfSessions: 3 })
     const main = r.lanes.find((l) => l.lane === 'main')!
     expect(main.livePointers).toBe(3)
-    // The target is the newest live pointer that is not a bookmark: the decision, with an older chapter behind it.
-    expect(main.target).toMatchObject({ kind: 'decision', olderChapterLike: true })
-    // The decision shares words with the orientation query ('retention' aside): its rank is a position, onPage a boolean read from the page.
-    expect(main.target!.onPage).toBe(main.page.length > 0 && main.target!.rank !== null && main.target!.rank <= 3)
-    expect(main.target!.ageDays).toBeGreaterThanOrEqual(1.9)
-    expect(main.target!.ageDays).toBeLessThanOrEqual(2.1)
+    // The target is the newest live pointer that is not a bookmark and shares a word with the orientation query (D1776,
+    // D1777): the chapter of no kind, since the newer decision shares none, which is counted.
+    expect(main.target).toMatchObject({ kind: 'none', olderChapterLike: false, preferredUnmatched: 1, onPage: true })
+    expect(main.target!.rank).not.toBeNull()
+    expect(main.target!.ageDays).toBeGreaterThanOrEqual(4.9)
+    expect(main.target!.ageDays).toBeLessThanOrEqual(5.1)
     expect(main.page.length).toBeGreaterThan(0)
     expect(main.statusBytes).toBeGreaterThan(100)
     expect(main.startupPacketChars).toBeGreaterThan(50)
@@ -198,7 +198,7 @@ describe('pointers past the cap of twenty that status shows', () => {
     const file = await smallStore(async (store, at) => {
       await store.insert('the old chapter', { createdAt: at(30), metadata: { session_id: 's-main', next_session: true } })
       for (let i = 0; i < 21; i++) {
-        await store.insert(`finding ${letters(i)}`, { createdAt: at(20 - i / 10), metadata: { session_id: 's-main', next_session: true, kind: 'finding' } })
+        await store.insert(`the finding ${letters(i)}`, { createdAt: at(20 - i / 10), metadata: { session_id: 's-main', next_session: true, kind: 'finding' } })
       }
     })
     const lane = (await measureStartReads(file)).lanes[0]!
@@ -224,7 +224,7 @@ describe('pointers past the cap of twenty that status shows', () => {
 describe('the acceptance lines', () => {
   const base: StartReadsReport = {
     store: { nodes: 10, livePointers: 1, placedLanes: 1, selfSessions: 1 },
-    lanes: [{ lane: 'main', livePointers: 1, target: { kind: 'chapter', ageDays: 0, rank: 1, onPage: true, olderChapterLike: false }, page: [], doubledOnPage: 0, statusBytes: 20000, startupPacketChars: 1 }],
+    lanes: [{ lane: 'main', livePointers: 1, target: { kind: 'chapter', ageDays: 0, rank: 1, onPage: true, olderChapterLike: false, preferredUnmatched: 0 }, page: [], doubledOnPage: 0, statusBytes: 20000, startupPacketChars: 1 }],
     statusAllBytes: 20000,
     prompts: { sampled: 80, ownAt1: 50, ownAt3: 70, doubledPages: 0, sampleHash: 'abc', onPageBits: '1'.repeat(70) + '0'.repeat(10) },
     clear: { chains: 0, all: spreadOf([]), withRuns: spreadOf([]) },
@@ -319,5 +319,36 @@ describe('spreadOf', () => {
   it('reads the spread and the count over the budget', () => {
     expect(spreadOf([100, 200, 300, 4000], 3000)).toMatchObject({ n: 4, min: 100, max: 4000, overBudget: 1 })
     expect(spreadOf([]).n).toBe(0)
+  })
+})
+
+// Unit u16-seat: the target follows the seat as built (D1776, D1777, D1778).
+describe('the seat target as the seat is built', () => {
+  it('is the newest session\'s own pointer before a newer one of another session, the /clear chain read, and is on the page', async () => {
+    const file = await smallStore(async (store, at) => {
+      // s-main is the lane's newest session; it continues s-b1 across a /clear.
+      await store.insert('the plan of the chain', { createdAt: at(5), metadata: { session_id: 's-b1', next_session: true } })
+      await store.insert('the finding of another session', { createdAt: at(1), metadata: { session_id: 's-b2', next_session: true, kind: 'finding' } })
+      for (let i = 0; i < 6; i++) await store.insert(`${ORIENTATION_QUERY} ${letters(i)}`, { createdAt: at(2 + i / 100), metadata: { session_id: 's-main' } })
+    })
+    const kindOf = async (): Promise<{ kind: string; onPage: boolean; preferredUnmatched: number }> => {
+      const { kind, onPage, preferredUnmatched } = (await measureStartReads(file)).lanes[0]!.target!
+      return { kind, onPage, preferredUnmatched }
+    }
+    // No link yet: the session has no pointer of its own, so the checkout's newest.
+    expect(await kindOf()).toEqual({ kind: 'finding', onPage: true, preferredUnmatched: 0 })
+    const raw = new DatabaseSync(file)
+    raw.prepare('INSERT INTO store_config (key, value) VALUES (?, ?)').run(`${SESSION_LINK_PREFIX}s-main`, JSON.stringify('s-b1'))
+    raw.close()
+    expect(await kindOf()).toEqual({ kind: 'none', onPage: true, preferredUnmatched: 0 })
+  })
+
+  it('gives no rank to a target the search ranks past its depth, though the seat puts it last on the deep list', async () => {
+    const file = await smallStore(async (store, at) => {
+      await store.insert(`the plan ${'and other words '.repeat(60)}`, { createdAt: at(30), metadata: { session_id: 's-main', next_session: true } })
+      for (let i = 0; i < 420; i++) await store.insert(`working next step ${letters(i)} the`, { createdAt: at(20 - i / 100), metadata: { session_id: 's-main' } })
+      for (let i = 0; i < 440; i++) await store.insert(`filler ${letters(i)}`, { createdAt: at(10 - i / 100), metadata: { session_id: 's-main' } })
+    })
+    expect((await measureStartReads(file)).lanes[0]!.target).toMatchObject({ kind: 'none', onPage: true, rank: null })
   })
 })
