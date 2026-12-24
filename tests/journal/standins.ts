@@ -277,6 +277,16 @@
  *  |                                        | for hooks, as the client documents. `passingShell` (POSIX): |
  *  |                                        | a shell that forks is left between it and what it starts,   |
  *  |                                        | the process tree Windows always has                         |
+ *  | `leaveCallRecord`                      | Claude Code's PreToolUse hook of ONE treecontext call the  |
+ *  |                                        | test makes (journal-forks; D1240, D1810): the record the   |
+ *  |                                        | installed hook leaves of who calls, written with the       |
+ *  |                                        | hook's own writer (hooks/call-record.ts), and the id the   |
+ *  |                                        | call's request then carries. The session is the one the    |
+ *  |                                        | step says makes the call, its main agent; the moment is    |
+ *  |                                        | the call's. No recording holds a call made in a fork, so   |
+ *  |                                        | both are the test's. It runs no hook; a step whose         |
+ *  |                                        | expected session is the one it handed here shows that the  |
+ *  |                                        | record is used, not that a /branch or a /clear is followed |
  *  | `replayPerSession` with `oldInstall`   | an install from before the fork's start was wired: the      |
  *  |   (`withoutForkStart`)                 | block install writes with its SessionStart entry for the    |
  *  |                                        | source `fork` taken out, so a fork's start reaches no hook  |
@@ -396,6 +406,7 @@ import { TS_ROOT } from './proc.js'
 import { type RunWorld, briefFor, subagentStartHook, liveProcess } from './run-world.js'
 import { type CaptureWorld, runHook, hookJson } from './capture-harness.js'
 import { claudeHooksBlock, hookScriptContent, hookShellFor } from '../../src/server/installer.js'
+import { writeCallRecord } from '../../src/hooks/call-record.js'
 import { codexHooksBlock } from '../../src/server/codex-hooks.js'
 import { agyHooksBlock } from '../../src/server/agy-hooks.js'
 import { readCodexHooksTrust, type CodexListedHook } from '../../src/server/codex-client.js'
@@ -2140,6 +2151,21 @@ export function startClientWindow(w: CaptureWorld, o: { passingShell?: boolean }
   }
   w.defer(() => win.end())
   return win
+}
+
+// ── The client's PreToolUse hook of a call the test makes (D1240) ──────
+
+let callsMade = 0
+/** The record the PreToolUse hook leaves before a treecontext call of the
+ *  main agent of `session` at the moment `at` (seconds), and the client's id
+ *  for the call, which its request carries as `_meta`
+ *  `claudecode/toolUseId`. */
+export function leaveCallRecord(dbPath: string, call: { session: string; tool: string; at: number }): string {
+  const callId = `toolu_standin${++callsMade}`
+  if (!writeCallRecord(dbPath, { sessionId: call.session, agentId: null, agentType: null, toolName: `mcp__treecontext__${call.tool}`, callId, at: call.at })) {
+    throw new Error(`no call record was written for ${call.tool} beside ${dbPath}`)
+  }
+  return callId
 }
 
 // ── The developer trusting Codex's hooks with /hooks (D406, D407) ──────

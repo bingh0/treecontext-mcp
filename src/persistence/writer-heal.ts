@@ -43,19 +43,19 @@
  * finds the lane unchanged and changes nothing.
  */
 import type { Database } from './database.js'
-import { isSessionOwnRow, laneOfRow, laneWriterOf, MAIN_LANE, UNKNOWN_LANE, RETIRED_ACROSS_KEY, SUPERSEDES_ACROSS_KEY } from '../references.js'
+import { isSessionOwnRow, laneOfRow, laneWriterOf, MAIN_LANE, UNKNOWN_LANE, UNREGISTERED_SRC, RETIRED_ACROSS_KEY, SUPERSEDES_ACROSS_KEY } from '../references.js'
 import { placementsOf, type PlacedLane } from './lane-scope.js'
 import { sessionOf, NO_SESSION, dedupClassOf, subagentLaneOf } from '../dedup-identity.js'
 import { laneSessionsOfNote } from '../fork-owner.js'
 import { settleFoldByItsEcho, settleFoldsOfSurvivor, restoredFrom, type RestoredNote } from './fold-memory.js'
 import { CURATED_INDEX_WHERE, CURATED_DUP_CLASS, GUESSED_CURATED_CLASS, SUBAGENT_CURATED_CLASS, LANE_TWINS_SQL, isGuessedWriterSrc } from './curated-index.js'
 import { sessionChainWith } from '../checkpoints.js'
-import { agentStampOf, callerSessionAgrees, selfOf, selfWriterOf } from './session-registry.js'
+import { agentStampOf, callerSessionAgrees, selfOf, selfWriterOf, subagentOf } from './session-registry.js'
 import { forkLinkOf, walksFork } from './fork-links.js'
 import { capRefusalsOf, confirmedCapRefusal, legOf, legWriterOf, workerOfSession, settleLegKey, unsettleLegKey, recordOpenedRun, WORKER_AGENT_ID } from './leg-registry.js'
 import {
   storeSupersedesFor, runOpenLine, runCloseLine, BY_SRC_KEY, BY_PENDING, BY_ECHO, RUN_OPEN_KIND, RUN_CLOSE_KIND,
-  OPENED_BY_KEY, CLOSED_BY_KEY, REASON_KEY, PARENT_RUN_KEY, PARENT_LEG_KEY,
+  OPENED_BY_KEY, CLOSED_BY_KEY, REASON_KEY, PARENT_RUN_KEY, PARENT_LEG_KEY, IDENTITY_KEY,
 } from '../runs.js'
 import { BY_NEVER_IDENTIFIED, BY_WHY_KEY } from '../run-by.js'
 
@@ -377,13 +377,18 @@ export function healWriterFromEcho(db: Database, opts: {
     if (!isAgent && !worker && !self && meta['_writer_src'] === 'unregistered') return { outcome: 'confirmed' }
     // D488: a workflow subagent's writer is its own, with its run (D560).
     const agentStamp = isAgent ? agentStampOf(db, opts.laneSessionId ?? opts.echoSessionId, opts.agentType, opts.agentId) : null
-    const writer = agentStamp !== null ? agentStamp.writer : worker ? legWriterOf(worker) : selfWriterOf(self)
-    const agentOf = isAgent ? opts.agentId : worker ? WORKER_AGENT_ID : null
-    const before = { writer: (meta['_writer'] as string | undefined) ?? null, src: (meta['_writer_src'] as string | undefined) ?? null }
-    const laneOf = laneReader(db)
     // D1814: the lane the insert acted in, read under the session it was
     // filed under, so what it did there is put right (steps 1 to 3).
     const displaced = displacedSessionOf(meta)
+    // D376 read with D1822: a row its insert stamped under another session,
+    // whose echo names a session the registry does not place, names no
+    // writer: the first stamp was the other session's, and `main` would be
+    // a guess told as exact. It ends as its own insert would have stamped it.
+    const unplaced = displaced !== null && !isAgent && !worker && !self
+    const writer = agentStamp !== null ? agentStamp.writer : worker ? legWriterOf(worker) : unplaced ? null : selfWriterOf(self)
+    const agentOf = isAgent ? opts.agentId : worker ? WORKER_AGENT_ID : null
+    const before = { writer: (meta['_writer'] as string | undefined) ?? null, src: (meta['_writer_src'] as string | undefined) ?? null }
+    const laneOf = laneReader(db)
     const oldLane = laneOf(displaced === null ? meta : filedUnder(meta, displaced))
     const next: Record<string, unknown> = { ...meta, _writer: writer, _writer_src: 'echo' }
     if (agentOf !== null) next['_writer_agent_id'] = agentOf
@@ -391,10 +396,26 @@ export function healWriterFromEcho(db: Database, opts: {
     if (agentStamp?.run) next['_writer_run'] = agentStamp.run
     else delete next['_writer_run']
     delete next['_writer_candidates']
-    if (!isAgent && self?.worktree) next['_worktree'] = self.worktree
-    const changed = before.writer !== writer || (meta['_writer_agent_id'] ?? null) !== (next['_writer_agent_id'] ?? null)
+    if (unplaced) {
+      delete next['_writer']
+      delete next[IDENTITY_KEY]
+      next['_writer_src'] = UNREGISTERED_SRC
+    }
+    if (displaced !== null) {
+      // D1822: the checkout and the branch the insert stamped are the
+      // displaced session's: both are read from the echo's own registration,
+      // as its insert would have (resolveWriter: the session's self, a
+      // worker's, else the subagent's own).
+      delete next['_worktree']
+      delete next['_branch']
+      const place = worker ?? self ?? (isAgent ? selfOf(db, opts.echoSessionId) ?? subagentOf(db, opts.laneSessionId ?? opts.echoSessionId, opts.agentId ?? '') : null)
+      if (place?.worktree) next['_worktree'] = place.worktree
+      if (place?.branch) next['_branch'] = place.branch
+    } else if (!isAgent && self?.worktree) next['_worktree'] = self.worktree
+    const changed = unplaced || before.writer !== writer || (meta['_writer_agent_id'] ?? null) !== (next['_writer_agent_id'] ?? null)
     if (changed) next['_writer_stamped'] = before
     const newLane = laneOf(next)
+    const named = writer ?? 'a session no hook registered, so its writer is unknown'
 
     const now = Date.now() / 1000
     const result: WriterHealResult = { outcome: changed ? 'corrected' : 'confirmed' }
@@ -475,7 +496,7 @@ export function healWriterFromEcho(db: Database, opts: {
         notes.push(`the ${retired.length === 1 ? 'pointer' : 'pointers'} it asked to supersede in its own lane ${retired.length === 1 ? 'is' : 'are'} retired now`)
       }
 
-      next['_writer_heal_note'] = `stamped ${before.writer ?? 'with no writer'} (${before.src ?? 'unstamped'}) at insert; its echo names ${writer}. `
+      next['_writer_heal_note'] = `stamped ${before.writer ?? 'with no writer'} (${before.src ?? 'unstamped'}) at insert; its echo names ${named}. `
         + (notes.length > 0 ? `${notes.join('; ')}.` : 'Nothing it did under the first stamp needed undoing.')
     }
     // 4. D420: a supersession held at insert because the stamp was not
@@ -512,7 +533,7 @@ export function healWriterFromEcho(db: Database, opts: {
         next['refs'] = [...new Set([...refsOf(next), ...referenced])]
         next['_supersedes_referenced'] = [...new Set([...idsOf(next['_supersedes_referenced']), ...referenced])]
       }
-      next['_supersedes_pending_note'] = `held at insert under a stamp that was not exact (${before.src ?? 'unstamped'}); its echo names ${writer}: `
+      next['_supersedes_pending_note'] = `held at insert under a stamp that was not exact (${before.src ?? 'unstamped'}); its echo names ${named}: `
         + (applied.length > 0 ? `retired ${applied.join(', ')}` : 'retired nothing')
         + (referenced.length > 0 ? `; ${referenced.join(', ')} another writer's, left live and recorded as referenced` : '')
         + '.'
@@ -589,10 +610,12 @@ export function healWriterFromEcho(db: Database, opts: {
     // them, an inner run name the leg that opened it, and that leg's
     // registration name the run back. Nothing here is set at insert from a
     // guess, so there is nothing to undo.
+    // Where the echo's session is one no hook registered (D1822), it stays
+    // not yet known: the session's registration names it, if it comes.
     const runKind = next['kind']
     // D540: a row read "never identified" is named by its echo all the
     // same, when the echo turns up late, as any late correction is.
-    if ((runKind === RUN_OPEN_KIND || runKind === RUN_CLOSE_KIND) && (next[BY_SRC_KEY] === BY_PENDING || next[BY_SRC_KEY] === BY_NEVER_IDENTIFIED) && typeof next['run'] === 'string') {
+    if (writer !== null && (runKind === RUN_OPEN_KIND || runKind === RUN_CLOSE_KIND) && (next[BY_SRC_KEY] === BY_PENDING || next[BY_SRC_KEY] === BY_NEVER_IDENTIFIED) && typeof next['run'] === 'string') {
       delete next[BY_WHY_KEY]
       const run = next['run']
       const parentRun = typeof next[PARENT_RUN_KEY] === 'string' ? next[PARENT_RUN_KEY] : null

@@ -268,5 +268,77 @@
   "test": "tests/session-told-by-call.test.ts",
   "filter": "the status and the search of a guess say why",
   "note": "u22-windows-identity, the fix round, 2026-12-24"
+ },
+ {
+  "name": "u22 D1822 [1]: a moved note keeps the displaced session's checkout and branch",
+  "file": "src/persistence/writer-heal.ts",
+  "find": "      delete next['_worktree']\n      delete next['_branch']\n",
+  "replace": "      void 0\n",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "A in main, B in a worktree",
+  "note": "u22-windows-identity, second fix round, 2026-12-24"
+ },
+ {
+  "name": "u22 D1822 [2]: a moved note never gets its own session's branch",
+  "file": "src/persistence/writer-heal.ts",
+  "find": "      if (place?.branch) next['_branch'] = place.branch\n",
+  "replace": "      void 0\n",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "both in main, on two branches",
+  "note": "u22-windows-identity, second fix round, 2026-12-24"
+ },
+ {
+  "name": "u22 D1822 [3]: a subagent's own registration is not read for its place",
+  "file": "src/persistence/writer-heal.ts",
+  "find": "selfOf(db, opts.echoSessionId) ?? subagentOf(db, opts.laneSessionId ?? opts.echoSessionId, opts.agentId ?? '')",
+  "replace": "selfOf(db, opts.echoSessionId)",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "where only the subagent is registered",
+  "note": "u22-windows-identity, second fix round, 2026-12-24"
+ },
+ {
+  "name": "u22 D1822 [4]: a session no hook registered is read as main, exact",
+  "file": "src/persistence/writer-heal.ts",
+  "find": "const unplaced = displaced !== null && !isAgent && !worker && !self\n",
+  "replace": "const unplaced = false as boolean\n",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "its echo names a session no hook registered",
+  "note": "u22-windows-identity, second fix round, 2026-12-24"
+ },
+ {
+  "name": "u22 D1822 [5]: the same, where a record named the wrong session",
+  "file": "src/persistence/writer-heal.ts",
+  "find": "const unplaced = displaced !== null && !isAgent && !worker && !self\n",
+  "replace": "const unplaced = false as boolean\n",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "a record that named the wrong session, the echo",
+  "note": "u22-windows-identity, second fix round, 2026-12-24"
+ },
+ {
+  "name": "u22 D1822 [6]: a row of an unknown writer still says a hook registered it",
+  "file": "src/persistence/writer-heal.ts",
+  "find": "      delete next[IDENTITY_KEY]\n",
+  "replace": "      void 0\n",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "its echo names a session no hook registered",
+  "note": "u22-windows-identity, second fix round, 2026-12-24"
+ },
+ {
+  "name": "u22 D1822 [7]: a run opened by an unknown writer is named",
+  "file": "src/persistence/writer-heal.ts",
+  "find": "if (writer !== null && (runKind === RUN_OPEN_KIND",
+  "replace": "if ((runKind === RUN_OPEN_KIND",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "a run opened so stays",
+  "note": "u22-windows-identity, second fix round, 2026-12-24"
+ },
+ {
+  "name": "u22 D1814 [8]: a session heal that fails costs the row its writer",
+  "file": "src/server/ingestion.ts",
+  "find": "                  if (sessionErr instanceof SchemaVersionError) throw sessionErr\n",
+  "replace": "                  throw sessionErr\n",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "a session heal that fails",
+  "note": "u22-windows-identity, second fix round, 2026-12-24"
  }
 ]

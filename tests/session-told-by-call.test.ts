@@ -1,6 +1,7 @@
 /**
  * The call's own record names the session where nothing exact does (D1810 to
- * D1814, ending D598's deferral), below the recorded scenarios of
+ * D1814, ending D598's deferral; what a moved note says beside its session,
+ * D1822), below the recorded scenarios of
  * journal-session-echo.feature: the cases of the design's probe and of its
  * attack (X1 to X7), each with the world a server on Windows has: two
  * sessions' markers live in its directory and none under its own parent's
@@ -14,7 +15,7 @@
  * needs. The registry is written with its own functions, as the charter's
  * lower tier does.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -32,6 +33,7 @@ import { writeCallRecord } from '../src/hooks/call-record.js'
 import { parseToolResult } from './helpers/mcp-result.js'
 
 const MAIN: GitSelf = { worktree: null, branch: 'main', cwd: '/repo', toplevel: '/repo', commonDir: '/repo/.git' }
+const FEATURE: GitSelf = { ...MAIN, branch: 'feature' }
 const WT: GitSelf = { ...MAIN, worktree: 'wt', branch: 'wt', cwd: '/repo-wt', toplevel: '/repo-wt' }
 /** The number the server would look for its marker under. */
 const SERVER_PARENT = 999
@@ -468,5 +470,98 @@ describe('the sign that a client sends no id, with several sessions live (D1813)
     record({ session: 'A' }, 'treecontext_status')
     await noId(await serverOf({ clientName: 'codex-mcp-client' }))
     expect(finding('call-id')).toBeNull()
+  })
+})
+
+describe('what a note moved out of another window\'s session says beside its session (D1822)', () => {
+  /** B is the one window seen in the last 15 minutes, so a call of A's with no record is filed as B's, as sure. */
+  function onlyB(a: GitSelf | null, b: GitSelf): void {
+    if (a !== null) registerSelf(raw, 'A', a, nowS() - 3600)
+    registerSelf(raw, 'B', b, nowS() - 3600)
+    marker(102, 'B', 5)
+  }
+  const place = (m: Meta): Meta => ({ worktree: m['_worktree'], branch: m['_branch'] })
+
+  it.each([
+    ['A in main, B in a worktree', MAIN, WT, 'main'],
+    ['both in main, on two branches', FEATURE, MAIN, 'main'],
+    ['A in a worktree, B in main', WT, MAIN, 'worktree:wt'],
+  ])('its checkout and its branch are its own session\'s, not the other\'s: %s', async (_, a, b, writer) => {
+    onlyB(a, b)
+    const r = await insert(await serverOf(), null, 'a note of A')
+    expect(rowOf(r).key, 'filed under the one recent window').toBe('B')
+    expect(place(rowOf(r).meta)).toEqual({ worktree: b.worktree ?? undefined, branch: b.branch })
+    await echo(r, 'A')
+    expect(rowOf(r)).toMatchObject({ key: 'A', meta: { _writer: writer, _writer_src: 'echo' } })
+    expect(place(rowOf(r).meta)).toEqual({ worktree: a.worktree ?? undefined, branch: a.branch })
+  })
+
+  it('a subagent\'s note says the checkout and the branch of the session it ran in; where only the subagent is registered, its own', async () => {
+    onlyB(FEATURE, WT)
+    registerSubagent(raw, 'A', 'a1', 'tester', FEATURE, nowS() - 30)
+    registerSubagent(raw, 'C', 'c1', 'tester', FEATURE, nowS() - 30)
+    const c = await serverOf()
+    for (const [session, agent] of [['A', 'a1'], ['C', 'c1']] as const) {
+      const r = await insert(c, null, `a note of ${agent}`)
+      expect(place(rowOf(r).meta)).toEqual({ worktree: 'wt', branch: 'wt' })
+      await echo(r, session, [agent, 'tester'])
+      expect(rowOf(r)).toMatchObject({ key: session, meta: { _writer: 'tester', _writer_agent_id: agent } })
+      expect(place(rowOf(r).meta), session).toEqual({ worktree: undefined, branch: 'feature' })
+    }
+  })
+
+  it('its echo names a session no hook registered: the writer is unknown, never "main" told as exact, and what it retired under the first stamp is live again', async () => {
+    onlyB(null, WT)
+    const c = await serverOf()
+    const earlier = await insert(c, { session: 'B' }, 'the worktree\'s chapter', chapter)
+    await echo(earlier, 'B')
+    const r = await insert(c, null, 'A\'s chapter', { ...chapter, supersedes: [idOf(earlier)] })
+    expect(rowOf(r).meta).toMatchObject({ _writer: 'worktree:wt', _writer_src: 'self', _identity: 'hook', _worktree: 'wt' })
+    expect(rowOf(earlier).meta['superseded_by']).toBe(idOf(r))
+    await echo(r, 'A')
+    const { key, meta } = rowOf(r)
+    expect(key).toBe('A')
+    expect(meta).toMatchObject({ _writer_src: 'unregistered', _writer_stamped: { writer: 'worktree:wt', src: 'self' }, next_session: true, refs: [idOf(earlier)] })
+    expect(String(meta['_writer_heal_note'])).toMatch(/^stamped worktree:wt \(self\) at insert; its echo names a session no hook registered, so its writer is unknown\. the pointer it retired under the first stamp was restored/)
+    for (const k of ['_writer', '_writer_agent_id', '_writer_run', '_worktree', '_branch', '_identity']) expect(meta, k).not.toHaveProperty(k)
+    expect(rowOf(earlier).meta['next_session']).toBe(true)
+    expect(rowOf(earlier).meta['superseded_by']).toBeUndefined()
+    // A replayed echo changes nothing.
+    const before = [rowOf(r), rowOf(earlier)]
+    await echo(r, 'A')
+    expect([rowOf(r), rowOf(earlier)]).toEqual(before)
+  })
+
+  it('a record that named the wrong session, the echo\'s session registered by no hook: the writer is unknown, and the sign is raised', async () => {
+    onlyB(null, MAIN)
+    const r = await insert(await serverOf(), { session: 'B' }, 'a note of A')
+    expect(rowOf(r).meta).toMatchObject({ _writer: 'main', _writer_src: 'call' })
+    await echo(r, 'A')
+    expect(rowOf(r)).toMatchObject({ key: 'A', meta: { _writer_src: 'unregistered', _writer_stamped: { writer: 'main', src: 'call' } } })
+    expect(rowOf(r).meta).not.toHaveProperty('_writer')
+    expect(finding('call-echo')).toMatchObject({ id: 'call-echo' })
+  })
+
+  it('a run opened so stays "not yet known", and names nobody', async () => {
+    onlyB(null, MAIN)
+    registerSubagent(raw, 'B', 'b1', 'tester', MAIN, nowS() - 30)
+    const r = await insert(await serverOf(), null, 'opening', { metadata: { kind: 'run-open', run: 'r1' } })
+    expect(rowOf(r).meta).toMatchObject({ kind: 'run-open', _writer: 'tester', _writer_src: 'provisional', _by_src: 'pending' })
+    await echo(r, 'A')
+    expect(rowOf(r)).toMatchObject({ key: 'A', meta: { _writer_src: 'unregistered', _by_src: 'pending' } })
+    expect(rowOf(r).meta).not.toHaveProperty('opened_by')
+  })
+})
+
+describe('the two heals of one echo fail apart (D1814)', () => {
+  it('a session heal that fails does not cost the row its writer', async () => {
+    twoWindows()
+    registerSubagent(raw, 'A', 'a1', 'tester', MAIN, nowS() - 30)
+    const r = await insert(await serverOf(), { session: 'A' }, 'a note of A\'s subagent')
+    expect(rowOf(r).meta).toMatchObject({ _cc_session_id: 'A', _writer: 'main', _writer_src: 'call' })
+    const failed = vi.spyOn(store.store, 'healCuratedSessionIdentity').mockImplementation(() => { throw new Error('the session heal failed') })
+    await echo(r, 'A', ['a1', 'tester'])
+    expect(failed).toHaveBeenCalledTimes(1)
+    expect(rowOf(r).meta).toMatchObject({ _cc_session_src: 'call', _writer: 'tester', _writer_agent_id: 'a1', _writer_src: 'echo' })
   })
 })

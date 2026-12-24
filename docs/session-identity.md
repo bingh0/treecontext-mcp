@@ -44,11 +44,15 @@
 > server there share a parent, so a match could only be a number the
 > system gave out again. A `call` session is not final: the echo still
 > checks it. The echo's two heals run session first, writer second, so a
-> row filed under a guess is healed whole. The keys the heals write of it
+> row filed under a guess is healed with its writer, its checkout and
+> its branch; where the registry does not hold the echo's session, its
+> writer ends unknown, never `main` (D1822). The keys the heals write of it
 > (`_cc_session_prev`, `_cc_session_echo_asserts`, `_cc_session_ambiguous`,
 > `_cc_session_candidates`) are the store's alone: the insert tool drops a
 > caller's copy. What is left on Windows: the
-> `/clear` link above is never found there.
+> `/clear` link above is not found there, and by chance a wrong one is:
+> the marker read under the start hook's parent number can be one an
+> earlier hook left before the system gave that number out again.
 
 ## 1. The defect
 

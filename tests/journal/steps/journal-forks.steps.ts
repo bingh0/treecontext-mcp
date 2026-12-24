@@ -43,7 +43,7 @@ import { expect, vi } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { mcpOver, parseTool } from '../world.js'
 import { openCaptureWorld, drainStaging, hookJson, type CaptureWorld } from '../capture-harness.js'
-import { recordedSession, replayPerSession, startSessionClient, registerThroughLibrary, type SessionClient, type ReplayedEvent } from '../standins.js'
+import { leaveCallRecord, recordedSession, replayPerSession, startSessionClient, registerThroughLibrary, type SessionClient, type ReplayedEvent } from '../standins.js'
 import { liveProcess } from '../run-world.js'
 import { mintTicket } from '../../../src/ticket.js'
 import { type InstallWorld, openInstallWorld, tcCli, type CliRun } from '../install-harness.js'
@@ -60,7 +60,6 @@ import { unlistedByOfSessionStop } from '../../../src/subagent-endings.js'
 import { sessionEndNoticer, sessionGoneNoticer } from '../../../src/session-ends.js'
 import { claudeHooksBlock } from '../../../src/server/installer.js'
 import { pidRungReadableOn } from '../../../src/session-beacon.js'
-import { writeCallRecord } from '../../../src/hooks/call-record.js'
 
 export interface ForksWorld extends CaptureWorld, InstallWorld {
   fk?: Fk
@@ -435,20 +434,17 @@ async function toolsOf(w: ForksWorld, c: SessionClient): Promise<Awaited<ReturnT
   return mcpOver(w, { claudePid: c.pid, claudeCwd: w.proj!, info: { storePath: w.dbPath! } })
 }
 
-let callsMade = 0
 /** A tool call made at the moment `at` (the agent's clock, Date only: the
  *  hooks ran at the moments the steps named, yesterday, and the server
  *  reads its client's session by a beacon those hooks stamped then), by the
  *  agent of the session `who`: with the record its client's PreToolUse hook
  *  leaves before every treecontext call, and the id its request then
- *  carries, as each recorded call has both (live-caller, r-search-2 to 4).
- *  No recording holds a call made in a fork, so the call and its id are the
- *  test's. */
+ *  carries, as each recorded call has both (live-caller, r-search-2 to 4);
+ *  the hook is stood in for by leaveCallRecord (standins.ts). */
 async function callAt(w: ForksWorld, who: string, client: Awaited<ReturnType<typeof mcpOver>>, at: number, name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
   const sessionId = fkOf(w).sessions[who]
   expect(sessionId, `no session ${who}`).toBeDefined()
-  const callId = `toolu_forks${++callsMade}`
-  expect(writeCallRecord(w.dbPath!, { sessionId: sessionId!, agentId: null, agentType: null, toolName: `mcp__treecontext__${name}`, callId, at })).toBe(true)
+  const callId = leaveCallRecord(w.dbPath!, { session: sessionId!, tool: name, at })
   vi.useFakeTimers({ toFake: ['Date'] })
   try {
     vi.setSystemTime(new Date(at * 1000))

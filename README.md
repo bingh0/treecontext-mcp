@@ -1828,13 +1828,22 @@ apart. What stays different on Windows:
   new session gets says it could not tell which session the clear
   continues, and hands over no chapter summary, bookmark or recent turns.
   Ask the agent for `treecontext_status` after a `/clear`: your
-  checkout's chapter summaries and bookmarks are listed there.
+  checkout's chapter summaries and bookmarks are listed there. By chance
+  it can be linked to the wrong one: Windows gives process numbers out
+  again, and when the shell of the `/clear`'s hook gets a number that the
+  shell of an earlier hook had, the new session is taken to continue that
+  hook's session, an earlier one of the same project that need not be the
+  one before it, and the packet hands over that session's work without a
+  doubt. How often this happens is not measured, and it is not repaired
+  yet.
 - **A call with no record is a guess** when several sessions were active
   in the project in the last 15 minutes: status and search say the session
   is ambiguous, say why the record did not tell it (`caller_record`) and
   cover every checkout, and a note is filed under the
   session last seen, marked as a guess, until the journal reads the call's
-  own event a moment later and corrects its session and its writer. A call
+  own event a moment later and corrects its session, its writer, its
+  checkout and its branch (where no session-start hook registered that
+  session, the writer reads "writer unknown"). A call
   has no record where the client sends no id for it (Codex CLI,
   Antigravity CLI, VS Code's own agent), where the hook is not installed
   (`treecontext doctor` says so) or did not run, and where the record is
@@ -1843,8 +1852,10 @@ apart. What stays different on Windows:
 - **With one session active in those 15 minutes, the server takes that
   one,** and does not mark it. A call with no record from a window quiet
   for longer than that is filed under the other window's session until its
-  own event corrects it; a bookmark filed so has by then retired the other
-  window's, and that is not undone.
+  own event corrects it. Two things are not undone: a bookmark filed so
+  has by then retired the other window's, where both windows are in one
+  checkout, and a run opened or closed so keeps the name it was given,
+  which matters where the windows are in two checkouts.
 
 An import records the session that ran it by the same rules, and nothing
 corrects that one later.

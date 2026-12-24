@@ -448,7 +448,8 @@ hand-written models, never the client's word.
   pid-keyed marker; never read on Windows, D1812), else by the call's own
   record (D1810), else guessed from the live markers; on a /clear the
   session-start hook reads the predecessor session from the marker before
-  rewriting it (never found on Windows)
+  rewriting it (on Windows not found, or by a number given out again the
+  wrong one)
 - `src/hooks/call-record.ts` — the call record (D1240, D1810): one file per
   treecontext call, written by Claude Code's PreToolUse hook under the
   call's id, naming the session and the calling agent; the server's `takeCall`
@@ -828,7 +829,9 @@ node dist/server/cli.js doctor      # after a build
   refuses a row of another session, and must; never relax that for a guessed
   row, or one window's bookmark retires another's. After the session heal the
   session the insert acted under is `_cc_session_prev`: read the insert-time
-  lane through `displacedSessionOf`; the insert tool drops a caller's copy of
+  lane through `displacedSessionOf`. A row so displaced takes `_worktree` and
+  `_branch` from the echo's own registration, and where the registry does not
+  hold that session it ends `unregistered`, never `main` (D1822); the insert tool drops a caller's copy of
   it and its kin (`STORE_SESSION_KEYS`). A test of a server on Windows sets
   `clientPlatform: 'win32'` and gives its calls records; the real wrappers
   run in `tests/session-through-wrappers.test.ts` alone

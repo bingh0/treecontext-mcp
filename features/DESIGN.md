@@ -722,7 +722,9 @@ ratification. [ruled: D253] The constraints the build must not cross:
   number on Windows; and a note's echo sets its session first and its
   writer after, so a guess is put right whole and touches no other
   window's bookmark or chapter. [ruled: D1810, D1811, D1812, D1813,
-  D1814]
+  D1814] A note moved so says the checkout and the branch of its own
+  session, and one whose own session no hook registered names no writer.
+  [ruled: D1822]
 - **Deferred, after the betas**: nothing of the beta.2 set remains
   unbuilt (references, the file-bound handoff, doctor per client, self
   registration and the subagent set all landed on 2026-10-08); what
@@ -1383,4 +1385,4 @@ newest lines had been prepended out of order.*
   the server's word is read on agy, and one line is added on the class of a failed agy call; no other constraint changed.
 - **2026-12-24** — a call's own record names its session where nothing exact does (D1810 to D1815, amending D1240 and
   D1350, ending D598's deferral, the owner's ruling of 2026-12-24): the constraint on who makes a treecontext call says
-  so; no other constraint changed.
+  so; no other constraint changed. What the ruling left to the build stands apart as inferred (D1822).
