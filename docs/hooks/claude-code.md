@@ -181,7 +181,9 @@ are found (`PACKAGE_DIRS`, `posixModuleGlobs`).
   message the session holds no row for, under the client's `tool_use_id`,
   marked `captured_from` `no-result`, at the call's moment; and completes
   the line with what it found. Each entry says what the call's result line
-  shows: stopped while running, refused before it ran, or nothing. The
+  shows: stopped while running, stopped before it ran, refused before it
+  ran, or nothing. Where only the end of a long transcript was read and the
+  interrupted message may begin before it, the line says so. The
   client's own result text is never copied: it says "rejected" of a call
   that had run. It ends nothing (no session, subagent or workflow), asks
   for no bookmark, and the client ignores its output.

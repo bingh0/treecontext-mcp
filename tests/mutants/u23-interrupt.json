@@ -110,8 +110,8 @@
  {
   "name": "interrupt: only calls the client marks as denied are kept",
   "file": "src/interrupted-turn.ts",
-  "find": "  return { whole: closing !== undefined && startSeen, calls: [...calls.values()] }",
-  "replace": "  return { whole: closing !== undefined && startSeen, calls: [...calls.values()].filter((c) => c.word !== null) }",
+  "find": "whole: closing !== undefined && startSeen, calls: [...calls.values()] }",
+  "replace": "whole: closing !== undefined && startSeen, calls: [...calls.values()].filter((c) => c.word !== null) }",
   "test": "tests/hooks/interrupt.test.ts",
   "filter": "a parallel batch",
   "note": "u23 (D1818: the attack's finding 1)"
@@ -191,8 +191,8 @@
  {
   "name": "interrupt: any user line in the tail stands for the message's beginning",
   "file": "src/interrupted-turn.ts",
-  "find": "  const startSeen = fromStart || (first > 0 && rows.slice(0, first).some((r) => r['type'] === 'assistant'))",
-  "replace": "  const startSeen = fromStart || turn.some((r) => r['type'] === 'user' && resultsIn(r).length === 0 && text(r['interruptedMessageId']) === null) || (first > 0 && rows.slice(0, first).some((r) => r['type'] === 'assistant'))",
+  "find": "  const startSeen = fromStart || rows.slice(0, before).some((r) => r['type'] === 'assistant')",
+  "replace": "  const startSeen = fromStart || turn.some((r) => r['type'] === 'user' && resultsIn(r).length === 0 && text(r['interruptedMessageId']) === null) || rows.slice(0, before).some((r) => r['type'] === 'assistant')",
   "test": "tests/hooks/interrupt.test.ts",
   "filter": "a tail that may begin inside",
   "note": "u23 (D1818, D1820: the review's finding 2)"
@@ -200,8 +200,8 @@
  {
   "name": "interrupt: a user line before a later call of the message stands for its beginning",
   "file": "src/interrupted-turn.ts",
-  "find": "(first > 0 && rows.slice(0, first).some((r) => r['type'] === 'assistant'))",
-  "replace": "(first > 0)",
+  "find": "  const startSeen = fromStart || rows.slice(0, before).some((r) => r['type'] === 'assistant')",
+  "replace": "  const startSeen = fromStart || before > 0",
   "test": "tests/hooks/interrupt.test.ts",
   "filter": "a tail that may begin inside",
   "note": "u23 (D1818, D1820: the review's finding 2)"
@@ -214,5 +214,95 @@
   "test": "tests/hooks/interrupt.test.ts",
   "filter": "the stored list holds the calls",
   "note": "u23 (D1819: the review's finding 3)"
+ },
+ {
+  "name": "interrupt: a call that never ran is said to have perhaps started",
+  "file": "src/interrupted-turn.ts",
+  "find": "  if (ended === STOPPED_BEFORE_RUN) return { ending: 'before', word: ended }\n",
+  "replace": "\n",
+  "test": "tests/hooks/interrupt.test.ts",
+  "filter": "a parallel batch",
+  "note": "u23 (D1818: the second review's finding 1)"
+ },
+ {
+  "name": "interrupt: a call that never ran is not among the stopped ones",
+  "file": "src/interrupted-turn.ts",
+  "find": "new Set(['running', 'before', 'stopped', 'none'])",
+  "replace": "new Set(['running', 'stopped', 'none'])",
+  "test": "tests/hooks/interrupt.test.ts",
+  "filter": "the stored list holds the calls",
+  "note": "u23 (D1818: the second review's finding 1)"
+ },
+ {
+  "name": "interrupt: the line leaves out a call that never ran",
+  "file": "src/interrupted-turn.ts",
+  "find": "  ['before', 'Stopped before it ran'],\n",
+  "replace": "\n",
+  "test": "tests/hooks/interrupt.test.ts",
+  "filter": "the stored list holds the calls",
+  "note": "u23 (D1818: the second review's finding 1)"
+ },
+ {
+  "name": "interrupt: a closing line that names no message is not one",
+  "file": "src/interrupted-turn.ts",
+  "find": "(r['rowSource'] === 'harness' && blocksOf(r)",
+  "replace": "(r['rowSource'] === 'none' && blocksOf(r)",
+  "test": "tests/hooks/interrupt.test.ts",
+  "filter": "a closing line that names no message",
+  "note": "u23 (D1818, D1820: the second review's finding 2)"
+ },
+ {
+  "name": "interrupt: the developer's own words close a turn",
+  "file": "src/interrupted-turn.ts",
+  "find": "(r['rowSource'] === 'harness' && blocksOf(r)",
+  "replace": "(blocksOf(r)",
+  "test": "tests/hooks/interrupt.test.ts",
+  "filter": "a closing line that names no message",
+  "note": "u23 (D1818, D1820: the second review's finding 2)"
+ },
+ {
+  "name": "interrupt: a tail holding only the message's text is said to be whole",
+  "file": "src/interrupted-turn.ts",
+  "find": " ?? turn.filter((r) => r['type'] === 'assistant').at(-1) ?? {})",
+  "replace": " ?? {})",
+  "test": "tests/hooks/interrupt.test.ts",
+  "filter": "a closing line that names no message",
+  "note": "u23 (D1818, D1820: the second review's finding 2)"
+ },
+ {
+  "name": "interrupt: a message with no line is taken for one cut off",
+  "file": "src/interrupted-turn.ts",
+  "find": "first !== -1 ? first : closing !== undefined ? rows.indexOf(closing) : 0",
+  "replace": "first !== -1 ? first : 0",
+  "test": "tests/hooks/interrupt.test.ts",
+  "filter": "a closing line that names a message with no line",
+  "note": "u23 (D1818, D1820: the second review's finding 2)"
+ },
+ {
+  "name": "interrupt: a later turn's message shows that nothing is cut",
+  "file": "src/interrupted-turn.ts",
+  "find": "first !== -1 ? first : closing !== undefined ? rows.indexOf(closing) : 0",
+  "replace": "first !== -1 ? first : rows.length",
+  "test": "tests/hooks/interrupt.test.ts",
+  "filter": "a closing line that names a message with no line",
+  "note": "u23 (D1818, D1820: the second review's finding 2)"
+ },
+ {
+  "name": "interrupt: the line denies an end of the turn that was read",
+  "file": "src/interrupted-turn.ts",
+  "find": "const why = k.closed ? ",
+  "replace": "const why = k.closed && k.calls.length < 0 ? ",
+  "test": "tests/hooks/interrupt.test.ts",
+  "filter": "the end of a long transcript",
+  "note": "u23 (D1818, D1820: the second review's finding 2)"
+ },
+ {
+  "name": "interrupt: the hook waits its bound for what cannot come",
+  "file": "src/hooks/interrupt.ts",
+  "find": "if (read?.closed === true ||",
+  "replace": "if (read?.whole === true ||",
+  "test": "tests/hooks/interrupt.test.ts",
+  "filter": "the end of a long transcript",
+  "note": "u23 (D1818, D1820: the second review's finding 2)"
  }
 ]

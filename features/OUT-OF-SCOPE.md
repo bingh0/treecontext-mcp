@@ -820,8 +820,11 @@ re-decided, and the previous text is in git history.
   exiting, or by `Ctrl+Enter` with queued messages); the running call of a
   subagent stopped with the turn, alone or with its workflow; and a call
   the transcript does not show within the hook's wait, or not in the last
-  4 MiB the hook reads, where the line says one may be missing. A batch of parallel calls cut by an interrupt is
-  journaled by the rule read from single calls: no recording holds one.
+  4 MiB the hook reads, where the line says one may be missing. A batch of
+  parallel calls cut by an interrupt, and a turn whose closing line names no
+  message (the shape of a call declined at its prompt), are journaled by the
+  rule read from single calls, checked once against the client's own
+  transcripts: no recording in the repository holds one.
   Reopens for the partial reply when a user asks for it. (D1816 to D1821,
   2026-12-24)
 - **A call agy refuses in a headless run, and the rest of its turn** —

@@ -1662,9 +1662,9 @@ A call you stop with Esc fires neither event. From Claude Code 2.1.335
 treecontext hears of the interrupt itself and reads the end of Claude
 Code's own transcript for the calls it stopped: each is kept with its
 input and no output, marked `captured_from` `no-result`, and says whether
-Claude Code's transcript shows that it was running, refused before it ran,
-or nothing. The input is what the model asked for; if a `PreToolUse` hook
-of yours rewrote it, what ran differs. The turn itself gets one line that
+Claude Code's transcript shows that it was running, had not run yet, was
+refused before it ran, or nothing. The input is what the model asked for;
+if a `PreToolUse` hook of yours rewrote it, what ran differs. The turn itself gets one line that
 says it was interrupted, by whom in Claude Code's words, which calls that
 stopped, and that a reply it had begun is not kept. Not covered: a Claude
 Code older than 2.1.335 (doctor says so); an interrupt Claude Code sends

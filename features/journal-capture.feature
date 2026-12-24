@@ -143,7 +143,8 @@ Feature: Journal capture — everything worth recalling enters the journal
     # read from the client's transcript. The client writes the call's result
     # itself, and says "rejected" of a command that had run for five seconds.
     # Recorded for one call at a time: a batch of parallel calls cut by an Esc
-    # is read by the same rule and is inferred, not recorded.
+    # is read by the same rule, checked once against the client's own
+    # transcripts, and is in no recording kept here.
 
   @D1816 @D1819
   Scenario: a turn the developer interrupts is said to be one, and its lost reply is named

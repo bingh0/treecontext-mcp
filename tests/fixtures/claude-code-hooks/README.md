@@ -1127,5 +1127,8 @@ before the hook's start. WHEN they reached the file is not recorded, so a
 binding that serves a prefix of the file is a test of a lag the reference
 says may be, not of one that was seen.
 
-Not recorded: a batch of parallel calls with an Esc; Esc at a permission
-prompt; Esc while a subagent works; a client that exits while the hook runs.
+Not recorded: a batch of parallel calls with an Esc (where a call that never
+ran is marked `toolCallEnded` `stopped_before_run`); Esc at a permission
+prompt, or a call declined there (the closing line that names no message is
+taken for that one's); Esc while a subagent works; a client that exits while
+the hook runs.

@@ -54,9 +54,10 @@ const POLL_MS = 50
 export const INTERRUPT_TAIL_BYTES = 4 * 1024 * 1024
 
 /** The turn as the transcript shows it, read again while the file grows
- *  until it shows the turn's end or the wait is over; null where the file
- *  could not be read. A file that has not grown is not read again. */
-async function turnOf(path: string, promptId: string): Promise<InterruptedTurnRead | null> {
+ *  until it shows the turn's closing line or the wait is over, never longer: a
+ *  message whose beginning lies before the part read does not come with time.
+ *  Null where the file could not be read. A file that has not grown is not read again. */
+export async function turnOf(path: string, promptId: string): Promise<InterruptedTurnRead | null> {
   const until = Date.now() + INTERRUPT_WAIT_MS
   let read: InterruptedTurnRead | null = null
   let size = -1
@@ -68,7 +69,7 @@ async function turnOf(path: string, promptId: string): Promise<InterruptedTurnRe
       const text = readClientFile(path, INTERRUPT_TAIL_BYTES, dirname(path), 'tail')
       if (text !== null) read = readInterruptedTurn(text, promptId, now <= INTERRUPT_TAIL_BYTES)
     }
-    if (read?.whole === true || Date.now() >= until) return read
+    if (read?.closed === true || Date.now() >= until) return read
     await sleep(POLL_MS)
   }
 }
@@ -150,7 +151,7 @@ export async function handleInterrupt(input: Record<string, unknown>, at: number
     const kept = stageCalls(dbPath, sessionId, turn.calls, at)
     // Where the calls could not be staged, their gap records say so and the
     // line stays as it was written: a call may be missing.
-    if (door !== null && kept !== null) write({ read: turn.whole ? 'whole' : 'partial', calls: turn.calls.filter((c) => kept.has(c.id)) })
+    if (door !== null && kept !== null) write({ read: turn.whole ? 'whole' : 'partial', closed: turn.closed, calls: turn.calls.filter((c) => kept.has(c.id)) })
   } finally {
     try { if (door !== null) await door.store.close() } catch { /* gone */ }
     try { db?.close() } catch { /* gone */ }
