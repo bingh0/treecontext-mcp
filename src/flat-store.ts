@@ -56,7 +56,7 @@ import { stampEchoBoundaries, heldEchoView, ECHO_OUTPUT_FENCED_KEY } from './per
 import { roleWeightVector } from './persistence/fts.js'
 import { BOOKMARK_KIND, checkpointKindOf, placeChaptersAboveBookmarks, searchCheckpointKindOf, sessionChainWith } from './checkpoints.js'
 import { metadataFilterSql, residueNecessarySql, mediaNecessarySql } from './persistence/metadata-filter.js'
-import { AMBIGUOUS_LANE, UNKNOWN_LANE, UNKNOWN_WRITER_LABEL, UNREGISTERED_SRC, RETIRED_ACROSS_KEY, SUPERSEDES_ACROSS_KEY, PRE_STAMP_HOW, MAIN_LANE, isSessionOwnRow, isUnknownWriter, laneLabelOf, laneOfRow, laneWriterOf, referencedBy, refIdsOf, summarizeLanes, writerOf, type LaneSummary } from './references.js'
+import { AMBIGUOUS_LANE, UNKNOWN_LANE, UNKNOWN_WRITER_LABEL, UNREGISTERED_SRC, RETIRED_ACROSS_KEY, SUPERSEDES_ACROSS_KEY, PRE_STAMP_HOW, MAIN_LANE, isSessionOwnRow, isUnknownWriter, laneLabelOf, laneOfRow, laneWriterOf, referencedBy, refIdsOf, summarizeLanes, writerOf, type LaneSummary, pointerLabel } from './references.js'
 import { readFindings, noteSighting, noteWorking, type FieldFinding, type Sighting, type AssumptionId } from './field-check.js'
 import { runsForStatus } from './packet-runs.js'
 import { checkoutOfLane, isPlacedLane, laneRowsSql, laneTrailsSql, placedLaneOf, placementsOf, type PlacedLane } from './persistence/lane-scope.js'
@@ -3985,7 +3985,7 @@ export class FlatStore implements MemoryStore {
       const kept = pointerRows.filter((r) => laneKeys.get(r.node_id) === own)
       otherLanes = summarizeLanes(pointerRows
         .filter((r) => laneKeys.get(r.node_id) !== own)
-        .map((r) => ({ laneKey: laneKeys.get(r.node_id)!, kind: checkpointKindOf(parseMeta(r.metadata_json)), createdAt: r.created_at })))
+        .map((r) => ({ laneKey: laneKeys.get(r.node_id)!, kind: checkpointKindOf(parseMeta(r.metadata_json)), label: pointerLabel(parseMeta(r.metadata_json)), createdAt: r.created_at })))
       pointerRows.length = 0
       pointerRows.push(...kept)
     }

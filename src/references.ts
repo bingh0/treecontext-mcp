@@ -226,25 +226,49 @@ export interface LaneSummary {
   lane: string
   pointers: number
   newestKind: 'chapter' | 'bookmark'
+  /** The newest pointer as status labels it (`pointerLabel`, D1788). */
+  newestLabel: string
   newestAt: number
 }
 
 /** The lanes a set of live pointers belongs to, the most recently active
  *  first (by each lane's newest pointer). */
 export function summarizeLanes(
-  pointers: ReadonlyArray<{ laneKey: string; kind: 'chapter' | 'bookmark'; createdAt: number }>,
+  pointers: ReadonlyArray<{ laneKey: string; kind: 'chapter' | 'bookmark'; label?: string; createdAt: number }>,
 ): LaneSummary[] {
   const by = new Map<string, LaneSummary>()
   for (const p of pointers) {
+    const label = p.label ?? pointerKindWords(p.kind)
     const s = by.get(p.laneKey)
-    if (!s) { by.set(p.laneKey, { laneKey: p.laneKey, lane: laneLabelOf(p.laneKey), pointers: 1, newestKind: p.kind, newestAt: p.createdAt }); continue }
+    if (!s) { by.set(p.laneKey, { laneKey: p.laneKey, lane: laneLabelOf(p.laneKey), pointers: 1, newestKind: p.kind, newestLabel: label, newestAt: p.createdAt }); continue }
     s.pointers += 1
-    if (p.createdAt > s.newestAt) { s.newestAt = p.createdAt; s.newestKind = p.kind }
+    if (p.createdAt > s.newestAt) { s.newestAt = p.createdAt; s.newestKind = p.kind; s.newestLabel = label }
   }
   return [...by.values()].sort((a, b) => b.newestAt - a.newestAt || a.lane.localeCompare(b.lane))
 }
 
-/** A lane's kind of newest pointer, in the words status uses (D158). */
+/** How many characters of the writer's own kind word a label carries. */
+export const POINTER_KIND_WORD_CHARS = 32
+
+/** A live pointer as its readers name it (D1788): status's `kind`, the kind
+ *  words of status's block of other lanes, and the opening line of the packet
+ *  after a /clear. "bookmark"; "chapter summary" for the kind "chapter" or no
+ *  kind; else "resume pointer (<the writer's word>)". A label only: what is
+ *  listed, seated or handed off reads the two-valued checkpoint kind. The word
+ *  is the writer's, or an import's sender's, so its control, format and line
+ *  characters are removed (it is printed on one line of the packet) and it is
+ *  cut to 32 code points. A kind that is no text, or empty once cleaned, is
+ *  no kind (D1789). */
+export function pointerLabel(meta: Record<string, unknown> | null | undefined): string {
+  const kind = meta?.['kind']
+  if (kind === 'bookmark') return 'bookmark'
+  const word = typeof kind === 'string' ? kind.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '') : ''
+  if (word === '' || word === 'chapter') return 'chapter summary'
+  return `resume pointer (${[...word].slice(0, POINTER_KIND_WORD_CHARS).join('')})`
+}
+
+/** A kind of pointer in the two-valued words (D158): the fresh start's line
+ *  of other lanes. */
 export function pointerKindWords(kind: 'chapter' | 'bookmark'): string {
   return kind === 'bookmark' ? 'bookmark' : 'chapter summary'
 }
