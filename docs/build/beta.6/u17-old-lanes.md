@@ -127,3 +127,27 @@ result line are held by unit tests only) / vacuous 0 / narrowed 1 (choice 3) / u
    reads, export heads and the count line. Recommendation: leave it unless a report shows it; then give it the same
    words.
 3. **The two exclusions (D1781)**: recommendation, ratify.
+
+## Fix round
+
+After the review's round 1 (FIX FIRST). No finding rejected.
+
+- F1: the seven rows of other units this diff made stale are re-aimed at the new text, keeping what each does
+  (`fx14-tidy.json` two, `fx16-bind.json`, `fx17-misc.json`, `fx17-workflows.json` two, `fx9-bind-workflows.json`).
+  All seven run RED.
+- F2: D1780 serves N1, N33 and N35; `@D1460` is off the scenario; `features/DESIGN.md` has a ruled tag for D1780 and
+  D1781. Docket lint: one finding more than the base, D1781's inferred mark.
+- F3: `tests/old-lanes.test.ts` asks for the lanes through the MCP tool with the new `outcome` value; mutant row.
+- N1: a unit case for a carried lane seen at work under the session that continues it; mutant row.
+- N2: the changelog and D1781's comment say that a subagent already running across the upgrade may read so until its
+  next event after a new session has started. The behaviour is unchanged.
+- N3: D1780's comment says it amends D536 and D556's count line.
+- N4: an assertion that a damaged count in a handoff file is refused; mutant row.
+- N5: the column list's bracket and the `AGENTS.md` wrap.
+
+`tests/mutants/u17-old-lanes.json` now has 13 rows. With the seven, 20 RED, 0 SURVIVOR, 0 UNCLEAR. Counts for the
+new bindings: unlit 0 (F3, N1 and N4 are now held); the rest as the review gave them.
+
+For the coordinator: the review found 13 rows of the mutation table that do not apply on `beta.6/scoping` either
+(`fx14-return.json` 5, `fx17-config.json` 3, `fx18-reading.json` 2, `fx19-words.json` 2, `fx3-readers.json` 1). They
+are not this unit's and are not changed here.
