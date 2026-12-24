@@ -723,7 +723,10 @@ expect.
   chapter summary of where you are. It will then suggest a `/clear`; after
   it, the agent's first reply shows you the re-orientation packet it was
   handed: the chapter, the latest bookmark, your recent turns. Bookmarks
-  are written for you when the stop hook asks.
+  are written for you when the stop hook asks. Status and that first line
+  name a resume pointer by its kind: "chapter summary" for kind "chapter"
+  or none, "bookmark", and otherwise "resume pointer (decision)" with the
+  writer's own word, so a ruling or a constraint is worth a kind of its own.
 - **Subagents share the store, each in its own lane.** On Claude Code
   subagent captures and registered tool writes carry a writer
   (`tester`, yours `main`, `worktree:<name>`); main-agent captures

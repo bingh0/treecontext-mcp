@@ -30,7 +30,12 @@ afterEach(async () => { for (const f of defers.splice(0).reverse()) await f() })
 
 const STALE_BRIEFS_MOST = 1500
 
-it('the worst /clear packet stays under the client\'s cap with the chapter summary and the bookmark whole', async () => {
+it.each([
+  ['chapter summary', 'Chapter summary', undefined],
+  // D1788: the longest label, a kind word cut to its 32 code points, each
+  // two units of the string the packet is measured in.
+  ['resume pointer of the longest kind word', `Resume pointer (${'\u{1F600}'.repeat(32)})`, '\u{1F600}'.repeat(80)],
+])('the worst /clear packet stays under the client\'s cap with the %s and the bookmark whole', async (_name, opening, kind) => {
   const w: CaptureWorld = { defer: (f) => { defers.push(f) } }
   await openCaptureWorld(w)
   const events = recordedSession('2.1.327', 'terminal-clear-stop-restart.ndjson')
@@ -43,7 +48,7 @@ it('the worst /clear packet stays under the client\'s cap with the chapter summa
   const now = Date.now() / 1000
   const chapter = `chapter: ${'the login form is wired and its submit handler validates; next the session expiry. '.repeat(30)}`.slice(0, 2400)
   const bookmark = `bookmark: ${'at the submit handler, the expiry test failing on the refresh path; '.repeat(10)}`.slice(0, 600)
-  await w.store!.insert(chapter, { metadata: { next_session: true, session_id: before } })
+  await w.store!.insert(chapter, { metadata: { next_session: true, session_id: before, ...(kind ? { kind } : {}) } })
   await w.store!.insert(bookmark, { metadata: { kind: 'bookmark', session_id: before } })
   const db = new DatabaseSync(w.dbPath!)
   try {
@@ -76,7 +81,7 @@ it('the worst /clear packet stays under the client\'s cap with the chapter summa
   expect(late).toHaveLength(2)
   // the chapter summary's and the bookmark's own lines, as the packet gives
   // them (each its preview and its id), none given way
-  expect(lines[0]!.startsWith('Chapter summary, ') && lines[0]!.includes(chapter.slice(0, 200))).toBe(true)
+  expect(lines[0]!.startsWith(`${opening}, `) && lines[0]!.includes(chapter.slice(0, 200))).toBe(true)
   expect(lines.some((l) => l.startsWith('Bookmark, '))).toBe(true)
   const measured = packet.length + STALE_BRIEFS_MOST
   console.log(`worst /clear packet: ${packet.length} characters (findings ${findings.join('\n').length}, upgrade pass ${pass.join('\n').length}, stopped ${stopped.join('\n').length}, late ${late.join('\n').length}), ${measured} with the stale briefs at ${STALE_BRIEFS_MOST}`)

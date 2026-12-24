@@ -69,7 +69,7 @@ export function callIdOfRequest(ctx: unknown): string | null {
   const id = meta?.[CLIENT_CALL_ID_META]
   return typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id) ? id : null
 }
-import { ageText, pointerKindWords, OTHER_LANES_NAMED } from '../references.js'
+import { ageText, pointerLabel, OTHER_LANES_NAMED } from '../references.js'
 import { NOTICED_BY_STATUS, WORKER_AGENT_ID } from '../persistence/leg-registry.js'
 import {
   DOOR_KEY, IDENTITY_KEY, RUN_OPEN_KIND, RUN_CLOSE_KIND, OPENED_BY_KEY, OPENED_VIA_KEY, CLOSED_BY_KEY, REASON_KEY,
@@ -1730,7 +1730,7 @@ export function createServer(
   server.registerTool(
     'treecontext_status',
     {
-      description: 'Cold-start orientation panel. Returns journal statistics plus resume_pointers — IDs, kinds (chapter summary, or bookmark for metadata.kind="bookmark") and one-line previews of entries tagged metadata.next_session=true or metadata.status="active". Call this at session start; if resume_pointers is non-empty, fetch each via treecontext_export(node_id) BEFORE other work, even when the user has already given you specific pointers. Counts reflect the current namespace only.',
+      description: 'Cold-start orientation panel. Returns journal statistics plus resume_pointers — IDs, kinds (bookmark for metadata.kind="bookmark"; chapter summary for kind "chapter" or no kind; else resume pointer with the writer\'s kind word) and one-line previews of entries tagged metadata.next_session=true or metadata.status="active". Call this at session start; if resume_pointers is non-empty, fetch each via treecontext_export(node_id) BEFORE other work, even when the user has already given you specific pointers. Counts reflect the current namespace only.',
       inputSchema: z.object({
         scope: z.enum(['all']).optional().describe(
           'A session in the main checkout or a git worktree sees its own lane\'s resume pointers by default, '
@@ -1859,7 +1859,7 @@ export function createServer(
           other_lane_count: others.length,
           ...(others.length > 0 ? {
             lanes: others.slice(0, OTHER_LANES_NAMED).map((l) => ({
-              lane: l.lane, kind: pointerKindWords(l.newestKind), age: `${ageText(l.newestAt, nowSec)} old`, pointers: l.pointers,
+              lane: l.lane, kind: l.newestLabel, age: `${ageText(l.newestAt, nowSec)} old`, pointers: l.pointers,
             })),
           } : {}),
           widen: 'pass scope "all" to list every lane\'s pointers; treecontext_export with writer reads one lane\'s trail',
@@ -1870,8 +1870,9 @@ export function createServer(
       if (status.resumePointers && status.resumePointers.length > 0) {
         response.resume_pointers = status.resumePointers.map((p) => ({
           node_id: p.nodeId,
-          // D158: each live pointer says which kind of checkpoint it is.
-          kind: p.kind === 'bookmark' ? 'bookmark' : 'chapter summary',
+          // D158, D1788: each live pointer says which kind it is, in the
+          // writer's own word where it is neither chapter nor bookmark.
+          kind: pointerLabel(p.metadata),
           // D372: every pointer names its lane, scoped or flat.
           ...(p.lane !== undefined ? { lane: p.lane } : {}),
           ...(p.supersedes ? { supersedes: p.supersedes } : {}),

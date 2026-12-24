@@ -1,0 +1,101 @@
+[
+ {
+  "name": "u19 D1788 [1]: every pointer that is not a bookmark is a chapter summary again",
+  "file": "src/references.ts",
+  "find": "  if (word === '' || word === 'chapter') return 'chapter summary'\n",
+  "replace": "  if (word !== '\\u0000') return 'chapter summary'\n",
+  "test": "tests/pointer-label.test.ts",
+  "filter": "in the writer's own word",
+  "note": "u19-label, 2026-12-24"
+ },
+ {
+  "name": "u19 D1788 [2]: the same, through the status scenario",
+  "file": "src/references.ts",
+  "find": "  if (word === '' || word === 'chapter') return 'chapter summary'\n",
+  "replace": "  if (word !== '\\u0000') return 'chapter summary'\n",
+  "test": "tests/journal/shards/journal-reorientation.test.ts",
+  "filter": "status labels each live pointer with the kind its writer gave it",
+  "note": "u19-label, 2026-12-24"
+ },
+ {
+  "name": "u19 D1788 [3]: the cut at 32 dropped",
+  "file": "src/references.ts",
+  "find": "[...word].slice(0, POINTER_KIND_WORD_CHARS).join('')",
+  "replace": "word",
+  "test": "tests/pointer-label.test.ts",
+  "filter": "cuts the word at 32 code points",
+  "note": "u19-label, 2026-12-24"
+ },
+ {
+  "name": "u19 D1788 [4]: control characters kept",
+  "file": "src/references.ts",
+  "find": "kind.replace(/[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]/gu, '')",
+  "replace": "kind",
+  "test": "tests/pointer-label.test.ts",
+  "filter": "cuts the word at 32 code points",
+  "note": "u19-label, 2026-12-24"
+ },
+ {
+  "name": "u19 D1788 [5]: the packet's line does not use the label",
+  "file": "src/checkpoints.ts",
+  "find": "    const name = pointerLabel(chapter.metadata)\n",
+  "replace": "    const name = 'chapter summary'\n",
+  "test": "tests/journal/shards/journal-reorientation.test.ts",
+  "filter": "the label of the pointer it shows",
+  "note": "u19-label, 2026-12-24"
+ },
+ {
+  "name": "u19 D1788 [6]: the status pointers keep the two-valued words",
+  "file": "src/server/server.ts",
+  "find": "          kind: pointerLabel(p.metadata),\n",
+  "replace": "          kind: p.kind === 'bookmark' ? 'bookmark' : 'chapter summary',\n",
+  "test": "tests/pointer-label.test.ts",
+  "filter": "status names each pointer",
+  "note": "u19-label, 2026-12-24"
+ },
+ {
+  "name": "u19 D1788 [7]: status's block of other lanes keeps the two-valued words",
+  "file": "src/flat-store.ts",
+  "find": "label: pointerLabel(parseMeta(r.metadata_json)), createdAt",
+  "replace": "createdAt",
+  "test": "tests/pointer-label.test.ts",
+  "filter": "status names each pointer",
+  "note": "u19-label, 2026-12-24"
+ },
+ {
+  "name": "u19 D1789 [8]: blanks kept in the kind word",
+  "file": "src/references.ts",
+  "find": ".trim() : ''",
+  "replace": " : ''",
+  "test": "tests/pointer-label.test.ts",
+  "filter": "cuts the word at 32 code points",
+  "note": "u19-label fix round, 2026-12-24"
+ },
+ {
+  "name": "u19 D1776 [9]: the skill's restart sentence names the lane's newest first",
+  "file": "src/server/instructions.ts",
+  "find": "after a restart your own session\\'s newest live pointer",
+  "replace": "after a restart your lane\\'s newest live pointer",
+  "test": "tests/pointer-label.test.ts",
+  "filter": "session's own newest pointer before",
+  "note": "u19-label fix round, 2026-12-24"
+ },
+ {
+  "name": "u19 D1788 [10]: the seat takes only what is labelled a chapter summary",
+  "file": "src/flat-store.ts",
+  "find": "if (checkpointKindOf(meta) === 'chapter' && laneOfRow(",
+  "replace": "if (pointerLabel(meta) === 'chapter summary' && laneOfRow(",
+  "test": "tests/journal/shards/journal-reorientation.test.ts",
+  "filter": "status labels each live pointer with the kind its writer gave it",
+  "note": "u19-label fix round, 2026-12-24"
+ },
+ {
+  "name": "u19 D1788 [11]: the packet's chapter is chosen by the label",
+  "file": "src/checkpoints.ts",
+  "find": "    : `COALESCE(json_extract(metadata_json, '$.kind'), '') != '${BOOKMARK_KIND}'`\n",
+  "replace": "    : `COALESCE(json_extract(metadata_json, '$.kind'), '') IN ('', 'chapter')`\n",
+  "test": "tests/journal/shards/journal-reorientation.test.ts",
+  "filter": "the label of the pointer it shows",
+  "note": "u19-label fix round, 2026-12-24"
+ }
+]

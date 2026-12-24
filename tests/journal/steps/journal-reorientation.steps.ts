@@ -64,6 +64,7 @@ export interface ReorientationWorld extends CaptureWorld {
   lockerPid?: number
   /** A parsed MCP response (status or query). */
   panel?: Record<string, unknown>
+  constraintId?: string
   /** The valve child's report and streams. */
   valve?: { out: string; err: string; status: number | null; report: Record<string, unknown> }
   /** The machine's zone for the hooks, when a scenario pins its day. */
@@ -850,6 +851,49 @@ export const reorientationDefiner = (reg: Registry<ReorientationWorld>): void =>
     expect(ps.find((p) => p.node_id === w.chapterId)?.kind).toBe('chapter summary')
     expect(ps.find((p) => p.node_id === w.bookmarkIds![0])?.kind).toBe('bookmark')
     expect(ps.every((p) => p.kind === 'chapter summary' || p.kind === 'bookmark')).toBe(true)
+  })
+
+  // ── status and the packet name a pointer by its writer's kind (D1788) ──
+  const CONSTRAINT_WORDS = 'ledger import rounding cents column'
+  reg.define(/^a session holding a live chapter summary with no kind, a live bookmark, and a live entry of kind "([^"]+)" marked for the next session$/, async (w, kind$) => {
+    await openWorld(w)
+    // Registered by the real SessionStart hook, so its search is its lane's.
+    runHook(w, 'session-start', { hook_event_name: 'SessionStart', source: 'startup', transcript_path: join(w.proj!, 'transcript.jsonl') })
+    w.chapterId = await mcpCheckpoint(w, 'plan: wire the login form; next: write its tests', { at: now() - 3600 })
+    w.bookmarkIds = [await mcpCheckpoint(w, 'at: login form wired; next: tests', { kind: 'bookmark', at: now() - 1800 })]
+    const r = await mcpNote(w, `constraint: in the ${CONSTRAINT_WORDS}, never round before the totals are summed, and say in the report which rows were skipped and why`,
+      { next_session: true, kind: String(kind$) }, { at: now() - 60 })
+    w.constraintId = String(r['node_id'])
+  })
+  reg.define(/^later turns that match the constraint's words better than any of the three$/, async (w) => {
+    for (let i = 0; i < 4; i++) await turn(w, `${CONSTRAINT_WORDS}, turn ${i}`, now() - 30 + i)
+  })
+  reg.define(/^the developer sees "([^"]+)", "([^"]+)" and "([^"]+)" against the three$/, (w, a, b, c) => {
+    const kindOf = (id: string): string | undefined => pointers(w.panel!).find((p) => p.node_id === id)?.kind
+    expect([kindOf(w.chapterId!), kindOf(w.bookmarkIds![0]!), kindOf(w.constraintId!)]).toEqual([a, b, c])
+  })
+  reg.define(/^the search still keeps its seat for the newest of them that is not a bookmark$/, async (w) => {
+    const reply = parseTool(await w.client!.callTool({ name: 'treecontext_query', arguments: { query: CONSTRAINT_WORDS } }))
+    expect(reply['scope'], JSON.stringify(reply).slice(0, 800)).toMatchObject({ lane: 'main' })
+    const hits = (reply['results'] as Array<{ nodeId: string }>).map((h) => h.nodeId)
+    // Not what the words earn: without the kept place the turns fill the page.
+    const earned = (await w.store!.query(CONSTRAINT_WORDS, { topK: hits.length, lane: 'main', recencyWeight: 0.25, chapterPlacement: false })).map((h) => h.nodeId)
+    expect(earned).not.toContain(w.constraintId)
+    expect(hits.at(-1)).toBe(w.constraintId)
+    expect(hits).not.toContain(w.chapterId)
+  })
+  reg.define(/^a session whose newest live pointer that is not a bookmark is of kind "([^"]+)" and reads "([^"]+)"$/, async (w, kind$, text$) => {
+    await openWorld(w)
+    await mcpCheckpoint(w, 'plan: the chapter written before it', { at: now() - 3600 })
+    w.chapterText = String(text$)
+    const r = await mcpNote(w, w.chapterText, { next_session: true, kind: String(kind$) }, { at: now() - 600 })
+    w.chapterId = String(r['node_id'])
+  })
+  reg.define(/^the packet handed to the agent opens with "([^"]+)" and that pointer$/, (w, label$) => {
+    const first = lines(w.packet!)[0]!
+    expect(first.startsWith(`${String(label$)}, `), first).toBe(true)
+    expect(first).toContain(w.chapterId!)
+    expect(first).toContain(w.chapterText!)
   })
 
   // ── a chapter outranks a bookmark (D183) ──

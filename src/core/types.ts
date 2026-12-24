@@ -176,8 +176,9 @@ export interface ResumePointer {
   preview: string
   metadata: Record<string, unknown> | null
   createdAt: number
-  /** The checkpoint kind (D158): a bookmark carries metadata.kind
-   *  "bookmark"; every other pointer is a chapter summary. */
+  /** The checkpoint kind (D158), what is selected by: a bookmark carries
+   *  metadata.kind "bookmark"; every other pointer counts as a chapter
+   *  summary, whatever its readers name it (`pointerLabel`, D1788). */
   kind?: 'chapter' | 'bookmark'
   /** Entries this pointer superseded, newest first — a retraction names
    *  the chapter it took back (D185). Absent when it superseded none. */
@@ -293,7 +294,7 @@ export interface TreeStatus {
   /** The other lanes holding live pointers when status was confined to
    *  one lane (D372), the most recently active first: each lane's name,
    *  pointer count, and its newest pointer's kind and moment. */
-  otherLanes?: Array<{ laneKey: string; lane: string; pointers: number; newestKind: 'chapter' | 'bookmark'; newestAt: number }>
+  otherLanes?: Array<{ laneKey: string; lane: string; pointers: number; newestKind: 'chapter' | 'bookmark'; newestLabel: string; newestAt: number }>
   /** Supersessions held because the writer stamp was not exact (D420),
    *  each waiting for its call's echo: the entry holding it and what it
    *  holds, each with its lane. Confined to one lane, status lists those

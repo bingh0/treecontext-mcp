@@ -3086,6 +3086,9 @@ Two kinds:
   \`supersedes: [<previous chapter id>]\`, then suggest that this is a
   good moment to /clear.
 
+Status labels each pointer by its kind: give a ruling or a constraint its own
+\`kind\`, such as "decision".
+
 After a /clear, open your first reply with the re-orientation packet you
 received at session start, shown to the developer as is, in order.
 ${PACKET_RECORD_LINE}

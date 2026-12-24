@@ -17,7 +17,7 @@
  */
 import type { SqlHandle as DatabaseType } from './persistence/node-sqlite.js'
 import { decodeContent } from './persistence/content-codec.js'
-import { referencedBy, ageText, plural, laneOfRow, summarizeLanes, pointerKindWords, MAIN_LANE, OTHER_LANES_NAMED, type LaneSummary } from './references.js'
+import { referencedBy, ageText, plural, laneOfRow, summarizeLanes, pointerKindWords, pointerLabel, MAIN_LANE, OTHER_LANES_NAMED, type LaneSummary } from './references.js'
 import { MAIN_WRITER, placeInWords, sessionChainWith, clientFenceSql, FENCED_KINDS } from './persistence/session-registry.js'
 import { packetRoom } from './packet-limit.js'
 import { peerMessageShownOf, PEER_MESSAGES_HEADING } from './door-tools.js'
@@ -82,7 +82,8 @@ export function placeChaptersAboveBookmarks<T>(items: readonly T[], kindOf: (ite
   return out
 }
 
-/** The label status and the packet print for a kind. */
+/** A checkpoint kind in words: the packet's later lines and the stop hook's
+ *  request. Status and the packet's opening line print `pointerLabel`. */
 export function checkpointKindLabel(kind: CheckpointKind): string {
   return kind === 'bookmark' ? 'bookmark' : 'chapter summary'
 }
@@ -744,7 +745,9 @@ export function buildClearPacket(
   let nudged = false
 
   if (chapter) {
-    lines.push(`Chapter summary, ${ageText(chapter.createdAt, nowSec)} old (id ${chapter.nodeId}): ${checkpointBody(chapter)}`)
+    // D1788: the opening line names the pointer by the kind its writer gave it.
+    const name = pointerLabel(chapter.metadata)
+    lines.push(`${name.charAt(0).toUpperCase()}${name.slice(1)}, ${ageText(chapter.createdAt, nowSec)} old (id ${chapter.nodeId}): ${checkpointBody(chapter)}`)
     lines.push(referencedByLine(db, chapter, nowSec))
   }
   if (bookmark) {

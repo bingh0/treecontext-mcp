@@ -196,7 +196,10 @@ hand-written models, never the client's word.
   supersession respects (`laneOfRow`: the registry's placement of the
   session first; a row with no stamp is main's only where the registry
   never held its session, D379), the writer
-  an entry is shown with, and "referenced by" one hop deep
+  an entry is shown with, and "referenced by" one hop deep; a live
+  pointer's label (`pointerLabel`, D1788: the writer's own kind word in
+  status and the packet's opening line; what is selected still reads the
+  two checkpoint kinds)
 - `src/checkpoints.ts` — chapter summaries and bookmarks, the bookmark
   interval, the /clear session chain, the re-orientation packet, a fresh
   start's self lines for a worktree and the main checkout alike, and its

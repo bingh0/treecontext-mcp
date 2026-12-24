@@ -161,6 +161,20 @@ Feature: Re-orientation after a clear — the first reply carries the thread
     When the developer calls status
     Then the developer sees each live pointer carry its kind, chapter summary or bookmark
 
+  @D158 @D1788
+  Scenario: status labels each live pointer with the kind its writer gave it
+    Given a session holding a live chapter summary with no kind, a live bookmark, and a live entry of kind "user-constraint" marked for the next session
+    And later turns that match the constraint's words better than any of the three
+    When the developer calls status
+    Then the developer sees "chapter summary", "bookmark" and "resume pointer (user-constraint)" against the three
+    And the search still keeps its seat for the newest of them that is not a bookmark
+
+  @D159 @D1788
+  Scenario: the packet after a /clear opens with the label of the pointer it shows
+    Given a session whose newest live pointer that is not a bookmark is of kind "decision" and reads "ship the status reply first"
+    When the developer types /clear and sends the next prompt
+    Then the packet handed to the agent opens with "Resume pointer (decision)" and that pointer
+
   @D183
   Scenario: a chapter summary outranks a bookmark in search
     Given a bookmark written after a chapter summary, both containing "CSRF token refresh"

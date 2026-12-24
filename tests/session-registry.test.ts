@@ -412,7 +412,7 @@ describe('status lists the session\'s own lane (F5, D242, D372)', () => {
       { laneKey: 'worktree:x', kind: 'chapter', createdAt: t - 7200 },
       { laneKey: 'worktree:x', kind: 'bookmark', createdAt: t - 300 },
     ])
-    expect(lanes).toEqual([{ laneKey: 'worktree:x', lane: 'worktree:x', pointers: 2, newestKind: 'bookmark', newestAt: t - 300 }])
+    expect(lanes).toEqual([{ laneKey: 'worktree:x', lane: 'worktree:x', pointers: 2, newestKind: 'bookmark', newestLabel: 'bookmark', newestAt: t - 300 }])
   })
 
   it('never hands a lane another lane\'s bookmark as its own anchor (D373)', async () => {

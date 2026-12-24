@@ -159,7 +159,11 @@ ratification. [ruled: D253] The constraints the build must not cross:
   bookmarks it shares a match with, and the bookmark's score factor is
   retired, so a bookmark stays findable by its own words in a mature
   store; a metadata filter on flat keys narrows the candidates in the
-  query itself. [ruled: D158, D166, D183, D262, D268, D275]
+  query itself. [ruled: D158, D166, D183, D262, D268, D275] Amended
+  2026-12-24: status and the opening line of the packet after a `/clear`
+  name a live resume pointer by the kind word its writer gave it, and what
+  is listed, seated, handed off and held still reads the two kinds.
+  [ruled: D1788, D1789]
 - **The bookmark is the stop hook's second duty.** At every turn end the
   hook checks the session's newest checkpoint against a configured
   interval, rounds and or minutes, default `20` rounds or `45` minutes
@@ -1349,3 +1353,4 @@ newest lines had been prepended out of order.*
 - **2026-12-03** — a message another Claude session sent is that session's (D1767): the envelope constraint in the journal's capture section says so; no other constraint changed.
 - **2026-12-03** — the journal leftovers of beta.6 batch 2 (D1772 to D1774, the owner's rulings of the day): the tool surface says a delete of an id the store does not hold says not found; the envelope constraint says a notification with no task id is the client's in its builder's shapes and that the text after a compaction lists another session's message apart; no other constraint changed.
 - **2026-12-24** — the orientation page's last place goes to the newest live plan (D1776, amending D374, the owner's ruling of 2026-12-02; D1777 for what the ruling left to the build): the lane-search constraint in the orchestration section says so; no other constraint changed.
+- **2026-12-24** — a resume pointer is named by its writer's kind word in status and the packet's opening line (D1788, amending D158, the owner's ruling of 2026-12-02; D1789 for what the ruling left to the build): the two-kinds-of-checkpoint constraint says so; no other constraint changed.
