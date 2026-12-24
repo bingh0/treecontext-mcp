@@ -1,7 +1,7 @@
 # u20-agy-echoes: hand-over
 
-Branch `b6/u20-agy-echoes`, from `beta.6/scoping`. Docket D1792 (`[V]`), D1793 and D1794 (`[I]`); D1795 and D1796
-are not used. Migration 055.
+Branch `b6/u20-agy-echoes`, from `beta.6/scoping`. Docket D1792 (`[V]`), D1793 and D1794 (`[I]`); D1795 (`[I]`)
+was added in the fix round, D1796 is not used. Migration 055. The fix round, at the end, corrects this file where it says so.
 
 ## Built
 
@@ -49,12 +49,16 @@ build's server answered. The repository holds no recorded agy search, successful
 
 ## Choices a reviewer may question
 
+(The first, second, third and fourth stand in D1795 since the fix round.)
+
 - **"More than one `ToolName:` line" is a doubt only if one of them names a treecontext tool.** B line 11 reads
   as any two; C6a says another server's call is indexed whole. Two lines that both name other tools cannot be a
   treecontext call, whose real line is always there unless cut.
 - **An agy call retention shortened, its arguments cut before the tool's name, goes to the tool line**, whichever
   server it went to. That is the ruled "any doubt", but it costs: such a call to another server loses its words in
-  the index at the next heal. The changelog says so. The same for any call cut at the store's cap.
+  the index at the next heal. The changelog says so. The same for any call cut at the store's cap. (Changed in the fix
+  round: only a call shortened before the upgrade, or one an import brings in shortened, loses its words; the heal no
+  longer judges a shortened call.)
 - An unknown treecontext tool is indexed by what it was given, as on Claude Code.
 - An insert whose note quotes a whole agy call to another server, agy's two lines included, is still read as that
   call and indexed whole, as today.
@@ -107,6 +111,8 @@ is the whole store there, and a control finds the echo by its tool line, so the 
 
 ## For the owner
 
+(The fix round adds item 4, and says more of item 1.)
+
 1. **An agy status echo stays held.** Its reply says "closed", but it also names the store's own file, and D1624
    holds any call whose text names one. That rule exempts treecontext's own calls by the tool's name, which on agy
    is `call_mcp_tool`. A closed search that quotes such a path is held for the same reason. The brief said to step
@@ -117,3 +123,59 @@ is the whole store there, and a control finds the echo by its tool line, so the 
    built. Recommendation: leave it; the text now gives the right class for the recorded refusal.
 3. **Large replies on agy are cut by agy**, so the journal never has them. Recommendation: none needed for beta.6;
    the README could say it.
+
+## Fix round
+
+By a new agent, from the review and the merge gate's notes. Every item the gate required is done; none is rejected.
+Under `src/` only `src/persistence/echo-reindex.ts` (the heal) and `agyInputOf` in `src/persistence/echo-index.ts`
+changed. The migration file is untouched.
+
+1. **A call to another server stays found after retention shortens it (N1).** The heal passes `skipShortenedAgy`, and
+   its page leaves out agy rows marked `_demoted`. The migrations do not pass it, so 055 still judges such a row, once.
+   Test: a store that shortens an agy call to another server and an agy insert, then heals; an older server's echo beside
+   them is still healed. Red before the fix.
+2. **The tool is never read from the reply (N4).** Where agy's two lines are not found, the Input ends at the first
+   `Output:` line. Test: the review's composed row, and its mirror for another server. Red before the fix.
+3. **The migration past one page (N2).** 501 agy searches, the last in a handoff lane.
+4. **"At the start of a line" (N3).** An export through this build's server of a note that quotes agy's words stays a
+   success.
+5. **D1795 `[I]`** holds the builder's readings, the heal's rule and the exception of N5; D1792 is back to the ruled
+   words. The exception is pinned by a test, so that a change to it is seen. It is wider than the review had it: where agy
+   left no output, the quoted text needs only a `ToolName:` line and an `Output:` line (run once by hand).
+6. **Changelog.** What drops to its tool line, what stays held from before the upgrade, and D1794's headline. The empty
+   line that split the list is out.
+
+**Found on the way.** An imported file that carries a call already shortened puts it at its tool line: the import door
+stamps from the text it is given (run once by hand; the call imported whole keeps its words). That is `flat-store.ts`,
+which the gate did not name, so it is said in D1795 and the changelog and not changed. It also reaches a store exported,
+cleared and imported again.
+
+**One narrow case left.** The heal does not repair an agy echo an older server both drained whole and shortened after the
+upgrade. An older server steps aside at its next tick once the store is migrated, so I built nothing for it.
+
+**Tests.** `tests/agy-echoes.test.ts`, all of `tests/persistence`, `tests/read-echo-view.test.ts`,
+`tests/release-notes-words.test.ts`, `tests/feature-guards.test.ts` and the shards journal-recall, journal-clients,
+journal-capture and journal-orchestration: 45 files, 505 tests, green. Typecheck, lint, release-scan: clean. Docket lint
+with the corpus: 142, the base's 139 and the `[inferred]` marks of D1793, D1794 and D1795.
+
+**Mutants.** `tests/mutants/u20-agy-echoes.json` has six new rows (24 in all) and one re-aimed (`agy echo: an Output line
+in an argument taken for the reply`). Run by name with `--all`: the 24, the nine re-aimed rows of fx18 and fx20, and every
+other row on the two changed source files: 53, all RED. Of the 1300 rows here 13 are stale, the count the review found at
+the base (unit u21's). The table guard is in u21's branch, not here: on a scratch merge of the base, u19, this branch and
+u21 it is green, and the docket lint gives 147, the number the gate expects.
+
+**For the coordinator.** u19's fix round now also adds a line at the end of `features/DESIGN.md`, so u19 with u20
+conflicts there as well. Keep both sides.
+
+**Not run:** the full suite, the full mutation table, the three-OS matrix, a live agy session.
+
+**For the owner, changed or added.**
+
+- Item 1 above also covers a closed search or export whose results quote a path under `.treecontext/stores` or
+  `.treecontext/shield`: held, for the same reason.
+- Item 4: **A cost of the ruling (D1792, D1795).** agy writes the tool's name last. Where it is cut away the journal cannot
+  tell a treecontext call from a call to another server, and "any doubt" makes it findable by its tool line only. That
+  reaches calls to other servers with long arguments that the size limit shortened before the upgrade, or that an
+  imported file brings in shortened, and calls past the store's cap on one entry (about a quarter of a million
+  characters). Nothing is removed from the store. Recommendation: accept.
+- D1795's readings are for you to ratify or change. Recommendation: ratify.
