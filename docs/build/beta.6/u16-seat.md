@@ -6,17 +6,17 @@ Branch `b6/u16-seat`, from `beta.6/scoping` (563d5bd). Brief: `docs/build/beta.6
 ## What was built
 
 1. **The seat (D1776, amends D374).** In `src/flat-store.ts`:
-   - `laneReach` returns `ownPointers`: the lane's own live pointers that are not bookmarks, newest first, each with
+   - `laneReach` (`:945`) returns `ownPointers`: the lane's own live pointers that are not bookmarks, newest first, each with
      its session. The predicate (`checkpointKindOf`, `laneOfRow`) is unchanged.
-   - `seatOrder` puts the pointers of the searching session's `/clear` chain (`registryChainOf`) first, then the rest.
-   - `query` picks the first pointer in that order that the search matches. Where the candidate pool is full, the
+   - `seatOrder` (`:988`) puts the pointers of the searching session's `/clear` chain (`registryChainOf`) first, then the rest.
+   - `query` (`:3595`) picks the first pointer in that order that the search matches. Where the candidate pool is full, the
      pointers preferred to the one the pool holds get a match of their own (one statement, under the same filters).
-   - `seatOwnChapter` gives that pointer the last place unless the page already holds it. `SEAT_MIN_PLACES` (2) is the
+   - `seatOwnChapter` (`:3856`) gives that pointer the last place unless the page already holds it. `SEAT_MIN_PLACES` (`:521`, 2) is the
      one constant behind "never on a page of one".
-   - `QueryOptions.laneSession` (`src/core/types.ts`) is new. The query handler of `src/server/server.ts` sets it in
+   - `QueryOptions.laneSession` (`src/core/types.ts:407`) is new. The query handler (`src/server/server.ts:1553`, `:1581`) sets it in
      its two lane-scoped branches (the session's own agent, and a caller answered as the session's own agent, D646).
      The status handler is not touched.
-2. **The instrument (D1778).** `bench/start-reads.ts` differed from the seat as built, so it was changed: the target is
+2. **The instrument (D1778).** `bench/start-reads.ts` (`:274`, `:312-341`) differed from the seat as built, so it was changed: the target is
    read for the lane's newest session, its chain first, and is the first pointer that shares a word with the
    orientation search. `preferredUnmatched` counts the pointers passed over because they share none. It asks the store
    pointer by pointer and never reads the seat's own choice. One reading fault is fixed: the seat puts a target ranked
@@ -94,9 +94,9 @@ or read the changelog, 176; the selection, README and instruction tests. Typeche
 clean. Docket lint: 134 findings before, 136 after, the two new ones being the `[inferred]` marks of D1777 and D1778.
 By mistake two test commands overlapped for about two minutes once; both were green. No full suite was run.
 
-Revert check: with `src/` at the base, both scenarios fail at their first Then, and 6 of the 12 unit tests then written
-fail (a decision on the page, newest against best-ranked, past the pool, the two chain tests, the fallback). The others
-hold conditions that did not change.
+Revert check: with `src/` at the base, both scenarios fail at their first Then, and 7 of the 13 unit tests fail (a decision
+on the page, newest against best-ranked, past the pool, the two chain tests, the query tool naming the session, the
+fallback). The other 6 hold conditions that did not change, and pass at the base too, the cost test among them.
 
 Mutant rows: `tests/mutants/u16-seat.json`, 15, all RED: best-ranked (unit and scenario), chain not first (unit and
 scenario), match not required, `top_k` 1, first place, an older pointer standing in, past-pool only where the pool holds
