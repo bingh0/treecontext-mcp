@@ -646,11 +646,12 @@ export class Persistence {
   }
 
   /** Replace the start of a row's content, `from` with `to`, keeping the
-   *  rest (a run row's line, set by the echo heal; D302): the content, its
+   *  rest (a run row's line, set by the echo heal; D302; an interrupted
+   *  turn's line, whole, once its calls were read, D1819): the content, its
    *  fingerprint and its FTS entry move together, inside the caller's
    *  transaction. A row whose content does not start with `from` is left
    *  as it is. */
-  private rewriteContentPrefixInTxn(nodeId: string, from: string, to: string): void {
+  rewriteContentPrefixInTxn(nodeId: string, from: string, to: string): void {
     const rowid = this.resolveRowid(nodeId)
     const row = this.getContentAndMetaStmt().get(nodeId) as
       | { content: unknown; metadata_json: string | null; index_col: number | null; index_len: number | null; preview_len: number | null }

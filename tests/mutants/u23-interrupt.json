@@ -1,0 +1,191 @@
+[
+ {
+  "name": "interrupt: a stopped call is staged as a call's own success",
+  "file": "src/hooks/interrupt.ts",
+  "find": "toolUseId: c.id, capturedFrom: NO_RESULT_MARK,",
+  "replace": "toolUseId: c.id,",
+  "test": "tests/journal/shards/journal-capture.test.ts",
+  "filter": "a call the developer stops with Esc",
+  "note": "u23 (D1818: classed a success by its text)"
+ },
+ {
+  "name": "interrupt: a second delivery stages the call again",
+  "file": "src/hooks/shared.ts",
+  "find": "`SELECT tool_use_id FROM staging WHERE session_id = ? AND tool_use_id IN (",
+  "replace": "`SELECT tool_use_id FROM staging WHERE session_id = ? AND 0 AND tool_use_id IN (",
+  "test": "tests/hooks/interrupt.test.ts",
+  "filter": "adds nothing and takes nothing back",
+  "note": "u23 (D1819)"
+ },
+ {
+  "name": "interrupt: a second delivery is told by the line's text, not by its turn",
+  "file": "src/flat-store.ts",
+  "find": "\"json_extract(metadata_json, '$.prompt_id') = ?\"",
+  "replace": "\"json_extract(metadata_json, '$.prompt_id') = ? || 'x'\"",
+  "test": "tests/hooks/interrupt.test.ts",
+  "filter": "adds nothing and takes nothing back",
+  "note": "u23 (D1819)"
+ },
+ {
+  "name": "interrupt: a reading that knows less takes back what an earlier one said",
+  "file": "src/flat-store.ts",
+  "find": "if (RANK[o.read] <= (RANK[",
+  "replace": "if (0 > (RANK[",
+  "test": "tests/hooks/interrupt.test.ts",
+  "filter": "adds nothing and takes nothing back",
+  "note": "u23 (D1819)"
+ },
+ {
+  "name": "interrupt: the interrupt is taken for a stop",
+  "file": "src/server/hook-dispatch.ts",
+  "find": "import('../hooks/interrupt.js')",
+  "replace": "import('../hooks/stop.js')",
+  "test": "tests/journal/shards/journal-capture.test.ts",
+  "filter": "an interrupt ends nothing and asks nothing",
+  "note": "u23 (D1816)"
+ },
+ {
+  "name": "interrupt: the interrupt marks the session's lanes ended",
+  "file": "src/flat-store.ts",
+  "find": "      const known = { calls_read: o.read, stopped_calls: [...o.stoppedCalls] }\n",
+  "replace": "      const known = { calls_read: o.read, stopped_calls: [...o.stoppedCalls] }\n      this.db.prepare(\"UPDATE session_registry SET ended = 'no-stop', noticed_at = ? WHERE session_id = ?\").run(o.at, o.sessionId)\n",
+  "test": "tests/journal/shards/journal-capture.test.ts",
+  "filter": "an interrupt ends nothing and asks nothing",
+  "note": "u23 (D1816)"
+ },
+ {
+  "name": "interrupt: the interrupt ends the session's workflow",
+  "file": "src/flat-store.ts",
+  "find": "      const known = { calls_read: o.read, stopped_calls: [...o.stoppedCalls] }\n",
+  "replace": "      const known = { calls_read: o.read, stopped_calls: [...o.stoppedCalls] }\n      this.db.prepare('UPDATE workflow_launches SET ended_at = ? WHERE session_id = ?').run(o.at, o.sessionId)\n",
+  "test": "tests/journal/shards/journal-capture.test.ts",
+  "filter": "an interrupt ends nothing and asks nothing",
+  "note": "u23 (D1816)"
+ },
+ {
+  "name": "interrupt: the event is written below the client's floor",
+  "file": "src/server/claude-event-floors.ts",
+  "find": "compareTriples(v, INTERRUPT_FLOOR) < 0 ?",
+  "replace": "compareTriples(v, INTERRUPT_FLOOR) < -99 ?",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "the interrupt event is wired only",
+  "note": "u23 (D1821)"
+ },
+ {
+  "name": "interrupt: the event is written for a client whose version cannot be read",
+  "file": "src/server/claude-event-floors.ts",
+  "find": "(support === 'unreadable' && held)",
+  "replace": "support === 'unreadable'",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "the interrupt event is wired only",
+  "note": "u23 (D1821)"
+ },
+ {
+  "name": "interrupt: a version that cannot be read takes a working hook out",
+  "file": "src/server/claude-event-floors.ts",
+  "find": " || (support === 'unreadable' && held)",
+  "replace": "",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "the interrupt event is wired only",
+  "note": "u23 (D1821)"
+ },
+ {
+  "name": "interrupt: the turn's line is staged for the drain",
+  "file": "src/hooks/interrupt.ts",
+  "find": "      write(first)\n",
+  "replace": "      db.prepare(\"INSERT INTO staging (session_id, role, content, timestamp, priority, processed, created_at, kind) VALUES (?, 'tool_result', ?, ?, 3, 0, ?, 'interrupted-turn')\").run(sessionId, line(first), at, at)\n",
+  "test": "tests/hooks/interrupt.test.ts",
+  "filter": "when the hook is killed while it waits",
+  "note": "u23 (D1819)"
+ },
+ {
+  "name": "interrupt: the turn's line waits for the transcript",
+  "file": "src/hooks/interrupt.ts",
+  "find": "      write(first)\n",
+  "replace": "      if (unread !== null) write(first)\n",
+  "test": "tests/journal/shards/journal-capture.test.ts",
+  "filter": "when the client's transcript is late, the rest following",
+  "note": "u23 (D1820)"
+ },
+ {
+  "name": "interrupt: only calls the client marks as denied are kept",
+  "file": "src/interrupted-turn.ts",
+  "find": "  return { whole: closing !== undefined && startSeen, calls: [...calls.values()] }",
+  "replace": "  return { whole: closing !== undefined && startSeen, calls: [...calls.values()].filter((c) => c.word !== null) }",
+  "test": "tests/hooks/interrupt.test.ts",
+  "filter": "a parallel batch",
+  "note": "u23 (D1818: the attack's finding 1)"
+ },
+ {
+  "name": "interrupt: a refused call is said to be stopped by the interrupt",
+  "file": "src/interrupted-turn.ts",
+  "find": "  if (denial !== null && REFUSED_KINDS.has(denial)) return { ending: 'refused', word: denial }\n",
+  "replace": "",
+  "test": "tests/hooks/interrupt.test.ts",
+  "filter": "a parallel batch",
+  "note": "u23 (D1818)"
+ },
+ {
+  "name": "interrupt: another turn's message is read for the calls",
+  "file": "src/interrupted-turn.ts",
+  "find": "  const turn = rows.filter((_, i) => inTurn[i])",
+  "replace": "  const turn = rows.filter((_, i) => inTurn[i] || true)",
+  "test": "tests/hooks/interrupt.test.ts",
+  "filter": "the recorded turns",
+  "note": "u23 (D1818)"
+ },
+ {
+  "name": "interrupt: a call that was running is not said to have been",
+  "file": "src/interrupted-turn.ts",
+  "find": "  if (ended === STOPPED_DURING_RUN) return { ending: 'running', word: ended }\n",
+  "replace": "",
+  "test": "tests/journal/shards/journal-capture.test.ts",
+  "filter": "a call the developer stops with Esc",
+  "note": "u23 (D1818)"
+ },
+ {
+  "name": "interrupt: the turn's line is a capture gap",
+  "file": "src/flat-store.ts",
+  "find": "kind: INTERRUPTED_TURN_KIND, source: 'auto-capture',",
+  "replace": "kind: INTERRUPTED_TURN_KIND, source: 'capture-gap',",
+  "test": "tests/journal/shards/journal-capture.test.ts",
+  "filter": "a turn the developer interrupts is said",
+  "note": "u23 (D1819)"
+ },
+ {
+  "name": "interrupt: the line is ranked as the developer's words",
+  "file": "src/run-kinds.ts",
+  "find": "[RESUMED_KIND, TURN_FAILED_KIND, INTERRUPTED_TURN_KIND]",
+  "replace": "[RESUMED_KIND, TURN_FAILED_KIND]",
+  "test": "tests/journal/shards/journal-capture.test.ts",
+  "filter": "a turn the developer interrupts is said",
+  "note": "u23 (D1819)"
+ },
+ {
+  "name": "interrupt: a call the store refused loses its input",
+  "file": "src/hooks/shared.ts",
+  "find": "lost: lostCalls === null ? words.unchecked(c) : words.lost(c), text: c.entry.content,",
+  "replace": "lost: lostCalls === null ? words.unchecked(c) : words.lost(c), text: null,",
+  "test": "tests/hooks/interrupt.test.ts",
+  "filter": "a write that fails",
+  "note": "u23 (D1820)"
+ },
+ {
+  "name": "interrupt: the line's failure is recorded nowhere",
+  "file": "src/hooks/interrupt.ts",
+  "find": "      recordHookGap(dbPath, {\n        hook: 'interrupt', sessionId, ...(agentId",
+  "replace": "      if (at < 0) recordHookGap(dbPath, {\n        hook: 'interrupt', sessionId, ...(agentId",
+  "test": "tests/hooks/interrupt.test.ts",
+  "filter": "a write that fails",
+  "note": "u23 (D1820)"
+ },
+ {
+  "name": "interrupt: doctor never names a missing interrupt hook",
+  "file": "src/server/installer.ts",
+  "find": " && (event !== INTERRUPT_EVENT || interruptSupport(claudeVersion) === 'has-it'))",
+  "replace": " && event !== INTERRUPT_EVENT)",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "every hook event the client has is wired",
+  "note": "u23 (D1821, D402)"
+ }
+]

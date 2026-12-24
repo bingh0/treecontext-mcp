@@ -111,6 +111,18 @@ for the three-layer model.
   that refuses the write gets the event pending, whole, in
   `held-events-pending.jsonl` beside it, which no earlier build reads and
   this build's drain moves into the table, once
+- `interrupt.ts` — Claude Code's `Interrupt` (D1816 to D1820): the turn's
+  line first, through the library (`FlatStore.recordInterruptedTurn`; one
+  per lane and prompt id; never staged, since an earlier build's drain at
+  the same schema would file a kind it does not know among the
+  developer's words), then the client's transcript, read until it shows the
+  turn's closing line or `INTERRUPT_WAIT_MS` is over
+  (`src/interrupted-turn.ts` says which calls and in what words), then the
+  calls the session holds no row for, staged as `no-result` entries, then
+  the line completed. It settles nothing, stages no reply and records no
+  bookmark ask. A refused write is a gap record that names the interrupt,
+  a call's with the call's id and the start of its input; the event does
+  not wait beside the store. Codex CLI's `Interrupt` runs `stop.ts`
 - `gap-ledger.ts` — the events a hook could not write while the store
   refused them, a refused staging write's included (`hook-gaps.jsonl`
   beside the store, else in the temp directory); the drain renames the

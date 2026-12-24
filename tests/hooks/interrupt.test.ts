@@ -1,0 +1,251 @@
+/**
+ * The Interrupt hook (D1816 to D1820) beside its scenarios in
+ * journal-capture: the reader's rule for which calls were stopped, a second
+ * delivery, a client closed while the hook waits, and where a refused write
+ * goes.
+ *
+ * PROVENANCE. The recorded shapes are the client's (2.1.358/
+ * esc-during-call-and-reply). A parallel batch cut by an Esc is NOT recorded:
+ * the rows `model` builds below are hand-written after the recorded lines'
+ * shape, with the marks the 2.1.358 client's own string table lists. They
+ * show what the reader does with such rows, never what the client writes.
+ */
+import { afterEach, describe, expect, it } from 'vitest'
+import { chmodSync, existsSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { dirname, join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { readInterruptedTurn, interruptedCallLine } from '../../src/interrupted-turn.js'
+import { INTERRUPT_TAIL_BYTES } from '../../src/hooks/interrupt.js'
+import { gapLedgerPaths } from '../../src/hooks/gap-ledger.js'
+import { stagingHookOf } from '../../src/hooks/shared.js'
+import { CLI_TS, nodeTsArgs, sandboxedSpawnEnv } from '../helpers/cli-spawn.js'
+import { type CaptureWorld, openCaptureWorld, drainStaging, rawJournal } from '../journal/capture-harness.js'
+import { TS_ROOT, sleep } from '../journal/proc.js'
+import { clientTranscriptAsItStood, recordedSession, recordedTranscriptLines } from '../journal/standins.js'
+
+const VERSION = '2.1.358'
+const FILE = 'esc-during-call-and-reply.ndjson'
+const CALL = 'toolu_01MrPD7yzxfmjqRHKqDYs27p'
+const [CALL_TURN, REPLY_TURN] = recordedSession(VERSION, FILE).filter((e) => e['hook_event_name'] === 'Interrupt') as [Record<string, unknown>, Record<string, unknown>]
+const TURN_ONE = String(CALL_TURN['prompt_id'])
+const LINES = recordedTranscriptLines(VERSION, FILE)
+
+const cleanups: Array<() => unknown> = []
+afterEach(async () => { for (const f of cleanups.splice(0).reverse()) await f() })
+async function world(): Promise<CaptureWorld> {
+  const w = { defer: (fn: () => unknown) => { cleanups.push(fn) } } as unknown as CaptureWorld
+  await openCaptureWorld(w)
+  return w
+}
+const envOf = (w: CaptureWorld): NodeJS.ProcessEnv => sandboxedSpawnEnv(w.home!, { TREECONTEXT_BINDINGS_FILE: join(w.home!, '.treecontext', 'bindings.json') })
+/** The recorded event at the world's paths, a field of it changed where a test says so. */
+const at = (w: CaptureWorld, e: Record<string, unknown>, path: string, change: Record<string, unknown> = {}): Record<string, unknown> => ({ ...e, cwd: w.proj, transcript_path: path, ...change })
+const fire = (w: CaptureWorld, payload: Record<string, unknown>, client = 'claude-code'): void => {
+  const r = spawnSync(process.execPath, nodeTsArgs(CLI_TS, ['hook', 'interrupt', '--client', client]), { input: JSON.stringify(payload), env: envOf(w), cwd: TS_ROOT, encoding: 'utf8', timeout: 60_000 })
+  expect(r.status, r.stderr).toBe(0)
+  expect(r.stdout).toBe('')
+}
+const linesOf = (w: CaptureWorld) => rawJournal(w).filter((r) => r.metadata['kind'] === 'interrupted-turn')
+const staged = (w: CaptureWorld): Array<Record<string, unknown>> => {
+  const db = new DatabaseSync(w.dbPath!, { readOnly: true })
+  try { return db.prepare('SELECT * FROM staging ORDER BY id').all() as Array<Record<string, unknown>> } finally { db.close() }
+}
+const gapsOf = (w: CaptureWorld): Array<Record<string, unknown>> => gapLedgerPaths(w.dbPath!).filter(existsSync)
+  .flatMap((p) => readFileSync(p, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>))
+
+/** Hand-written transcript rows (see the header): one message of parallel
+ *  calls, each on a line of its own, and what stands for each result. */
+function model(calls: Array<{ id: string; result?: Record<string, unknown>; isError?: boolean }>, o: { closing?: boolean; promptId?: string; message?: string } = {}): string[] {
+  const promptId = o.promptId ?? 'p1'
+  const id = o.message ?? 'msg_1'
+  const row = (r: Record<string, unknown>): string => JSON.stringify({ isSidechain: false, timestamp: '2026-12-24T10:00:01.000Z', ...r })
+  return [
+    row({ type: 'user', promptId, message: { role: 'user', content: 'do four things' } }),
+    ...calls.map((c) => row({ type: 'assistant', uuid: `a-${c.id}`, message: { id, role: 'assistant', content: [{ type: 'tool_use', id: c.id, name: 'Bash', input: { command: c.id } }] } })),
+    ...calls.filter((c) => c.result !== undefined).map((c) => row({ type: 'user', promptId, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: c.id, content: 'words of the client', is_error: c.isError ?? true }] }, ...c.result })),
+    ...(o.closing === false ? [] : [row({ type: 'user', promptId, interruptedMessageId: id, rowSource: 'harness', message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user for tool use]' }] } })]),
+  ]
+}
+const read = (lines: string[], prompt = 'p1', fromStart = true) => readInterruptedTurn(lines.join('\n') + '\n', prompt, fromStart)
+
+describe('which calls of a turn its interrupt stopped', () => {
+  it('the recorded turns: the one call, stopped while running, at every length of the file; none for the reply', () => {
+    const seen = [1, 2, 3, 4, 7].map((n) => read(LINES.slice(0, n), TURN_ONE))
+    expect(seen.map((r) => [r.whole, r.calls.map((c) => [c.id, c.ending])])).toEqual([
+      [false, []], [false, [[CALL, 'none']]], [false, [[CALL, 'running']]], [true, [[CALL, 'running']]], [true, [[CALL, 'running']]],
+    ])
+    expect(seen[1]!.calls[0]).toMatchObject({ name: 'Bash', input: { command: 'sleep 40' }, at: Date.parse('2026-12-24T14:46:43.069Z') / 1000 })
+    expect(read(LINES, String(REPLY_TURN['prompt_id']))).toEqual({ whole: true, calls: [] })
+  })
+
+  it('a parallel batch (a model, not recorded): every call of the message, each worded by what its result line shows', () => {
+    const r = read(model([
+      { id: 'c-rule', result: { toolDenialKind: 'permission-rule' } },
+      { id: 'c-auto', result: { toolDenialKind: 'automode-blocked' } },
+      { id: 'c-input', result: {} },
+      { id: 'c-done', result: {}, isError: false },
+      { id: 'c-run', result: { toolDenialKind: 'user-rejected', toolCallEnded: 'stopped_during_run' } },
+      { id: 'c-older', result: { toolDenialKind: 'user-rejected' } },
+      { id: 'c-none' },
+    ]))
+    expect(r.whole).toBe(true)
+    expect(r.calls.map((c) => [c.id, c.ending, c.word])).toEqual([
+      ['c-rule', 'refused', 'permission-rule'], ['c-auto', 'refused', 'automode-blocked'], ['c-input', 'error', null], ['c-done', 'ended', null],
+      ['c-run', 'running', 'stopped_during_run'], ['c-older', 'stopped', 'user-rejected'], ['c-none', 'none', null],
+    ])
+    // A refused call is never said to be the interrupt's, and no line repeats the client's result text.
+    expect(interruptedCallLine(r.calls[0]!)).toBe('Result: none. Claude Code refused this call before it ran ("permission-rule" in its transcript); the interrupt did not stop it.')
+    for (const c of r.calls) expect(interruptedCallLine(c)).not.toContain('words of the client')
+  })
+
+  it('only the interrupted message: not an earlier batch of the turn, not another turn\'s, not a side chain\'s (a model)', () => {
+    const earlier = model([{ id: 'early', result: {}, isError: false }], { closing: false, message: 'msg_0' })
+    const later = model([{ id: 'late', result: { toolCallEnded: 'stopped_during_run' } }])
+    const side = JSON.stringify({ type: 'assistant', isSidechain: true, message: { id: 'msg_1', content: [{ type: 'tool_use', id: 'side', name: 'Bash', input: {} }] } })
+    expect(read([...earlier, side, '{ not json', ...later]).calls.map((c) => c.id)).toEqual(['late'])
+    expect(read([...model([{ id: 'other' }], { promptId: 'p0', message: 'msg_9' }), ...later]).calls.map((c) => c.id)).toEqual(['late'])
+    // With no closing line yet: the turn's last message with a call.
+    expect(read([...earlier, ...later.slice(1, -1)])).toMatchObject({ whole: false, calls: [{ id: 'late' }] })
+  })
+
+  it('a tail that may begin inside the interrupted message is not said to be whole (a model)', () => {
+    const rows = model([{ id: 'c1' }, { id: 'c2' }])
+    expect(read(rows.slice(2), 'p1', false)).toMatchObject({ whole: false, calls: [{ id: 'c2' }] })
+    expect(read(rows.slice(-1), 'p1', false)).toEqual({ whole: false, calls: [] })
+    // The turn's prompt, or an earlier message, before it: nothing of it is cut.
+    expect(read(rows, 'p1', false).whole).toBe(true)
+    expect(read([...model([{ id: 'early' }], { closing: false, message: 'msg_0' }).slice(1), ...rows.slice(1)], 'p1', false).whole).toBe(true)
+  })
+})
+
+describe('the event delivered again', () => {
+  it('adds nothing and takes nothing back, before and after the drain; a line written before the calls were known is completed in place', async () => {
+    const w = await world()
+    // First with the transcript at the call alone, then whole.
+    const path = clientTranscriptAsItStood(w, VERSION, FILE, 2)
+    fire(w, at(w, CALL_TURN, path))
+    const [first] = linesOf(w)
+    expect(first!.content).toMatch(/may be missing here/)
+    expect(first!.metadata['calls_read']).toBe('partial')
+    clientTranscriptAsItStood(w, VERSION, FILE, 4)
+    fire(w, at(w, CALL_TURN, path))
+    const [second] = linesOf(w)
+    expect(second!.nodeId).toBe(first!.nodeId)
+    expect(second!.content).not.toMatch(/may be missing here/)
+    expect(second!.metadata).toMatchObject({ calls_read: 'whole', stopped_calls: [CALL], created_at: first!.metadata['created_at'] })
+    await drainStaging(w)
+    // Again, and once with less to read than before.
+    fire(w, at(w, CALL_TURN, path))
+    clientTranscriptAsItStood(w, VERSION, FILE, 1)
+    fire(w, at(w, CALL_TURN, path))
+    await drainStaging(w)
+    expect(linesOf(w).map((r) => [r.nodeId, r.content])).toEqual([[second!.nodeId, second!.content]])
+    expect(staged(w).filter((r) => r['tool_use_id'] === CALL)).toHaveLength(1)
+    expect(rawJournal(w).filter((r) => r.metadata['tool_use_id'] === CALL)).toHaveLength(1)
+  }, 60_000)
+
+  it('an event that names no prompt gets a line and reads no transcript (the recorded event, its prompt_id taken out)', async () => {
+    const w = await world()
+    const path = clientTranscriptAsItStood(w, VERSION, FILE)
+    const bare = at(w, CALL_TURN, path)
+    delete bare['prompt_id']
+    fire(w, bare)
+    fire(w, bare)
+    expect(linesOf(w)).toHaveLength(1)
+    expect(linesOf(w)[0]!.content).toContain('(no prompt named; Claude Code says: source user')
+    expect(linesOf(w)[0]!.content).toContain('The event names no prompt to look for')
+    expect(staged(w)).toEqual([])
+  }, 60_000)
+
+  it('another source than the developer\'s terminal is not called the developer (the recorded event, two words changed)', async () => {
+    const w = await world()
+    fire(w, at(w, REPLY_TURN, clientTranscriptAsItStood(w, VERSION, FILE), { source: 'session', via: 'client' }))
+    expect(linesOf(w)[0]!.content).toMatch(/^treecontext: this turn was interrupted at .*source session, reason stop, via client/)
+  }, 60_000)
+})
+
+describe('nothing waits for the wait', () => {
+  it('the line is in the store, never in staging, when the hook is killed while it waits', async () => {
+    const w = await world()
+    const path = clientTranscriptAsItStood(w, VERSION, FILE, 2)
+    const child = spawn(process.execPath, nodeTsArgs(CLI_TS, ['hook', 'interrupt', '--client', 'claude-code']), { env: envOf(w), cwd: TS_ROOT, stdio: ['pipe', 'ignore', 'ignore'] })
+    const gone = new Promise<void>((done) => { child.once('exit', () => done()) })
+    child.stdin.end(JSON.stringify(at(w, CALL_TURN, path)))
+    const until = Date.now() + 30_000
+    while (linesOf(w).length === 0 && child.exitCode === null && Date.now() < until) await sleep(5)
+    child.kill('SIGKILL')
+    await gone
+    expect(linesOf(w)).toHaveLength(1)
+    expect(linesOf(w)[0]!.metadata['calls_read']).toBe('not-yet')
+    expect(linesOf(w)[0]!.content).toMatch(/had not been read for the calls when this was written, so a call it stopped may be missing here/)
+    expect(staged(w).filter((r) => r['kind'] !== null)).toEqual([])
+  }, 60_000)
+})
+
+describe('what the hook reads', () => {
+  it.skipIf(process.platform === 'win32')('never a transcript that is a link; the line says it could not be read', async () => {
+    const w = await world()
+    const path = clientTranscriptAsItStood(w, VERSION, FILE)
+    renameSync(path, `${path}.real`)
+    symlinkSync(`${path}.real`, path)
+    fire(w, at(w, CALL_TURN, path))
+    expect(staged(w)).toEqual([])
+    expect(linesOf(w)[0]!.content).toContain('Claude Code\'s transcript could not be read, so a call it stopped may be missing here.')
+  }, 60_000)
+
+  it('the end of a long transcript, the call in it', async () => {
+    const w = await world()
+    const path = clientTranscriptAsItStood(w, VERSION, FILE)
+    const filler = `${JSON.stringify({ type: 'file-history-snapshot', pad: 'x'.repeat(64 * 1024) })}\n`
+    writeFileSync(path, filler.repeat(Math.ceil(INTERRUPT_TAIL_BYTES / filler.length) + 1) + LINES.map((l) => `${l}\n`).join(''))
+    fire(w, at(w, CALL_TURN, path))
+    expect(linesOf(w)[0]!.metadata).toMatchObject({ calls_read: 'whole', stopped_calls: [CALL] })
+  }, 60_000)
+
+  it('nothing for Codex CLI, whose own Interrupt runs its own script (D408)', async () => {
+    const w = await world()
+    fire(w, at(w, CALL_TURN, clientTranscriptAsItStood(w, VERSION, FILE)), 'codex')
+    expect(linesOf(w)).toEqual([])
+    expect(staged(w)).toEqual([])
+    expect(stagingHookOf({ role: 'assistant', kind: 'turn-interrupted' })).toBe('stop')
+  }, 60_000)
+})
+
+describe('a write that fails (D314, D1820)', () => {
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('a store the hook cannot write: one record for the line and one for the call, each saying what it is, the call\'s input kept', async () => {
+    const w = await world()
+    const path = clientTranscriptAsItStood(w, VERSION, FILE, 4)
+    await w.store!.close()
+    const dir = dirname(w.dbPath!)
+    chmodSync(w.dbPath!, 0o444)
+    chmodSync(dir, 0o555)
+    cleanups.push(() => { chmodSync(dir, 0o755); chmodSync(w.dbPath!, 0o644) })
+    fire(w, at(w, CALL_TURN, path))
+    const gaps = gapsOf(w).filter((g) => g['sessionId'] === CALL_TURN['session_id'])
+    expect(gaps.map((g) => [g['hook'], g['toolUseId']])).toEqual([['interrupt', undefined], ['interrupt', CALL]])
+    expect(gaps[0]!['lost']).toBe('The line saying that this turn was interrupted was not written.')
+    expect(gaps[0]!['text']).toContain(`prompt ${TURN_ONE}`)
+    expect(gaps[1]!['lost']).toBe(`The Bash call ${CALL}, of the message the developer's interrupt ended, was not staged; whether an event of its own had captured it was not checked.`)
+    expect(String(gaps[1]!['text'])).toMatch(/^Tool: Bash\nInput:\ncommand:\nsleep 40\n[\s\S]*while this call was running/)
+  }, 60_000)
+
+  it('a refusal of the call\'s row alone: its record, and a line that still says a call may be missing', async () => {
+    const w = await world()
+    const path = clientTranscriptAsItStood(w, VERSION, FILE, 4)
+    w.store!.store.database.exec("CREATE TRIGGER refuse_call BEFORE INSERT ON staging WHEN NEW.captured_from = 'no-result' BEGIN SELECT RAISE(ABORT, 'refused for the test'); END")
+    fire(w, at(w, CALL_TURN, path))
+    const gaps = gapsOf(w)
+    expect(gaps.map((g) => [g['hook'], g['toolUseId'], g['lost']])).toEqual([
+      ['interrupt', CALL, `The Bash call ${CALL}, which an interrupt left with no result, was not staged.`],
+    ])
+    expect(String(gaps[0]!['text'])).toContain('sleep 40')
+    expect(linesOf(w)[0]!.metadata['calls_read']).toBe('not-yet')
+    // The drain's gap row names the interrupt and the call.
+    await drainStaging(w)
+    const [row] = rawJournal(w).filter((r) => r.metadata['source'] === 'capture-gap')
+    expect(row!.metadata).toMatchObject({ hook: 'interrupt', gap_tool_use_id: CALL })
+    expect(row!.content).toMatch(/^\[capture gap\] The interrupt event of session /)
+    expect(row!.content).toContain('sleep 40')
+  }, 60_000)
+})

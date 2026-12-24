@@ -128,6 +128,55 @@ Feature: Journal capture — everything worth recalling enters the journal
     Then the journal holds exactly one entry for each call of the batch
     And the succeeding and the failing call are the entries their own events produced, not the batch's account of them
 
+  @D1816 @D1818
+  Scenario: a call the developer stops with Esc is kept, once, and says it was stopped
+    Given the events Claude Code sent, as recorded, for a shell command stopped with Esc and for a reply stopped with Esc, and its transcript as recorded
+    When the hooks install wires receive those events and ingestion runs, and the first interrupt is delivered a second time
+    Then the journal holds one entry for the stopped call, with its tool name, its input and the client's own id for it, at the call's own moment
+    And the entry says the turn was interrupted while the call was running, with no output and no exit class
+    And the client's words for its result, that the call was rejected, are nowhere in the journal
+    And the capture census finds every call of the transcript by the client's id, none lost
+    # Found on 2.1.358, 2026-12-24: Esc during a call sends PreToolUse, then
+    # Interrupt, and nothing else: no PostToolUseFailure, no batch account,
+    # no Stop. The call left no entry and no gap, under a charter that says
+    # no invocation is filtered out. The event names no call, so the call is
+    # read from the client's transcript. The client writes the call's result
+    # itself, and says "rejected" of a command that had run for five seconds.
+    # Recorded for one call at a time: a batch of parallel calls cut by an Esc
+    # is read by the same rule and is inferred, not recorded.
+
+  @D1816 @D1819
+  Scenario: a turn the developer interrupts is said to be one, and its lost reply is named
+    Given the events Claude Code sent, as recorded, for a shell command stopped with Esc and for a reply stopped with Esc, and its transcript as recorded
+    When the hooks install wires receive those events and ingestion runs
+    Then the main agent's lane holds one line for each of the two turns saying the developer interrupted it, with Claude Code's words for who, why and from where
+    And the first line names the stopped call as stopped while running, and the second says no call was stopped
+    And each line says that a reply the turn had begun is missing, and no assistant entry is written for either turn
+    And a search ranks the lines as tool events, and doctor counts none of them as capture debt
+    # Not a capture-gap marker, as Codex's interrupted turn has (D408): a gap
+    # row is counted as capture debt for good, and Esc is an everyday key.
+    # The line itself says what is missing.
+
+  @D1820 @D1818
+  Scenario Outline: a stopped call is found when the client's transcript is late, <later>
+    Given the events Claude Code sent, as recorded, for a shell command stopped with Esc, and its transcript as it stood before the client wrote the call's end, <later>
+    When the hooks install wires receive those events and ingestion runs
+    Then the turn's line was in the journal before the rest of the transcript was waited for
+    And the stopped call is kept once, saying <what>
+    And the turn's line says <line>
+
+    Examples:
+      | later                              | what                                   | line                          |
+      | the rest following within the wait | it was running when it was stopped     | which call was stopped        |
+      | the rest never following           | no result is on record, and no more    | that a call may be missing    |
+
+  @D1816
+  Scenario: an interrupt ends nothing and asks nothing
+    Given a session with a workflow and its subagents still running, as Claude Code's events recorded them, whose newest checkpoint is 21 rounds old
+    When the developer interrupts the session's turn twice, as recorded, and ingestion runs
+    Then no session, subagent or workflow of it is marked ended
+    And the interrupts asked for no bookmark, and the next turn's stop asks for the one that is due
+
   @D404
   Scenario: a call the client says succeeded is classed a success, whatever its output says
     Given the events Claude Code sent for calls that succeeded with output that reads like trouble: a shell command printing "error: 0 found, 0 failed", a shell command printing "warning: deprecated", an MCP tool answering "failed call seen" and a file read of a file that holds a Python traceback

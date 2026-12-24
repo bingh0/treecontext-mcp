@@ -20,7 +20,7 @@
  {
   "name": "fx19-words D-words-6.3: the hooks doc counts eleven events",
   "file": "docs/hooks/claude-code.md",
-  "find": "Thirteen hook events\n",
+  "find": "Fourteen hook events\n",
   "replace": "Twelve hook events\n",
   "test": "tests/release-notes-words.test.ts",
   "filter": "3. docs/hooks/claude-code.md counts",
@@ -29,7 +29,7 @@
  {
   "name": "fx19-words D-words-6.3: the hooks doc counts nine dispatchers",
   "file": "docs/hooks/claude-code.md",
-  "find": "eleven dispatchers plus the static",
+  "find": "twelve dispatchers plus the static",
   "replace": "ten dispatchers plus the static",
   "test": "tests/release-notes-words.test.ts",
   "filter": "3. docs/hooks/claude-code.md counts",

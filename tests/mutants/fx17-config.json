@@ -137,8 +137,8 @@
  {
   "name": "fx17 D1440 fix R3: a kept home block is left as an older build wrote it",
   "file": "src/server/installer.ts",
-  "find": "            const kept = upsertClaudeSettingsHooks(home.path, opts.dryRun)",
-  "replace": "            const kept = upsertClaudeSettingsHooks(home.path, true)",
+  "find": "            const kept = upsertClaudeSettingsHooks(home.path, opts.dryRun, claudeVersion)",
+  "replace": "            const kept = upsertClaudeSettingsHooks(home.path, true, claudeVersion)",
   "test": "tests/server/claude-config-dir.test.ts",
   "filter": "a kept block from an older build is written again",
   "note": "fx17-config fix pass, 2026-11-28; ruling 3 (the kept block refreshed)"

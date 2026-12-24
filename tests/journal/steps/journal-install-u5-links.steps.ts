@@ -16,7 +16,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathS
 import { join } from 'node:path'
 import { expect } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
-import { type InstallWorld, openInstallWorld, tcCli } from '../install-harness.js'
+import { type InstallWorld, openInstallWorld, setClaudeVersion, tcCli } from '../install-harness.js'
 import { claudeHooksBlock } from '../../../src/server/installer.js'
 
 const readJson = (p: string): Record<string, unknown> => JSON.parse(readFileSync(p, 'utf8')) as Record<string, unknown>
@@ -35,6 +35,8 @@ async function profileWorld(w: InstallWorld): Promise<void> {
   w.iProfile = join(w.ihome!, 'profile-a')
   mkdirSync(join(w.iProfile, 'projects'), { recursive: true })
   w.iEnv = { CLAUDE_CONFIG_DIR: w.iProfile }
+  // A Claude Code that has every event of the block (D1821).
+  setClaudeVersion(w, '2.1.358')
 }
 
 /** ~/.claude/settings.json as an earlier build wrote it: the block, one command's text older, and no Claude Code profile of its own there. */

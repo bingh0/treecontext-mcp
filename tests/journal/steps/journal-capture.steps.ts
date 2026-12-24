@@ -16,11 +16,15 @@ import { maxSupportedVersion } from '../../../src/persistence/migrations/index.j
 import { T0 } from '../world.js'
 import { RECOVERY_SNAPSHOT_SOURCE, RECOVERY_QUERIES_KEY, RECOVERY_QUOTE_CAP, RECOVERY_PREVIEW_LEN, RECOVERY_INDEX_LEN } from '../../../src/persistence/recovery-snapshot.js'
 import { ftsNodeIds } from '../../helpers/echo-capture.js'
-import { recordedSession, replayRecordedSession, agyEventOf, agyTranscriptOf, agyTranscriptLinesOf, type ReplayedEvent } from '../standins.js'
+import { recordedSession, replayRecordedSession, clientTranscriptAsItStood, clientFinishesTranscript, recordedTranscriptLines, agyEventOf, agyTranscriptOf, agyTranscriptLinesOf, type ReplayedEvent } from '../standins.js'
 import { placementsOf } from '../../../src/persistence/lane-scope.js'
 import { laneOfRow, UNKNOWN_LANE } from '../../../src/references.js'
 import { classifyExit, EXIT_BY_KEY } from '../../../src/server/event-processing.js'
 import { composeToolEntry } from '../../../src/hooks/post-tool-use.js'
+import { interruptedCallLine } from '../../../src/interrupted-turn.js'
+import { DEAD_LETTER_SQL } from '../../../src/server/store-audit.js'
+import { FTS_COLUMNS } from '../../../src/persistence/fts-columns.js'
+import { classify, exitCodeOf, parseTranscript, storeViewOf } from '../../../scripts/capture-census.js'
 import { NO_RESULT_LINE, NO_TURN_END_LINE } from '../../../src/persistence/capture-marks.js'
 import { type CaptureWorld, openCaptureSandbox, adoptCaptureStore, openCaptureWorld, runHook, spawnHook, spawnHooksAtOnce, spawnServeChild, waitForServeLog, drainStaging, type RawNode, rawJournal, bashPayload, writeTranscript, seedCheckpointAge, expectBookmarkAsked } from '../capture-harness.js'
 
@@ -111,8 +115,21 @@ const REFUSED_CALLS: NamedCall[] = [
   { id: 'toolu_01VCEYEndqs8NLCYxquxWvuZ', tool: 'Edit', what: "a subagent's call rejected for its input" },
 ]
 
+/** D1816's recording: Claude Code 2.1.358, an Esc during `sleep 40` and an
+ *  Esc during a reply (the fixtures' README): the events, and how many
+ *  transcript lines each turn ended with. */
+const ESC_VERSION = '2.1.358'
+const ESC = 'esc-during-call-and-reply.ndjson'
+const ESC_CALL = 'toolu_01MrPD7yzxfmjqRHKqDYs27p'
+const ESC_PROMPTS = ['74a4d7f6-3944-42cd-a90f-96cba3b2e680', '9c4b5249-e342-453a-99d6-2267a534568f'] as const
+/** The transcript's lines once turn one had ended, and before its result line. */
+const ESC_TURN_ONE = 4
+const ESC_CALL_ONLY = 2
+
 /** The replay scenarios' world (D400, D401). */
 type ReplayWorld = CaptureWorld & {
+  /** D1816: how the client's transcript stands as the events arrive. */
+  esc?: { turns: 1 | 2; late?: 'follows' | 'never'; again?: boolean; onlyTheTurns?: boolean; wroteAfterLine?: boolean }
   recorded?: Array<{ events: Array<Record<string, unknown>>; through?: number }>
   replays?: ReplayedEvent[][]
   calls?: Array<NamedCall & { payload: Record<string, unknown> }>
@@ -147,6 +164,34 @@ function onlyEntryOf(w: CaptureWorld, id: string): RawNode {
   const rows = rawJournal(w).filter((r) => r.metadata['tool_use_id'] === id)
   expect(rows, `the journal holds ${rows.length} entries for the call ${id}, not one`).toHaveLength(1)
   return rows[0]!
+}
+
+/** D1816: the recorded session replayed with its transcript as it stood at
+ *  each interrupt: turn one's lines when the first arrives, all of them when
+ *  the second does; where the client is late, the lines up to the call only,
+ *  the rest from a process of its own, or never. */
+async function replayEsc(w: ReplayWorld): Promise<void> {
+  const events = w.recorded![0]!.events
+  const [first, second] = events.flatMap((e, i) => (e['hook_event_name'] === 'Interrupt' ? [i] : []))
+  expect(second, 'the recording holds no second interrupt').toBeGreaterThan(first!)
+  const { turns, late } = w.esc!
+  // The two interrupted turns alone, without the session's start and the
+  // turn before, whose Stop lists the background tasks of ITS session.
+  const from = w.esc!.onlyTheTurns ? events.findIndex((e) => e['prompt_id'] === ESC_PROMPTS[0]) : 0
+  const path = clientTranscriptAsItStood(w, ESC_VERSION, ESC, late ? ESC_CALL_ONLY : ESC_TURN_ONE)
+  const writer = late === 'follows' ? clientFinishesTranscript(w, ESC_VERSION, ESC, path, ESC_CALL_ONLY, ESC_TURN_ONE) : null
+  w.replays = [replayRecordedSession(w, events, { lines: (l) => l >= from && l <= first! })]
+  expect(w.replays[0]!.at(-1)!.hooks, 'the interrupt reached no hook, or not its own').toEqual(['interrupt'])
+  if (writer !== null) w.esc!.wroteAfterLine = await writer
+  if (turns === 1) return
+  clientTranscriptAsItStood(w, ESC_VERSION, ESC)
+  w.replays.push(replayRecordedSession(w, events, { lines: (l) => l > first! && l <= second! }))
+  if (w.esc!.again) w.replays.push(replayRecordedSession(w, events, { lines: (l) => l === first }))
+}
+
+/** The interrupted turns' lines, in their order. */
+function interruptedLines(w: CaptureWorld): RawNode[] {
+  return rawJournal(w).filter((r) => r.metadata['kind'] === 'interrupted-turn').sort((a, b) => (a.metadata['created_at'] as number) - (b.metadata['created_at'] as number))
 }
 
 export const captureDefiner = (reg: Registry<CaptureWorld>): void => {
@@ -638,6 +683,7 @@ export const captureDefiner = (reg: Registry<CaptureWorld>): void => {
     w.calls = FAILED_CALLS.map((c) => ({ ...c, ...recordedCall(w, c.id, 'PostToolUseFailure') }))
   })
   reg.define(/^the hooks install wires receive those events and ingestion runs$/, async (w: ReplayWorld) => {
+    if (w.esc) { await replayEsc(w); await drainStaging(w); return }
     w.replays = w.recorded!.map((r) => replayRecordedSession(w, r.events, r.through !== undefined ? { lines: (line) => line <= r.through! } : {}))
     await drainStaging(w)
   })
@@ -689,6 +735,161 @@ export const captureDefiner = (reg: Registry<CaptureWorld>): void => {
     }
     // The entries' order is the order the failures arrived in.
     expect([...ordered].sort((a, b) => a.at - b.at).map((o) => o.id)).toEqual([...ordered].sort((a, b) => a.replayAt - b.replayAt).map((o) => o.id))
+  })
+
+  // ── D1816: a call and a reply stopped with Esc ──────────────────────
+  // The events and the transcript are the client's, recorded at 2.1.358;
+  // only when the transcript's lines reach the file is the binding's.
+  reg.define(/^the events Claude Code sent, as recorded, for a shell command stopped with Esc and for a reply stopped with Esc, and its transcript as recorded$/, async (w: ReplayWorld) => {
+    await openCaptureWorld(w)
+    const events = recordedSession(ESC_VERSION, ESC)
+    // What the client fired for the call, and all it fired.
+    const ofCall = events.filter((e) => e['prompt_id'] === ESC_PROMPTS[0]).map((e) => e['hook_event_name'])
+    expect(ofCall).toEqual(['UserPromptSubmit', 'PreToolUse', 'Interrupt'])
+    w.recorded = [{ events }]
+    w.esc = { turns: 2 }
+  })
+  reg.define(/^the hooks install wires receive those events and ingestion runs, and the first interrupt is delivered a second time$/, async (w: ReplayWorld) => {
+    w.esc!.again = true
+    await replayEsc(w)
+    await drainStaging(w)
+  })
+  reg.define(/^the journal holds one entry for the stopped call, with its tool name, its input and the client's own id for it, at the call's own moment$/, (w: ReplayWorld) => {
+    const sent = w.recorded![0]!.events.find((e) => e['hook_event_name'] === 'PreToolUse' && e['tool_use_id'] === ESC_CALL)!
+    const row = onlyEntryOf(w, ESC_CALL)
+    expect(row.metadata['tool_name']).toBe('Bash')
+    expect(row.content.startsWith('Tool: Bash\nInput:\n')).toBe(true)
+    for (const v of Object.values(sent['tool_input'] as Record<string, unknown>)) expect(row.content).toContain(String(v))
+    const line = recordedTranscriptLines(ESC_VERSION, ESC).map((l) => JSON.parse(l) as Record<string, unknown>).find((r) => r['type'] === 'assistant')!
+    expect(row.metadata['created_at'], 'not the moment the client gives the call').toBeCloseTo(Date.parse(String(line['timestamp'])) / 1000, 2)
+    // The main agent's, as any call of the session's own agent.
+    expect(row.metadata['_writer_agent_id']).toBeUndefined()
+  })
+  reg.define(/^the entry says the turn was interrupted while the call was running, with no output and no exit class$/, (w: ReplayWorld) => {
+    const row = onlyEntryOf(w, ESC_CALL)
+    const sent = w.recorded![0]!.events.find((e) => e['hook_event_name'] === 'PreToolUse' && e['tool_use_id'] === ESC_CALL)!
+    // The whole entry: the call as any call's input is composed, one line, and no Output section.
+    expect(row.content).toBe(`${composeToolEntry('Bash', sent['tool_input'], undefined).content}\nResult: none. The turn was interrupted while this call was running (Claude Code's transcript says so); what it had done by then is not known.`)
+    expect(row.metadata['captured_from']).toBe('no-result')
+    for (const k of ['exit_type', 'outcome', EXIT_BY_KEY]) expect(row.metadata[k], k).toBeUndefined()
+  })
+  reg.define(/^the client's words for its result, that the call was rejected, are nowhere in the journal$/, (w: ReplayWorld) => {
+    // The recording holds the words, so their absence says something.
+    expect(recordedTranscriptLines(ESC_VERSION, ESC).join('\n')).toMatch(/tool use was rejected/)
+    expect(rawJournal(w).filter((r) => /reject/i.test(r.content)).map((r) => r.content)).toEqual([])
+  })
+  reg.define(/^the capture census finds every call of the transcript by the client's id, none lost$/, (w: ReplayWorld) => {
+    const calls = parseTranscript(recordedTranscriptLines(ESC_VERSION, ESC).join('\n'), ESC)
+    expect(calls.map((c) => c.id)).toEqual([ESC_CALL])
+    const raw = new DatabaseSync(w.dbPath!, { readOnly: true })
+    try {
+      const rows = classify(calls, storeViewOf(raw))
+      expect(rows.map((r) => r.status)).toEqual(['stored'])
+      expect(exitCodeOf(rows)).toBe(0)
+    } finally { raw.close() }
+  })
+  reg.define(/^the main agent's lane holds one line for each of the two turns saying the developer interrupted it, with Claude Code's words for who, why and from where$/, (w: ReplayWorld) => {
+    const lines = interruptedLines(w)
+    expect(lines.map((r) => r.metadata['prompt_id'])).toEqual([...ESC_PROMPTS])
+    const arrived = w.replays!.flat().filter((r) => r.event === 'Interrupt')
+    lines.forEach((r, i) => {
+      expect(r.content).toMatch(/^treecontext: the developer interrupted this turn at /)
+      expect(r.content).toContain(`prompt ${ESC_PROMPTS[i]}; Claude Code says: source user, reason stop, via terminal`)
+      expect(r.metadata['created_at'] as number).toBeGreaterThanOrEqual(arrived[i]!.startedAt)
+      expect(r.metadata['created_at'] as number).toBeLessThanOrEqual(arrived[i]!.endedAt)
+      expect(r.metadata['session_id']).toBe(w.recorded![0]!.events[0]!['session_id'])
+      expect(r.metadata['_writer'], 'not stamped as the session\'s own agent').toBe('main')
+    })
+  })
+  reg.define(/^the first line names the stopped call as stopped while running, and the second says no call was stopped$/, (w: ReplayWorld) => {
+    const [call, reply] = interruptedLines(w)
+    // Whole sentences: nothing between them says that a call may be missing.
+    expect(call!.content).toContain(`via terminal). Stopped while running: Bash (${ESC_CALL}). Any reply it had begun`)
+    expect(call!.metadata).toMatchObject({ stopped_calls: [ESC_CALL], calls_read: 'whole' })
+    expect(reply!.content).toContain('via terminal). No call was stopped with it. Any reply it had begun')
+    expect(reply!.metadata).toMatchObject({ stopped_calls: [], calls_read: 'whole' })
+  })
+  reg.define(/^each line says that a reply the turn had begun is missing, and no assistant entry is written for either turn$/, (w: ReplayWorld) => {
+    for (const r of interruptedLines(w)) expect(r.content).toContain('Any reply it had begun is missing here')
+    // The session's one assistant text is the turn before's, which ended.
+    const said = rawJournal(w).filter((r) => r.metadata['role'] === 'assistant' && r.metadata['tool_name'] === undefined)
+    expect(said.map((r) => r.content)).toEqual(['lantern'])
+    // The recording holds the partial reply, so its absence says something.
+    expect(recordedTranscriptLines(ESC_VERSION, ESC).join('\n')).toContain('Marta Oyelaran')
+    expect(rawJournal(w).some((r) => r.content.includes('Marta Oyelaran'))).toBe(false)
+  })
+  reg.define(/^a search ranks the lines as tool events, and doctor counts none of them as capture debt$/, (w: ReplayWorld) => {
+    const raw = new DatabaseSync(w.dbPath!, { readOnly: true })
+    try {
+      const cols = raw.prepare("SELECT index_col AS c FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'interrupted-turn'").all() as Array<{ c: number }>
+      expect(cols.map((r) => FTS_COLUMNS[r.c])).toEqual(['tool_text', 'tool_text'])
+      expect(raw.prepare(DEAD_LETTER_SQL).get()).toEqual({ n: 0 })
+    } finally { raw.close() }
+    // The line as rewritten is what the index holds, once.
+    const [call] = interruptedLines(w)
+    expect(ftsRowsMatching(w, ESC_CALL).filter((id) => id === call!.nodeId)).toHaveLength(1)
+  })
+  reg.define(/^the events Claude Code sent, as recorded, for a shell command stopped with Esc, and its transcript as it stood before the client wrote the call's end, (.+)$/, async (w: ReplayWorld, later: unknown) => {
+    expect(['the rest following within the wait', 'the rest never following']).toContain(later)
+    await openCaptureWorld(w)
+    w.recorded = [{ events: recordedSession(ESC_VERSION, ESC) }]
+    w.esc = { turns: 1, late: later === 'the rest never following' ? 'never' : 'follows' }
+  })
+  reg.define(/^the turn's line was in the journal before the rest of the transcript was waited for$/, (w: ReplayWorld) => {
+    const [line] = interruptedLines(w)
+    expect(line, 'no line for the turn').toBeDefined()
+    // Late and following: the rest was written only once the line was seen.
+    if (w.esc!.late === 'follows') expect(w.esc!.wroteAfterLine, 'the line never came while the hook waited').toBe(true)
+    // Never: the hook gave the wait its whole bound and kept the line.
+    else expect(w.replays!.flat().at(-1)!.endedAt - (line!.metadata['created_at'] as number)).toBeGreaterThan(1.9)
+  })
+  reg.define(/^the stopped call is kept once, saying (it was running when it was stopped|no result is on record, and no more)$/, (w: ReplayWorld, what: unknown) => {
+    const row = onlyEntryOf(w, ESC_CALL)
+    expect(row.content).toContain('sleep 40')
+    const running = what === 'it was running when it was stopped'
+    expect(row.content.endsWith(interruptedCallLine({ ending: running ? 'running' : 'none', word: null }))).toBe(true)
+    expect(/was running/.test(row.content)).toBe(running)
+  })
+  reg.define(/^the turn's line says (which call was stopped|that a call may be missing)$/, (w: ReplayWorld, line: unknown) => {
+    const rows = interruptedLines(w)
+    expect(rows).toHaveLength(1)
+    if (line === 'which call was stopped') {
+      expect(rows[0]!.content).toContain(`via terminal). Stopped while running: Bash (${ESC_CALL}). Any reply it had begun`)
+    } else expect(rows[0]!.content).toMatch(new RegExp(`No result on record: Bash \\(${ESC_CALL}\\)\\..*a call it stopped may be missing here`))
+  })
+  reg.define(/^a session with a workflow and its subagents still running, as Claude Code's events recorded them, whose newest checkpoint is 21 rounds old$/, async (w: ReplayWorld) => {
+    await openCaptureWorld(w)
+    w.recorded = [{ events: recordedSession(ESC_VERSION, ESC) }]
+    w.sessionId = String(w.recorded[0]!.events[0]!['session_id'])
+    await seedCheckpointAge(w, 21, 5)
+    // The workflow of another recording, up to its two subagents' starts,
+    // in this session: the interrupt's own recording holds none.
+    const flow = recordedSession('2.1.327', 'workflow-launch-and-result.ndjson')
+    const last = flow.map((e) => e['hook_event_name']).lastIndexOf('SubagentStart')
+    expect(flow.slice(0, last + 1).some((e) => e['hook_event_name'] === 'SubagentStop')).toBe(false)
+    replayRecordedSession(w, flow, { sessionId: w.sessionId, lines: (l) => l <= last })
+  })
+  reg.define(/^the developer interrupts the session's turn twice, as recorded, and ingestion runs$/, async (w: ReplayWorld) => {
+    w.esc = { turns: 2, onlyTheTurns: true }
+    await replayEsc(w)
+    await drainStaging(w)
+    expect(interruptedLines(w)).toHaveLength(2)
+  })
+  reg.define(/^no session, subagent or workflow of it is marked ended$/, (w: ReplayWorld) => {
+    const raw = new DatabaseSync(w.dbPath!, { readOnly: true })
+    try {
+      const lanes = raw.prepare('SELECT agent_id, stopped_at, ended, noticed_at FROM session_registry WHERE session_id = ?').all(w.sessionId!) as Array<Record<string, unknown>>
+      expect(lanes.map((r) => r['agent_id'] !== '').sort(), 'the self and two subagents').toEqual([false, true, true])
+      for (const r of lanes) expect(r).toMatchObject({ stopped_at: null, ended: null, noticed_at: null })
+      const flows = raw.prepare('SELECT ended_at, unlisted_at FROM workflow_launches WHERE session_id = ?').all(w.sessionId!)
+      expect(flows).toEqual([{ ended_at: null, unlisted_at: null }])
+    } finally { raw.close() }
+  })
+  reg.define(/^the interrupts asked for no bookmark, and the next turn's stop asks for the one that is due$/, (w: ReplayWorld) => {
+    const interrupts = w.replays!.flat().filter((r) => r.event === 'Interrupt')
+    expect(interrupts.map((r) => r.stdout)).toEqual([[''], ['']])
+    spawnHook(w, 'stop', stopPayload(w, 'The next turn, which ended.'))
+    expectBookmarkAsked(w.hookStdout ?? '')
   })
 
   // ── D401: a call the client refused before running it ───────────────

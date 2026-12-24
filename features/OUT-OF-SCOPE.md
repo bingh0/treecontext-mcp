@@ -810,6 +810,20 @@ re-decided, and the previous text is in git history.
   assistant text for it; Codex's transcript is not read for it, Codex
   calling its transcript no stable interface. Reopens if Codex's
   `Interrupt` carries the partial reply. (D408, 2026-11-09)
+- **An interrupted Claude Code turn's partial reply, and what its event
+  does not show** — Claude Code's `Interrupt` carries no reply; its
+  transcript holds what was written so far, and the journal does not keep
+  it: a half sentence indexed as the agent's prose needs its own ruling.
+  The turn's line says it is missing. Also not covered, each said in the
+  README: a Claude Code older than `2.1.335`, or one whose version install
+  could not read; an interrupt the client sends no event for (while it is
+  exiting, or by `Ctrl+Enter` with queued messages); the running call of a
+  subagent stopped with the turn, alone or with its workflow; and a call
+  the transcript does not show within the hook's wait, where the line says
+  one may be missing. A batch of parallel calls cut by an interrupt is
+  journaled by the rule read from single calls: no recording holds one.
+  Reopens for the partial reply when a user asks for it. (D1816 to D1821,
+  2026-12-24)
 - **A call agy refuses in a headless run, and the rest of its turn** —
   under any permission preset but `always-proceed`, or with none set
   (D414), agy `1.5.3` may deny a call no rule allows in a headless run;

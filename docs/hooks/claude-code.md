@@ -4,7 +4,7 @@
 
 Claude Code is the **verified reference platform** — the only platform
 whose capture adapter has passed a live-payload verification pass
-(`CAPTURE_PLATFORMS` in `src/server/installer.ts`). Thirteen hook events
+(`CAPTURE_PLATFORMS` in `src/server/installer.ts`). Fourteen hook events
 are installed (`applyClaudeHookBlock`, `src/server/installer.ts`):
 
 | Event | Matcher | Scripts run |
@@ -22,9 +22,10 @@ are installed (`applyClaudeHookBlock`, `src/server/installer.ts`):
 | `SubagentStop` | none | `tc-subagent-stop` |
 | `SessionEnd` | none (`timeout` 15 s) | `tc-session-end` |
 | `StopFailure` | none | `tc-stop-failure` |
+| `Interrupt` (from Claude Code 2.1.335) | none | `tc-interrupt` |
 
-Twelve wrapper scripts back them, and `tc-agy` beside them for Antigravity
-CLI (`CLAUDE_HOOK_SCRIPTS`): eleven dispatchers plus the static
+Thirteen wrapper scripts back them, and `tc-agy` beside them for Antigravity
+CLI (`CLAUDE_HOOK_SCRIPTS`): twelve dispatchers plus the static
 `tc-session-reminder`; `tc-post-tool-use` serves the three tool events,
 by the payload's `hook_event_name`. `SessionEnd` (the session's end and
 the reason the client gave, D519, D637) and `StopFailure` (a turn that
@@ -43,6 +44,17 @@ summary stages nothing, and nothing joins it to the summarizer's own
 `"timeout": 15`: Claude Code gives session-end hooks a shared 1.5 s unless
 an entry asks for longer, and the hook's write may wait up to 7 s on a
 busy store.
+
+`Interrupt` is the one event with a version floor (D1821,
+`src/server/claude-event-floors.ts`): a settings file that names an event
+the client does not know opens each of its interactive sessions with a
+warning dialog, so install writes the entry only where `claude --version`
+answers 2.1.335 or later, and takes an earlier install's entry out below
+it. Where the version cannot be read (no `claude` on PATH, as with the
+editor extension alone) it leaves the entry as it is, there or not, and
+says so. Doctor's "Interrupted turns" row says which of these holds; on a
+client that has the event, the "capture events" row names it when it is
+missing.
 
 **Existing installs must re-run `treecontext install`** to receive
 `SubagentStart`, `SubagentStop` and the `clear`/`resume` wiring of
@@ -73,7 +85,7 @@ That is the whole setup. The installer (`src/server/installer.ts`):
   Node floor and run this package), falling back to runtime resolution (PATH → nvm/fnm → the
   install-time interpreter) if that one ever disappears, and dispatch
   `treecontext hook <event>`;
-- registers all thirteen events in `~/.claude/settings.json`
+- registers all fourteen events in `~/.claude/settings.json`
   (`$CLAUDE_CONFIG_DIR/settings.json` when a launcher relocates the config
   directory, as Claude Code then reads it), merging with
   your existing hooks rather than overwriting them (treecontext's own
@@ -127,7 +139,9 @@ are found (`PACKAGE_DIRS`, `posixModuleGlobs`).
   that fails (non-zero exit, timeout, a tool's error, an MCP tool's
   `isError` or protocol error) fires `PostToolUseFailure`, captured the
   same way with the client's `error` text as the Output section and
-  marked `outcome` `failed` (`interrupted` when `is_interrupt` is true).
+  marked `outcome` `failed` (`interrupted` when `is_interrupt` is true,
+  which no recording holds: a call stopped with Esc does not fire this
+  event at all, see `interrupt` below).
   A call the client resolves without running (input rejected, permission
   denied, blocked by a PreToolUse hook) fires no event of its own; the
   batch's account, `PostToolBatch`, lists every call of the batch after
@@ -154,6 +168,23 @@ are found (`PACKAGE_DIRS`, `posixModuleGlobs`).
   `claude -p` worker's session is never asked for a bookmark: its stop is
   its leg's, sent back once (`decision: "block"`) when it owes its key's
   checkpoint (D295).
+
+- **`interrupt`** — an interrupt ended the main conversation's turn
+  (D1816 to D1820): `Interrupt` in place of a `Stop`, and nothing for the
+  call it cut (recorded at 2.1.358). It writes one line for the turn
+  through the library, at once and never through staging (kind
+  `interrupted-turn`, once per turn, told by the prompt id): that the
+  turn was interrupted, the client's `source`, `reason` and `via`, and
+  that a reply it had begun is missing. It then reads the end of the
+  session's transcript, again as the file grows, until it shows the
+  turn's closing line or 2 s are over; stages each call of the interrupted
+  message the session holds no row for, under the client's `tool_use_id`,
+  marked `captured_from` `no-result`, at the call's moment; and completes
+  the line with what it found. Each entry says what the call's result line
+  shows: stopped while running, refused before it ran, or nothing. The
+  client's own result text is never copied: it says "rejected" of a call
+  that had run. It ends nothing (no session, subagent or workflow), asks
+  for no bookmark, and the client ignores its output.
 
 ### Subagents
 
