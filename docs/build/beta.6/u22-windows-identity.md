@@ -86,7 +86,7 @@ fix that gave exactly the attack's 11 failures, and none in 17 other files that 
    prompted, look first for a process number Windows gave out again between two hooks: a prompt under a dead hook's number
    refreshes that hook's marker and keeps its session.
 
-The changelog says "tested on Windows through the scripts install writes". That is true only once item 1 is green.
+The changelog no longer says it was tested on Windows (fix round, note 5). It may say so once item 1 is green.
 
 ## What surprised me
 
@@ -130,3 +130,41 @@ The changelog says "tested on Windows through the scripts install writes". That 
    fix is a mark on every retirement.
 2. Whether an import with no usable record should name no importer, rather than its guess. Recommendation: yes, in a later
    unit; it changes what an imported row says on every system.
+
+## Fix round
+
+By a new agent, on the review of round 1 (`review-u22-windows-identity.md`, FIX FIRST). All three findings and all three
+notes are taken; none rejected.
+
+1. **A caller's `_cc_session_prev`.** The insert tool drops the store's own session keys (`STORE_SESSION_KEYS` in
+   `src/dedup-identity.ts`: that one, `_cc_session_echo_asserts`, `_cc_session_ambiguous`, `_cc_session_candidates`).
+   Dropped silently, like the writer's stamps. The review's case is a test, with a chapter and a worktree's session copied:
+   no sign, no `_writer_heal_note`.
+2. **D1814's "never"** now holds "where several sessions were live", and the row names the limit (one recent session, taken
+   as sure), its comment calling it the builder's narrowing. D1810 had the same gap ("flagged as a guess", true only among
+   several live sessions) and says both cases. No behaviour changed.
+3. **The reason in search and status.** `caller_record` stands in the `scope` block beside `unplaced`, where the session is a
+   guess among several, and nowhere else. One function says it for all three replies (`whyAGuess`, `server.ts`). Tests: no
+   record, too old, another tool's, no id, and none where the record told the session. The scenario "a call that left no
+   record" checks it too.
+4. **The surviving mutant** (`filedUnder` without `session_id`): the "worktree's chapter filed as sure" case also runs with a
+   `session_id` named, and the row is RED.
+5. **The changelog** says the change was tested through the scripts install writes and not yet with Claude Code on Windows,
+   which is true before and after the matrix. The coordinator may add the Windows lane when it is green.
+6. **"An install last run before beta.5"**, as the review words it.
+
+**Runs**, one file at a time, green: `session-told-by-call` (30), `session-through-wrappers`, `session-identity`,
+`call-record-read`, the four caller-recorded files, `echo-heal`, `dedup-rulings`, `lane-door`, `legs-and-runs`,
+`checkpoint-cap`, `forks-entry`, `session-registry`, `references`, `search-placement`, `search-aside` (45), `row-integrity`,
+`agy-client`, `field-check`, `import-cycles`, `feature-guards`, `mutation-table-guard`, `release-notes-words`; the shards
+session-echo, forks, orchestration, workers, session-namespace, handoff, namespaces, workflows. Typecheck, lint and
+release-scan clean. Docket lint with the corpus: 144, as before. No full suite; nothing on Windows.
+
+**Mutants:** 6 rows added, 30 in the unit's file, all RED on the committed source (29 run again, the wrapper row already so
+on unchanged files). The new ones are the revert checks. fx13's row on status's `takeCall` went stale by this change and is
+re-aimed, RED.
+
+**Left as it was, for a reviewer:** a caller's `_cc_session_id` and `_cc_session_src` are still kept where the server knows no
+session at all (where it knows one, its own replace them). A copied `_cc_session_src` of `pid` there would keep the
+echo out. That is older than this unit and in no finding. Recommendation: drop both at the same door in a later unit,
+after a look at which programs without hooks pass them on purpose.
