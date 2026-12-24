@@ -119,3 +119,43 @@ first scenario holds the running one as a literal).
    that exits while the hook runs; Esc at a permission prompt; Esc while a subagent works.
 6. **Going back to an older package**: that build does not know `tc-interrupt` and leaves the entry in the settings.
    The changelog says to run this build's uninstall first.
+
+## Fix round
+
+By a new agent, on `docs/build/beta.6/review-u23-interrupt.md` (round 1, FIX FIRST). All three findings are fixed.
+
+1. **The red continuity scenario.** The step's pin of the event list's version is taken out; the step compares with the
+   list, and `tests/server/claude-event-list.test.ts` holds the list. `journal-workflow-continuity`: 106 passed.
+2. **"No call was stopped with it." when one was.** Fixed more strictly than the review proposed. With a tail, the
+   message now counts as whole only where an earlier message's assistant line stands before it in what was read. The
+   review's version also took a text-only `user` line before the message's first line seen. That leaves a hole: Claude
+   Code writes one call's result before the next call's line of the same message (counted, shapes only, in this
+   project's transcripts on this machine: 106 times), so such a line can stand between two calls of one message with
+   the first call cut off. The cost: in a transcript over 4 MiB whose earlier messages are all out of reach, the line
+   says that a call may be missing when none is. Bound by the unit test and by a run through the hook, the call's
+   lines out of reach.
+3. **`stopped_calls`** holds only the endings `running`, `stopped` and `none` (`stoppedCallsOf`,
+   src/interrupted-turn.ts). The text still names every call kept. Bound through the hook with six calls, a refused
+   one among them; the transcript is a hand-written model, said in the test's title.
+
+Notes of the review:
+
+- 4, the upgrade's window: in the changelog, and below for the owner.
+- 5, the entry that says less than the line: said in D1819. D1819 also says what `stopped_calls` holds, and D1820
+  that the last 4 MiB are read. The README and the fence name that bound.
+- 6, a later result resolves the entry: a test (a recorded success with its session and call id changed).
+- 7, a sibling captured more than a day before: no change, as the review says.
+- 8: a payload that names a subagent has a test now. The ticket-door worker's lane was run by the reviewer and has none.
+
+Tests: `tests/hooks/interrupt.test.ts` 16; the shards `journal-capture`, `journal-install`, `journal-clients` 231;
+the mutation table's guard, feature-guards, release-notes-words, the event list, hook-imports and hook-budget-locked
+69; the hand-kept event lists, readme-commands and forks-recordings 36: all passed. Typecheck, lint and release-scan
+clean; docket lint with the corpus 149, as before the round. Mutants: 3 rows added, the unit's 24 run again with
+`--all`: 24 RED. They stand for the revert checks. No full suite, and the table's other rows were not run.
+
+Counts now: hollow 0, half-lit 1, vacuous 0, narrowed 0, unlit 0, absent 1 (the worker's lane), mirror 1.
+
+**For the owner, 7: an Esc in the upgrade's window warns for good.** From the package's upgrade until a server of the
+new build has opened the store, a hook may not write this line in the store, so it becomes a capture-gap entry, and
+doctor's "Capture debt" counts it from then on. Recommendation: accept it for beta.6; the window is short and the
+changelog says it.
