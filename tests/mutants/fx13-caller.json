@@ -164,8 +164,8 @@
  {
   "name": "fx13 D1240: the status tool leaves its record",
   "file": "src/server/server.ts",
-  "find": "      takeCall(ctx, 'treecontext_status')\n",
-  "replace": "  // mutant: line removed\n",
+  "find": "      const call = takeCall(ctx, 'treecontext_status')\n",
+  "replace": "      const call: CallTake = { callId: null, record: null, tool: 'treecontext_status' }\n",
   "test": "tests/server/call-record-read.test.ts",
   "filter": "every other handler consumes",
   "note": "fx13-caller, 2026-11-28"

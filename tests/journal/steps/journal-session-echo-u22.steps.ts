@@ -220,6 +220,7 @@ export const sessionEchoU22Definer = (reg: Registry<U22World>): void => {
     const said = JSON.stringify(u.status)
     expect(said).toContain('this session could not be placed: its session id is ambiguous on this machine, so status lists every lane')
     expect((u.status!['scope'] as Record<string, unknown>)['lane']).toBeUndefined()
+    expect((u.status!['scope'] as Record<string, unknown>)['caller_record'], 'and why').toBe('no record of this call\'s caller was found')
     for (const s of [u.first.session, u.second.session]) expect(said).not.toContain(s)
   })
 

@@ -44,7 +44,10 @@
 > server there share a parent, so a match could only be a number the
 > system gave out again. A `call` session is not final: the echo still
 > checks it. The echo's two heals run session first, writer second, so a
-> row filed under a guess is healed whole. What is left on Windows: the
+> row filed under a guess is healed whole. The keys the heals write of it
+> (`_cc_session_prev`, `_cc_session_echo_asserts`, `_cc_session_ambiguous`,
+> `_cc_session_candidates`) are the store's alone: the insert tool drops a
+> caller's copy. What is left on Windows: the
 > `/clear` link above is never found there.
 
 ## 1. The defect

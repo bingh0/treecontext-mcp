@@ -214,5 +214,59 @@
   "test": "tests/session-told-by-call.test.ts",
   "filter": "X3: B",
   "note": "u22-windows-identity, 2026-12-24"
+ },
+ {
+  "name": "u22 D1814 [7]: the insert's lane read under the session_id the echo moved",
+  "file": "src/persistence/writer-heal.ts",
+  "find": ", ...(meta['session_id'] !== undefined ? { session_id: session } : {}) }",
+  "replace": " }",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "a session_id of its own named",
+  "note": "u22-windows-identity, the fix round, 2026-12-24"
+ },
+ {
+  "name": "u22 D1813 [6]: a caller's copy of a displaced session is kept",
+  "file": "src/server/server.ts",
+  "find": "          for (const k of STORE_SESSION_KEYS) delete metadataCopy[k]\n",
+  "replace": "          void STORE_SESSION_KEYS\n",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "a caller's copy of the store's own session keys",
+  "note": "u22-windows-identity, the fix round, 2026-12-24"
+ },
+ {
+  "name": "u22 D1810 [9]: the status of a guess does not say why",
+  "file": "src/server/server.ts",
+  "find": "const guess = whyAGuess(cc, callerOf(call, cc, placing).why)",
+  "replace": "const guess = null",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "the status and the search of a guess say why",
+  "note": "u22-windows-identity, the fix round, 2026-12-24"
+ },
+ {
+  "name": "u22 D1810 [10]: the search of a guess does not say why",
+  "file": "src/server/server.ts",
+  "find": "                const guess = whyAGuess(cc, told.why)\n",
+  "replace": "                const guess = null\n",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "the status and the search of a guess say why",
+  "note": "u22-windows-identity, the fix round, 2026-12-24"
+ },
+ {
+  "name": "u22 D1810 [11]: the status of a guess does not say why, through the scenario",
+  "file": "src/server/server.ts",
+  "find": "const guess = whyAGuess(cc, callerOf(call, cc, placing).why)",
+  "replace": "const guess = null",
+  "test": "tests/journal/shards/journal-session-echo.test.ts",
+  "filter": "a call that left no record",
+  "note": "u22-windows-identity, the fix round, 2026-12-24"
+ },
+ {
+  "name": "u22 D1811 [4]: a record too old gives no reason",
+  "file": "src/server/server.ts",
+  "find": "why ?? CALL_RECORD_WHY.stale : null",
+  "replace": "why : null",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "the status and the search of a guess say why",
+  "note": "u22-windows-identity, the fix round, 2026-12-24"
  }
 ]

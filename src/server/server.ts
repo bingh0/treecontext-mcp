@@ -41,7 +41,7 @@ import { serializeUnderCeiling, exceedsCeiling, exportOverCeilingMessage } from 
 import { SessionStats } from './session-stats.js'
 import { activeIndexCap, envIndexCapOverride, INDEX_CAP_ENV_FLOOR, STORE_BUDGET_CONFIG_KEY } from '../persistence/capture-constants.js'
 import { pidRungReadableOn, readSessionBeacon, resolveCcSessionId, writeNamespaceAnnotation, type CcSessionResolution } from '../session-beacon.js'
-import { CLAIMED_SESSION_KEY } from '../dedup-identity.js'
+import { CLAIMED_SESSION_KEY, STORE_SESSION_KEYS } from '../dedup-identity.js'
 import { dbg, warn } from '../debug.js'
 import type { FlatStore } from '../flat-store.js'
 import { MAIN_WRITER, CLIENT_WRITER, fenceOpenedBy, isFencedKind, stampMetadata, WRITER_STAMP_KEYS, STORE_ONLY_KINDS, type WriterStamp, type CallCaller } from '../persistence/session-registry.js'
@@ -113,7 +113,8 @@ const SERVER_VERSION: string = (() => {
 
 /** D1240: why a search's caller was not read from its call's own record,
  *  in the reply's words; said only where the time rule could not tell the
- *  caller (concurrent, ambiguous), beside the words D646 gives. */
+ *  caller (concurrent, ambiguous), beside the words D646 gives, and, by any
+ *  tool that says it, where the session itself is a guess (D1810). */
 export const CALL_RECORD_WHY = {
   noId: "the call carried no id of the client's for it",
   noRecord: "no record of this call's caller was found",
@@ -122,7 +123,8 @@ export const CALL_RECORD_WHY = {
   stale: "the call's own record was too old to say which session made it",
 } as const
 
-/** The key the reason is under in the search reply's scope. */
+/** The key the reason is under: in the scope of a search's and a status's
+ *  reply, and at the top of an insert's. */
 export const CALL_RECORD_WHY_KEY = 'caller_record'
 
 /** How many calls in a row that carry an id and find no record make the
@@ -709,6 +711,12 @@ export function createServer(
     return { caller: { sessionId: r.sessionId, agentId: r.agentId, agentType: r.agentType }, why: null }
   }
 
+  /** D1810: why the call's own record did not name its session, where the
+   *  session is a guess among several live ones; null elsewhere. A record
+   *  that is this call's and still named nothing was too old (D1811). */
+  const whyAGuess = (cc: CcSessionResolution, why: string | null): string | null =>
+    (cc.ambiguous === true ? why ?? CALL_RECORD_WHY.stale : null)
+
   const writerStamp = (ctx: MemoryStore, cc: CcSessionResolution, caller: CallCaller | null = null): WriterStamp => {
     const store = ctx as Stamping
     if (typeof store.writerStampFor !== 'function' || cc.ccSessionId === null || cc.ambiguous) return { src: 'unregistered' }
@@ -832,6 +840,10 @@ export function createServer(
           // `_writer`, `_worktree` and kin are a claim, dropped like the
           // importer's marks, and the stamp below replaces them.
           for (const k of WRITER_STAMP_KEYS) delete metadataCopy[k]
+          // So is how the row's session was told (D1814): a copied
+          // `_cc_session_prev` would read as a session this insert's echo
+          // displaced, and raise D1813's sign where nothing was wrong.
+          for (const k of STORE_SESSION_KEYS) delete metadataCopy[k]
           // D404: what decided a captured call's class is the drain's mark
           // (`exit_by`), never a caller's: a note claiming `exit_by` client
           // would be counted as the client's word.
@@ -1170,7 +1182,7 @@ export function createServer(
           response.writer = null
           response.writer_src = stamp.src
           // D1810: why the call's own record did not name its session.
-          const unplaced = ccResolution.ambiguous === true ? told.why ?? CALL_RECORD_WHY.stale : null
+          const unplaced = whyAGuess(ccResolution, told.why)
           if (unplaced !== null) response[CALL_RECORD_WHY_KEY] = unplaced
           response.writer_note = unplaced !== null
             ? 'Several sessions were live in this directory and nothing named the one that made this call, so the store cannot yet tell '
@@ -1640,6 +1652,7 @@ export function createServer(
             } else {
               aside = { lane: null }
               if (stamp.src === 'unregistered') {
+                const guess = whyAGuess(cc, told.why)
                 scopeNote = {
                   searched: 'the whole store',
                   unplaced: cc.ccSessionId === null
@@ -1647,6 +1660,7 @@ export function createServer(
                     : cc.ambiguous
                       ? 'this session could not be placed: its session id is ambiguous on this machine, so the search covers the whole store'
                       : 'this session could not be placed: no session-start hook registered it in a checkout, so the search covers the whole store',
+                  ...(guess !== null ? { [CALL_RECORD_WHY_KEY]: guess } : {}),
                 }
               }
             }
@@ -1791,7 +1805,7 @@ export function createServer(
       }),
     },
     async ({ scope }, ctx?: unknown) => {
-      takeCall(ctx, 'treecontext_status')
+      const call = takeCall(ctx, 'treecontext_status')
       // Status swallows ensureReady's failures, so the D265 check is
       // spelled here too: a stale server's status is the restart line.
       const stale = newerSchema()
@@ -1820,7 +1834,7 @@ export function createServer(
       // session the server cannot place see every lane flat, the block
       // saying which.
       let lane: string | undefined
-      let flatWhy: { worker: string } | { unplaced: string } | undefined
+      let flatWhy: { worker: string } | { unplaced: string; [CALL_RECORD_WHY_KEY]?: string } | undefined
       if (scope !== 'all') {
         const cc = resolveCcSessionFor(ctx)
         const placing = c as Stamping
@@ -1833,12 +1847,14 @@ export function createServer(
               const placed = cc.ccSessionId !== null && !cc.ambiguous ? placing.placedLaneOf(cc.ccSessionId) : null
               if (placed) lane = placed
               else {
+                const guess = whyAGuess(cc, callerOf(call, cc, placing).why)
                 flatWhy = {
                   unplaced: cc.ccSessionId === null
                     ? 'this session could not be placed: the server knows no session for this connection, so status lists every lane'
                     : cc.ambiguous
                       ? 'this session could not be placed: its session id is ambiguous on this machine, so status lists every lane'
                       : 'this session could not be placed: no session-start hook registered it in a checkout, so status lists every lane',
+                  ...(guess !== null ? { [CALL_RECORD_WHY_KEY]: guess } : {}),
                 }
               }
             }

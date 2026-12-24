@@ -304,16 +304,18 @@ describe('what the echo puts right (D1814): the session first, then the writer',
     expect(rowOf(main).meta['superseded_by']).toBeUndefined()
   })
 
-  it('a worktree\'s chapter filed as sure under the main checkout\'s session retired main\'s at the insert: its echo puts main\'s back', async () => {
+  it.each([['no session_id', {}], ['a session_id of its own', { session_id: 'A' }]])('a worktree\'s chapter filed as sure under the main checkout\'s session retired main\'s at the insert: its echo puts main\'s back (%s named)', async (_, named) => {
     registerSelf(raw, 'A', WT, nowS() - 3600)
     registerSelf(raw, 'B', MAIN, nowS() - 3600)
     marker(102, 'B', 5)
     const c = await serverOf()
     const main = await insert(c, { session: 'B' }, 'main\'s chapter', chapter)
     await echo(main, 'B')
-    const wt = await insert(c, null, 'the worktree\'s chapter', { ...chapter, supersedes: [idOf(main)] })
+    const wt = await insert(c, null, 'the worktree\'s chapter', { metadata: { ...chapter.metadata, ...named }, supersedes: [idOf(main)] })
+    expect(rowOf(wt).key, 'filed under the one recent window').toBe('B')
     expect(rowOf(main).meta['superseded_by'], 'retired under the wrong session').toBe(idOf(wt))
     await echo(wt, 'A')
+    expect(rowOf(wt).key).toBe('A')
     expect(rowOf(wt).meta).toMatchObject({ _writer: 'worktree:wt', _writer_heal_reverted: [idOf(main)], refs: [idOf(main)] })
     expect(rowOf(main).meta['next_session']).toBe(true)
     expect(rowOf(main).meta['superseded_by']).toBeUndefined()
@@ -363,6 +365,32 @@ describe('what the echo puts right (D1814): the session first, then the writer',
     expect(rowOf(wrong).meta['claimed_session_id'], 'it was not').toBe('B')
   })
 
+  it('the status and the search of a guess say why, and only of a guess', async () => {
+    twoWindows()
+    const c = await serverOf()
+    const scopeOf = (r: Reply): unknown => r['scope']
+    const said = 'this session could not be placed: its session id is ambiguous on this machine, so '
+    const old = nowS() - CALL_SESSION_MAX_AGE_S - 5
+    const search = { query: 'anything' }
+    for (const [who, why] of [
+      [null, CALL_RECORD_WHY.noRecord],
+      [{ session: 'A', at: old }, CALL_RECORD_WHY.stale],
+      [{ session: 'A', tool: 'treecontext_insert' }, CALL_RECORD_WHY.otherTool],
+    ] as const) {
+      expect(scopeOf(await call(c, who, 'treecontext_status'))).toMatchObject({ unplaced: `${said}status lists every lane`, caller_record: why })
+      expect(scopeOf(await call(c, who, 'treecontext_query', search))).toMatchObject({ unplaced: `${said}the search covers the whole store`, caller_record: why })
+    }
+    // A client that sends no id for its call, as Codex CLI does.
+    for (const [name, args] of [['treecontext_status', {}], ['treecontext_query', search]] as const) {
+      expect(scopeOf(parseToolResult(await c.callTool({ name, arguments: args })) as Reply)).toMatchObject({ caller_record: CALL_RECORD_WHY.noId })
+    }
+    // Told by its record, placed or not, there is nothing to explain.
+    for (const session of ['A', 'Z']) {
+      expect(scopeOf(await call(c, { session }, 'treecontext_status'))).not.toHaveProperty('caller_record')
+      expect(scopeOf(await call(c, { session }, 'treecontext_query', search))).not.toHaveProperty('caller_record')
+    }
+  })
+
   it('the reply of a guess says why, in words that are true', async () => {
     twoWindows()
     const r = await insert(await serverOf(), null, 'a guess')
@@ -391,6 +419,21 @@ describe('a record that named the wrong session: the echo wins, and the sign is 
     await echo(r, 'A', ['a1', 'tester'])
     expect(rowOf(r).meta).toMatchObject({ _cc_session_id: 'A', _writer: 'tester', _writer_agent_id: 'a1', _writer_src: 'echo', _writer_stamped: { writer: 'main', src: 'call' } })
     expect(finding('call-echo')).toMatchObject({ id: 'call-echo' })
+  })
+
+  it('a caller\'s copy of the store\'s own session keys (an exported entry\'s metadata on a new note) is dropped: no displaced session, no sign, no undoing', async () => {
+    registerSelf(raw, 'A', MAIN, nowS() - 3600)
+    registerSelf(raw, 'B', WT, nowS() - 3600)
+    marker(SERVER_PARENT, 'A', 5)
+    const c = await serverOf({ platform: 'linux' })
+    const copied = { _cc_session_prev: 'B', _cc_session_echo_asserts: ['B'], _cc_session_ambiguous: true, _cc_session_candidates: ['A', 'B'] }
+    const r = await insert(c, { session: 'A' }, 'a chapter with copied metadata', { metadata: { topic: 'x', next_session: true, ...copied } })
+    expect(rowOf(r).meta).toMatchObject({ topic: 'x', _cc_session_id: 'A', _cc_session_src: 'pid', _writer_src: 'call' })
+    for (const k of Object.keys(copied)) expect(rowOf(r).meta, k).not.toHaveProperty(k)
+    await echo(r, 'A')
+    expect(rowOf(r)).toMatchObject({ key: 'A', meta: { _writer: 'main', _writer_src: 'echo' } })
+    expect(rowOf(r).meta['_writer_heal_note']).toBeUndefined()
+    expect(finding('call-echo')).toBeNull()
   })
 
   it('one conversation under two ids is no sign: a /clear or a /branch while the call ran', async () => {

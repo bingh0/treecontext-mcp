@@ -828,7 +828,8 @@ node dist/server/cli.js doctor      # after a build
   refuses a row of another session, and must; never relax that for a guessed
   row, or one window's bookmark retires another's. After the session heal the
   session the insert acted under is `_cc_session_prev`: read the insert-time
-  lane through `displacedSessionOf`. A test of a server on Windows sets
+  lane through `displacedSessionOf`; the insert tool drops a caller's copy of
+  it and its kin (`STORE_SESSION_KEYS`). A test of a server on Windows sets
   `clientPlatform: 'win32'` and gives its calls records; the real wrappers
   run in `tests/session-through-wrappers.test.ts` alone
 - A curated dedup hit arms the insert's pointer tags on the survivor only

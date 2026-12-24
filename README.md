@@ -1831,7 +1831,8 @@ apart. What stays different on Windows:
   checkout's chapter summaries and bookmarks are listed there.
 - **A call with no record is a guess** when several sessions were active
   in the project in the last 15 minutes: status and search say the session
-  is ambiguous and cover every checkout, and a note is filed under the
+  is ambiguous, say why the record did not tell it (`caller_record`) and
+  cover every checkout, and a note is filed under the
   session last seen, marked as a guess, until the journal reads the call's
   own event a moment later and corrects its session and its writer. A call
   has no record where the client sends no id for it (Codex CLI,
