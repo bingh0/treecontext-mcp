@@ -9539,3 +9539,18 @@ D1803 2026-12-24 [V] amends D1734
   serves: N1 N21
   touches: D1734 D1742
 # the owner's ruling of 2026-12-24, in chat, in the coordinator's wording; it amends `D1734`'s "open for `0.1.0-beta.6`"; written by unit u21-leftovers
+
+D1804 2026-12-24 [V] ratifies D1777
+  resp:  where the newest live pointer of `D1776` shares no word with the search, the page's last place goes to the next newest that does, the session's own chain first, else the checkout's, and the packet and the page may differ in the three narrow cases `D1777` names, as `D1777` has it [V]
+  touches: D1777 D1776
+# the owner's ruling of 2026-12-24, in chat, on the coordinator's recommendation after the case against it was put to him ("i agree with the recs"): an older plan standing in the place was weighed against a mismatch leaving no plan on the page at all; measured that day on a copy of the developer's own store, before and after the unit: the place's pointer on the page in both lanes, two of eighty sampled lookups lost their row, as he accepted on 2026-12-02, and the stand-in was used no time; the instrument counts it, and the count is read again at the release's re-measurement on both machines
+
+D1805 2026-12-24 [V] ratifies D1781
+  resp:  a lane with no end on record that was resumed, or that holds a captured row or a staged event of its own at or after the store's first stamped session, never reads as from before `beta.5`, and the rule is otherwise the lane's own registration against the store's first stamped session, as `D1781` has it [V]
+  touches: D1781 D1780
+# the owner's ruling of 2026-12-24, in chat, the same exchange as `D1804`; accepted with it, as limits: a subagent already running across an upgrade from beta.4 may read as old until its next event after a new session has started, one an earlier build registered that is started again while still on record as live reads so until its first event, and a beta.4 session resumed under beta.5 before any new session started has its beta.5 subagents read as old; closing them needs a write to an earlier build's rows, which he ruled out on 2026-12-02
+
+D1806 2026-12-24 [V] ratifies D1786
+  resp:  the report of a ticket-door worker whose ticket names the role `worker` or no role is not fenced at an import or a merge, as `D1786` has it; with it stands `D1785`: an older note an agent saved with the kind `subagent-summary` and no agent type lands fenced when it is exported and imported, restored or merged, and a compaction summary delivered again after retention shortened or archived the first, or after a restore, can make a second entry [V]
+  touches: D1786 D1785 D1784 D360 D165
+# the owner's ruling of 2026-12-24, in chat, the same exchange as `D1804`; he asked whether an imported entry carries a mark by which a suspect set can be found later, and was answered from the import rule: the receiving store stamps every imported row as arrived by import, with the file, the sender the file names, the importer and the moment, keeps it in a lane of its own, moves the file's claims of writer, role and session into a block of claims, and shows it as imported from its file (`D360`, `D165`); not built and noted for after `0.1.0-beta.6`: one door that lists or sets aside everything one import brought, and a count of imports in doctor
