@@ -74,5 +74,13 @@
   "replace": "const runs = all",
   "test": "tests/old-lanes.test.ts",
   "note": "u17 (D1780, D1781): the packet's run line names an old lane as not yet ended"
+ },
+ {
+  "name": "old lanes: the valve drops the launch of a run with such a lane",
+  "file": "src/flat-store.ts",
+  "find": "l.outcome === OUTCOME_LIVE || l.outcome === OUTCOME_NO_END),",
+  "replace": "l.outcome === OUTCOME_LIVE),",
+  "test": "tests/old-lanes.test.ts",
+  "note": "u17 (D1781): what the valve keeps changes with the words"
  }
 ]

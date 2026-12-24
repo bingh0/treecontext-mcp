@@ -153,3 +153,12 @@ describe('the readers of an old lane (D1780)', () => {
     expect(beside).toContain('1 subagent, 0 ended with a summary, 0 stopped leaving no summary, 0 ended without a stop event, 1 with no end recorded (from before 0.1.0-beta.5);')
   })
 })
+
+describe('what the valve keeps is unchanged (D1781)', () => {
+  it('a run whose lane reads "no end recorded" still holds its launch', async () => {
+    const { store, raw } = await world()
+    earlierBuild(raw, 'old', 100, ['a1'])
+    raw.prepare("UPDATE session_registry SET workflow_run = 'r1' WHERE agent_id = 'a1'").run()
+    expect((store as unknown as { launchGate(): { runLive(run: string): boolean } }).launchGate().runLive('r1')).toBe(true)
+  })
+})
