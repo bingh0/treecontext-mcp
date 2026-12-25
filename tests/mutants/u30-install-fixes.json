@@ -779,7 +779,7 @@
   "find": "runsOwnHookScript(withHomeSpelledOut(c), [name",
   "replace": "runsOwnHookScript(c, [name",
   "test": "tests/server/install-u30-fixes.test.ts",
-  "filter": "a script a line names by ~ or $HOME stays",
+  "filter": "a script a line names by ~ or",
   "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 5; the reviewer's mutation that lived"
  },
  {
