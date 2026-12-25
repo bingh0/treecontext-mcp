@@ -108,9 +108,11 @@ for the three-layer model.
   (persistence/held-events.ts, migration 038), a subagent's failure under
   its agent fields. Never staged, so no drain of any build journals it;
   what the journal does with them is later units'. A store below 038 or one
-  that refuses the write gets the event pending, whole, in
-  `held-events-pending.jsonl` beside it, which no earlier build reads and
-  this build's drain moves into the table, once
+  that refuses the write gets the event pending, whole, in a file of its own
+  under `held-events-kept.d/<session>/` beside it, where the drain of
+  `0.1.0-beta.5` does not look and from where this build's drain moves it
+  into the table, once; what an earlier build left under its own names
+  (`held-events-pending.d/`, `held-events-pending.jsonl`) is taken in too
 - `interrupt.ts` — Claude Code's `Interrupt` (D1816 to D1820): the turn's
   line first, through the library (`FlatStore.recordInterruptedTurn`; one
   per lane and prompt id; never staged, since an earlier build's drain at

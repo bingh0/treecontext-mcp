@@ -1,0 +1,281 @@
+[
+ {
+  "name": "u32 D1864 [1]: the start reads the schema number alone, as beta.5 does",
+  "file": "src/hooks/door-hold.ts",
+  "find": "    const older = below && heldByServer(db)",
+  "replace": "    const older = below",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "an older treecontext serves the store only while one does",
+  "note": "u32-upgrade-words, 2026-12-25; what an earlier build said"
+ },
+ {
+  "name": "u32 D1864 [2]: this session's own start is said to wait where no older server is",
+  "file": "src/hooks/door-hold.ts",
+  "find": "    if (!older && events.every((e) => e.sessionId === sessionId && e.door?.hook === 'session-start')) return null\n",
+  "replace": "    // nothing left out\n",
+  "test": "tests/upgrade-window-ledger.test.ts",
+  "filter": "its hook ahead of its own server on a store nothing holds",
+  "note": "u32-upgrade-words, 2026-12-25"
+ },
+ {
+  "name": "u32 D1864 [3]: any lease counts, one whose time ran out included",
+  "file": "src/hooks/door-hold.ts",
+  "find": "l.live && (l.role",
+  "replace": "(l.role",
+  "test": "tests/upgrade-window-ledger.test.ts",
+  "filter": "beside an older server that is running the start says so",
+  "note": "u32-upgrade-words, 2026-12-25"
+ },
+ {
+  "name": "u32 D1864 [4]: no older server is ever named",
+  "file": "src/hooks/door-hold.ts",
+  "find": "    const older = below && heldByServer(db)",
+  "replace": "    const older = false",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "an older treecontext serves the store only while one does",
+  "note": "u32-upgrade-words, 2026-12-25"
+ },
+ {
+  "name": "u32 D1864 [5]: with no older server, other events that wait are not said either",
+  "file": "src/hooks/door-hold.ts",
+  "find": "    if (!older && events.every((e) => e.sessionId === sessionId && e.door?.hook === 'session-start')) return null\n",
+  "replace": "    if (!older) return null\n",
+  "test": "tests/upgrade-window-ledger.test.ts",
+  "filter": "the same events with no server holding the store",
+  "note": "u32-upgrade-words, 2026-12-25"
+ },
+ {
+  "name": "u32 D1865 [1]: the events are kept under the name 0.1.0-beta.5's drain reads",
+  "file": "src/persistence/pending-events.ts",
+  "find": "export const HELD_PENDING_DIR = 'held-events-kept.d'",
+  "replace": "export const HELD_PENDING_DIR = 'held-events-pending.d'",
+  "test": "tests/upgrade-window-older-server.test.ts",
+  "filter": "its drain takes in no event that waits",
+  "note": "u32-upgrade-words, 2026-12-25"
+ },
+ {
+  "name": "u32 D1865 [2]: an event does not name the schema it waits for",
+  "file": "src/persistence/held-events.ts",
+  "find": "needs: kept.needs ?? SCHEMA_HEAD }",
+  "replace": "...(kept.needs !== undefined ? { needs: kept.needs } : {}) }",
+  "test": "tests/upgrade-window-older-server.test.ts",
+  "filter": "its drain takes in no event that waits",
+  "note": "u32-upgrade-words, 2026-12-25"
+ },
+ {
+  "name": "u32 D1865 [3]: a drain takes a line that waits for a later build",
+  "file": "src/persistence/held-events.ts",
+  "find": "if (blocked.has(family) || waitsForLater(e, opts.schema ?? SCHEMA_HEAD)) {",
+  "replace": "if (blocked.has(family)) {",
+  "test": "tests/upgrade-window-older-server.test.ts",
+  "filter": "leaves it and its session's later events, untried",
+  "note": "u32-upgrade-words, 2026-12-25"
+ },
+ {
+  "name": "u32 D1865 [4]: a drain does not go by its own schema",
+  "file": "src/server/ingestion.ts",
+  "find": "{ schema: this.schemaCeiling, ...(this.hookGapGraceMs",
+  "replace": "{ ...(this.hookGapGraceMs",
+  "test": "tests/upgrade-window-older-server.test.ts",
+  "filter": "its drain takes in no event that waits",
+  "note": "u32-upgrade-words, 2026-12-25"
+ },
+ {
+  "name": "u32 D1865 [5]: the later events of a session are let in ahead of the one that waits for a later build",
+  "file": "src/persistence/held-events.ts",
+  "find": "{ out.putBack++; blocked.add(family); continue }",
+  "replace": "{ out.putBack++; continue }",
+  "test": "tests/upgrade-window-older-server.test.ts",
+  "filter": "leaves it and its session's later events, untried",
+  "note": "u32-upgrade-words, 2026-12-25"
+ },
+ {
+  "name": "u32 D1865 [6]: the drain that only holds events takes a later build's",
+  "file": "src/persistence/held-events.ts",
+  "find": "if (e.kind === DOOR_EVENT_KIND || waitsForLater(e, opts.schema ?? SCHEMA_HEAD)) continue",
+  "replace": "if (e.kind === DOOR_EVENT_KIND) continue",
+  "test": "tests/upgrade-window-older-server.test.ts",
+  "filter": "is left by the drain that only holds events",
+  "note": "u32-upgrade-words, 2026-12-25"
+ },
+ {
+  "name": "u32 D1865 [7]: what an earlier build left under its names is not read",
+  "file": "src/persistence/pending-events.ts",
+  "find": "(EARLIER_NAME[name] === undefined ? [name] : [name, EARLIER_NAME[name]])",
+  "replace": "[name]",
+  "test": "tests/upgrade-window-older-server.test.ts",
+  "filter": "is read by every reader",
+  "note": "u32-upgrade-words, 2026-12-25"
+ },
+ {
+  "name": "u32 D1865 [8]: a hook's cheap look misses the earlier name",
+  "file": "src/persistence/pending-events.ts",
+  "find": "  for (const name of heldNames(HELD_PENDING_DIR)) {",
+  "replace": "  for (const name of [HELD_PENDING_DIR]) {",
+  "test": "tests/upgrade-window-older-server.test.ts",
+  "filter": "is read by every reader",
+  "note": "u32-upgrade-words, 2026-12-25"
+ },
+ {
+  "name": "u32 D1865 [9]: a session does not wait behind its events under the earlier name",
+  "file": "src/persistence/pending-events.ts",
+  "find": "export function sessionDirExists(dbPath: string, sessionIds: readonly string[]): boolean {\n  for (const root of pendingRoots(dbPath)) {",
+  "replace": "export function sessionDirExists(dbPath: string, sessionIds: readonly string[]): boolean {\n  for (const root of ledgerPaths(dbPath, HELD_PENDING_DIR)) {",
+  "test": "tests/upgrade-window-older-server.test.ts",
+  "filter": "is read by every reader",
+  "note": "u32-upgrade-words, 2026-12-25"
+ },
+ {
+  "name": "u32 D1865 [10]: a session's numbering starts again beside the earlier name",
+  "file": "src/persistence/pending-events.ts",
+  "find": "  let max = 0\n  const dir = sessionDirName(sessionId)\n  for (const root of pendingRoots(dbPath)) {",
+  "replace": "  let max = 0\n  const dir = sessionDirName(sessionId)\n  for (const root of ledgerPaths(dbPath, HELD_PENDING_DIR)) {",
+  "test": "tests/upgrade-window-older-server.test.ts",
+  "filter": "is read by every reader",
+  "note": "u32-upgrade-words, 2026-12-25"
+ },
+ {
+  "name": "u32 D1865 [11]: an outage's mark under the earlier name is not read",
+  "file": "src/persistence/held-marks.ts",
+  "find": "  for (const dir of heldPlaces(dbPath, OUTAGE_SESSIONS_DIR)) {\n    for (const s of sessionIds) {",
+  "replace": "  for (const dir of ledgerPaths(dbPath, OUTAGE_SESSIONS_DIR)) {\n    for (const s of sessionIds) {",
+  "test": "tests/upgrade-window-older-server.test.ts",
+  "filter": "is read by every reader",
+  "note": "u32-upgrade-words, 2026-12-25"
+ },
+ {
+  "name": "u32 D1865 [12]: the earlier build's marks are left beside the store for good",
+  "file": "src/persistence/held-events.ts",
+  "find": "[...heldPlaces(dbPath, OUTAGE_SESSIONS_DIR), ...heldPlaces(dbPath, WAITING_TOLD_DIR)]",
+  "replace": "[...ledgerPaths(dbPath, OUTAGE_SESSIONS_DIR), ...ledgerPaths(dbPath, WAITING_TOLD_DIR)]",
+  "test": "tests/upgrade-window-older-server.test.ts",
+  "filter": "is read by every reader",
+  "note": "u32-upgrade-words, 2026-12-25"
+ },
+ {
+  "name": "u32 D1865 [13]: the outage's marks are kept where 0.1.0-beta.5's drain clears them",
+  "file": "src/persistence/held-marks.ts",
+  "find": "export const OUTAGE_SESSIONS_DIR = 'held-events-kept-outage'",
+  "replace": "export const OUTAGE_SESSIONS_DIR = 'held-events-outage'",
+  "test": "tests/upgrade-window-older-server.test.ts",
+  "filter": "its three names are the ones",
+  "note": "u32-upgrade-words, 2026-12-25"
+ },
+ {
+  "name": "u32 D1865 [14]: a session's start does not say that events wait for a later version",
+  "file": "src/hooks/door-hold.ts",
+  "find": "    if (later.events.length > 0) {",
+  "replace": "    if (false as boolean) {",
+  "test": "tests/upgrade-window-older-server.test.ts",
+  "filter": "does not wait silently",
+  "note": "u32-upgrade-words, 2026-12-25"
+ },
+ {
+  "name": "u32 D1865 [15]: doctor counts them as this version's to let in",
+  "file": "src/server/installer.ts",
+  "find": "      later = heldForLaterBuild(null, pending)\n",
+  "replace": "      // not read\n",
+  "test": "tests/upgrade-window-older-server.test.ts",
+  "filter": "does not wait silently",
+  "note": "u32-upgrade-words, 2026-12-25"
+ },
+ {
+  "name": "u32 D1865 [16]: a merge does not say what the source waits for",
+  "file": "src/tools/store-merge.ts",
+  "find": "  if (later.events.length > 0) {",
+  "replace": "  if (false as boolean) {",
+  "test": "tests/upgrade-window-older-server.test.ts",
+  "filter": "does not wait silently",
+  "note": "u32-upgrade-words, 2026-12-25"
+ },
+ {
+  "name": "u32 D1865 [17]: the earlier name's place in the temp directory is not named when it is not trusted",
+  "file": "src/persistence/held-events.ts",
+  "find": ", GAP_LEDGER_FILE].flatMap(heldNames))",
+  "replace": ", GAP_LEDGER_FILE])",
+  "test": "tests/held-events-temp-place.test.ts",
+  "filter": "the place 0.1.0-beta.5 keeps its events in is judged the same way",
+  "note": "u32-upgrade-words, 2026-12-25"
+ },
+ {
+  "name": "u32 D1865 [18]: the older drain replays what waits for this build, and a sent-back subagent's summary is its closing sentence",
+  "file": "src/persistence/held-events.ts",
+  "find": "if (blocked.has(family) || waitsForLater(e, opts.schema ?? SCHEMA_HEAD)) {",
+  "replace": "if (blocked.has(family)) {",
+  "test": "tests/upgrade-window-older-server.test.ts",
+  "filter": "a briefed subagent sent back for its report across a /clear",
+  "note": "u32-upgrade-words, 2026-12-25"
+ },
+ {
+  "name": "u32 D1865 [19]: the older drain replays what waits for this build (the scenario)",
+  "file": "src/persistence/held-events.ts",
+  "find": "if (blocked.has(family) || waitsForLater(e, opts.schema ?? SCHEMA_HEAD)) {",
+  "replace": "if (blocked.has(family)) {",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "takes in none of the events that wait for this build",
+  "note": "u32-upgrade-words, 2026-12-25"
+ },
+ {
+  "name": "u32 D1864 [6]: an older server is named at this build's own schema",
+  "file": "src/hooks/door-hold.ts",
+  "find": "const older = below && heldByServer(db)",
+  "replace": "const older = heldByServer(db)",
+  "test": "tests/upgrade-window-ledger.test.ts",
+  "filter": "at this build's own schema, its own server holding the store",
+  "note": "u32-upgrade-words, 2026-12-25; after the review"
+ },
+ {
+  "name": "u32 D1864 [7]: a retention sweep's lease counts as a server",
+  "file": "src/hooks/door-hold.ts",
+  "find": "l.live && (l.role === 'drain' || l.role.startsWith('ns:'))",
+  "replace": "l.live",
+  "test": "tests/upgrade-window-ledger.test.ts",
+  "filter": "lease left by a kill names no older server",
+  "note": "u32-upgrade-words, 2026-12-25; after the review"
+ },
+ {
+  "name": "u32 D1865 [20]: a hook's cheap look misses an outage's mark under the earlier name",
+  "file": "src/persistence/held-marks.ts",
+  "find": "...heldNames(OUTAGE_SESSIONS_DIR)]",
+  "replace": "OUTAGE_SESSIONS_DIR]",
+  "test": "tests/upgrade-window-older-server.test.ts",
+  "filter": "a temp of a hook that died, whole or cut short",
+  "note": "u32-upgrade-words, 2026-12-25; after the review"
+ },
+ {
+  "name": "u32 D1865 [21]: a session's wait misses an outage's mark under the earlier name",
+  "file": "src/persistence/held-marks.ts",
+  "find": "...heldPlaces(dbPath, OUTAGE_SESSIONS_DIR)]",
+  "replace": "...ledgerPaths(dbPath, OUTAGE_SESSIONS_DIR)]",
+  "test": "tests/upgrade-window-older-server.test.ts",
+  "filter": "a temp of a hook that died, whole or cut short",
+  "note": "u32-upgrade-words, 2026-12-25; after the review"
+ },
+ {
+  "name": "u32 D1865 [22]: a freed session's outage mark stays under the earlier name",
+  "file": "src/persistence/held-events.ts",
+  "find": "function clearSessionOutage(dbPath: string, name: string): void {\n  for (const dir of heldPlaces(",
+  "replace": "function clearSessionOutage(dbPath: string, name: string): void {\n  for (const dir of ledgerPaths(",
+  "test": "tests/upgrade-window-older-server.test.ts",
+  "filter": "a temp of a hook that died, whole or cut short",
+  "note": "u32-upgrade-words, 2026-12-25; after the review"
+ },
+ {
+  "name": "u32 D1865 [23]: an outage's mark with no event stays under the earlier name",
+  "file": "src/persistence/held-events.ts",
+  "find": "as a waiting mark with no line did.\n  for (const dir of heldPlaces(",
+  "replace": "as a waiting mark with no line did.\n  for (const dir of ledgerPaths(",
+  "test": "tests/upgrade-window-older-server.test.ts",
+  "filter": "a temp of a hook that died, whole or cut short",
+  "note": "u32-upgrade-words, 2026-12-25; after the review"
+ },
+ {
+  "name": "u32 D1865 [24]: what a dead hook left half-written under the earlier name is not swept",
+  "file": "src/persistence/pending-events.ts",
+  "find": "  const cut: CutShort[] = []\n  for (const root of pendingRoots(dbPath)",
+  "replace": "  const cut: CutShort[] = []\n  for (const root of ledgerPaths(dbPath, HELD_PENDING_DIR)",
+  "test": "tests/upgrade-window-older-server.test.ts",
+  "filter": "a temp of a hook that died, whole or cut short",
+  "note": "u32-upgrade-words, 2026-12-25; after the review"
+ }
+]

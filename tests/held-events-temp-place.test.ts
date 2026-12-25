@@ -13,7 +13,7 @@ import { homeEnv } from './helpers/home.js'
 import { itPosix } from './helpers/platform.js'
 import { spawnCli } from './helpers/cli-spawn.js'
 import { IngestionLoop } from '../src/server/ingestion.js'
-import { pendingRoots, sessionDirName, formatPendingName, makeSessionDir, publishPending, publicationSeams, pendingDirExists } from '../src/persistence/pending-events.js'
+import { HELD_PENDING_DIR, pendingRoots, sessionDirName, formatPendingName, makeSessionDir, publishPending, publicationSeams, pendingDirExists } from '../src/persistence/pending-events.js'
 import { DOOR_EVENT_KIND, untrustedHeldPlaces } from '../src/persistence/held-events.js'
 import { ledgerPaths, tempPlaceTrusted, claimLedgerLines } from '../src/hooks/gap-ledger.js'
 
@@ -69,10 +69,27 @@ describe('C-3: the pending ledger\'s place in the shared temp directory', () => 
     chmodSync(inTemp, 0o777)
     plant(w, inTemp, 'planted-open', 'PLANTED: write open place')
     expect(tempPlaceTrusted(inTemp)).toBe(false)
-    expect(ledgerPaths(w.dbPath!, 'held-events-pending.d')).toEqual([pendingRoots(w.dbPath!)[0]])
+    expect(ledgerPaths(w.dbPath!, HELD_PENDING_DIR)).toEqual([pendingRoots(w.dbPath!)[0]])
     expect(untrustedHeldPlaces(w.dbPath!)).toEqual([inTemp])
     await ticks(w, 4)
     expect(planted(w)).toBe(0)
+  }, 120_000)
+
+  itPosix('the place 0.1.0-beta.5 keeps its events in is judged the same way: open to others it is not replayed and is named, closed it is replayed (D1865)', async () => {
+    const { w, shared } = await setup()
+    const earlier = pendingRoots(w.dbPath!)[3]!
+    expect([earlier.startsWith(shared), earlier.endsWith('-held-events-pending.d')]).toEqual([true, true])
+    mkdirSync(earlier, { recursive: true })
+    chmodSync(earlier, 0o777)
+    plant(w, earlier, 'planted-earlier', 'PLANTED: earlier name')
+    expect(pendingRoots(w.dbPath!)).not.toContain(earlier)
+    expect([pendingDirExists(w.dbPath!), untrustedHeldPlaces(w.dbPath!)]).toEqual([false, [earlier]])
+    await ticks(w, 4)
+    expect(planted(w)).toBe(0)
+    chmodSync(earlier, 0o700)
+    expect([pendingDirExists(w.dbPath!), untrustedHeldPlaces(w.dbPath!)]).toEqual([true, []])
+    await ticks(w, 4)
+    expect(planted(w)).toBe(1)
   }, 120_000)
 
   itPosix('a place open to the group alone (0770) is not trusted, and nothing in it is replayed (S-1)', async () => {
@@ -91,7 +108,7 @@ describe('C-3: the pending ledger\'s place in the shared temp directory', () => 
     mkdirSync(inTemp, { recursive: true })
     chmodSync(inTemp, 0o777)
     const doctor = spawnCli(['doctor'], { home: w.home!, cwd: w.proj!, env: { TMPDIR: shared, TEMP: shared, TMP: shared, TREECONTEXT_BINDINGS_FILE: join(w.home!, '.treecontext', 'bindings.json') } }) as unknown as { stdout: string }
-    expect(doctor.stdout).toMatch(/\[warn\]\s+Held events place: .*held-events-pending\.d .* is not read/)
+    expect(doctor.stdout).toMatch(/\[warn\]\s+Held events place: .*held-events-kept\.d .* is not read/)
   }, 120_000)
 
   itPosix('a place another user makes between the check and the mkdir is not written into (R-1)', async () => {
@@ -100,7 +117,7 @@ describe('C-3: the pending ledger\'s place in the shared temp directory', () => 
     writeFileSync(join(w.home!, 'a-file'), 'x')
     const gone = join(w.home!, 'a-file', 'treecontext.db')
     const tempOfGone = pendingRoots(gone)[1]!
-    expect(pendingRoots(gone)).toHaveLength(2)
+    expect(ledgerPaths(gone, HELD_PENDING_DIR)).toHaveLength(2)
     publicationSeams.beforeMkdir = (root) => {
       if (root !== tempOfGone) return
       delete publicationSeams.beforeMkdir
@@ -152,12 +169,12 @@ describe('C-3: the pending ledger\'s place in the shared temp directory', () => 
     const { w, shared, inTemp } = await setup()
     expect(tempPlaceTrusted(inTemp)).toBe(true)
     expect(untrustedHeldPlaces(w.dbPath!)).toEqual([])
-    expect(ledgerPaths(w.dbPath!, 'held-events-pending.d')).toHaveLength(2)
+    expect(ledgerPaths(w.dbPath!, HELD_PENDING_DIR)).toHaveLength(2)
     // the place a hook makes in the temp directory (the store's own directory refusing) is this user's, closed to others
     // (a store under a file: its own directory can never be made, on any system)
     writeFileSync(join(w.home!, 'a-file'), 'x')
     expect(makeSessionDir(join(w.home!, 'a-file', 'treecontext.db'), 's')).not.toBeNull()
-    const made = join(shared, readdirSync(shared).find((n) => n.endsWith('held-events-pending.d'))!)
+    const made = join(shared, readdirSync(shared).find((n) => n.endsWith(HELD_PENDING_DIR))!)
     expect(statSync(made).isDirectory()).toBe(true)
     if (!NO_UID) {
       // file modes and owners exist only on Linux and macOS
@@ -188,6 +205,6 @@ describe('C-3: the pending ledger\'s place in the shared temp directory', () => 
 
 /** The temp place of a store's old pending ledger file. */
 function rawPath(dbPath: string, shared: string): string {
-  const live = pendingRoots(dbPath)[1]!.replace('held-events-pending.d', 'held-events-pending.jsonl')
+  const live = pendingRoots(dbPath)[1]!.replace(HELD_PENDING_DIR, 'held-events-pending.jsonl')
   return live.startsWith(shared) ? live : join(shared, live)
 }

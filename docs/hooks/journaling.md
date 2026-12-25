@@ -28,7 +28,10 @@ staging: no drain, of this build or an earlier one, journals it, and no
 purge removes it. On a store below 038 (an earlier build's server has not
 yet opened it) or one that refuses the write, the event waits whole
 beside the store, one file per event under
-`held-events-pending.d/<session>/`, until this build's drain moves it in.
+`held-events-kept.d/<session>/`, until this build's drain moves it in. Each
+says the store schema it waits for, that of the build whose hook kept it,
+and an older build's drain leaves it (D1865); what `0.1.0-beta.5` kept
+under `held-events-pending.d` is still read.
 A file is written under a private name and linked to its final name only
 once whole, numbered in its session's order; the session's directory is
 its waiting mark, removed by the drain only while nothing is in it. The journal records a session's end and settles what an exit

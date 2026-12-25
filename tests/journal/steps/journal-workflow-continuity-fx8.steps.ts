@@ -89,9 +89,9 @@ export interface Fx8World extends WorkflowEndsWorld {
  *  its launches. What a store at this build's schema from the start holds
  *  and what an upgraded one holds are compared by it (tests/upgrade-window.test.ts
  *  compares the same). */
-interface JournalDigest { rows: string[]; gaps: string[]; lanes: string[]; launches: string[]; newest: number }
+export interface JournalDigest { rows: string[]; gaps: string[]; lanes: string[]; launches: string[]; newest: number }
 
-function journalDigest(w: CaptureWorld, events: Array<Record<string, unknown>>): JournalDigest {
+export function journalDigest(w: CaptureWorld, events: Array<Record<string, unknown>>): JournalDigest {
   const S = [...new Set(events.map((e) => String(e['session_id'])))]
   const inl = S.map(() => '?').join(',')
   const db = new DatabaseSync(w.dbPath!, { readOnly: true })

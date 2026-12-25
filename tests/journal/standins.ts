@@ -50,6 +50,18 @@
  *  |                                        | before `client-envelope`, an archive notice), and the       |
  *  |                                        | schema set to 55. It changes no content byte, boundary or   |
  *  |                                        | other metadata, and removes no row                          |
+ *  | `olderServerHolds`                      | a server of an earlier build that still holds a store below |
+ *  |   (over `storeOfAnEarlierBuild`)       | this build's schema (D706, D1864): it takes the two leases  |
+ *  |                                        | the released server takes and gives them back when it quits;|
+ *  |                                        | `killed` leaves them as a kill does, to run out. Checked by |
+ *  |                                        | hand against the published 0.1.0-beta.5's own server, whose |
+ *  |                                        | leases read the same. The store is this build's ladder run  |
+ *  |                                        | to that schema and no further. `drain` ticks this build's   |
+ *  |                                        | own drain held to that schema: it stands in for the rule an |
+ *  |                                        | older drain follows from beta.6 on (D1865), not for         |
+ *  |                                        | 0.1.0-beta.5's, which reads another directory's name and    |
+ *  |                                        | follows no such rule: a step that needs that one says which |
+ *  |                                        | names hold nothing                                          |
  *  | `writeFakeClaude`                      | the `claude` on PATH whose `--version` install and doctor   |
  *  |                                        | read (journal-install, D290, D304, D338)                    |
  *  | `writeFakeCodex`                       | the `codex` on PATH whose `--version` install and doctor    |
@@ -408,8 +420,8 @@
  */
 import { spawn, spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { basename, join, relative, sep } from 'node:path'
+import { hostname, tmpdir } from 'node:os'
+import { basename, dirname, join, relative, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { decodeContent } from '../../src/persistence/content-codec.js'
 import { indexTextFor, applyLiftedBoundaries } from '../../src/persistence/index-text.js'
@@ -418,9 +430,14 @@ import { WORKER_AGENT_ID, type LegRef, type LegRegistration } from '../../src/pe
 import { mintTicket, TICKET_ENV, type TicketFields } from '../../src/ticket.js'
 import { hostProbe, type ProcessProbe } from '../../src/persistence/process-probe.js'
 import { registerSelf, registerSubagent } from '../../src/persistence/session-registry.js'
+import { LeaseClient, NS_LEASE_TTL_SECS, DRAIN_LEASE_TTL_SECS } from '../../src/persistence/leases.js'
+import { openNodeSqlite } from '../../src/persistence/node-sqlite.js'
+import { runMigrations } from '../../src/persistence/migrations.js'
+import { migrations } from '../../src/persistence/migrations/index.js'
 import { killProbeTree } from '../../src/server/codex-client.js'
 import { spawnWorker, DOOR_LINE_PREFIX, type WorkerRunResult } from '../../src/ticket-door.js'
-import type { FlatStore } from '../../src/flat-store.js'
+import { FlatStore } from '../../src/flat-store.js'
+import { IngestionLoop } from '../../src/server/ingestion.js'
 import { sandboxedSpawnEnv, nodeTsArgs, CLI_TS } from '../helpers/cli-spawn.js'
 import { placeBuiltPackage } from '../helpers/built-package.js'
 import { TS_ROOT } from './proc.js'
@@ -2355,4 +2372,71 @@ export function indexedAsBeforeTheColumnMove(dbPath: string, o: { unmarked?: rea
     db.exec('COMMIT')
     return n
   } finally { db.close() }
+}
+
+// ── A server of an earlier build still holding a store (D706, D1864) ───
+
+/** Run `fn` with this build's migration ladder ending at `version`, as an
+ *  earlier build's ends there. */
+async function onLadderTo<T>(version: number, fn: () => T | Promise<T>): Promise<T> {
+  const all = migrations.slice()
+  migrations.length = migrations.findIndex((m) => m.version === version) + 1
+  try { return await fn() } finally { migrations.splice(0, migrations.length, ...all) }
+}
+
+/** The schema of the published 0.1.0-beta.5. */
+export const BETA5_SCHEMA = 54
+
+/** A store as an earlier build left it: the ladder run to `version` and no
+ *  further, and one row in staging, so that no hook takes it for a fresh
+ *  store to bring up to this build's schema. */
+export async function storeOfAnEarlierBuild(dbPath: string, version: number = BETA5_SCHEMA): Promise<void> {
+  mkdirSync(dirname(dbPath), { recursive: true })
+  await onLadderTo(version, () => {
+    const db = openNodeSqlite(new DatabaseSync(dbPath))
+    try { runMigrations(db, {}) } finally { db.close() }
+  })
+  const raw = new DatabaseSync(dbPath)
+  try {
+    raw.prepare("INSERT INTO staging (session_id, role, content, timestamp, priority, processed, created_at) VALUES ('before-the-upgrade', 'user', 'a turn from before', 1, 1, 1, 1)").run()
+    const at = (raw.prepare('PRAGMA user_version').get() as { user_version: number }).user_version
+    if (at !== version) throw new Error(`the stand-in store is at schema ${at}, not ${version}`)
+  } finally { raw.close() }
+}
+
+export interface OlderServer {
+  /** Its drain runs `n` ticks over the store and what waits beside it. */
+  drain(n?: number): Promise<void>
+  /** Its journal, as its tools write it (a brief made in the session). */
+  journal(): Promise<FlatStore>
+  /** The session that started it ends: its leases given back. */
+  quit(): Promise<void>
+  /** Killed outright: its leases left to run out. */
+  killed(): Promise<void>
+}
+
+/** The server of an earlier build, holding the store at `w.dbPath`. */
+export async function olderServerHolds(w: CaptureWorld): Promise<OlderServer> {
+  const db = openNodeSqlite(new DatabaseSync(w.dbPath!))
+  const leases = new LeaseClient(db, { pid: process.pid, host: hostname(), label: 'serve:project' })
+  leases.tryAcquire('ns:project', NS_LEASE_TTL_SECS)
+  leases.tryAcquire('drain', DRAIN_LEASE_TTL_SECS)
+  let open = true
+  let store: FlatStore | null = null
+  const end = async (release: boolean): Promise<void> => {
+    if (!open) return
+    open = false
+    if (release) leases.releaseAll()
+    await store?.close()
+    db.close()
+  }
+  const schema = (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version
+  const journal = async (): Promise<FlatStore> => (store ??= await onLadderTo(schema, () => FlatStore.open({ database: db, ownsDatabase: false, schemaCeiling: schema })))
+  const drain = async (n = 3): Promise<void> => {
+    const loop = new IngestionLoop(await journal(), { batchSize: 50, schemaCeiling: schema, storePath: w.dbPath!, hookGapGraceMs: 0, drainLease: { client: leases, ttlSecs: DRAIN_LEASE_TTL_SECS } })
+    // Its replay opens the store with its own ladder, too.
+    await onLadderTo(schema, async () => { for (let i = 0; i < n; i++) await loop.ingestBatch() })
+  }
+  w.defer(() => end(false))
+  return { drain, journal, quit: () => end(true), killed: () => end(false) }
 }
