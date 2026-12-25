@@ -61,5 +61,113 @@
   "test": "tests/tool-words.test.ts",
   "filter": "D1870",
   "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1871 [1]: a read's refusal carries no word again",
+  "file": "src/server/server.ts",
+  "find": "withReplyFence(JSON.stringify(body, null, indent), 'closed')",
+  "replace": "JSON.stringify(body, null, indent)",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "the journal shows how a search or an export was refused",
+  "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1871 [2]: an export's error carries no word again",
+  "file": "src/server/server.ts",
+  "find": "        return readError(err)\n      }\n    },\n  )\n\n  // ── treecontext_import (mutating)",
+  "replace": "        return toolError(err)\n      }\n    },\n  )\n\n  // ── treecontext_import (mutating)",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "the journal shows how a search or an export was refused",
+  "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1871 [3]: a search's error carries no word again",
+  "file": "src/server/server.ts",
+  "find": "        return readError(err)\n      }\n    },\n  )\n\n  // ── treecontext_status ",
+  "replace": "        return toolError(err)\n      }\n    },\n  )\n\n  // ── treecontext_status ",
+  "test": "tests/tool-words.test.ts",
+  "filter": "each reply, asked for through the server",
+  "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1871 [4]: an error of the language is said to hold no stored text",
+  "file": "src/server/server.ts",
+  "find": "  err instanceof TreecontextError || (err instanceof Error && Object.getPrototypeOf(err) === Error.prototype)\n",
+  "replace": "  err instanceof TreecontextError || err instanceof Error\n",
+  "test": "tests/tool-words.test.ts",
+  "filter": "an error of the language",
+  "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1871 [5]: this package's own error is not said closed",
+  "file": "src/server/server.ts",
+  "find": "  err instanceof TreecontextError || (err instanceof Error && Object.getPrototypeOf(err) === Error.prototype)\n",
+  "replace": "  (err instanceof Error && Object.getPrototypeOf(err) === Error.prototype)\n",
+  "test": "tests/tool-words.test.ts",
+  "filter": "an error of the language",
+  "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1871 [6]: a key lookup is said closed",
+  "file": "src/server/server.ts",
+  "find": "text: serializeUnderCeiling(reply as unknown as Record<string, unknown>) }] })",
+  "replace": "text: withReplyFence(serializeUnderCeiling(reply as unknown as Record<string, unknown>), 'closed') }] })",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "the echo of a key lookup, whose reply may hold an entry's text",
+  "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1871 [7]: a run's inline export is said closed",
+  "file": "src/server/server.ts",
+  "find": "text: out.built.text }] })",
+  "replace": "text: withReplyFence(out.built.text, 'closed') }] })",
+  "test": "tests/tool-words.test.ts",
+  "filter": "each reply, asked for through the server",
+  "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1871 [8]: the reply of a run written to a file is said closed",
+  "file": "src/server/server.ts",
+  "find": "            ({ content: [{ type: 'text' as const, text: JSON.stringify(o, null, 2) }] })\n",
+  "replace": "            closedReply(o, 2)\n",
+  "test": "tests/tool-words.test.ts",
+  "filter": "each reply, asked for through the server",
+  "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1871 [9]: a lane list is said closed",
+  "file": "src/server/server.ts",
+  "find": "text: serializeUnderCeiling({ [LANE_LIST_PARAM]: list }) }] })",
+  "replace": "text: withReplyFence(serializeUnderCeiling({ [LANE_LIST_PARAM]: list }), 'closed') }] })",
+  "test": "tests/tool-words.test.ts",
+  "filter": "each reply, asked for through the server",
+  "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1871 [10]: a new reply of the export tool has no row in the list",
+  "file": "src/server/server.ts",
+  "find": "          if (out.status === 'empty') return text({",
+  "replace": "          if (run === '') return closedReply({ run }, 2)\n          if (out.status === 'empty') return text({",
+  "test": "tests/tool-words.test.ts",
+  "filter": "the list above is every reply",
+  "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1871 [11]: the descriptions do not say which replies carry no word",
+  "file": "src/server/server.ts",
+  "find": "else \"closed\"; ${none} carries none. `",
+  "replace": "else \"closed\". `",
+  "test": "tests/tool-words.test.ts",
+  "filter": "the words on the fence are true",
+  "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1871 [12]: the README says every reply carries a word again",
+  "file": "README.md",
+  "find": "These carry no `fence`: a key lookup, the list of lanes with\n  no summary, a run's export, a session's registration, a file written, an\n  error that may repeat stored text, the note of a reply saved to a file,\n  and the line that asks you to restart an outdated server.\n",
+  "replace": "\n",
+  "test": "tests/tool-words.test.ts",
+  "filter": "the words on the fence are true",
+  "note": "u33-tool-words, 2026-12-25"
  }
 ]

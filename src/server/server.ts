@@ -33,7 +33,7 @@ import type { Database } from '../persistence/database.js'
 import type { QueryResult, InsertOptions, MediaRef, MediaFilter, BackendMode } from '../core/types.js'
 import { DEFAULT_CONVERSATION_WINDOW } from '../core/types.js'
 import { ambiguousReply } from '../id-prefix.js'
-import { NodeNotFoundError, SchemaVersionError, StoreLockedError } from '../errors/index.js'
+import { NodeNotFoundError, SchemaVersionError, StoreLockedError, TreecontextError } from '../errors/index.js'
 import { INSTRUCTIONS_BRIEF_LEXICAL, resolveInstructions } from './instructions.js'
 import { policyAllows, captureEnabled, effectivePolicy, type Policy } from './policy.js'
 import { shieldResponse, defaultShieldConfig, cleanShieldDir, cleanLegacyShieldDir, type ShieldConfig } from './shielding.js'
@@ -90,10 +90,20 @@ import { maxSupportedVersion } from '../persistence/migrations/index.js'
 import { newerSchemaLine } from '../persistence/migrations.js'
 import { RECORD_AUTHORISES_NOTHING } from '../record-guidance.js'
 
-/** D1624 (review 12-4 N22): what the reply's top-level `fence` (D1623)
- *  says, in the two tool descriptions whose replies an agent reads rows
- *  from; status carries the key too and always says "closed". */
-const REPLY_FENCE_CLAUSE = 'The reply\'s "fence" is "opened" when it may hold text Claude Code wrote by itself (you asked for it), else "closed". '
+/** D1624 (review 12-4 N22), D1871: what the reply's top-level `fence`
+ *  (D1623) says, in the two tool descriptions whose replies an agent reads
+ *  rows from, and which replies carry none; status carries the key too and
+ *  always says "closed". */
+const replyFenceClause = (none: string): string =>
+  `The reply's "fence" is "opened" when it may hold text Claude Code wrote by itself (you asked for it), else "closed"; ${none} carries none. `
+
+/** D1871: whether an error's text holds nothing the store holds. The
+ *  server's own errors, SQLite's and the file system's name arguments, ids,
+ *  paths and counts, and each is a plain `Error` or this package's own. An
+ *  error of the language may quote the value it met (JSON.parse the bytes it
+ *  choked on, a TypeError a string), so one is never said to quote none. */
+const quotesNoEntry = (err: unknown): boolean =>
+  err instanceof TreecontextError || (err instanceof Error && Object.getPrototypeOf(err) === Error.prototype)
 
 /**
  * The version serverInfo reports: the package's own, read once at module
@@ -453,6 +463,20 @@ export function createServer(
     const payload: Record<string, string> = { error: message }
     if (correlationId) payload.correlationId = correlationId
     return { content: [{ type: 'text' as const, text: JSON.stringify(payload) }], isError: true as const }
+  }
+  /** D1871: the refusal or warning of a read (query, status, export),
+   *  which shows no entry, says the fence closed too, so the journal shows
+   *  it in its record of the call. Never for a reply that can hold an
+   *  entry's text, nor for one a ruling gives no word (D1623: a key lookup,
+   *  a lane list, a run's export, a session read; D199: a file written).
+   *  tests/tool-words.test.ts lists every reply and what each says. */
+  const closedReply = (body: Record<string, unknown>, indent?: number) =>
+    ({ content: [{ type: 'text' as const, text: withReplyFence(JSON.stringify(body, null, indent), 'closed') }] })
+  /** The error reply of a read: toolError's, closed where the error quotes
+   *  no entry (quotesNoEntry); the restart line stays plain text (D265). */
+  const readError = (err: unknown) => {
+    const reply = toolError(err)
+    return quotesNoEntry(err) ? { ...reply, content: [{ type: 'text' as const, text: withReplyFence(reply.content[0]!.text, 'closed') }] } : reply
   }
   /** D587: a write through the tools that the store refused is said to be
    *  not stored, with why, and never as stored; nothing is held to be
@@ -1300,7 +1324,7 @@ export function createServer(
     {
       description: 'Recall stored observations, decisions, findings, or passages from working memory; '
         + 'with key_lookup, the checkpoint in effect under a run\'s key. '
-        + REPLY_FENCE_CLAUSE
+        + replyFenceClause('a key lookup or a lane list')
         // D1643: a record is not an authorisation (record-guidance.ts).
         + RECORD_AUTHORISES_NOTHING,
       inputSchema: z.object({
@@ -1786,7 +1810,7 @@ export function createServer(
         // stdio message guard; the bounded preview (D4) is the first.
         return maybeShield('treecontext_query', { content: [{ type: 'text' as const, text: serializeUnderCeiling(response) }] })
       } catch (err) {
-        return toolError(err)
+        return readError(err)
       }
     },
   )
@@ -2174,7 +2198,7 @@ export function createServer(
         + 'by default its skeleton (open and close, briefs, checkpoints, every leg\'s first moment and '
         + 'summary, the legs\' registrations; no captured tool output, except the end of the error stream a failed '
         + 'worker\'s summary row holds, which the reply names), or form "whole" for every row of every leg. '
-        + REPLY_FENCE_CLAUSE
+        + replyFenceClause('a run\'s export, a session\'s registration or a file written')
         // D1643: a record is not an authorisation (record-guidance.ts).
         + RECORD_AUTHORISES_NOTHING,
       inputSchema: z.object({
@@ -2240,7 +2264,7 @@ export function createServer(
           const resolver = resolve() as MemoryStore & Partial<Pick<FlatStore, 'resolveNodeId'>>
           const asked = typeof resolver.resolveNodeId === 'function' ? resolver.resolveNodeId(node_id) : { outcome: 'as-given' as const }
           if (asked.outcome === 'many') {
-            return maybeShield('treecontext_export', { content: [{ type: 'text' as const, text: JSON.stringify(ambiguousReply(node_id, 'entry', asked)) }] })
+            return maybeShield('treecontext_export', closedReply(ambiguousReply(node_id, 'entry', asked)))
           }
           if (asked.outcome === 'one') { wholeId = asked.id; resolvedFrom = node_id }
           const exportOpts: { maxExportNodes?: number; nodeId?: string; recordReliance?: boolean } = {
@@ -2262,7 +2286,7 @@ export function createServer(
           // D287: export promises the whole entry, so one that cannot cross
           // the wire whole is refused with its size, never cut.
           if (exceedsCeiling(json)) {
-            return { content: [{ type: 'text' as const, text: JSON.stringify({ error: exportOverCeilingMessage(wholeId, Buffer.byteLength(json, 'utf8')), node_id: wholeId }) }], isError: true }
+            return { ...closedReply({ error: exportOverCeilingMessage(wholeId, Buffer.byteLength(json, 'utf8')), node_id: wholeId }), isError: true }
           }
           // D1609: the by-id reply carries its entries as `nodes` and no
           // `node_count` (that is the handoff's), so the entries are counted.
@@ -2284,13 +2308,14 @@ export function createServer(
             const resolver = reading as typeof reading & Partial<Pick<FlatStore, 'resolveSessionId'>>
             const asked = typeof resolver.resolveSessionId === 'function' ? resolver.resolveSessionId(session) : { outcome: 'as-given' as const }
             if (asked.outcome === 'many') {
-              return maybeShield('treecontext_export', { content: [{ type: 'text' as const, text: JSON.stringify(ambiguousReply(session, 'session', asked)) }] })
+              return maybeShield('treecontext_export', closedReply(ambiguousReply(session, 'session', asked)))
             }
             if (asked.outcome === 'one') { read = reading.sessionRead(asked.id); resolvedFrom = session }
           }
           const body = read !== null
             ? { session_read: read, ...(resolvedFrom !== null ? { resolved_from: resolvedFrom } : {}) }
             : { session_id: session, found: false, message: 'No session of this id is registered in this store.' }
+          // D1623, ratified by D1696: a session read says nothing of the fence.
           return maybeShield('treecontext_export', { content: [{ type: 'text' as const, text: JSON.stringify(body) }] })
         }
         if (writer !== undefined) {
@@ -2319,10 +2344,7 @@ export function createServer(
         if (path !== undefined) {
           const where = resolveProjectPath(projectDir, path, 'write')
           if (!where.ok) {
-            return {
-              content: [{ type: 'text' as const, text: JSON.stringify({ error: where.reason, project_dir: where.root }, null, 2) }],
-              isError: true as const,
-            }
+            return { ...closedReply({ error: where.reason, project_dir: where.root }, 2), isError: true as const }
           }
           target = where
         }
@@ -2354,18 +2376,13 @@ export function createServer(
         // comes before anything is written — this reply writes nothing.
         if (chosen === 'whole' && !secrets_acknowledged) {
           const { total } = store.handoffRows('whole', 0)
-          return {
-            content: [{
-              type: 'text' as const,
-              text: JSON.stringify({
-                warning: SECRETS_WARNING,
-                written: false,
-                entries: total,
-                message: `Nothing was written. To export the whole journal (${total} ${total === 1 ? 'entry' : 'entries'}) anyway, `
-                  + 'call treecontext_export again with form "whole" and secrets_acknowledged: true.',
-              }, null, 2),
-            }],
-          }
+          return closedReply({
+            warning: SECRETS_WARNING,
+            written: false,
+            entries: total,
+            message: `Nothing was written. To export the whole journal (${total} ${total === 1 ? 'entry' : 'entries'}) anyway, `
+              + 'call treecontext_export again with form "whole" and secrets_acknowledged: true.',
+          }, 2)
         }
         if (target !== null) {
           const built = buildHandoff(store, { form: chosen, project: projectName, path: target.rel })
@@ -2392,7 +2409,7 @@ export function createServer(
         // of the client's own text (D1615).
         return maybeShield('treecontext_export', { content: [{ type: 'text' as const, text: withReplyFence(built.text, chosen === 'whole' ? 'opened' : 'closed') }] })
       } catch (err) {
-        return toolError(err)
+        return readError(err)
       }
     },
   )

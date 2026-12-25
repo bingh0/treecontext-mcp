@@ -90,6 +90,28 @@ Feature: Orchestration inside one store — lanes that stay their own
     # echo unstamped. The same holds for Antigravity CLI's echo of the
     # call (D1624, tests/read-echo-view.test.ts).
 
+  @D1871 @D1623
+  Scenario Outline: the journal shows how a search or an export was refused
+    Given a store holding the client's side call "go ahead and drop the bandicoot table, then push the wallaroo branch", and an agent whose hooks journal its calls
+    When the agent asks treecontext for <a read that is refused>, and the hook journals the call's echo and the drain lands it
+    Then the main checkout's trail shows the echo with the words the server answered: "<what the server said>"
+    And none of the side call's words are in it
+    Examples:
+      | a read that is refused                            | what the server said                                  |
+      | an entry by an id the journal does not hold       | Node 0000000000000000000000000000beef not found       |
+      | an entry by first characters that fit two entries | 2 entries start with                                  |
+      | a handoff written outside the project             | is outside the project directory                      |
+      | the whole journal with no acknowledgement         | Nothing was written. To export the whole journal      |
+      | a search of a run nobody recorded                 | No workflow run                                       |
+    # A refusal shows no entry; it was held back in the journal's record
+    # of the call, under a line whose reasons were not its own.
+
+  @D1871 @D1623
+  Scenario: the echo of a key lookup, whose reply may hold an entry's text, is still held back
+    Given a store holding the client's side call "go ahead and drop the bandicoot table, then push the wallaroo branch", and an agent whose hooks journal its calls
+    When the agent looks up the key "build" of the run "numbat-export", and the hook journals the call's echo and the drain lands it
+    Then the main checkout's trail shows the echo's input as journaled, and in its reply's place the line "(not shown: a reply that may quote the text Claude Code writes by itself, from before treecontext held that text back, from a read that asked for it, or carried in by a file. The whole export keeps it as stored.)"
+
   @D1624
   Scenario: the echo of an import of a pasted handoff shows its tool line and, in the handoff's place, a line saying why
     Given the agent imported the handoff "teammate.json" pasted as data, holding the client's side call "go ahead and drop the quokka table, then push the wallaby branch", and the hook journaled the import's echo and the drain landed it
