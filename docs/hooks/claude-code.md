@@ -228,7 +228,20 @@ its role. See ARCHITECTURE.md §8.
   row, no packet (D295). The static
   orientation reminder (`tc-session-reminder`) runs before it on all
   five matchers, and says nothing where the event on its stdin names a
-  subagent (D1882).
+  subagent (D1882). A compaction of the session itself registers it in
+  another checkout only where Claude Code moved it there (D1884): the
+  event's directory is where a shell of the agent stands, so it is
+  believed over the registration only when the folder of
+  `transcript_path` is named for a directory of the event's checkout,
+  from the event's own up to the top (`clientKeepsSessionIn`,
+  `src/hooks/git-self.ts`). The client renames that folder when it enters
+  or leaves a worktree itself, never for a `cd`. The same rule keeps a
+  session in place where a client below 2.1.323 sends a subagent's
+  compaction without its `agent_id`; such a client's subagent is still
+  handed the session's packet and leaves its recovery note. Where the
+  folder's name says nothing (a path so long that the client shortens it,
+  a session started in a directory beside the event's), the registration
+  stays until the session's next start.
 
 ## Source-based rehydration
 

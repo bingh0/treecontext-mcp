@@ -769,7 +769,11 @@ expect.
   session's id included; a program writing with no session writes into
   main's lane, an unstamped row under a session that ran in no checkout
   (a headless worker's) shows as "writer unknown", and a session run
-  outside any git checkout counts as the main checkout. A caller the server cannot place, such as a client
+  outside any git checkout counts as the main checkout. A session's lane is
+  the checkout it was started or resumed in, or the worktree Claude Code
+  itself moved it into, read at its next start or compaction. A `cd` into
+  another worktree does not change it, nor does a subagent working in one.
+  A caller the server cannot place, such as a client
   without hooks, is stamped `unregistered` and shows as "writer unknown":
   a lane of its own, never main's. While no session has run in the main
   checkout, such a client may retire a pre-stamp chapter of main: a live

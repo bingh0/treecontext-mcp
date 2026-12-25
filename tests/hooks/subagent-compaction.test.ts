@@ -8,18 +8,21 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { randomBytes } from 'node:crypto'
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { drainStaging, hookJson, runHook } from '../journal/capture-harness.js'
-import { recordedSession, RECORDED_HOOK_EVENTS, RECORDED_CODEX_EVENTS } from '../journal/standins.js'
+import { clientFolderName, recordedSession, recordedSessionWithout, RECORDED_HOOK_EVENTS, RECORDED_CODEX_EVENTS } from '../journal/standins.js'
 import { parseTool, rawAll } from '../journal/world.js'
 import { mcpNote } from '../journal/steps/journal-reorientation.steps.js'
-import { deliver, freshStart, openRecorded, placeOf, plainly, remind, reminderScriptIn, type CompactionWorld } from '../journal/steps/journal-orchestration-u36-compaction.steps.js'
+import { deliver, freshStart, openRecorded, placeOf, plainly, remind, reminderScriptIn, UNNAMED, type CompactionWorld } from '../journal/steps/journal-orchestration-u36-compaction.steps.js'
 import { sessionReminderContent, SESSION_REMINDER_TEXT } from '../../src/server/installer.js'
 import { mintTicket, TICKET_ENV } from '../../src/ticket.js'
 import { readSessionBeacon } from '../../src/session-beacon.js'
+import { clientKeepsSessionIn, gitSelfOf } from '../../src/hooks/git-self.js'
+import { registerSelf } from '../../src/persistence/session-registry.js'
 import { DoorReplayer } from '../../src/hooks/door-replay.js'
 import { DOOR_EVENT_KIND, DOOR_REPLAY_REPORT_KEY, addToReplayReport } from '../../src/persistence/held-events.js'
 
@@ -241,4 +244,108 @@ describe('a session one of whose subagents was compacted, beside the same sessio
     expect(with_['hits']).toContain('the-plan')
     expect(with_['packet']).toContain('the-plan')
   }, LONG)
+})
+
+describe('a compaction in another checkout than the one registered (D1884)', () => {
+  /** A session started at home whose registration an earlier build's
+   *  compaction left in the worktree: the row that build wrote. */
+  async function misplaced(): Promise<{ w: CompactionWorld; session: string; worktree: string; start: Record<string, unknown> }> {
+    const w = world()
+    const u = await openRecorded(w, recordedSessionWithout('2.1.358', IN_WORKTREE, UNNAMED).events)
+    deliver(w, (l) => l === 0)
+    const worktree = realpathSync(join(w.repo!, '.claude', 'worktrees', readdirSync(join(w.repo!, '.claude', 'worktrees'))[0]!))
+    const raw = new DatabaseSync(w.dbPath!)
+    try { registerSelf(raw, u.session, gitSelfOf(worktree), Date.now() / 1000) } finally { raw.close() }
+    expect(placeOf(w, u.session)).toMatchObject({ cwd: worktree, branch: expect.stringMatching(/^of-agent-/) as unknown })
+    return { w, session: u.session, worktree, start: u.events[u.compactStart]! }
+  }
+  const folder = (w: CompactionWorld, dir: string, session: string): string => join(w.home!, '.claude', 'projects', clientFolderName(dir), `${session}.jsonl`)
+  const says = (stdout: string): string => context(stdout).split('\n')[0]!
+  const AT_HOME = 'This session runs in the main checkout on the branch "main"; it re-orients on the main lane\'s own thread.'
+
+  it('at home, puts right a session that was registered elsewhere, and its packet says so', async () => {
+    const { w, session, start } = await misplaced()
+    const run = runHook(w, 'session-start', { ...start, cwd: w.repo!, transcript_path: folder(w, w.repo!, session) })
+    expect(placeOf(w, session)).toMatchObject({ worktree: null, branch: 'main', cwd: w.repo!, toplevel: w.repo! })
+    expect(says(run.stdout)).toBe(AT_HOME)
+  }, LONG)
+
+  it('in a directory below home, where the client started the session at the top, puts it right as well', async () => {
+    const { w, session, start } = await misplaced()
+    mkdirSync(join(w.repo!, 'src', 'deep'), { recursive: true })
+    runHook(w, 'session-start', { ...start, cwd: join(w.repo!, 'src', 'deep'), transcript_path: folder(w, w.repo!, session) })
+    expect(placeOf(w, session)).toMatchObject({ worktree: null, branch: 'main', toplevel: w.repo! })
+  }, LONG)
+
+  it('with a transcript that names neither checkout, or none, leaves the registration as it is', async () => {
+    const { w, session, start } = await misplaced()
+    const before = registered(w, session)
+    const bare = { ...start, cwd: w.repo! } as Record<string, unknown>
+    delete bare['transcript_path']
+    for (const event of [bare, { ...bare, transcript_path: null }, { ...bare, transcript_path: 'x.jsonl' }, { ...bare, transcript_path: folder(w, `${w.repo!}-other`, session) }]) {
+      const run = runHook(w, 'session-start', event)
+      expect(registered(w, session), String(event['transcript_path'])).toEqual(before)
+      expect(says(run.stdout)).toMatch(/^This session runs in the worktree "agent-/)
+    }
+  }, LONG)
+
+  it('in the registered checkout, reads the branch anew whatever the transcript says', async () => {
+    const { w, session, worktree, start } = await misplaced()
+    execFileSync('git', ['checkout', '-q', '-b', 'renamed'], { cwd: worktree, stdio: 'ignore' })
+    const run = runHook(w, 'session-start', { ...start, cwd: worktree, transcript_path: folder(w, w.repo!, session) })
+    expect(placeOf(w, session)).toMatchObject({ branch: 'renamed', cwd: worktree })
+    expect(says(run.stdout)).toContain('on the branch "renamed"')
+  }, LONG)
+
+  it('of a session with no registration, registers it where the event is; a start that is no compaction registers wherever it is', async () => {
+    const { w, session, worktree, start } = await misplaced()
+    const unknown = `never-registered-${randomBytes(4).toString('hex')}`
+    runHook(w, 'session-start', { ...start, session_id: unknown, cwd: worktree, transcript_path: folder(w, w.repo!, unknown) })
+    expect(placeOf(w, unknown)).toMatchObject({ cwd: worktree, toplevel: worktree })
+    runHook(w, 'session-start', { ...start, source: 'resume', cwd: w.repo!, transcript_path: folder(w, worktree, session) })
+    expect(placeOf(w, session)).toMatchObject({ cwd: w.repo!, worktree: null })
+  }, LONG)
+
+  it('held beside the store, follows the same rule at its replay', async () => {
+    const { w, session, worktree, start } = await misplaced()
+    const before = registered(w, session)
+    const held = async (transcript: string): Promise<void> =>
+      replayHeld(w, { ...start, cwd: w.repo!, transcript_path: transcript }, 'whole', { source: 'compact', predecessor: null, self: gitSelfOf(w.repo!) })
+    await held(folder(w, worktree, session))
+    expect(registered(w, session)).toEqual(before)
+    await held(folder(w, w.repo!, session))
+    expect(placeOf(w, session)).toMatchObject({ worktree: null, branch: 'main', cwd: w.repo! })
+  }, LONG)
+
+  describe('the folder the client names for a session, read against a checkout', () => {
+    const at = (cwd: string, top: string | null, of: string): boolean => clientKeepsSessionIn({ cwd, toplevel: top }, `/h/.claude/projects/${clientFolderName(of)}/s.jsonl`)
+    it('matches a directory from the event\'s own up to the checkout\'s top, and none beside or above it', () => {
+      expect(at('/p/work', '/p/work', '/p/work')).toBe(true)
+      expect(at('/p/work/src/a', '/p/work', '/p/work/src')).toBe(true)
+      expect(at('/p/work/src/a', '/p/work', '/p/work')).toBe(true)
+      expect(at('/p/work/src', '/p/work', '/p/work/docs')).toBe(false)
+      expect(at('/p/work', '/p/work', '/p')).toBe(false)
+      expect(at('/p/work/.claude/worktrees/feat', '/p/work/.claude/worktrees/feat', '/p/work')).toBe(false)
+      expect(at('/p/work', '/p/work', '/p/work/.claude/worktrees/feat')).toBe(false)
+      expect(at('/p/work-2', '/p/work-2', '/p/work')).toBe(false)
+    })
+    it('outside git, matches the event\'s own directory alone', () => {
+      expect(at('/p/notes', null, '/p/notes')).toBe(true)
+      expect(at('/p/notes', null, '/p')).toBe(false)
+    })
+    it('reads a path written with either separator', () => {
+      expect(clientKeepsSessionIn({ cwd: '/p/work', toplevel: '/p/work' }, 'C:\\u\\.claude\\projects\\-p-work\\s.jsonl')).toBe(true)
+    })
+    it.skipIf(process.platform === 'win32')('through a link to the checkout: git names the real directory, the client either', () => {
+      const dir = realpathSync(mkdtempSync(join(tmpdir(), 'tc-link-')))
+      defers.push(() => rmSync(dir, { recursive: true, force: true }))
+      mkdirSync(join(dir, 'real', 'src'), { recursive: true })
+      symlinkSync(join(dir, 'real'), join(dir, 'link'))
+      for (const cwd of [join(dir, 'link'), join(dir, 'link', 'src')]) {
+        expect(at(cwd, join(dir, 'real'), join(dir, 'link')), cwd).toBe(true)
+        expect(at(cwd, join(dir, 'real'), join(dir, 'real')), cwd).toBe(true)
+        expect(at(cwd, join(dir, 'real'), dir), cwd).toBe(false)
+      }
+    })
+  })
 })

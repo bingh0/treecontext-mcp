@@ -17,7 +17,7 @@ import { dirname, join } from 'node:path'
 import { expect } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { drainStaging, hookJson, runHook } from '../capture-harness.js'
-import { recordedSession, replayRecordedSession, replayedCwd } from '../standins.js'
+import { recordedSession, recordedSessionWithout, replayRecordedSession, replayedCwd, type TakenOut } from '../standins.js'
 import { mcpOver, parseTool, rawAll } from '../world.js'
 import { mcpNote } from './journal-reorientation.steps.js'
 import { RECOVERY_SNAPSHOT_SOURCE } from '../../../src/persistence/recovery-snapshot.js'
@@ -41,6 +41,10 @@ interface Compaction {
   plan?: { id: string; text: string }
   /** What the reminder script printed, by the recorded line of its start. */
   reminded?: Map<number, string>
+  /** The recorded directory of a compaction, and the checkout it left the
+   *  session in. */
+  compactedAt?: string
+  place?: { dir: string; name: string | null; branch: string }
 }
 export type CompactionWorld = OrchestrationWorld & { u36?: Compaction }
 type W = CompactionWorld
@@ -55,6 +59,19 @@ const SUBAGENTS: Record<string, { file: string; type: string; cwd: RegExp }> = {
   'subagent working in a worktree of its own': { file: 'subagent-in-worktree-compacts.ndjson', type: 'general-purpose', cwd: /^\/probe\/work\/\.claude\/worktrees\/agent-[0-9a-f]+$/ },
   'subagent working in the main checkout': { file: 'subagent-in-main-compacts.ndjson', type: 'general-purpose', cwd: /^\/probe\/work$/ },
   'workflow subagent in a worktree of its own': { file: 'workflow-subagent-in-worktree-compacts.ndjson', type: 'workflow-subagent', cwd: /^\/probe\/work\/\.claude\/worktrees\/wf_[0-9a-f-]+$/ },
+}
+
+/** Claude Code below 2.1.323: a compaction's events name no subagent. */
+export const UNNAMED: TakenOut[] = COMPACTION_EVENTS.flatMap((event) => ['agent_id', 'agent_type'].map((field) => ({ field: [field], of: { event } })))
+
+/** The recordings of a compaction no event says is a subagent's. */
+const COMPACTIONS: Record<string, { version: string; file: string; at: string; folder: string; without?: TakenOut[] }> = {
+  'while its agent worked in the main checkout': { version: '2.1.332', file: 'sidecall-compact.ndjson', at: ROOT, folder: '-probe-work' },
+  'after a command of its agent\'s changed directory into a worktree': { version: VERSION, file: 'cd-into-worktree-then-compact.ndjson', at: `${ROOT}/.claude/worktrees/feat`, folder: '-probe-work' },
+  'after Claude Code moved the session into a worktree': { version: VERSION, file: 'enter-worktree-then-compact.ndjson', at: `${ROOT}/.claude/worktrees/feat`, folder: '-probe-work--claude-worktrees-feat' },
+  'for a subagent in a worktree, which a client below 2.1.323 does not say': {
+    version: VERSION, file: SUBAGENTS['subagent working in a worktree of its own']!.file, at: `${ROOT}/.claude/worktrees/agent-af53c663df796f46f`, folder: '-probe-work', without: UNNAMED,
+  },
 }
 
 /** Each worktree the recording's events ran in, made with git in the
@@ -151,7 +168,9 @@ export function subagentCompactionSteps(reg: Registry<W>): void {
     expect(u.atStart).toMatchObject({ worktree: null, branch: 'main', cwd: w.repo! })
     const fired = deliver(w, (l) => l > 0)
     // The hooks were run for the compaction, each of its events.
-    expect(fired.filter((f) => ofCompaction(u.events[f.line]!)).map((f) => f.hooks)).toEqual([['pre-compact'], ['session-start'], ['post-compact']])
+    const ofIt = fired.filter((f) => ofCompaction(u.events[f.line]!))
+    expect(ofIt.slice(0, 3).map((f) => f.hooks)).toEqual([['pre-compact'], ['session-start'], ['post-compact']])
+    w.hookStdout = ofIt[1]!.stdout.join('')
     await drainStaging(w)
   })
   reg.define(/^the store holds the session registered in the main checkout, exactly as its start registered it$/, (w: W) => {
@@ -225,5 +244,52 @@ export function subagentCompactionSteps(reg: Registry<W>): void {
     // fresh start's packet names it.
     runHook(w, 'pre-compact', { hook_event_name: 'PreCompact', trigger: 'auto', session_id: w.u36!.session, cwd: w.repo! })
     expect(notesNamedIn(freshStart(w, 'main').packet)).toEqual([w.u36!.session])
+  })
+
+  // ── D1884: a compaction no event says is a subagent's ──
+  reg.define(/^a session of the main checkout as Claude Code sent it, compacted (.+)$/, async (w: W, when: unknown) => {
+    const rec = COMPACTIONS[String(when)]
+    expect(rec, `the table's row "${String(when)}" names no recording`).toBeDefined()
+    const events = rec!.without === undefined ? recordedSession(rec!.version, rec!.file) : recordedSessionWithout(rec!.version, rec!.file, rec!.without).events
+    const u = await openRecorded(w, events)
+    // The recording is what the scenario says: no event of the compaction
+    // names a subagent, its directory is the one the row says, and the
+    // client's own word for where the session is stands in the folder of its
+    // transcript.
+    const three = u.events.filter(ofCompaction).slice(0, 3)
+    expect(three.map((e) => e['hook_event_name'])).toEqual(COMPACTION_EVENTS)
+    for (const e of three) {
+      expect(e).toMatchObject({ session_id: u.session, cwd: rec!.at })
+      expect(Object.keys(e).filter((k) => k.startsWith('agent_'))).toEqual([])
+      expect(String(e['transcript_path']).split('/').at(-2)).toBe(rec!.folder)
+    }
+    u.compactedAt = rec!.at
+  })
+  /** The checkout a row's place names: its directory, its worktree's name,
+   *  its branch. */
+  const checkoutOf = (w: W, place: unknown): { dir: string; name: string | null; branch: string } => {
+    if (place === 'the main checkout') return { dir: w.repo!, name: null, branch: 'main' }
+    const dir = replayedCwd(w, w.u36!.compactedAt!, ROOT)
+    expect(dir, 'the compaction ran in a worktree').not.toBe(w.repo!)
+    return { dir, name: 'feat', branch: 'of-feat' }
+  }
+  reg.define(/^the store holds the session registered in (the main checkout|the worktree)$/, (w: W, place: unknown) => {
+    const u = w.u36!
+    u.place = checkoutOf(w, place)
+    expect(placeOf(w, u.session)).toMatchObject({ worktree: u.place.name, branch: u.place.branch, cwd: u.place.dir, toplevel: u.place.dir })
+  })
+  reg.define(/^the packet handed over after the compaction says it runs in (the main checkout|the worktree)$/, (w: W, place: unknown) => {
+    const at = checkoutOf(w, place)
+    const packet = String((hookJson(w.hookStdout!)!['hookSpecificOutput'] as Record<string, unknown>)['additionalContext'])
+    expect(packet.split('\n')[0]).toBe(at.name === null
+      ? 'This session runs in the main checkout on the branch "main"; it re-orients on the main lane\'s own thread.'
+      : `This session runs in the worktree "${at.name}" on the branch "${at.branch}"; it re-orients on that worktree's own thread.`)
+  })
+  reg.define(/^a note the main agent then writes through the tools is stamped as that checkout's$/, async (w: W) => {
+    const u = w.u36!
+    w.sessionId = u.session
+    const r = await mcpNote(w, 'the login form posts to /session', { kind: 'finding' })
+    const m = JSON.parse(rawAll<{ m: string }>(w, 'SELECT metadata_json AS m FROM nodes WHERE node_id = ?', String(r['node_id']))[0]!.m) as Record<string, unknown>
+    expect([m['_writer'], m['_writer_src'], m['_worktree'] ?? null, m['_branch']]).toEqual([u.place!.name === null ? 'main' : `worktree:${u.place!.name}`, 'self', u.place!.name, u.place!.branch])
   })
 }

@@ -20,8 +20,8 @@
  {
   "name": "G-5: registration and process not one write",
   "file": "src/hooks/session-start.ts",
-  "find": "          inImmediate(db, () => {\n            worktree = registerSelf(db, sessionId, self!, at, maxSupportedVersion)",
-  "replace": "          ((f: () => void) => f())(() => {\n            worktree = registerSelf(db, sessionId, self!, at, maxSupportedVersion)",
+  "find": "          inImmediate(db, () => {\n            registered = registerAtStart(db, sessionId, here, at, source, input.transcript_path)",
+  "replace": "          ((f: () => void) => f())(() => {\n            registered = registerAtStart(db, sessionId, here, at, source, input.transcript_path)",
   "test": "tests/session-start-outage.test.ts",
   "filter": "G-5",
   "note": "fx4-hold, item 2 (G-5 path B of Neon's second outside review), 2026-11-24"

@@ -222,7 +222,10 @@ ratification. [ruled: D253] The constraints the build must not cross:
   worktree is a new subagent process; a group member orients on self and
   group (deferred, D209: group orientation is not built). A subagent's
   compaction, which the client announces as a start under the session's id,
-  is not the session's start and changes nothing of it. [ruled: D1881]
+  is not the session's start and changes nothing of it. [ruled: D1881] A
+  compaction of the session's own moves it to another checkout only where
+  the client itself moved it, which the folder of its transcript says; the
+  directory a shell stands in does not. [ruled: D1884]
   Namespaces stay
   the process-level boundary; lanes are metadata
   inside them. [ruled: D167, D190, D168, D196] Writer identity on

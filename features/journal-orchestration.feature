@@ -540,6 +540,24 @@ Feature: Orchestration inside one store — lanes that stay their own
     # once. A default workflow subagent's own line (D593) went with the text
     # that was compacted, so it is said again, for this start alone.
 
+  @D1884 @D190
+  Scenario Outline: a compaction leaves a session in the checkout Claude Code itself keeps it in
+    Given a session of the main checkout as Claude Code sent it, compacted <when>
+    When the hooks install writes receive every event of that session, and ingestion runs
+    Then the store holds the session registered in <place>
+    And the packet handed over after the compaction says it runs in <place>
+    And a note the main agent then writes through the tools is stamped as that checkout's
+
+    Examples:
+      | when                                                                    | place             |
+      | while its agent worked in the main checkout                             | the main checkout |
+      | after a command of its agent's changed directory into a worktree        | the main checkout |
+      | after Claude Code moved the session into a worktree                     | the worktree      |
+      | for a subagent in a worktree, which a client below 2.1.323 does not say | the main checkout |
+    # The directory of the event says where a shell stood, not where the
+    # session is. The client keeps the session's transcript in a folder named
+    # for the session's own directory, and renames nothing for a `cd`.
+
   @D1882
   Scenario Outline: the orientation reminder is not said to a subagent that was compacted
     Given a session of the main checkout as Claude Code sent it, in which a <subagent> was compacted

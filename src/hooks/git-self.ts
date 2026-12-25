@@ -13,7 +13,8 @@
  * is null.
  */
 import { execFileSync } from 'node:child_process'
-import { basename } from 'node:path'
+import { realpathSync } from 'node:fs'
+import { basename, dirname, isAbsolute, relative, sep } from 'node:path'
 import { resolvedGitRoots, primaryRepoRoot, identityEnv } from '../server/bindings.js'
 import type { GitSelf } from '../persistence/session-registry.js'
 
@@ -40,4 +41,48 @@ export function gitSelfOf(cwd: string): GitSelf {
     toplevel: roots.toplevel,
     commonDir: roots.commonDir,
   }
+}
+
+const realOr = (path: string): string => {
+  try { return realpathSync.native(path) } catch { return path }
+}
+
+/**
+ * D1884: whether Claude Code keeps the session in the checkout `self` was
+ * read in. The client writes a session's transcript in a folder named for
+ * the directory the session is in, each character that is no ASCII letter or
+ * digit a dash. The folder follows the session when the client itself moves
+ * it (its EnterWorktree and ExitWorktree tools) and stays when a command of
+ * the agent's changes directory, or when a subagent works elsewhere. So the
+ * folder is read against each directory from the event's own up to its
+ * checkout's top, never above it: a worktree under the main checkout is not
+ * the main checkout. No match says nothing of where the session is: a path so
+ * long that the client shortens the name, a directory of the checkout beside
+ * the one the session started in, another client's transcript.
+ */
+export function clientKeepsSessionIn(self: Pick<GitSelf, 'cwd' | 'toplevel'>, transcriptPath: unknown): boolean {
+  if (typeof transcriptPath !== 'string') return false
+  const folder = transcriptPath.split(/[\\/]/).at(-2) ?? ''
+  if (folder === '') return false
+  const named = (dir: string): boolean => {
+    const name = dir.replace(/[^a-zA-Z0-9]/g, '-')
+    return process.platform === 'win32' ? name.toLowerCase() === folder.toLowerCase() : name === folder
+  }
+  const top = realOr(self.toplevel ?? self.cwd)
+  for (let dir = self.cwd; ;) {
+    const real = realOr(dir)
+    const below = relative(top, real)
+    if (below === '..' || below.startsWith(`..${sep}`) || isAbsolute(below)) return false
+    if (named(dir) || named(real)) return true
+    const parent = dirname(dir)
+    if (parent === dir) return false
+    dir = parent
+  }
+}
+
+/** Whether two registrations name one checkout: the same git top level, or
+ *  none for both (outside git). */
+export function sameCheckout(a: string | null, b: string | null): boolean {
+  if (a === null || b === null) return a === b
+  return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b
 }

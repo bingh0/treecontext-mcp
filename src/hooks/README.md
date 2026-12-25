@@ -196,7 +196,11 @@ never a dependency of the other two hooks on that signal.
   subagent's, sent when the client compacted that subagent's conversation,
   and leaves the session as it is (D1881, `isSubagentsStart`; the same in the
   held start's replay): no worker's start, marker, registration or packet;
-  only a workflow's default subagent is told one line. A session holding a worker's ticket
+  only a workflow's default subagent is told one line. The session's own
+  compaction registers it in another checkout only where the folder of its
+  transcript is named for that checkout (D1884, `registerAtStart`,
+  `clientKeepsSessionIn`): a `cd` moves the event's directory, not the
+  session. A session holding a worker's ticket
   (`TREECONTEXT_TICKET`, D295) is a worker, never a self: no beacon, no
   self row, no packet; its Claude Code session id is linked
   (`client_sessions`) to the lane the ticket door registered when the
