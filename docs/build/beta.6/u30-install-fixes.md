@@ -142,3 +142,51 @@ The clients that read these files are not run; their versions are stand-ins (`te
 2. **The package name in the old doctor line** (audit, subject 1, finding 2). Releases up to beta.5 tell people to
    install a package under another name than this one's. *Case against:* a second name to look after. *Recommendation:*
    decide whether to reserve it, since installed copies go on printing that line.
+
+## Fix round
+
+By a new agent, on the review `docs/build/beta.6/review-u30-install-fixes.md` (verdict FIX FIRST). Every finding was run
+before its fix and again after. No finding is rejected; one part of finding 6 is left to u35.
+
+| Finding | What was done |
+|---|---|
+| 1, FIX FIRST | `claudeCaptureEventsUnwired` (src/server/installer.ts) counts the event a joined line stands on before it looks for "nothing at all". Doctor names the other events again. It also ends a false alarm the review did not name: a developer's line in the place of treecontext's own Stop entry was said to leave Stop unwired |
+| 2, FIX FIRST | Install and uninstall name a joined line in Antigravity CLI's hooks file, with the hook's name and the event (`agyHookCommands`, src/server/agy-hooks.ts, since that file is keyed one level above the events). Uninstall exits 1 and keeps `tc-agy` until the line is changed, then finishes |
+| 2, beyond the tried fix | A second uninstall finds the line again, for Codex and Antigravity CLI: with their entries gone neither was selected, and the run said "Nothing to uninstall." And `uninstall --agent claude` names a line in another client's file that keeps a script |
+| 3 | Both halves. The runs say that the line "names" the hook, which "may run twice". `echo`, `printf` and a comment that say the words are read as the developer's own, so an uninstall in a home treecontext never saw ends well. `cat`, `git log --grep` and the like stay `joined`: which program runs its arguments cannot be listed. Found beside it: install said that its own entry stands beside a line in Codex's file also where it had been refused the write |
+| 4 | A clause in D1859's note and in the changelog, and a case that holds it |
+| 5 | A case and a mutant row for each of the five; the launcher has a row for each of its two mutations |
+| 6 | The rows of the session start and of the call record read the script's exact name (`namesScript`, src/server/hook-command-owner.ts). The third reader, `removeOwnedHooksMap`, still goes by the letters: it deletes from VS Code's and Cursor's old files, which is item 5 of u35's brief |
+| 7 | Nothing to do here. Against `beta.6/scoping` at 3ae9928, `features/DOCKET.md` and the last list of `features/DESIGN.md` conflict; both sides only add lines |
+
+**Tried and rejected.** For finding 6, reading those two rows by `hookOwnership`: its answer depends on the home the reader
+runs in, and the scenario "reinstalling converges instead of duplicating" went red. AGENTS.md now says which reading is
+for what.
+
+**Rows and texts.** D1854, D1855, D1856 and D1859 (all `[I]`, this unit's own) say what was added. One scenario added to
+`features/journal-install.feature`, for Antigravity CLI's file; no step reworded. `CHANGELOG.md`, `AGENTS.md`,
+`features/DESIGN.md` follow.
+
+**Tests run.** 41 related files, 776 tests, green (install, uninstall, doctor, Codex, agy, Claude Code, and the ownership
+table). `journal-install` whole: 132 of 133, the one red being the rejected try above; after the change, 30 of its scenarios
+by name, that one among them, green. `mutation-table-guard`, `feature-guards`, `release-notes-words` green. Typecheck, lint,
+release-scan clean; docket lint with the corpus 158, as before. Not run: the full suite, Windows, macOS, and Claude Code itself.
+
+**Mutant rows.** 25 new, 94 in all; three of the older rows re-aimed (D1854 [9] and [15], D1856 [5]). All 94 RED, and so are the
+76 rows of other units aimed at the three source files. The runner was given names each time. The rows not touched by the last
+small change (finding 6) were run before it, not again after it.
+
+**Binding counts, new steps:** hollow 0, half-lit 0, vacuous 0, narrowed 0, unlit 0, absent 0, mirror 0, by my own reading.
+
+**Limits, for the reviewer.**
+
+- A line that only names a script (`cat ~/.claude/hooks/tc-stop`) counts for its event in doctor, so that one event is not
+  said to be unwired. The other events are.
+- Another tool's script with the very name of one of treecontext's, in another folder, still passes for it in doctor's rows
+  (D1856's own limit).
+- Seen and not built, older than this unit: where Antigravity CLI's hooks file does not parse and still holds
+  treecontext's named hook, uninstall says so, deletes the scripts and ends with "Uninstall complete." Claude Code's part
+  refuses in that case, and Codex's says it is incomplete.
+
+**For the owner:** nothing new. That uninstall exits 1 until the developer edits a joined line now holds for Antigravity CLI
+too; it belongs in the design of the choice he asked for on 2026-12-25 (u35).
