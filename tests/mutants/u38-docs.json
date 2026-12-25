@@ -155,11 +155,11 @@
  {
   "name": "u38 docs [18]: going back leaves the newer log beside the restored copy",
   "file": "README.md",
-  "find": "delete `treecontext.db-wal` and `treecontext.db-shm` if they are\n     there, then put that copy",
-  "replace": "put that copy",
+  "find": "open: move `treecontext.db`, and `treecontext.db-wal` and\n     `treecontext.db-shm` if they are there, into a folder of their own\n     beside it, then copy",
+  "replace": "open: copy",
   "test": "tests/release-notes-words.test.ts",
   "filter": "the README has the upgrade to beta.6",
-  "note": "u38-docs, 2026-12-25, fix round"
+  "note": "u38-docs, 2026-12-25, fix round; re-aimed at the gate (the files are moved aside, not deleted)"
  },
  {
   "name": "u38 docs [19]: going back installs beta.5 and wires nothing",
@@ -200,11 +200,11 @@
  {
   "name": "u38 docs [23]: going back does not say that a log elsewhere holds notes",
   "file": "README.md",
-  "find": "**Delete a `treecontext.db-wal` only where you put a copy back.** Anywhere\n  else it can hold",
-  "replace": "It can hold",
+  "find": "**Never delete a `treecontext.db-wal`.** It can hold",
+  "replace": "A `treecontext.db-wal` can hold",
   "test": "tests/release-notes-words.test.ts",
   "filter": "the README has the upgrade to beta.6",
-  "note": "u38-docs, 2026-12-25, second fix round"
+  "note": "u38-docs, 2026-12-25, second fix round; re-aimed at the gate"
  },
  {
   "name": "u38 docs [24]: the skill counts the developer's turns from the bookmark",

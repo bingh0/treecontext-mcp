@@ -189,7 +189,7 @@ every open session**. What an upgrade changes:
   store's own notices now rank as tool output, a subagent's summary as an
   agent's prose. No text changes. Every store moves, after the automatic
   copy `treecontext.db.pre-migration-v54.bak` beside it. On a journal of
-  230 MB that first open took 6.6 seconds.
+  230 MB that first open took 6.6 seconds on the machine it was measured on.
 - **Going back.** `0.1.0-beta.5` refuses a store beta.6 has opened
   (`SchemaVersionError`). Quit every session, then, in this order:
   1. Run beta.6's `treecontext uninstall` (beta.5 does not know the new hook
@@ -199,15 +199,18 @@ every open session**. What an upgrade changes:
      nothing wired.
   3. In each folder of `~/.treecontext/stores/` that holds
      `treecontext.db.pre-migration-v54.bak`, while nothing has the store
-     open, delete `treecontext.db-wal` and `treecontext.db-shm` if they are
-     there, then put that copy in the place of `treecontext.db`. A server
-     that was killed leaves those two files, and with them beside it no
-     version opens the copy.
+     open: move `treecontext.db`, and `treecontext.db-wal` and
+     `treecontext.db-shm` if they are there, into a folder of their own
+     beside it, then copy the `.bak` file to the name `treecontext.db`. A
+     server that was killed leaves those two files, and with them beside it
+     no version opens the copy.
 
-  What was written after the upgrade is not in the copy.
+  What was written after the upgrade is not in the copy. It is in the three
+  files you moved: keep them, and beta.6 opens them again where you put them
+  back in place of the copy, while nothing has the store open.
 
-  **Delete a `treecontext.db-wal` only where you put a copy back.** Anywhere
-  else it can hold the journal's newest notes, or all of them. A project you
+  **Never delete a `treecontext.db-wal`.** It can hold the journal's newest
+  notes, or all of them. A project you
   first used under beta.6 has no copy to put back: the one its folder holds,
   `treecontext.db.pre-migration-v5.bak`, is empty. beta.5 cannot open that
   journal. Move its whole folder out of `stores/` as it is, and beta.5 starts

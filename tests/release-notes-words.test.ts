@@ -68,12 +68,13 @@ describe('the pages say what beta.6 does (u38-docs, the audit of 2026-12-24)', (
     // A killed server's log beside the restored copy leaves a store no version opens; and the uninstall leaves nothing wired.
     const back = upgrade.slice(upgrade.indexOf('**Going back.**'))
     const steps = ["Run beta.6's `treecontext uninstall`", '`npm install -g treecontext-mcp@0.1.0-beta.5`', 'then `treecontext install`',
-      'delete `treecontext.db-wal` and `treecontext.db-shm` if they are there', 'then put that copy in the place of `treecontext.db`'].map((s) => back.indexOf(s))
+      'move `treecontext.db`, and `treecontext.db-wal` and `treecontext.db-shm` if they are there, into a folder of their own', 'then copy the `.bak` file to the name `treecontext.db`'].map((s) => back.indexOf(s))
     expect(steps).not.toContain(-1)
     expect(steps).toEqual([...steps].sort((a, b) => a - b))
     // A project first used under beta.6 has no such copy, and its log can hold every note it has.
     expect(back).toContain('In each folder of `~/.treecontext/stores/` that holds `treecontext.db.pre-migration-v54.bak`,')
-    expect(back).toContain('**Delete a `treecontext.db-wal` only where you put a copy back.**')
+    expect(back).toContain('**Never delete a `treecontext.db-wal`.** It can hold the journal\'s newest notes, or all of them.')
+    expect(back).toContain('It is in the three files you moved: keep them')
     expect(back).toContain('beta.5 cannot open that journal. Move its whole folder out of `stores/` as it is')
   })
 
