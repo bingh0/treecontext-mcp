@@ -6,18 +6,18 @@ not used. Migration 056. The unit was begun by one builder, cut off by a usage l
 ## Built
 
 1. **A row's words are searched by whose they are (D1823 to D1825).** `attributeColumn`
-   (`src/persistence/fts-columns.ts:127`) sends what Claude Code delivered as a prompt, and the store's own notices, to
+   (`src/persistence/fts-columns.ts:139`) sends what Claude Code delivered as a prompt, and the store's own notices, to
    the tool column, and a subagent's or worker's summary to the assistant column, whichever door wrote it. The rules are
-   named functions there: `isMarkedDelivery` (:44), `isSummaryRow` (:73), `isStoreNotice` (:92). A row written through
-   the insert tool is never one of them (`isToolsDoorRow`, `src/persistence/capture-marks.ts:57`).
+   named functions there: `isMarkedDelivery` (:41), `isSummaryRow` (:73), `isStoreNotice` (:104). A row written through
+   the insert tool is never one of them (`isToolsDoorRow`, `src/persistence/capture-marks.ts:77`).
    The two archive notices now carry the kind `archive-notice` (`src/flat-store.ts:5755`, `:6022`).
-2. **Migration 056** (`src/persistence/migrations/056_delivery_and_notice_columns.ts:86`) moves the rows a store holds.
+2. **Migration 056** (`src/persistence/migrations/056_delivery_and_notice_columns.ts:77`) moves the rows a store holds.
    An old report with no mark is read whole by the prompt hook's own test. That test moved, unchanged, from
    `src/hooks/user-prompt-submit.ts` to `src/prompt-kind.ts`, so the migration does not load the hooks; the hook hands
    the names on. No content, metadata or boundary is written.
 3. **Retention's third class (D1826).** `demoteOverBudget` (`src/flat-store.ts:6169`, `:6218`, `:6224`) shrinks tool
    bulk, then deliveries, then the conversation. A delivery is read by its mark or, for an old one, by the column 056
-   put it in (`isDeliveryRow`, `fts-columns.ts:61`).
+   put it in (`isDeliveryRow`, `fts-columns.ts:58`).
 
 The writers of a run's open and close, listed from the source as section G asks: `openRunOnRegistrationSync`,
 `openWorkflowRun`, `closeWorkflowRun`, and the library's `openRun` and `closeRun`. The insert tool's own path uses the
@@ -59,8 +59,10 @@ owner).
 - **The instrument prints FAIL for "no more than 2 of 80 drop off their page": 3 dropped, 3 others came on.** Among the
   ten best hits the three rows stood 2nd, 2nd and 1st, and now stand 3rd, 3rd and 2nd; the last place of a page of 3
   belongs to the newest plan (D1776). What passed them is a decision (twice) and the developer's own turns (once), never a
-  delivery or a notice. The likely cause is the ranking's own statistics, which shift when 2.1 million characters change
-  column; I did not isolate it.
+  delivery or a notice. The cause is the fusion with capture time, which works on ranks: when the deliveries leave the
+  upper ranks, the rows below move up, and a newer row can pass an older one that led it narrowly. It is not the ranking's
+  own statistics, as this file first said: BM25 averages over a row's whole length and counts the rows a word is in, and a
+  move between columns changes neither. Measured on three stores in "Fix round".
 
 ## An older build beside this one (run, with the real `v0.1.0-beta.5` source and both servers live)
 
@@ -137,7 +139,7 @@ stronger. Its three mutants are still red. The effect is item 1 for the owner.
 
 ## Mutants and revert checks
 
-`tests/mutants/u24-columns-retention.json`: 30 rows, 30 red. The brief's six are among them, the first and the last also
+`tests/mutants/u24-columns-retention.json`: 30 rows, 30 red (39 after the fix round). The brief's six are among them, the first and the last also
 through their scenarios. One survived at first (the words left in the old column) and led to the check above. Each
 behaviour's revert is a row: the insert's three rules, the migration's three moves, the rung off the ladder, retention's
 class. 30 rows of other tables that the move of the prompt test and the new head made stale are re-aimed: 30 red.
@@ -163,18 +165,28 @@ Three new scenarios: hollow 0, half-lit 1, vacuous 0, narrowed 0, unlit 0, absen
    summary "CSRF token mismatch seen." comes after them. Before, it was on the page. This follows from what you ruled,
    and nothing is hidden: a longer page shows it. Case against: a summary often says what was found, your prompt only what
    was asked. Recommendation: keep it for this release, and give summaries a weight of their own if it bothers you in use.
-2. **The pass mark is missed by one: 3 of 80 lookups left the page, and the mark is 2.** Three others came on, and first
-   place went from 53 to 56. Case against accepting: a mark you may pass by explaining is no mark. Recommendation: accept.
-   Nothing the change was meant to push down displaced them.
+2. **The pass mark is missed: 3 of 80 lookups left the page on each of three journals, and the mark is 2.** On the same
+   three, 4, 5 and 4 others came on, and the entry looked for stood first more often than before. Measured again in
+   the fix round, on later copies: 3, 2 and 5 left, 4, 4 and 6 came on. The cause: the default search gives newer
+   entries a small push by their place in the list. When old reports leave the top, the places below close up, and a newer
+   entry can pass an older one that was just ahead of it. With that push off, no lookup lost its entry, on any of the
+   three, in either measurement. Case against accepting: a mark you may pass by explaining is no mark. Recommendation:
+   accept. Nothing that was meant to go down displaced them, and more came on than left.
 3. **On that store, 22 rows that look like old reports are still searched as your words.** They open like a subagent's
    report but lack the line Claude Code writes at the top of every one we recorded, so the test leaves them yours. They
    hold nearly as much text as all your own prompts there (67,000 characters against 72,000), so a search can still lead
    with one. Case against moving them: no recording says who wrote them, and ranking your words as Claude Code's is the
    worse mistake. Recommendation: record that shape, then teach the test; a later migration can run the same routine.
-4. **An old report you bring in later keeps your weight.** Example: you restore an archive from October into a journal
-   already upgraded; its unmarked reports are searched as your words (D1827). Case against fixing it: every import would
-   then read text to decide whose it is, as only the upgrade does now. Recommendation: a small later unit that has the import and the merge ask the
-   migration's own rule, once per row.
+4. **An old report you bring in later is searched as your words again, even from a journal the upgrade had put right.**
+   Example: two of your journals are upgraded, and in one the upgrade moved 434 old reports to the weight of tool output.
+   You run `treecontext stores merge` into the other: there all 434 are at your weight again, and over the size limit they
+   are shortened with your turns. An archive restored from October and a teammate's file do the same. The merge files a row
+   by its metadata, and an old report carries no mark, by your ruling. The changelog and D1827 say so. The options:
+   (a) leave it; its weakness is the example. (b) The merge carries the place the other journal had given the report. It
+   reads no text, but an import and a restore still bring reports in at your weight. (c) The import, the restore and the
+   merge ask the upgrade's own test, once for each unmarked prompt. It covers all three, and these doors then read a
+   prompt's text to decide whose it is, as only the prompt hook and the upgrade do now. Recommendation: (c), in a small
+   later unit.
 5. **A scenario for the notices (D1825).** Proposed, for `journal-recall.feature`:
 
    ```gherkin
@@ -186,3 +198,80 @@ Three new scenarios: hollow 0, half-lit 1, vacuous 0, narrowed 0, unlit 0, absen
 
    Case against: three tests already hold it. Recommendation: add it; the ruling is yours, and only a scenario shows it.
 6. D1827 and D1828 are this unit's readings and wait for your word.
+
+## Fix round
+
+By a third agent, on the first review (`review-u24-columns-retention.md`, FIX FIRST). All four findings are taken, and
+notes N1, N2, N4 and N5. Code and tests: 1a6b3fe.
+
+| Finding | What was done |
+|---|---|
+| 1, notices | An archive notice is known by the store's own mark (`_tombstone` with what was archived, no source), at the insert, in the migration, and on a copy an import, a restore or a merge brings in (`isArchiveNotice`, `fts-columns.ts:83`). All seven tagged releases write that mark, and none of the 486 notices on the four stores lacks it. The migration's second rule, by the notice's opening words, is gone: one rule, so the doors cannot disagree. The kind `archive-notice` stays as a label to filter by. |
+| 1, reports | Said as it is, not built: D1827, D1828, the changelog, the design, `AGENTS.md`, and item 4 above, with the choice for the gate. |
+| 2 | The cause is corrected above and in item 2. I measured it again rather than copy it (below). |
+| 3 | A summary must be the store's capture or name a door other than the insert tool's (`isSummaryRow`). The same hole was open for a note that says it opens or closes a run; `isStoreNotice` now asks for a door too. Run rows came with beta.3, and all their writers stamp one, in each release since. |
+| 4 | "What must stay, stays" holds a delivery longer than the cap with no boundary, one with a boundary of its own, and one whose boundary only the column still says. Both mutants are red. |
+| N1 | A report cut short, by either limit, and one brought in after the upgrade are held, the second through the real doors. |
+| N2 | The door that wrote a row is read through every import (`writtenThrough`, `capture-marks.ts:64`), so a run an agent closed stays that agent's note. |
+| N4, N5 | The pointer names `prompt-kind.ts`, and D1823's comment cites recs-turns. |
+
+Not taken:
+
+- **N3.** Batch 10's u33 is merged and says nothing of it, so it is still open. The words belong to the tool's description
+  and the reference text, in `server.ts` and `instructions.ts`, which this batch leaves to others and u33 has changed since
+  this branch began. Proposed, for the `role_weights` descriptions: tool, "Weight for tool-event text, for what the client
+  delivered into the conversation (a subagent's report, a task's result) and for the journal's own notices. Default 0.1.";
+  assistant, "Weight for assistant prose, a subagent's summary included. Default 0.25."
+- **N6** is for the merge.
+
+**Runs.**
+
+- New test, through the real doors ("what comes into a journal after the upgrade", `row-columns-by-writer.test.ts`): a
+  journal with the valve's notice, a run's notice, a run closed by a harness and one by an agent, and two recorded
+  deliveries, is put back as an earlier release left it and opened. It then goes through a handoff imported twice, a
+  restore, and `mergeStores`. The notices keep their place; the unmarked report ends at the developer's weight each time.
+- The insert tool of `0.1.0-beta.2`, from its tag, wrote a note with kind `subagent-summary` and one with `run-close` and a
+  run. This build opened that store (29 to 56): both are still in the note column.
+- Migration 056 on fresh copies of the four stores, counts only. The door rule changed no row there (none of the rows with
+  such a kind lacks a door), and content, metadata and boundaries hash equal:
+
+  | rows | (a) by mark / by text | (b) | (c) runs / archives | time | second run |
+  |---|---|---|---|---|---|
+  | 20,351 | 32 / 316 | 125 | 67 / 30 | 0.5 s | none |
+  | 21,686 | 70 / 434 | 528 | 251 / 414 | 0.9 s | none |
+  | 20,715 | 139 / 124 | 157 | 127 / 42 | 0.5 s | none |
+  | 8,405 | 52 / 13 | 107 | 66 / 0 | 0.2 s | none |
+
+- `bench/start-reads.ts`, the base against this head, on frozen copies of the three larger stores, as served and with the
+  fusion's weight at 0 (a scratch edit of the bench). Dropped / came on:
+
+  | store (rows) | as served | fusion off | own row first, as served |
+  |---|---|---|---|
+  | 20,715 | 3 / 4 | 0 / 1 | 36 to 37 |
+  | 20,351 | 2 / 4 | 0 / 1 | 37 to 40 |
+  | 21,690 | 5 / 6 | 0 / 0 | 44 to 45 |
+
+  Doubled reports: 0, 1 and 1 before, none after. The review measured 3 / 4, 3 / 5 and 3 / 4 as served, and none dropped
+  with the fusion off. The count moves with the sample; the cause does not.
+
+**Tests** (one command at a time, load 14 to 50): 89 test files, among them all of `tests/persistence`, and the shards
+recall, storage, runs, legs, handoff, orchestration, capture, library, workers, workflows, clients, workflow-briefs and
+workflow-reading, with stores-merge, retention-demotion and role-weighted-fts of the design tier: all green, no rerun.
+Typecheck, lint, feature guards, release-notes words, mutation-table guard, release-scan: clean. Docket lint with the
+corpus: 146, as before. Not run: the full suite, the full mutation table, the installer's shard, other platforms.
+
+**Mutants.** Nine new rows and five re-aimed. All 39 rows of the unit are red: 35 run now, and 4 that the runner skips as
+already red on unchanged files. Revert checks are rows: the notice known by
+its kind alone (finding 1), the doorless summary (3), the whole content and the unread column boundary (4), the sender's
+door read one import deep (N2).
+
+**A reviewer may question**
+
+- The opening words are no longer read. The note (recs-reads, C2 (c)) named them; the mark finds the same rows, and it is
+  the only thing an insert, which sees no text, can read.
+- A program that inserts a row with kind `subagent-summary` or a run's kind straight through the library's `insert`, naming
+  no writer, now writes a note. The library's own `openRun`, `closeRun` and leg calls name a door.
+- A caller of beta.1 or beta.2 who also labelled his note `auto-capture` cannot be told from the capture (D1827's comment).
+
+Bindings of this round: hollow 0, half-lit 1 (the stand-in for the earlier release, as before; beta.2's real tool ran once,
+by hand), vacuous 0, narrowed 0, unlit 0, absent 1 (D1825's scenario, item 5), mirror 0.
