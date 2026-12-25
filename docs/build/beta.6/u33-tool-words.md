@@ -211,3 +211,22 @@ a treecontext call answered with an error that gets no PostToolUse, so the words
    the brief did not ask for it. I would leave it.
 2. Antigravity CLI's record of an error stays held, because D1793 steps over agy's two lines and no more. Reading past its third
    ("Encountered error in step execution: ") is small, but it widens D1793. Not built.
+
+## After the review (2026-12-25, a new agent)
+
+The three notes of `review-u33-tool-words-2.md` are taken, and nothing else.
+
+| Note | Done |
+|---|---|
+| 1. The advice for a plan does nothing from another checkout's lane | The reply, D1870 and the changelog say it in the review's words: the plan's text from the lane it was written in, or new words from another. A test walks it from both lanes, and D1870 [10] is its mutant row |
+| 2. Four things with no test | Three phrases in the tests of the words, and a delete that reaches another namespace. Rows: D1869 [6] and [7], D1870 [9], D1871 [15] |
+| 3. D1870 on namespaces | "of another namespace than the deleted entry's", and that such a delete names that namespace's entries |
+
+**A delete that reaches another namespace, run once through the server.** The caller's namespace deletes the newer plan of
+`elsewhere` by its whole id. The reply names the older plan of `elsewhere`, and not an entry of the caller's that says the same
+id superseded it. The plan's text written again by the caller is then a new entry in the caller's own namespace; the older plan
+of `elsewhere` stays retired. The reply does not say which namespace its ids are of. Left as it is, for the gate.
+
+**Checks.** The unit's D1869 and D1870 rows and D1871 [12], [13] and [15]: 20 of 20 RED; the unit's other rows were not run
+again. Green: `tool-words` 16, `mutation-table-guard`, `release-notes-words`, `feature-guards`, the two D1870 scenarios and the D1869
+one by name. Docket lint with the corpus: 153, as before. Typecheck, lint and release-scan clean. Not run: the full suite.
