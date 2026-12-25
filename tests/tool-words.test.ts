@@ -13,6 +13,7 @@ import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
 import { rmTree } from './helpers/fs.js'
 import { FlatStore } from '../src/flat-store.js'
 import { NodeNotFoundError } from '../src/errors/index.js'
+import type { MemoryStore } from '../src/memory-store.js'
 import { REPLY_FENCE_KEY } from '../src/persistence/echo-index.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { CLIENT_SIDE_CALL_KIND, CLIENT_WRITER, registerSelf } from '../src/persistence/session-registry.js'
@@ -35,7 +36,7 @@ async function open(path: string, namespace?: string): Promise<FlatStore> {
 }
 interface Reply { json: Json; text: string; isError: boolean }
 type Call = (tool: string, args?: Json) => Promise<Reply>
-async function serve(store: FlatStore, opts: Parameters<typeof createServer>[1] = {}): Promise<Call> {
+async function serve(store: MemoryStore, opts: Parameters<typeof createServer>[1] = {}): Promise<Call> {
   const server = createServer(store, opts)
   const [ct, st] = InMemoryTransport.createLinkedPair()
   const client = new Client({ name: 'tool-words', version: '0' })
@@ -116,6 +117,26 @@ describe('a delete names what it leaves retired (D1870)', () => {
     expect(store.delete(b)).toEqual({ leftRetired: [a] })
     expect(store.delete(a)).toEqual({ leftRetired: [] })
     expect(() => store.delete(a)).toThrow(NodeNotFoundError)
+  })
+
+  it('a store of the caller\'s own, whose delete says nothing of what it left, answers as before', async () => {
+    const inner = await open(join(dirOf(), 's.db'))
+    // A caller's own MemoryStore (`treecontext-mcp/server` takes one). The
+    // contract's delete returns nothing; one that returns a boolean
+    // compiles against it too, and both must go on doing so.
+    const own = (del: MemoryStore['delete']): MemoryStore => ({
+      insert: (c, o) => inner.insert(c, o), query: (t, o) => inner.query(t, o), delete: del, exportJson: (o) => inner.exportJson(o),
+      handoffRows: (f, l) => inner.handoffRows(f, l), importJson: (j, o) => inner.importJson(j, o), mergeFromNamespace: (s, o) => inner.mergeFromNamespace(s, o),
+      clear: () => inner.clear(), status: () => inner.status(), close: () => inner.close(), namespace: inner.namespace,
+    })
+    const gone: string[] = []
+    const stores = [own((id) => { gone.push(id) }), own((id) => gone.push(id) > 0)]
+    for (const [i, store] of stores.entries()) {
+      const { json, isError } = await (await serve(store))('delete', { node_id: `entry-${i}` })
+      expect(json).toEqual({ deleted: true, node_id: `entry-${i}` })
+      expect(isError).toBe(false)
+    }
+    expect(gone).toEqual(['entry-0', 'entry-1'])
   })
 })
 

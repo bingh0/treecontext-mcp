@@ -30,7 +30,7 @@ import { createMemoryStore } from '../memory-store-factory.js'
 import { IngestionLoop, isIngestible, type IngestibleStore, type IngestionOptions } from './ingestion.js'
 import { isVitalsSource, publishSidecarPanes } from './sidecar-blob.js'
 import type { Database } from '../persistence/database.js'
-import type { QueryResult, InsertOptions, MediaRef, MediaFilter, BackendMode } from '../core/types.js'
+import type { DeleteResult, QueryResult, InsertOptions, MediaRef, MediaFilter, BackendMode } from '../core/types.js'
 import { DEFAULT_CONVERSATION_WINDOW } from '../core/types.js'
 import { ambiguousReply } from '../id-prefix.js'
 import { NodeNotFoundError, SchemaVersionError, StoreLockedError, TreecontextError } from '../errors/index.js'
@@ -2134,7 +2134,8 @@ export function createServer(
       takeCall(ctx, 'treecontext_delete')
       try {
         await ensureReady()
-        const { leftRetired } = resolve().delete(node_id)
+        // A caller's own MemoryStore may return nothing, or anything else.
+        const leftRetired = (resolve().delete(node_id) as DeleteResult | undefined)?.leftRetired ?? []
         stats.recordDelete()
         // D1870: a delete restores nothing, so it names what it leaves.
         const left = leftRetired.length > 0
