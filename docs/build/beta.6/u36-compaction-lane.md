@@ -215,3 +215,62 @@ No full suite, no failure that needed a second run. No `[V]` row changed. Part 5
 **Bindings now.** Hollow 0, half-lit 0, vacuous 0, narrowed 0. Unlit 1 (the Windows script). Mirror 1 (its pattern, read here
 as a JavaScript pattern). Absent 1 (what a subagent is told on a client below 2.1.323). `ExitWorktree` is recorded now, by the
 review; the recording is not in the repository.
+
+## Fix round 2 (2026-12-25, a new agent)
+
+The review is `docs/build/beta.6/review-u36-compaction-lane-2.md` (FIX FIRST: one finding, three notes). Nothing was
+rejected. Three commits: b0fd1f7 (finding 1), 0108531 (the notes), 611d3df (one mutant row's text).
+
+**1. FIX FIRST, a removed worktree.** `registerAtStart` (`src/hooks/session-start.ts`) keeps a registration only while its
+checkout is there: `checkoutStands` (`src/hooks/git-self.ts`). When the worktree is gone, the next compaction registers the
+session where Claude Code went on.
+
+- **One change to the fix the review tried.** It asked whether the directory exists. I ask whether a `.git` is at its top. A
+  build or a watcher can leave a `dist` where the worktree was, and such a directory is no checkout. A test and a mutant row
+  hold it.
+- **Recorded again.** The review's recordings are not in the repository, and the replay takes only directories under the
+  project. I recorded the move once more with its scripts (Claude Code 2.1.358, a throw-away home, a scripted model on the
+  machine), with the worktree under `.claude/worktrees`. The same thing happened: `cwd` moves to the main checkout, the
+  transcript stays in the worktree's folder, and the client says "no longer a git worktree". It is
+  `worktree-removed-then-compact.ndjson`.
+- **The test** replays it through the hooks: the registration, the packet's first line, the stamp of the chapter written then,
+  and the next session in the main checkout, which is handed that chapter and not the plan it replaced.
+- **Words:** D1884 (`resp` and comment), the changelog, README, AGENTS.md, ARCHITECTURE.md, `features/DESIGN.md`, both hooks
+  documents, the fixtures' README.
+
+**2. The `cd` sentence** in the README now names its exception, a `/branch` or a `/resume` typed while the agent's shell stands
+in the other worktree. That behaviour is older than this unit and is not changed. The review's idea for a later unit stands: the
+transcript's folder names the right checkout at those starts too.
+
+**3. Both tests are added,** a few lines each: a session started with `--agent` leaves its own recovery note, and the branch is
+read anew in a directory below the registered checkout's top. Each has its mutant row.
+
+**4. A Codex hook that names no client** is named in D1884's comment and in the comment on `registerAtStart`.
+
+| Run | Result |
+|---|---|
+| `tests/hooks/subagent-compaction.test.ts` | 25 pass (22 before) |
+| the unit's 16 scenarios, and 3 on recovery notes and snapshots | pass |
+| the README scenarios of `journal-clients` (8) | pass |
+| `tests/server/claude-event-list.test.ts`, `tests/session-registry.test.ts`, `tests/live-caller-recorded.test.ts`; the outage test of a held compaction | pass |
+| feature guards, mutation-table guard, release-notes words | pass |
+| typecheck, lint, release-scan | clean |
+| docket lint with the corpus | 162, as before this round |
+| mutants: the unit's 29 rows (4 new) and the two "G-5" rows | all red: 28 run, 3 red before on files that did not change |
+
+The new row for finding 1 is the revert check: without the condition both cases of the test are red.
+
+**Not finished:** `tests/row-integrity.test.ts` did not end within 130 seconds on the loaded machine, and I stopped it. It replays
+a fixed list of workflow recordings and does not read the new one. No full suite was run.
+
+**Limits.**
+
+- A checkout whose `.git` is not at its top (a `core.worktree` set by hand) counts as gone, so a compaction there
+  registers the session where the event is, as every release before did.
+- A held start is judged when it is replayed. If its worktree was removed in between, it counts as gone.
+
+No `[V]` row changed. Part 5 is still left out. Nothing is added to "For the owner": with the fix, its second question needs no
+second case.
+
+**Bindings now.** Hollow 0, half-lit 0, vacuous 0, narrowed 0. Unlit 1 (the Windows script). Mirror 1 (its pattern). Absent 1
+(what a subagent is told on a client below 2.1.323).
