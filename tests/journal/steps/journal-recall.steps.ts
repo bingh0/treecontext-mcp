@@ -783,8 +783,10 @@ export const recallDefiner = (reg: Registry<RecallWorld>): void => {
 
   reg.define(/^two entries whose ids start with the same eight characters$/, async (w: RecallWorld) => {
     await openLiveStore(w)
-    const a = await w.store!.insert('the first of two entries that share a start', {})
-    const b = await w.store!.insert('the second of two entries that share a start', { metadata: { kind: 'plan-note' } })
+    // Each its own age, so the reply cannot give one entry the other's, or any fixed one.
+    const now = Date.now() / 1000
+    const a = await w.store!.insert('the first of two entries that share a start', { createdAt: now - 3 * 86_400 })
+    const b = await w.store!.insert('the second of two entries that share a start', { createdAt: now - 5 * 3_600, metadata: { kind: 'plan-note' } })
     // The ids are random; for two that share eight characters, the second is renamed as setup
     // of the store's own rows (the lookup under test only reads the ids).
     const second = `${first8(a.nodeId)}${b.nodeId.slice(8)}`
@@ -811,7 +813,8 @@ export const recallDefiner = (reg: Registry<RecallWorld>): void => {
     expect(listed.map((c) => c.id).sort()).toEqual([...w.nodeIds!].sort())
     expect(listed.find((c) => c.id === w.nodeIds![1])!.kind).toBe('plan-note')
     expect(listed.find((c) => c.id === w.nodeIds![0])!.kind).toBe('entry')
-    for (const c of listed) expect(c.age).toMatch(/^\d+ (minute|hour|day)s?$/)
+    // Each entry's own age, as the Given dated it (audit of 2026-12-25, subject 6, finding 3).
+    expect(w.nodeIds!.map((id) => listed.find((c) => c.id === id)!.age)).toEqual(['3 days', '5 hours'])
     expect(String(r['message'])).toMatch(/more characters/)
   })
 
