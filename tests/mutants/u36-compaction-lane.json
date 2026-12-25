@@ -259,5 +259,14 @@
   "test": "tests/hooks/subagent-compaction.test.ts",
   "filter": "reads the branch anew whatever the transcript says",
   "note": "u36-compaction-lane, the second fix round, 2026-12-25"
+ },
+ {
+  "name": "u36 D1884 [15]: a session registered outside git counts as one whose checkout is gone",
+  "file": "src/hooks/git-self.ts",
+  "find": "return toplevel === null || existsSync(",
+  "replace": "return toplevel !== null && existsSync(",
+  "test": "tests/hooks/subagent-compaction.test.ts",
+  "filter": "of a session registered outside git",
+  "note": "u36-compaction-lane, after the third review, 2026-12-25"
  }
 ]

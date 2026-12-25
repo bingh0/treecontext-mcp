@@ -350,6 +350,20 @@ describe('a compaction in another checkout than the one registered (D1884)', () 
     expect(packet).not.toContain('plan: wire the login form')
   }, LONG)
 
+  it('of a session registered outside git, whose place names no checkout that could be gone, leaves it there', async () => {
+    const { w, session, start } = await misplaced()
+    const outside = realpathSync(mkdtempSync(join(tmpdir(), 'tc-outside-git-')))
+    w.defer!(() => rmSync(outside, { recursive: true, force: true }))
+    const self = gitSelfOf(outside)
+    expect(self, 'the directory lies in no repository').toMatchObject({ cwd: outside, toplevel: null })
+    const raw = new DatabaseSync(w.dbPath!)
+    try { registerSelf(raw, session, self, Date.now() / 1000) } finally { raw.close() }
+    const before = registered(w, session)
+    runHook(w, 'session-start', { ...start, cwd: w.repo!, transcript_path: folder(w, outside, session) })
+    expect(registered(w, session)).toEqual(before)
+    expect(placeOf(w, session)).toMatchObject({ cwd: outside, toplevel: null })
+  }, LONG)
+
   it('of a session with no registration, registers it where the event is; a start that is no compaction registers wherever it is', async () => {
     const { w, session, worktree, start } = await misplaced()
     const unknown = `never-registered-${randomBytes(4).toString('hex')}`
