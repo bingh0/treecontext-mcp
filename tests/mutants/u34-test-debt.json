@@ -241,5 +241,23 @@
   "test": "tests/capture-census.test.ts",
   "filter": "between the view's two reads",
   "note": "u34-test-debt, 2026-12-25: the audit's subject 2, finding 3; D1874"
+ },
+ {
+  "name": "u34 D1875 [1]: what a background process writes after the settle is not handed on",
+  "file": "src/ticket-door.ts",
+  "find": "if (!settled) tail.push(c); handOn?.(c) })",
+  "replace": "if (!settled) { tail.push(c); handOn?.(c) } })",
+  "test": "tests/ticket-door.test.ts",
+  "filter": "the stream handed on",
+  "note": "u34-test-debt, 2026-12-25: flake record, row 7; the test waits, bounded, and a door that never does it is still red; D1875"
+ },
+ {
+  "name": "u34 D1875 [2]: the door never records its worker's process",
+  "file": "src/ticket-door.ts",
+  "find": "      if (run.record.pid !== null) recordProcess(run.record.pid)\n",
+  "replace": "      if (run.record.pid === -1) recordProcess(run.record.pid)\n",
+  "test": "tests/sandboxed-workers.test.ts",
+  "filter": "bwrap without --proc: records its own worker's start",
+  "note": "u34-test-debt, 2026-12-25: flake record, row 8; the test waits, bounded, and a door that never does it is still red; D1875"
  }
 ]
