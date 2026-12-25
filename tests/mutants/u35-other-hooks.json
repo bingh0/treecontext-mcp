@@ -66,7 +66,7 @@
   "name": "u35 D1878 [3]: the wrapper a developer's line names is deleted",
   "file": "src/server/installer.ts",
   "find": "      if (leftCommands.some(c => runsOwnHookScript(withHomeSpelledOut(c), [`${TC_HOOK_PREFIX}${agent}-${stem}`]))) continue\n",
-  "replace": "",
+  "replace": "      if (leftCommands.slice(0, 0).some(c => runsOwnHookScript(withHomeSpelledOut(c), [`${TC_HOOK_PREFIX}${agent}-${stem}`]))) continue\n",
   "test": "tests/server/install-other-tools-hooks.test.ts",
   "filter": "Cursor: a line of the developer's that names a wrapper there",
   "note": "u35-other-hooks, 2026-12-25; the brief's item 5, the files only earlier builds wrote into"
@@ -75,7 +75,7 @@
   "name": "u35 D1878 [4]: uninstall keeps a line in Cursor's file and says nothing",
   "file": "src/server/installer.ts",
   "find": "      sayLeft(agent, agentResult, hookCommandsLeft(platform, slug => slug === agent.slug))\n",
-  "replace": "",
+  "replace": "      sayLeft(agent, agentResult, hookCommandsLeft(platform, slug => slug === agent.slug).slice(0, 0))\n",
   "test": "tests/server/install-other-tools-hooks.test.ts",
   "filter": "Cursor: a line of the developer's that names a wrapper there",
   "note": "u35-other-hooks, 2026-12-25; the brief's item 5, the files only earlier builds wrote into"
@@ -84,7 +84,7 @@
   "name": "u35 D1878 [5]: uninstall keeps a line in Gemini CLI's settings and says nothing",
   "file": "src/server/installer.ts",
   "find": "        sayLeft({ name: swept.agent }, swept, hookCommandsLeft(platform, slug => slug === 'gemini'))\n",
-  "replace": "",
+  "replace": "        sayLeft({ name: swept.agent }, swept, hookCommandsLeft(platform, slug => slug === 'gemini').slice(0, 0))\n",
   "test": "tests/server/install-other-tools-hooks.test.ts",
   "filter": "Gemini CLI: a line of the developer's that names a wrapper there",
   "note": "u35-other-hooks, 2026-12-25; the brief's item 5, the files only earlier builds wrote into"
