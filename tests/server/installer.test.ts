@@ -1308,38 +1308,37 @@ describe('upsertClaudeSettingsHooks', () => {
     expect(startup!.hooks.some(h => h.command.includes('tc-'))).toBe(true)
   })
 
-  it('strips legacy cbm-* hooks from all event types', () => {
+  it('keeps the cbm- hooks of codebase-memory-mcp on every event, at their places (D1877)', () => {
     const p = join(dir, 'settings.json')
-    writeFileSync(p, JSON.stringify({
-      hooks: {
-        PreToolUse: [
-          { matcher: 'Grep|Search', hooks: [{ type: 'command', command: '~/.claude/hooks/cbm-code-discovery-gate' }] },
-        ],
-        SessionStart: [
-          {
-            matcher: 'startup',
-            hooks: [
-              { type: 'command', command: '~/.claude/hooks/cbm-session-reminder' },
-              { type: 'command', command: 'other-tool start' },
-            ],
-          },
-        ],
-      },
-    }))
+    const theirs = {
+      PreToolUse: [
+        { matcher: 'Grep|Search', hooks: [{ type: 'command', command: '~/.claude/hooks/cbm-code-discovery-gate' }] },
+      ],
+      SessionStart: [
+        {
+          matcher: 'startup',
+          hooks: [
+            { type: 'command', command: '~/.claude/hooks/cbm-session-reminder' },
+            { type: 'command', command: 'other-tool start' },
+          ],
+        },
+      ],
+    }
+    writeFileSync(p, JSON.stringify({ hooks: theirs }))
     upsertClaudeSettingsHooks(p, false)
     const data = readJson(p)
     const hooks = data.hooks as Record<string, Array<{ matcher?: string; hooks: Array<{ command: string }> }>>
-    // PreToolUse keeps no cbm hook: only treecontext's call record (D1240)
-    expect(hooks.PreToolUse!.flatMap((m) => m.hooks.map((h) => h.command)).some((c) => c.includes('cbm-'))).toBe(false)
-    expect(hooks.PreToolUse!.map((m) => m.matcher)).toEqual(['mcp__.*__treecontext_.*'])
-    // SessionStart startup should have other-tool + tc hooks, no cbm
-    const startup = hooks.SessionStart!.find(m => m.matcher === 'startup')
-    expect(startup!.hooks.some(h => h.command === 'other-tool start')).toBe(true)
-    expect(startup!.hooks.some(h => h.command.includes('cbm-'))).toBe(false)
-    expect(startup!.hooks.some(h => h.command.includes('tc-'))).toBe(true)
+    // PreToolUse: theirs first, then treecontext's call record (D1240)
+    expect(hooks.PreToolUse!.map((m) => m.matcher)).toEqual(['Grep|Search', 'mcp__.*__treecontext_.*'])
+    expect(hooks.PreToolUse![0]).toEqual(theirs.PreToolUse[0])
+    // SessionStart startup: both of theirs, then ours, in the group they share
+    const startup = hooks.SessionStart![0]!
+    expect(startup.matcher).toBe('startup')
+    expect(startup.hooks.slice(0, 2)).toEqual(theirs.SessionStart[0]!.hooks)
+    expect(startup.hooks.slice(2).map(h => h.command.includes('tc-'))).toEqual([true, true])
   })
 
-  it('handles mixed cbm + tc legacy hooks on re-install', () => {
+  it('beside a cbm- hook in the same group, a re-install replaces treecontext\'s own alone (D1877)', () => {
     const p = join(dir, 'settings.json')
     writeFileSync(p, JSON.stringify({
       hooks: {
@@ -1358,9 +1357,9 @@ describe('upsertClaudeSettingsHooks', () => {
     const data = readJson(p)
     const hooks = data.hooks as Record<string, Array<{ matcher?: string; hooks: Array<{ command: string }> }>>
     const startup = hooks.SessionStart!.find(m => m.matcher === 'startup')
-    // Both legacy cbm and old tc paths should be replaced with fresh tc hooks
-    expect(startup!.hooks.every(h => !h.command.includes('cbm-'))).toBe(true)
-    expect(startup!.hooks.filter(h => h.command.includes('tc-')).length).toBe(2)
+    // The old tc path is replaced with fresh tc hooks; the other tool's stays first.
+    expect(startup!.hooks[0]!.command).toBe('~/.claude/hooks/cbm-session-reminder')
+    expect(startup!.hooks.slice(1).map(h => h.command)).toEqual(claudeHooksBlock().SessionStart![0]!.hooks.map(h => h.command))
   })
 
   it('is idempotent — does not duplicate tc entries', () => {
@@ -1605,13 +1604,13 @@ describe('removeClaudeSettingsHooks', () => {
     expect(hooks.SessionStart).toBeUndefined()
   })
 
-  it('removes legacy cbm-* hooks and cleans empty events', () => {
+  it('keeps the cbm- hooks of codebase-memory-mcp and cleans an event only its own hooks were on (D1877)', () => {
     const p = join(dir, 'settings.json')
+    const gate = { matcher: 'Grep|Search', hooks: [{ type: 'command', command: '~/.claude/hooks/cbm-code-discovery-gate' }] }
     writeFileSync(p, JSON.stringify({
       hooks: {
-        PreToolUse: [
-          { matcher: 'Grep|Search', hooks: [{ type: 'command', command: '~/.claude/hooks/cbm-code-discovery-gate' }] },
-        ],
+        PreToolUse: [gate],
+        Stop: [{ hooks: [{ type: 'command', command: join(homedir(), '.claude', 'hooks', 'tc-stop') }] }],
         SessionStart: [
           {
             matcher: 'startup',
@@ -1628,10 +1627,10 @@ describe('removeClaudeSettingsHooks', () => {
     expect(r).not.toBeNull()
     const data = readJson(p)
     const hooks = data.hooks as Record<string, Array<{ matcher?: string; hooks: Array<{ command: string }> }>>
-    expect(hooks.PreToolUse).toBeUndefined()
+    expect(hooks.PreToolUse).toEqual([gate])
+    expect(hooks.Stop).toBeUndefined()
     const startup = hooks.SessionStart!.find(m => m.matcher === 'startup')
-    expect(startup!.hooks.length).toBe(1)
-    expect(startup!.hooks[0]!.command).toBe('other-tool')
+    expect(startup!.hooks.map(h => h.command)).toEqual(['other-tool', '~/.claude/hooks/cbm-session-reminder'])
   })
 
   it('returns null when no tc hooks present', () => {

@@ -1430,19 +1430,10 @@ export function claudeHookScriptPaths(platform: Platform = process.platform as P
   const ext = hookScriptExt(platform)
   return CLAUDE_HOOK_SCRIPTS.map(n => join(hooksDir, `${TC_HOOK_PREFIX}${n}${ext}`))
 }
-const LEGACY_HOOK_PREFIXES = ['cbm-']
-
-/**
- * Whether a hook in a Claude Code settings file is treecontext's, for install's
- * merge and uninstall's remover alike (D1544): the shared predicate
- * (isOwnHookCommand), which knows every command a published build wrote
- * there, or a legacy `cbm-` hook. Never the bare substring `tc-`: that took a
- * developer's `bash /opt/etc-tools/greet.sh` out, and D1542 runs the remover
- * on every settings file install's record names. A hook with no `command`
- * (Claude Code's prompt, agent or http hooks) is the developer's (D1540).
- */
-const ownsClaudeSettingsHook = (cmd: unknown): boolean =>
-  typeof cmd === 'string' && (copyOwnedCommand(cmd) || LEGACY_HOOK_PREFIXES.some(p => cmd.includes(p)))
+/** Another prefix the sweeps of the hook scripts folder look at (D1761, D1769),
+ *  taking only a script with install's marker line. Never read off a hook
+ *  command: a `cbm-` hook in a settings file is another tool's (D1877). */
+const LEGACY_SCRIPT_PREFIXES = ['cbm-']
 
 /**
  * Agent slugs whose entry always serves in capture mode: Claude Code, the
@@ -1693,7 +1684,7 @@ export function installClaudeHookScripts(dryRun: boolean, debug = false): Action
   // Remove legacy hook scripts (e.g. cbm-*) that are now superseded
   if (existsSync(hooksDir)) {
     for (const name of readdirSync(hooksDir)) {
-      if (LEGACY_HOOK_PREFIXES.some(p => name.startsWith(p))) {
+      if (LEGACY_SCRIPT_PREFIXES.some(p => name.startsWith(p))) {
         const scriptPath = join(hooksDir, name)
         // D1769: the marker rule of D1761 holds here too. No published build
         // wrote a `cbm-` script (the prefix is in the 0.1.0-beta.1 source only
@@ -1800,7 +1791,7 @@ export function removeClaudeHookScripts(
   // too, so uninstalling Claude Code alone keeps it while one of them is
   // still wired; it goes with the last entry that names it.
   const spared = hooksOnly || spareLauncher ? basename(mcpLauncherPath()) : null
-  const ownedPrefixes = [TC_HOOK_PREFIX, ...LEGACY_HOOK_PREFIXES]
+  const ownedPrefixes = [TC_HOOK_PREFIX, ...LEGACY_SCRIPT_PREFIXES]
   const written = readWritten()
   // The other agents' wrappers share this directory and prefix but belong to
   // THEIR uninstall branches (removeAgentHookWrappers): sweeping them here
@@ -2519,11 +2510,6 @@ function applyClaudeHookBlock(
   const callRecordCmd = hookCmd('call-record')
   const interruptCmd = hookCmd('interrupt')
 
-  // A developer's hook of another type (Claude Code's prompt, agent or http
-  // hook) carries no `command`: it is never ours, and is kept (D1540); nor is
-  // a developer's command that merely contains `tc-` (D1544).
-  const isOwned = ownsClaudeSettingsHook
-
   function ensureHookEntries(
     matchers: ClaudeHookMatcher[], matcherStr: string | undefined, commands: string[],
     // Seconds, written only where the client's default would cut the hook
@@ -2539,7 +2525,6 @@ function applyClaudeHookBlock(
         : { hooks: [] } as ClaudeHookMatcher
       matchers.push(entry)
     }
-    entry.hooks = entry.hooks.filter(h => !isOwned(h?.command))
     for (const cmd of commands) {
       // The `shell` field is written on Windows only, and it is what keeps
       // the command form and its interpreter pinned together. Without it the
@@ -2556,13 +2541,14 @@ function applyClaudeHookBlock(
     return matchers
   }
 
-  // ensureHookEntries rewrites only the matcher it is handed, so our command
+  // ensureHookEntries writes only the matcher it is handed, so our command
   // under any other matcher (a hand-merged `startup|clear`, one an earlier
   // build wrote) survived every re-run and fired beside the new one (D51:
-  // no entry registered twice). Take ours out of every matcher first, the
-  // legacy ones (LEGACY_HOOK_PREFIXES) of every event with them, and nothing
-  // else: a group or an event the developer left empty stays (D1853).
-  stripOwnedHooks(hooks as Record<string, unknown>, isOwned)
+  // no entry registered twice). Take ours out of every matcher first, and
+  // nothing else: another tool's hook stays, whatever its command says
+  // (D1877), a developer's hook of a type with no `command` too (D1540), and a
+  // group or an event the developer left empty (D1853).
+  stripOwnedHooks(hooks as Record<string, unknown>)
 
   // SessionStart hooks: orientation reminder + session snapshot recovery
   const sessionStart = hooks.SessionStart ?? []
@@ -2804,7 +2790,7 @@ export function removeClaudeSettingsHooks(path: string, dryRun: boolean): Action
   const data = settingsData(path)
   const hooks = data['hooks']
   if (!hooks || typeof hooks !== 'object' || Array.isArray(hooks)) return null
-  if (!stripOwnedHooks(hooks as Record<string, unknown>, ownsClaudeSettingsHook)) return null
+  if (!stripOwnedHooks(hooks as Record<string, unknown>)) return null
   if (!dryRun) atomicWrite(path, JSON.stringify(data, null, 2) + '\n')
   return { type: 'hook-settings', path, status: dryRun ? 'dry-run' : 'updated', detail: 'removed tc hooks' }
 }
@@ -2845,8 +2831,7 @@ function claudeHooksNotWired(platform: Platform): string | null {
 
 /** The commands that run treecontext's hooks in a value read from a settings
  *  file, wherever they sit in it, a developer's line round one included
- *  (hookOwnership `joined`), and never a legacy name (LEGACY_HOOK_PREFIXES),
- *  which says nothing of an install here. */
+ *  (hookOwnership `joined`). */
 const ownCommandsIn = (value: unknown): string[] => collectCommandStrings(value).filter(c => hookOwnership(c) !== 'other')
 
 /** The commands that run treecontext's hooks written in the text of a file that does not parse. */
@@ -2909,7 +2894,7 @@ function commandsLeftIn(file: string, hooks: unknown): LeftCommand[] {
   if (!hooks || typeof hooks !== 'object') return []
   const rest = structuredClone(hooks)
   if (Array.isArray(rest)) return ownCommandsIn(rest).map(command => ({ file, event: 'hooks', command }))
-  stripOwnedHooks(rest as Record<string, unknown>, ownsClaudeSettingsHook)
+  stripOwnedHooks(rest as Record<string, unknown>)
   return Object.entries(rest).flatMap(([event, value]) => ownCommandsIn(value).map(command => ({ file, event, command })))
 }
 
@@ -2980,13 +2965,14 @@ function joinedCommandLines(file: string, hooks: unknown): string[] {
 type LooseMatcher = { matcher?: unknown; hooks?: Array<{ command?: unknown } & Record<string, unknown>> }
 
 /**
- * Take treecontext's entries out of a hooks map, in place; `owns` says which
- * those are (Claude Code's settings also know the legacy ones). Only the matcher
- * entries THIS pass emptied are dropped — a foreign `{"matcher":"git",
- * "hooks":[]}`, or one carrying no hooks key at all, is the user's and
- * survives — and only the events this pass emptied are deleted.
+ * Take treecontext's entries out of a hooks map, in place: the one removal of
+ * install's merge and of every remover, by the one reading of whose a command
+ * is (hookOwnership; D1544, D1877). Only the matcher entries THIS pass emptied
+ * are dropped — a foreign `{"matcher":"git","hooks":[]}`, or one carrying no
+ * hooks key at all, is the user's and survives — and only the events this pass
+ * emptied are deleted.
  */
-function stripOwnedHooks(hooks: Record<string, unknown>, owns: (command: unknown) => boolean = copyOwnedCommand): boolean {
+function stripOwnedHooks(hooks: Record<string, unknown>): boolean {
   let changed = false
   for (const [event, arr] of Object.entries(hooks)) {
     if (!Array.isArray(arr)) continue
@@ -2994,7 +2980,7 @@ function stripOwnedHooks(hooks: Record<string, unknown>, owns: (command: unknown
     for (const m of arr as LooseMatcher[]) {
       if (!m || typeof m !== 'object' || !Array.isArray(m.hooks)) continue
       const before = m.hooks.length
-      m.hooks = m.hooks.filter(h => !owns(h?.command))
+      m.hooks = m.hooks.filter(h => !copyOwnedCommand(h?.command))
       if (m.hooks.length < before) {
         changed = true
         if (m.hooks.length === 0) emptied.add(m)

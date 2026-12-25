@@ -15,6 +15,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { hookOwnership, isOwnHookCommand, namesHookScript } from '../../src/server/hook-command-owner.js'
 import { redirectHome } from '../helpers/home.js'
+import { CBM_COMMANDS } from '../helpers/other-tools-hooks.js'
 
 const undo: Array<() => void> = []
 afterEach(() => { for (const f of undo.splice(0).reverse()) f() })
@@ -87,8 +88,9 @@ describe('D1854: every command a published build wrote is still treecontext\'s',
   })
 })
 
-/** Deleted, unsaid, by every release up to 0.1.0-beta.5, and not treecontext's: the audit's list, but its five `cbm-` rows (not this unit's). */
+/** Deleted, unsaid, by every release up to 0.1.0-beta.5, and not treecontext's: the audit's list, whole (the `cbm-` rows, D1877). */
 const TAKEN_WRONGLY = [
+  ...CBM_COMMANDS,
   'node /opt/othertool/dist/cli.js hook stop',
   'node "/opt/other tool/cli.js" hook session-start --json',
   'node /opt/x/mycli.js hook stop',
@@ -130,7 +132,7 @@ const KEPT = [
   "~/bin/mine.sh # it's done; treecontext hook stop",
 ]
 
-describe('D1854: another program\'s command, and a developer\'s, is theirs', () => {
+describe('D1854, D1877: another program\'s command, and a developer\'s, is theirs', () => {
   it('whatever its text shares with one of treecontext\'s', () => {
     homeIs('/home/ada')
     for (const cmd of [...TAKEN_WRONGLY, ...KEPT]) expect(hookOwnership(cmd), cmd).toBe('other')

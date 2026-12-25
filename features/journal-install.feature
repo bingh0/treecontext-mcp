@@ -1072,3 +1072,15 @@ Feature: Journal install — setup is auditable, reversible, and honest
     And the run names both files with what each holds, for the developer to remove by hand, and does not say it is complete
     # Only the record tells install's rules from the developer's, so they stay
     # (D390). The run used to say "Uninstall complete." and name nothing.
+
+  @D1877 @D1544
+  Scenario: install, a reinstall and an uninstall leave every other tool's hooks where they were, byte for byte
+    Given Claude Code and Codex CLI 0.167.0, their hooks files holding other tools' hooks on every event treecontext wires there, codebase-memory-mcp's among them and some of Claude Code's in the very group treecontext's own hook joins
+    When install is run, then run again, and then uninstall
+    Then after each of the three every one of those hooks is where it was, on its event, in its group and at its place there, byte for byte
+    And treecontext's own hooks stood in both files from the first install until the uninstall
+    And after the uninstall both files are byte for byte what they were before the first install
+    # The owner, 2026-12-25: "i think install and uninstall should not affect
+    # other hooks." Every release up to 0.1.0-beta.5 took any hook out of
+    # Claude Code's settings whose command held "cbm-", the prefix of
+    # codebase-memory-mcp's scripts, and said nothing.

@@ -1,0 +1,47 @@
+[
+ {
+  "name": "u35 D1877 [1]: a hook whose command holds cbm- is taken for treecontext's, as before",
+  "file": "src/server/installer.ts",
+  "find": "      m.hooks = m.hooks.filter(h => !copyOwnedCommand(h?.command))",
+  "replace": "      m.hooks = m.hooks.filter(h => !(copyOwnedCommand(h?.command) || LEGACY_SCRIPT_PREFIXES.some(p => String(h?.command).includes(p))))",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "Journal install — setup is auditable, reversible, and honest :: install, a reinstall and an uninstall leave every other tool's hooks where they were, byte for byte",
+  "note": "u35-other-hooks, 2026-12-25; the audit of 2026-12-24, subject 3, finding B2, its `cbm-` part"
+ },
+ {
+  "name": "u35 D1877 [2]: install takes a cbm- hook out of the group it shares",
+  "file": "src/server/installer.ts",
+  "find": "      m.hooks = m.hooks.filter(h => !copyOwnedCommand(h?.command))",
+  "replace": "      m.hooks = m.hooks.filter(h => !(copyOwnedCommand(h?.command) || LEGACY_SCRIPT_PREFIXES.some(p => String(h?.command).includes(p))))",
+  "test": "tests/server/installer.test.ts",
+  "filter": "keeps the cbm- hooks of codebase-memory-mcp on every event, at their places",
+  "note": "u35-other-hooks, 2026-12-25; the audit of 2026-12-24, subject 3, finding B2, its `cbm-` part"
+ },
+ {
+  "name": "u35 D1877 [3]: uninstall takes a cbm- hook out",
+  "file": "src/server/installer.ts",
+  "find": "      m.hooks = m.hooks.filter(h => !copyOwnedCommand(h?.command))",
+  "replace": "      m.hooks = m.hooks.filter(h => !(copyOwnedCommand(h?.command) || LEGACY_SCRIPT_PREFIXES.some(p => String(h?.command).includes(p))))",
+  "test": "tests/server/installer.test.ts",
+  "filter": "keeps the cbm- hooks of codebase-memory-mcp and cleans an event only its own hooks were on",
+  "note": "u35-other-hooks, 2026-12-25; the audit of 2026-12-24, subject 3, finding B2, its `cbm-` part"
+ },
+ {
+  "name": "u35 D1877 [4]: install puts its own hook before another tool's in the group they share",
+  "file": "src/server/installer.ts",
+  "find": "      entry.hooks.push({\n        type: 'command', command: cmd,",
+  "replace": "      entry.hooks.unshift({\n        type: 'command', command: cmd,",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "Journal install — setup is auditable, reversible, and honest :: install, a reinstall and an uninstall leave every other tool's hooks where they were, byte for byte",
+  "note": "u35-other-hooks, 2026-12-25; a hook of another tool's moves in its group"
+ },
+ {
+  "name": "u35 D1877 [5]: uninstall leaves treecontext's own hooks in Codex's file",
+  "file": "src/server/codex-hooks.ts",
+  "find": "  return recorded.size > 0 ? recorded.has(command) : isOwnHookCommand(command)",
+  "replace": "  return recorded.size > 0 && command === '' ? recorded.has(command) : false",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "Journal install — setup is auditable, reversible, and honest :: install, a reinstall and an uninstall leave every other tool's hooks where they were, byte for byte",
+  "note": "u35-other-hooks, 2026-12-25; the scenario's Codex half reads the file, not the run"
+ }
+]
