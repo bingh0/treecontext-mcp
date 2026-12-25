@@ -19,7 +19,7 @@ import type { SqlHandle as DatabaseType } from './persistence/node-sqlite.js'
 import { decodeContent } from './persistence/content-codec.js'
 import { referencedBy, entryNamed, retirementsOf, ageText, plural, laneOfRow, summarizeLanes, pointerKindWords, pointerLabel, MAIN_LANE, OTHER_LANES_NAMED, type LaneSummary, type Retirement } from './references.js'
 import { MAIN_WRITER, placeInWords, sessionChainWith, clientFenceSql, FENCED_KINDS } from './persistence/session-registry.js'
-import { packetRoom } from './packet-limit.js'
+import { packetRoom, printedId, printedName } from './packet-limit.js'
 import { peerMessageShownOf, PEER_MESSAGES_HEADING } from './door-tools.js'
 import { placementsOf } from './persistence/lane-scope.js'
 import { replaying } from './hooks/replay-context.js'
@@ -676,7 +676,7 @@ function clip(text: string, max: number): string {
 function checkpointBody(cp: CheckpointRow): string {
   const line = clip(firstLine(cp.content), cp.kind === 'bookmark' ? BOOKMARK_LINE_CHARS : CHAPTER_LINE_CHARS)
   const rest = cp.content.length - line.length
-  return rest > 0 ? `${line} [${plural(cp.content.length, 'character')} in full; treecontext_export("${cp.nodeId}")]` : line
+  return rest > 0 ? `${line} [${plural(cp.content.length, 'character')} in full; treecontext_export("${printedId(cp.nodeId)}")]` : line
 }
 
 /** "referenced by", one hop deep (D186, D187): the entries whose refs
@@ -688,7 +688,7 @@ function referencedByLine(db: DatabaseType, cp: CheckpointRow, nowSec: number): 
   if (!by) return '  referenced by: none'
   const top = by.newest
   const more = by.count > 1 ? ` (newest of ${by.count})` : ''
-  return `  referenced by: ${top.nodeId}${more}, ${clip(top.writer, HANDOFF_NAME_CHARS)}, ${top.age} old: "${top.firstLine}"`
+  return `  referenced by: ${printedId(top.nodeId)}${more}, ${printedName(top.writer, HANDOFF_NAME_CHARS)}, ${top.age} old: "${top.firstLine}"`
 }
 
 /** D1830: the line after a chapter or a bookmark another session retired:
@@ -705,13 +705,13 @@ function replacedByLine(db: DatabaseType, by: string, nowSec: number): string {
   // reads is named by its id alone.
   if (!e) return replacedByIdLine(by)
   const label = e.label === null ? '' : `${clip(e.label, HANDOFF_NAME_CHARS)} `
-  return `  replaced in the lane's list by: ${label}${e.nodeId}, ${clip(e.writer, HANDOFF_NAME_CHARS)}, ${e.age} old: "${e.firstLine}". Read it before you resume.`
+  return `  replaced in the lane's list by: ${label}${printedId(e.nodeId)}, ${printedName(e.writer, HANDOFF_NAME_CHARS)}, ${e.age} old: "${e.firstLine}". Read it before you resume.`
 }
 
 /** D1833: the same line at the packet's budget: the entry's id and the ask
  *  alone, its label, writer, age and first line one fetch away. */
 function replacedByIdLine(by: string): string {
-  return `  replaced in the lane's list by: ${by}. Read it before you resume.`
+  return `  replaced in the lane's list by: ${printedId(by)}. Read it before you resume.`
 }
 
 function turnLines(turns: UserTurn[]): string[] {
@@ -737,7 +737,7 @@ function peerMessageLines(messages: UserTurn[], total: number): string[] {
       // (D1570), so such a message still shows its sender (review u12 N4).
       const shown = peerMessageShownOf(m.content.trimStart())
       const body = shown?.body ?? m.content
-      const from = shown !== null ? `from "${clip(shown.fromName, PEER_NAME_CHARS)}": ` : ''
+      const from = shown !== null ? `from "${printedName(shown.fromName, PEER_NAME_CHARS)}": ` : ''
       return `  - ${from}"${clip(firstLine(body), PEER_LINE_CHARS)}" (${plural(body.length, 'character')})`
     }),
   ]
@@ -782,10 +782,11 @@ function handoffLines(db: DatabaseType, nowSec: number, most: number = MAX_HANDO
       const ahead = chapter.created_at - nowSec > FUTURE_SLACK_SECS
         ? ` It is timestamped ${ageText(nowSec, chapter.created_at)} in the future by the sender's clock, shown as written, not corrected.`
         : ''
-      when = `newest chapter summary ${utc} (id ${chapter.node_id}): "${text}".${ahead}`
+      when = `newest chapter summary ${utc} (id ${printedId(chapter.node_id)}): "${text}".${ahead}`
     }
     // The sender is the file's claim (D165), and the line says so.
-    lines.push(`Handoff ${g.sender ? `claimed from ${clip(g.sender, HANDOFF_NAME_CHARS)}` : 'from an unnamed sender'} (${clip(g.file, HANDOFF_NAME_CHARS)}): ${plural(g.n, 'entry', 'entries')}, ${chapter ? when : `${when}.`}`)
+    const sender = printedName(g.sender, HANDOFF_NAME_CHARS)
+    lines.push(`Handoff ${sender ? `claimed from ${sender}` : 'from an unnamed sender'} (${printedName(g.file, HANDOFF_NAME_CHARS)}): ${plural(g.n, 'entry', 'entries')}, ${chapter ? when : `${when}.`}`)
   }
   if (groups.length > most) lines.push(most === 0 ? `${plural(groups.length, 'handoff')}, not named for the packet's room; search for them.` : `…and ${groups.length - most} more handoffs; search for them.`)
   return lines
@@ -887,7 +888,7 @@ export function buildClearPacket(
   if (chapter) {
     // D1788: the opening line names the pointer by the kind its writer gave it.
     const name = pointerLabel(chapter.metadata)
-    lines.push(`${name.charAt(0).toUpperCase()}${name.slice(1)}, ${ageText(chapter.createdAt, nowSec)} old (id ${chapter.nodeId}): ${checkpointBody(chapter)}`)
+    lines.push(`${name.charAt(0).toUpperCase()}${name.slice(1)}, ${ageText(chapter.createdAt, nowSec)} old (id ${printedId(chapter.nodeId)}): ${checkpointBody(chapter)}`)
     pushReplaced(ownChapter!.replacedBy)
     lines.push(referencedByLine(db, chapter, nowSec))
   }
@@ -895,7 +896,7 @@ export function buildClearPacket(
     const between = chapter
       ? `, ${plural(countSessionEntries(db, chain, Math.min(chapter.createdAt, bookmark.createdAt), Math.max(chapter.createdAt, bookmark.createdAt)), 'entry', 'entries')} between it and the chapter summary`
       : ''
-    lines.push(`Bookmark, ${ageText(bookmark.createdAt, nowSec)} old (id ${bookmark.nodeId})${between}: ${checkpointBody(bookmark)}`)
+    lines.push(`Bookmark, ${ageText(bookmark.createdAt, nowSec)} old (id ${printedId(bookmark.nodeId)})${between}: ${checkpointBody(bookmark)}`)
     pushReplaced(ownBookmark!.replacedBy)
     lines.push(referencedByLine(db, bookmark, nowSec))
   }
@@ -1094,18 +1095,18 @@ export function selfLines(
   const bookmark = bookmarkAt >= 0 && (chapterAt < 0 || bookmarkAt < chapterAt) ? mine[bookmarkAt]! : null
   const whose = name ? "The worktree's own" : "The main lane's own"
   if (chapter) {
-    lines.push(`${whose} chapter summary, ${ageText(chapter.createdAt, nowSec)} old (id ${chapter.nodeId}): ${checkpointBody(chapter)}`)
+    lines.push(`${whose} chapter summary, ${ageText(chapter.createdAt, nowSec)} old (id ${printedId(chapter.nodeId)}): ${checkpointBody(chapter)}`)
     lines.push(referencedByLine(db, chapter, nowSec))
     if (bookmark) {
-      lines.push(`${whose} live bookmark, newer than that chapter summary, ${ageText(bookmark.createdAt, nowSec)} old (id ${bookmark.nodeId}): ${checkpointBody(bookmark)}`)
+      lines.push(`${whose} live bookmark, newer than that chapter summary, ${ageText(bookmark.createdAt, nowSec)} old (id ${printedId(bookmark.nodeId)}): ${checkpointBody(bookmark)}`)
       lines.push(referencedByLine(db, bookmark, nowSec))
     }
   } else if (bookmark) {
-    lines.push(`${name ? `The worktree "${name}"` : 'The main lane'} has no chapter summary of its own; its live bookmark, ${ageText(bookmark.createdAt, nowSec)} old (id ${bookmark.nodeId}): ${checkpointBody(bookmark)}`)
+    lines.push(`${name ? `The worktree "${name}"` : 'The main lane'} has no chapter summary of its own; its live bookmark, ${ageText(bookmark.createdAt, nowSec)} old (id ${printedId(bookmark.nodeId)}): ${checkpointBody(bookmark)}`)
   }
   const brief = newestBrief(db, name ?? MAIN_WRITER)
   if (brief) {
-    lines.push(`Brief for this ${name ? 'worktree' : 'checkout'} from ${clip(String(brief.metadata['_writer'] ?? 'an unnamed writer'), HANDOFF_NAME_CHARS)}, ${ageText(brief.createdAt, nowSec)} old (id ${brief.nodeId}): ${checkpointBody({ ...brief, kind: 'chapter' })}`)
+    lines.push(`Brief for this ${name ? 'worktree' : 'checkout'} from ${printedName(brief.metadata['_writer'] ?? 'an unnamed writer', HANDOFF_NAME_CHARS)}, ${ageText(brief.createdAt, nowSec)} old (id ${printedId(brief.nodeId)}): ${checkpointBody({ ...brief, kind: 'chapter' })}`)
   }
   if (!chapter && !bookmark) {
     if (name) {

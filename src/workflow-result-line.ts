@@ -35,6 +35,7 @@
  */
 import { HOOK_CONTEXT_CAP } from './persistence/capture-constants.js'
 import { prefixWithin } from './persistence/json-cut.js'
+import { onOneLine } from './packet-limit.js'
 export const RESULT_LINE_LIMIT = 3000
 
 export type LaneOutcome = 'summary' | 'no-summary' | 'no-stop' | 'live' | 'no-end'
@@ -111,12 +112,10 @@ function normalizeLoneSurrogates(s: string): string {
 }
 
 /** Choice 12: an input string as quoted text: lone surrogates to U+FFFD,
- *  control characters (and U+2028, U+2029) to spaces, `"` to `'`, at most
- *  100 code points (99 and an ellipsis). */
+ *  control, format and separator characters to spaces (`onOneLine`, D1860),
+ *  `"` to `'`, at most 100 code points (99 and an ellipsis). */
 function q(s: string): string {
-  let text = normalizeLoneSurrogates(s)
-  // oxlint-disable-next-line no-control-regex -- matching control characters is the point
-  text = text.replace(/[\u0000-\u001F\u007F\u2028\u2029]/g, ' ')
+  let text = onOneLine(normalizeLoneSurrogates(s))
   text = text.replace(/"/g, "'")
 
   const chars = Array.from(text)

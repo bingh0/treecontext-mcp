@@ -633,6 +633,14 @@ node dist/server/cli.js doctor      # after a build
 
 ## Things to watch for
 
+- A name, a path, a writer, a run, a key or an id is printed on a line
+  through `printedName` or `printedId` (src/packet-limit.ts), or
+  `quoteClientText`, never raw: an imported row, a merged one or a caller's
+  metadata sets it, and a line break in it writes lines of its own into the
+  packet (D1860). Never through `clip`, which keeps such characters because
+  a developer's turn keeps its emoji's joiners. Clean where it is printed,
+  never where it is stored. A new printed field gets a row in
+  tests/packet-printed-fields.test.ts and a mutant
 - A run's open or close row written through the tools while the writer
   stamp was not exact (provisional, concurrent, ambiguous) names nobody:
   `_by_src` is `pending` until the call's echo heal sets `opened_by` /

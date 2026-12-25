@@ -25,6 +25,7 @@ import { sessionOf } from './dedup-identity.js'
 import { HANDOFF_LANE_PREFIX } from './handoff.js'
 import { MAIN_WRITER, WORKTREE_WRITER_PREFIX, isFencedKind } from './persistence/session-registry.js'
 import { placementsOf } from './persistence/lane-scope.js'
+import { printedName } from './packet-limit.js'
 
 interface Prepared { get(...p: unknown[]): unknown; all(...p: unknown[]): unknown[] }
 /** The one capability the reads need from a database handle. */
@@ -116,12 +117,13 @@ export const SUPERSEDES_ACROSS_KEY = '_supersedes_across'
 export const PRE_STAMP_HOW = 'pre-stamp'
 
 /** A lane key as a reader is told it: the main lane `main`, the
- *  undetermined writers "writer unknown", any other lane by its key. */
+ *  undetermined writers "writer unknown", any other lane by its key, whole
+ *  and on one line (D1860). */
 export function laneLabelOf(laneKey: string): string {
   if (laneKey === MAIN_LANE) return MAIN_WRITER
   if (laneKey === UNKNOWN_LANE) return UNKNOWN_WRITER_LABEL
   if (laneKey === AMBIGUOUS_LANE) return 'ambiguous writer'
-  return laneKey
+  return printedName(laneKey)
 }
 
 /**

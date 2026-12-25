@@ -244,6 +244,8 @@ describe('the line beside a workflow result: text values and words', () => {
     expect(head('\uD800x')).toBe('treecontext: workflow run "r" (label "\uFFFDx")')
     expect(head('x\uDC00')).toBe('treecontext: workflow run "r" (label "x\uFFFD")')
     expect(head('a\tb\rc\u0000d\u007fe\u2028f\u2029g')).toBe('treecontext: workflow run "r" (label "a b c d e f g")')
+    // D1860: the breaks past the first 32 codes, and the marks no reader sees.
+    expect(head('a\u0085b\u202Ec\u2066d\u200Be\uFEFFf')).toBe('treecontext: workflow run "r" (label "a b c d e f")')
     expect(head('back\\slash "q"')).toBe('treecontext: workflow run "r" (label "back\\slash \'q\'")')
     expect(head('')).toBe('treecontext: workflow run "r" (label "")')
   })
@@ -380,8 +382,8 @@ function generate(r: () => number): { input: ResultLineRun; limit: number | unde
 function q(s: string): string {
   const c = s
     .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '\uFFFD')
-    // oxlint-disable-next-line no-control-regex -- the spec's step 2 matches control characters by name
-    .replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, ' ')
+    // The spec's step 2, its set widened by D1860 to every control, format and separator character.
+    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ')
     .replace(/"/g, "'")
   const cps = [...c]
   return `"${cps.length > 100 ? cps.slice(0, 99).join('') + '…' : c}"`

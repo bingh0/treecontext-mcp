@@ -1,0 +1,416 @@
+[
+ {
+  "name": "u31 D1860 [1]: the id in the export hint is printed as it is",
+  "file": "src/checkpoints.ts",
+  "find": "treecontext_export(\"${printedId(cp.nodeId)}\")]",
+  "replace": "treecontext_export(\"${cp.nodeId}\")]",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "the packet after a /clear",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [2]: the id of the entry that refers to a pointer is printed as it is (case B)",
+  "file": "src/checkpoints.ts",
+  "find": "`  referenced by: ${printedId(top.nodeId)}${more}",
+  "replace": "`  referenced by: ${top.nodeId}${more}",
+  "test": "tests/developer-turn-forgery.test.ts",
+  "filter": "through the id of an entry that refers to the chapter",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [3]: the writer of the entry that refers to a pointer is printed as it is, cut",
+  "file": "src/checkpoints.ts",
+  "find": "${printedName(top.writer, HANDOFF_NAME_CHARS)}",
+  "replace": "${clip(top.writer, HANDOFF_NAME_CHARS)}",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "the packet after a /clear",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [4]: the id of the entry that replaced a pointer is printed as it is",
+  "file": "src/checkpoints.ts",
+  "find": "${label}${printedId(e.nodeId)}",
+  "replace": "${label}${e.nodeId}",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "the packet after a /clear",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [5]: the writer of the entry that replaced a pointer is printed as it is, cut",
+  "file": "src/checkpoints.ts",
+  "find": "${printedName(e.writer, HANDOFF_NAME_CHARS)}",
+  "replace": "${clip(e.writer, HANDOFF_NAME_CHARS)}",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "the packet after a /clear",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [6]: the short line on what replaced a pointer prints the id as it is",
+  "file": "src/checkpoints.ts",
+  "find": "replaced in the lane's list by: ${printedId(by)}.",
+  "replace": "replaced in the lane's list by: ${by}.",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "the packet at its limit",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [7]: the name of the session that sent a message is printed as it is, cut",
+  "file": "src/checkpoints.ts",
+  "find": "${printedName(shown.fromName, PEER_NAME_CHARS)}",
+  "replace": "${clip(shown.fromName, PEER_NAME_CHARS)}",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "the packet after a /clear",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [8]: the id of a handoff's chapter summary is printed as it is (case A)",
+  "file": "src/checkpoints.ts",
+  "find": "(id ${printedId(chapter.node_id)}): \"${text}\"",
+  "replace": "(id ${chapter.node_id}): \"${text}\"",
+  "test": "tests/developer-turn-forgery.test.ts",
+  "filter": "through its id",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [9]: a handoff's sender is printed as it is, cut (the first reader's)",
+  "file": "src/checkpoints.ts",
+  "find": "const sender = printedName(g.sender, HANDOFF_NAME_CHARS)",
+  "replace": "const sender = clip(g.sender ?? '', HANDOFF_NAME_CHARS)",
+  "test": "tests/developer-turn-forgery.test.ts",
+  "filter": "through its sender's name",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [10]: a handoff's file is printed as it is, cut",
+  "file": "src/checkpoints.ts",
+  "find": "(${printedName(g.file, HANDOFF_NAME_CHARS)})",
+  "replace": "(${clip(g.file, HANDOFF_NAME_CHARS)})",
+  "test": "tests/developer-turn-forgery.test.ts",
+  "filter": "through its name",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [11]: a sender whose name holds nothing to print is claimed as one",
+  "file": "src/checkpoints.ts",
+  "find": "${sender ? `claimed from ${sender}`",
+  "replace": "${g.sender ? `claimed from ${sender}`",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "a sender whose name holds nothing",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [12]: the chapter's id on the packet's opening line is printed as it is",
+  "file": "src/checkpoints.ts",
+  "find": "old (id ${printedId(chapter.nodeId)}): ${checkpointBody(chapter)}`)\n    pushReplaced",
+  "replace": "old (id ${chapter.nodeId}): ${checkpointBody(chapter)}`)\n    pushReplaced",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "the packet after a /clear",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [13]: the bookmark's id on the packet's line is printed as it is",
+  "file": "src/checkpoints.ts",
+  "find": "old (id ${printedId(bookmark.nodeId)})${between}",
+  "replace": "old (id ${bookmark.nodeId})${between}",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "the packet after a /clear",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [14]: a fresh start prints its chapter's id as it is",
+  "file": "src/checkpoints.ts",
+  "find": "${whose} chapter summary, ${ageText(chapter.createdAt, nowSec)} old (id ${printedId(chapter.nodeId)})",
+  "replace": "${whose} chapter summary, ${ageText(chapter.createdAt, nowSec)} old (id ${chapter.nodeId})",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "a fresh start's own lines: the chapter",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [15]: a fresh start prints the id of a bookmark newer than its chapter as it is",
+  "file": "src/checkpoints.ts",
+  "find": "newer than that chapter summary, ${ageText(bookmark.createdAt, nowSec)} old (id ${printedId(bookmark.nodeId)})",
+  "replace": "newer than that chapter summary, ${ageText(bookmark.createdAt, nowSec)} old (id ${bookmark.nodeId})",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "a fresh start's own lines: the chapter",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [16]: a fresh start prints the id of a bookmark that stands alone as it is",
+  "file": "src/checkpoints.ts",
+  "find": "its live bookmark, ${ageText(bookmark.createdAt, nowSec)} old (id ${printedId(bookmark.nodeId)})",
+  "replace": "its live bookmark, ${ageText(bookmark.createdAt, nowSec)} old (id ${bookmark.nodeId})",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "a fresh start's own lines: a bookmark alone",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [17]: a fresh start prints its brief's writer as it is, cut",
+  "file": "src/checkpoints.ts",
+  "find": "${printedName(brief.metadata['_writer'] ?? 'an unnamed writer', HANDOFF_NAME_CHARS)}",
+  "replace": "${clip(String(brief.metadata['_writer'] ?? 'an unnamed writer'), HANDOFF_NAME_CHARS)}",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "a fresh start's own lines: the chapter",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [18]: a fresh start prints its brief's id as it is",
+  "file": "src/checkpoints.ts",
+  "find": "old (id ${printedId(brief.nodeId)})",
+  "replace": "old (id ${brief.nodeId})",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "a fresh start's own lines: the chapter",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [19]: another lane is named as it is",
+  "file": "src/references.ts",
+  "find": "  return printedName(laneKey)\n",
+  "replace": "  return laneKey\n",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "a fresh start's own lines: the chapter",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [20]: another lane is named as it is (the status)",
+  "file": "src/references.ts",
+  "find": "  return printedName(laneKey)\n",
+  "replace": "  return laneKey\n",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "the status: its lines",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [21]: an open run's name is printed as it is",
+  "file": "src/packet-runs.ts",
+  "find": "return `Workflow run ${quoteClientText(r.run)} (",
+  "replace": "return `Workflow run \"${r.run}\" (",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "the section on the runs still open",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [22]: a subagent's id is printed as it is",
+  "file": "src/packet-runs.ts",
+  "find": "const id = printedId(s.id)",
+  "replace": "const id = s.id",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "the section on the runs still open",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [23]: a stopped run's name is printed as it is",
+  "file": "src/packet-runs.ts",
+  "find": "`Workflow run ${quoteClientText(s.run)} (",
+  "replace": "`Workflow run \"${s.run}\" (",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "the lines of runs stopped unfinished",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [24]: what noticed a run's stop is printed as it is",
+  "file": "src/packet-runs.ts",
+  "find": "${printedName(s.withSession, PRINTED_NAME_CHARS)}",
+  "replace": "${s.withSession}",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "the lines of runs stopped unfinished",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [25]: a quoted text keeps the breaks and the marks past the first 32 codes",
+  "file": "src/workflow-result-line.ts",
+  "find": "let text = onOneLine(normalizeLoneSurrogates(s))",
+  "replace": "let text = normalizeLoneSurrogates(s).replace(/[\\u0000-\\u001F\\u007F\\u2028\\u2029]/g, ' ')",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "the line beside a workflow's result",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [26]: a brief's names are printed as they are in the status",
+  "file": "src/brief-policy.ts",
+  "find": "const whole: Names = (text) => printedName(text)",
+  "replace": "const whole: Names = (text) => text",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "the status: its lines",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [27]: a brief's names are printed as they are in the packet, cut",
+  "file": "src/brief-policy.ts",
+  "find": "const clipName: Names = (text) => printedName(text, BRIEF_NAME_CHARS)",
+  "replace": "const clipName: Names = (text) => (text.length <= BRIEF_NAME_CHARS ? text : `${text.slice(0, BRIEF_NAME_CHARS - 1)}…`)",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "the briefs in effect",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [28]: a leg's role is printed as it is beside its return",
+  "file": "src/first-moment.ts",
+  "find": "the ${name(o.role ?? 'unnamed')} leg's return",
+  "replace": "the ${o.role ?? 'unnamed'} leg's return",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "the line naming a leg's return",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [29]: a leg's summary row is named by its id as it is",
+  "file": "src/first-moment.ts",
+  "find": "summary row ${printedId(o.summaryId)}",
+  "replace": "summary row ${o.summaryId}",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "the line naming a leg's return",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [30]: a leg's writer is printed as it is beside its return",
+  "file": "src/first-moment.ts",
+  "find": "(writer \"${name(o.writer)}\"",
+  "replace": "(writer \"${o.writer}\"",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "the line naming a leg's return",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [31]: a leg's run is printed as it is beside its return",
+  "file": "src/first-moment.ts",
+  "find": "`, run \"${name(o.run)}\"`",
+  "replace": "`, run \"${o.run}\"`",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "the line naming a leg's return",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [32]: a leg's key is printed as it is beside its return",
+  "file": "src/first-moment.ts",
+  "find": "`, key \"${name(o.key)}\"`",
+  "replace": "`, key \"${o.key}\"`",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "the line naming a leg's return",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [33]: the role of a leg with no summary row is printed as it is",
+  "file": "src/hooks/post-tool-door.ts",
+  "find": "the ${name(leg.role ?? 'unnamed')} leg",
+  "replace": "the ${leg.role ?? 'unnamed'} leg",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "the line naming a leg's return",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [34]: the run of a leg with no summary row is printed as it is",
+  "file": "src/hooks/post-tool-door.ts",
+  "find": "` of the run \"${name(leg.run)}\"`",
+  "replace": "` of the run \"${leg.run}\"`",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "the line naming a leg's return",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [35]: the agent id of a leg with no summary row is printed as it is",
+  "file": "src/hooks/post-tool-door.ts",
+  "find": "(agent ${printedId(agentId)})`,",
+  "replace": "(agent ${agentId})`,",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "the line naming a leg's return",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [36]: the writer of a leg with no summary row is printed as it is",
+  "file": "src/hooks/post-tool-door.ts",
+  "find": "writer \"${name(legWriterOf(leg))}\"",
+  "replace": "writer \"${legWriterOf(leg)}\"",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "the line naming a leg's return",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [37]: the run its summary row will be under is printed as it is",
+  "file": "src/hooks/post-tool-door.ts",
+  "find": "`, run \"${name(leg.run)}\"`",
+  "replace": "`, run \"${leg.run}\"`",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "the line naming a leg's return",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [38]: the key its summary row will be under is printed as it is",
+  "file": "src/hooks/post-tool-door.ts",
+  "find": "`, key \"${name(leg.key)}\"`",
+  "replace": "`, key \"${leg.key}\"`",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "the line naming a leg's return",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [39]: the runs that stay with a copy's origin are printed as they are",
+  "file": "src/forks.ts",
+  "find": "`\"${printedName(r, PRINTED_NAME_CHARS)}\"`",
+  "replace": "`\"${r}\"`",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "a fork's lines",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [40]: the id of the original's chapter is printed as it is",
+  "file": "src/forks.ts",
+  "find": "const id = printedId(chapter?.nodeId)",
+  "replace": "const id = chapter?.nodeId",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "a fork's lines",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [41]: the runs that went with a branch are printed as they are",
+  "file": "src/hooks/session-start.ts",
+  "find": "`\"${printedName(r, PRINTED_NAME_CHARS)}\"`",
+  "replace": "`\"${r}\"`",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "a fork's lines",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [42]: the marks that turn the direction of text are kept",
+  "file": "src/packet-limit.ts",
+  "find": "/[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]/gu",
+  "replace": "/[\\p{Cc}\\p{Zl}\\p{Zp}]/gu",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "the packet after a /clear",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [43]: the line and paragraph separators are kept",
+  "file": "src/packet-limit.ts",
+  "find": "/[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]/gu",
+  "replace": "/[\\p{Cc}\\p{Cf}]/gu",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "the packet after a /clear",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [44]: an id is cut at 128",
+  "file": "src/packet-limit.ts",
+  "find": "PRINTED_ID_CHARS = 64",
+  "replace": "PRINTED_ID_CHARS = 128",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "the packet after a /clear",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [45]: a name beside a tool's result is not cut",
+  "file": "src/packet-limit.ts",
+  "find": "PRINTED_NAME_CHARS = 100",
+  "replace": "PRINTED_NAME_CHARS = 100_000",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "the line naming a leg's return",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [46]: a cut name may end in half of a character",
+  "file": "src/packet-limit.ts",
+  "find": ".replace(/[\\uD800-\\uDBFF]$/, '')",
+  "replace": ".slice(0)",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "a cut name never ends in half",
+  "note": "u31-packet-lines, 2026-12-25"
+ }
+]

@@ -257,7 +257,11 @@ ratification. [ruled: D253] The constraints the build must not cross:
   and terminal commands. [ruled: D149, D151, D164, D165, D170, D172,
   D177, D184, D199] The path argument is accepted only inside the
   project directory, so the agent cannot be steered into writing
-  elsewhere. [chosen]
+  elsewhere. [chosen] What a file names (its sender, its own name, its
+  entries' ids and writers) is printed on one line and cut, wherever the
+  packet, a fresh start, the status or the line beside a tool's result
+  shows it: a value from a file never adds a line to them.
+  [ruled: D1860]
 - **Other clients: a dated matrix and a doctor that knows each one.**
   Capture is promised only where verified live, Claude Code alone; the
   matrix documents each client's hook support with the documentation's
@@ -1389,3 +1393,4 @@ newest lines had been prepended out of order.*
   they follow D269's rule and how the tool is read, the fence says how
   the server's word is read on agy, and one line is added on the class of a failed agy call; no other constraint changed.
 - **2026-12-24** — a session's packet keeps its own chapter when another session retired it (D1830, the owner's ruling of 2026-12-02; D1831 to D1833 for what the ruling left to the coordinator's note and to the build): the re-orientation constraint says so; no other constraint changed.
+- **2026-12-25** — a name or an id a handoff file, a merge or a caller sets adds no line to the packet (D1860, a defect the audit of 2026-12-24 found, in every release since 0.1.0-beta.1): the handoff constraint says so; no other constraint changed.
