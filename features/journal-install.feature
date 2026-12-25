@@ -999,3 +999,19 @@ Feature: Journal install — setup is auditable, reversible, and honest
     When uninstall is run on it
     Then uninstall names that line, leaves it as it was, and says it is not complete
     And the script that line runs is still there, and treecontext's other scripts are gone
+
+  @D1855 @D51
+  Scenario: doctor says that no hook is wired where Claude Code's settings hold none of treecontext's
+    Given treecontext installed, and its hooks then taken out of Claude Code's settings file, their scripts still there
+    When doctor runs
+    Then Claude Code's row says no hook is wired, naming the settings file, and that nothing of its sessions is captured
+    And the conversation indexer's row says the same, and both name the command that wires them
+    And after that command doctor says neither
+    # Doctor read the scripts alone and said "hooks installed", the one row a
+    # developer is sent to when capture looks dead.
+
+  @D1855 @D53
+  Scenario: an install that could not wire an agent does not say it is complete
+    Given Claude Code without treecontext, and an event in its settings file that is an object where a list belongs
+    When install is run on it
+    Then the last word of the install is that it is incomplete, naming Claude Code

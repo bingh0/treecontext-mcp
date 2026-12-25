@@ -348,3 +348,70 @@ describe('D1854: install and uninstall take only treecontext\'s own hook command
     expect(scriptsHere(h.home)).toEqual([])
   }, 180_000)
 })
+
+/** The row of doctor's report that begins with `start`, its `fix:` line with it; '' where there is none. */
+function doctorRow(out: string, start: string): string {
+  const lines = out.split('\n')
+  const at = lines.findIndex((l) => l.replace(/^\[\w+\]\s+/, '').startsWith(start))
+  return at < 0 ? '' : /^\s+fix: /.test(lines[at + 1] ?? '') ? `${lines[at]}\n${lines[at + 1]}` : lines[at]!
+}
+
+describe('D1855: doctor says when no hook is wired', () => {
+  const NONE: Array<[string, (settings: string) => void, RegExp]> = [
+    ['the settings file is gone', (p) => rmSync(p), /settings\.json is not there\)/],
+    ['the file holds the developer\'s hooks alone', (p) => writeJson(p, { hooks: { Stop: [{ hooks: [{ type: 'command', command: 'bash ~/x.sh' }] }] } }), /settings\.json holds none of treecontext's\)/],
+    ['the file does not parse', (p) => writeFileSync(p, '{"hooks": {'), /settings\.json does not parse\)/],
+  ]
+  for (const [name, change, words] of NONE) {
+    it(`${name}: the row and the indexer's row warn, and neither says hooks installed`, () => {
+      const h = mkHome()
+      ok(h.run(['install', '--yes']))
+      change(h.settings)
+      const out = h.run(['doctor']).out
+      const row = doctorRow(out, 'Claude Code: MCP ')
+      expect(row).toMatch(/^\[warn\]/)
+      expect(row).toMatch(/no hook wired \(/)
+      expect(row).toMatch(words)
+      expect(row).not.toMatch(/hooks installed/)
+      expect(row).toContain('fix: treecontext install --force --agent claude')
+      expect(doctorRow(out, 'Conversation indexer: ')).toMatch(/^\[warn\] .*no capture hook of Claude Code is wired.*\n\s+fix: treecontext install --force --agent claude/)
+    }, 180_000)
+  }
+
+  it('hooks and scripts both taken out (uninstall --hooks-only): the row says hooks missing, and the indexer\'s row warns too', () => {
+    const h = mkHome()
+    ok(h.run(['install', '--yes']))
+    ok(h.run(['uninstall', '--yes', '--hooks-only']))
+    const out = h.run(['doctor']).out
+    expect(doctorRow(out, 'Claude Code: MCP ')).toMatch(/^\[warn\] .*hooks missing/)
+    expect(doctorRow(out, 'Conversation indexer: ')).toMatch(/^\[warn\]/)
+  }, 180_000)
+
+  it('hooks wired in another settings file Claude Code reads there: no false alarm', () => {
+    const h = mkHome()
+    ok(h.run(['install', '--yes']))
+    const data = readJson(h.settings)
+    // The project doctor runs in is the scratch home: its local settings file.
+    writeJson(join(h.home, '.claude', 'settings.local.json'), { hooks: data['hooks'] })
+    delete data['hooks']
+    writeJson(h.settings, data)
+    const out = h.run(['doctor']).out
+    expect(out).not.toMatch(/no hook wired/)
+    expect(doctorRow(out, 'Conversation indexer: ')).toMatch(/^\[ok\]/)
+  }, 180_000)
+
+  it('`hooks` that is no object: install fails and does not say it is complete, a dry run too, and doctor names the file and what to do by hand', () => {
+    const h = mkHome()
+    writeJson(h.settings, { hooks: [] })
+    for (const args of [['install', '--yes'], ['install', '--yes', '--dry-run']]) {
+      const r = h.run(args)
+      expect(r.status, r.out).not.toBe(0)
+      expect(r.out).toMatch(/Install incomplete: Claude Code could not be wired/)
+      expect(r.out).not.toMatch(/Install complete/)
+    }
+    const row = doctorRow(h.run(['doctor']).out, 'Claude Code: MCP ')
+    expect(row).toMatch(/^\[warn\] .*settings\.json: "hooks" is a list, where Claude Code reads an object of events, so install writes nothing there/)
+    expect(row).toMatch(/fix: correct "hooks" in .*settings\.json by hand, then run treecontext install --agent claude/)
+    expect(readJson(h.settings)).toEqual({ hooks: [] })
+  }, 180_000)
+})

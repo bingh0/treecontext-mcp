@@ -250,5 +250,86 @@
   "test": "tests/journal/shards/journal-install.test.ts",
   "filter": "runs treecontext's hook and then a script of their own is kept whole",
   "note": "u30-install-fixes, 2026-12-25; audit subject 3, B2; the scenario's own binding"
+ },
+ {
+  "name": "u30 D1855 [1]: doctor reads the scripts alone, as before",
+  "file": "src/server/installer.ts",
+  "find": "        const notWired = claudeHooksNotWired(platform)\n",
+  "replace": "        const notWired = null as string | null\n",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "the settings file is gone",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B3"
+ },
+ {
+  "name": "u30 D1855 [2]: a settings file that does not parse is called hooks installed",
+  "file": "src/server/installer.ts",
+  "find": "  const why = unreadable.includes(userFile) ? 'does not parse'",
+  "replace": "  if (unreadable.includes(userFile)) return null\n  const why = unreadable.includes(userFile) ? 'does not parse'",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "the file does not parse",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B3"
+ },
+ {
+  "name": "u30 D1855 [3]: the indexer's row stays ok",
+  "file": "src/server/installer.ts",
+  "find": "    if (agentsModeWrong === 0 && agentsUnhooked.length > 0) {",
+  "replace": "    if (agentsModeWrong === 0 && agentsUnhooked.length > 1) {",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "the file holds the developer's hooks alone",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B3"
+ },
+ {
+  "name": "u30 D1855 [4]: the indexer's row stays ok with the scripts gone too",
+  "file": "src/server/installer.ts",
+  "find": "        unhooked = notWired !== null || missing.length === requiredScripts.length",
+  "replace": "        unhooked = notWired !== null && missing.length === 0",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "hooks and scripts both taken out",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B3"
+ },
+ {
+  "name": "u30 D1855 [5]: hooks in another settings file Claude Code reads are not seen",
+  "file": "src/server/installer.ts",
+  "find": "  if (sources.some(s => hookEntries(",
+  "replace": "  if (sources.filter(s => s.file === userFile).some(s => hookEntries(",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "hooks wired in another settings file",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B3"
+ },
+ {
+  "name": "u30 D1855 [6]: install says it is complete after a failure",
+  "file": "src/server/installer.ts",
+  "find": "  console.log(failed.length > 0\n",
+  "replace": "  console.log(failed.length > 99\n",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "`hooks` that is no object",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B3"
+ },
+ {
+  "name": "u30 D1855 [7]: doctor names an install that would refuse",
+  "file": "src/server/installer.ts",
+  "find": "      : handFix !== null\n",
+  "replace": "      : handFix !== null && handFix === ''\n",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "`hooks` that is no object",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B3"
+ },
+ {
+  "name": "u30 D1855 [8]: the charter's row says hooks installed",
+  "file": "src/server/installer.ts",
+  "find": "          if (notWired === null) parts.push('hooks installed')",
+  "replace": "          parts.push('hooks installed')",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "doctor says that no hook is wired where",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B3; the scenario's own binding"
+ },
+ {
+  "name": "u30 D1855 [9]: the charter's incomplete install names nobody",
+  "file": "src/server/installer.ts",
+  "find": "`\\nInstall incomplete: ${andList([...new Set(failed.map(f => f.agent))])} could not be wired",
+  "replace": "`\\nInstall incomplete: ${failed.length} could not be wired",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "an install that could not wire an agent",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B3; the scenario's own binding"
  }
 ]

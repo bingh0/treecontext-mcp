@@ -18,7 +18,7 @@ const readJson = (p: string): Record<string, unknown> => JSON.parse(readFileSync
 const writeJson = (p: string, v: unknown): void => writeFileSync(p, JSON.stringify(v, null, 2) + '\n')
 
 /** What a scenario's Given laid down, for its Thens. */
-interface U30 { shared?: string; links?: string[]; mode?: number; group?: unknown; afterInstall?: Record<string, unknown>; hooks?: Record<string, unknown[]>; line?: string; bytes?: Map<string, string> }
+interface U30 { shared?: string; links?: string[]; mode?: number; group?: unknown; afterInstall?: Record<string, unknown>; hooks?: Record<string, unknown[]>; line?: string; fix?: string; bytes?: Map<string, string> }
 const facts = new WeakMap<object, U30>()
 const factsOf = (w: InstallWorld): U30 => { const f = facts.get(w) ?? {}; facts.set(w, f); return f }
 
@@ -34,6 +34,14 @@ function claudeBytes(w: InstallWorld): Map<string, string> {
   if (existsSync(hooksDir(w))) files.push(...readdirSync(hooksDir(w)).map((n) => join(hooksDir(w), n)))
   // The MCP launcher is every client's: install writes it before any client's part.
   return new Map(files.filter((f) => existsSync(f) && !basename(f).startsWith('tc-mcp-serve')).map((f) => [f, readFileSync(f, 'utf8')]))
+}
+
+/** The row of doctor's report that begins with `start`, its `fix:` line with it. */
+function doctorRow(out: string, start: string): string {
+  const lines = out.split('\n')
+  const at = lines.findIndex((l) => l.replace(/^\[\w+\]\s+/, '').startsWith(start))
+  expect(at, `doctor has no row "${start}":\n${out}`).toBeGreaterThanOrEqual(0)
+  return /^\s+fix: /.test(lines[at + 1] ?? '') ? `${lines[at]}\n${lines[at + 1]}` : lines[at]!
 }
 
 export const installU30FixesDefiner = (reg: Registry<InstallWorld>): void => {
@@ -194,5 +202,49 @@ export const installU30FixesDefiner = (reg: Registry<InstallWorld>): void => {
 
   reg.define(/^the script that line runs is still there, and treecontext's other scripts are gone$/, (w: InstallWorld) => {
     expect(readdirSync(hooksDir(w)).map((n) => n.replace(/\.cmd$/, '')).filter((n) => n.startsWith('tc-'))).toEqual(['tc-stop'])
+  })
+
+  reg.define(/^treecontext installed, and its hooks then taken out of Claude Code's settings file, their scripts still there$/, async (w: InstallWorld) => {
+    await openInstallWorld(w, ['.claude'])
+    setClaudeVersion(w, '2.1.358')
+    const run = tcCli(w, ['install', '--yes'])
+    expect(run.status, run.out).toBe(0)
+    const data = readJson(homeSettings(w))
+    expect(scriptsNamed(JSON.stringify(data['hooks'])).length).toBeGreaterThan(10)
+    delete data['hooks']
+    writeJson(homeSettings(w), data)
+    expect(readdirSync(hooksDir(w)).filter((n) => n.startsWith('tc-')).length).toBeGreaterThan(10)
+  })
+
+  reg.define(/^Claude Code's row says no hook is wired, naming the settings file, and that nothing of its sessions is captured$/, (w: InstallWorld) => {
+    const row = doctorRow(w.irun!.out, 'Claude Code: MCP ')
+    expect(row).toMatch(/^\[warn\]/)
+    expect(row).toContain(`no hook wired (${homeSettings(w)} holds none of treecontext's): nothing of Claude Code's sessions is captured`)
+    expect(row).not.toContain('hooks installed')
+  })
+
+  reg.define(/^the conversation indexer's row says the same, and both name the command that wires them$/, (w: InstallWorld) => {
+    const row = doctorRow(w.irun!.out, 'Conversation indexer: ')
+    expect(row).toMatch(/^\[warn\]/)
+    expect(row).toContain('no capture hook of Claude Code is wired, so nothing of its sessions is captured')
+    const fixes = [doctorRow(w.irun!.out, 'Claude Code: MCP '), row].map((r) => /\n\s+fix: treecontext (.+)/.exec(r)?.[1]?.trim())
+    expect(fixes[0]).toMatch(/^install /)
+    expect(fixes[1]).toBe(fixes[0])
+    factsOf(w).fix = fixes[0]!
+  })
+
+  reg.define(/^after that command doctor says neither$/, (w: InstallWorld) => {
+    const run = tcCli(w, [...factsOf(w).fix!.split(' '), '--yes'])
+    expect(run.status, run.out).toBe(0)
+    const again = tcCli(w, ['doctor']).out
+    expect(doctorRow(again, 'Claude Code: MCP ')).toContain('hooks installed')
+    expect(doctorRow(again, 'Conversation indexer: ')).toMatch(/^\[ok\]/)
+    expect(again).not.toMatch(/no hook wired|no capture hook/)
+  })
+
+  reg.define(/^the last word of the install is that it is incomplete, naming Claude Code$/, (w: InstallWorld) => {
+    expect(w.irun!.status).not.toBe(0)
+    expect(w.irun!.out).toMatch(/Install incomplete: Claude Code could not be wired/)
+    expect(w.irun!.out).not.toMatch(/Install complete/)
   })
 }

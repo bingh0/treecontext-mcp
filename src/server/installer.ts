@@ -2378,7 +2378,7 @@ export function claudeSessionStartUnwired(settings: Record<string, unknown>): st
  *  treecontext's entries in these settings, where they hold some: an
  *  installation wired by a build from before an event was added (D402;
  *  PostToolUseFailure and PostToolBatch, D400 and D401). Empty when the
- *  settings hold no treecontext entry at all, which other rows report. */
+ *  settings hold no treecontext entry at all: doctor's own row says that (claudeHooksNotWired). */
 export function claudeCaptureEventsUnwired(settings: Record<string, unknown>, claudeVersion: string | null = null): string[] {
   const view = ownedHookView(settings['hooks'])
   if (Object.keys(view).length === 0) return []
@@ -2784,6 +2784,19 @@ function hooksShapeProblem(hooks: unknown): string | null {
   const odd = Object.entries(hooks as Record<string, unknown>).filter(([, v]) => !Array.isArray(v))
   if (odd.length === 0) return null
   return odd.map(([event, v]) => `the event "${event}" in "hooks" is ${jsonKind(v)}, where Claude Code reads a list`).join('; ')
+}
+
+/**
+ * Why Claude Code runs none of treecontext's hooks though their scripts are in
+ * place, naming the settings file install writes, or null where a settings file
+ * it reads for this directory runs one (D1855).
+ */
+function claudeHooksNotWired(platform: Platform): string | null {
+  const { sources, unreadable, userFile } = claudeSettingsSources(platform, process.cwd())
+  if (sources.some(s => hookEntries(s.data?.['hooks']).some(({ entry }) => hookOwnership(entry.command) !== 'other'))) return null
+  const user = sources.find(s => s.file === userFile)
+  const why = unreadable.includes(userFile) ? 'does not parse' : !user ? 'is not there' : "holds none of treecontext's"
+  return `no hook wired (${userFile} ${why}): nothing of Claude Code's sessions is captured`
 }
 
 /** The commands that run treecontext's hooks in a value read from a settings
@@ -4716,7 +4729,10 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
     for (const f of failed) console.error(`  ${f.agent}: ${f.message}`)
   }
 
-  console.log(`\nInstall complete.${opts.dryRun ? ' (dry-run — no files were modified)' : ' Restart your coding agent to start using treecontext.'}`)
+  // D1855: an install that failed for a client is not complete.
+  console.log(failed.length > 0
+    ? `\nInstall incomplete: ${andList([...new Set(failed.map(f => f.agent))])} could not be wired, see above.${opts.dryRun ? ' (dry-run — no files were modified)' : ''}`
+    : `\nInstall complete.${opts.dryRun ? ' (dry-run — no files were modified)' : ' Restart your coding agent to start using treecontext.'}`)
 
   if (!opts.dryRun && !isCommandAvailable('treecontext')) {
     const cliPath = resolveCliPath()
@@ -7956,6 +7972,8 @@ export async function doctor(): Promise<DiagnosticResult[]> {
   const agentRows: DiagnosticResult[] = []
   let agentsCapture = 0
   let agentsModeWrong = 0
+  // The clients whose server serves in capture mode while no hook of theirs runs (D1855).
+  const agentsUnhooked: Array<{ name: string; fix: string }> = []
   // Codex's own directory, where CODEX_HOME names one (codex-home.ts): the
   // directory every Codex row reads, or one Codex itself refuses to start
   // with, which no agent row would show (nothing of Codex's is found there).
@@ -8105,6 +8123,11 @@ export async function doctor(): Promise<DiagnosticResult[]> {
     // row (unmanagedHookRow) carrying a command that works.
     let unmanagedRow: DiagnosticResult | null = null
     let unmanagedHooksPresent = false
+    // D1855: no hook wired, which install puts right; and a settings shape
+    // install refuses, which only the developer can.
+    let unhooked = false
+    let hooksNeedInstall = false
+    let handFix: string | null = null
     const hooksUnmanaged = agent.hooks != null && !CAPTURE_PLATFORMS.has(agent.slug)
     // The client clause (computed above) is appended last, after the MCP
     // and instruction parts, so it reads as one unit.
@@ -8127,8 +8150,22 @@ export async function doctor(): Promise<DiagnosticResult[]> {
         // Same names install writes, .cmd and all — see claudeHookScriptPaths.
         const requiredScripts = claudeHookScriptPaths(platform)
         const missing = requiredScripts.filter(p => !existsSync(p))
+        // D1855: the scripts in place capture nothing until a settings file
+        // Claude Code reads runs them.
+        const notWired = claudeHooksNotWired(platform)
+        const userSettings = getHookSettingsPath(agent, platform)
+        const odd = userSettings ? hooksShapeProblem(settingsData(userSettings)['hooks']) : null
+        unhooked = notWired !== null || missing.length === requiredScripts.length
+        if (notWired !== null && missing.length < requiredScripts.length) {
+          parts.push(notWired)
+          hooksNeedInstall = true
+        }
+        if (odd !== null && userSettings) {
+          parts.push(`${userSettings}: ${odd}, so install writes nothing there`)
+          handFix = `correct "hooks" in ${userSettings} by hand, then run treecontext install --agent ${agent.slug}`
+        }
         if (missing.length === 0) {
-          parts.push('hooks installed')
+          if (notWired === null) parts.push('hooks installed')
         } else if (missing.length === requiredScripts.length) {
           parts.push('hooks missing')
         } else {
@@ -8157,7 +8194,7 @@ export async function doctor(): Promise<DiagnosticResult[]> {
           // Installs from before 0.1.0-beta.1 wired it on startup and
           // compact only; re-running install rewrites the matchers.
           const unwired = claudeSessionStartUnwired(settingsData(settingsPath))
-          if (unwired.length > 0) {
+          if (unwired.length > 0 && notWired === null) {
             results.push({
               check: `${agent.name}: re-orientation hooks`, status: 'warn',
               detail: `session-start is not wired on ${unwired.join(' and ')} — a /clear gets no re-orientation packet and the session no capture sign`,
@@ -8373,7 +8410,7 @@ export async function doctor(): Promise<DiagnosticResult[]> {
       }
     }
 
-    const installNeeded = interpreterProblem || channelProblem || !parts.every(p =>
+    const installNeeded = interpreterProblem || channelProblem || hooksNeedInstall || handFix !== null || !parts.every(p =>
       !p.includes('not configured') && !p.includes('missing') && !p.includes('error')
       && !p.includes('outdated'),
     )
@@ -8459,6 +8496,8 @@ export async function doctor(): Promise<DiagnosticResult[]> {
       && parts.filter(p => /not configured|missing|error|outdated/.test(p) && !p.startsWith('headless workers:')).every(p => p === 'MCP not configured')
     const fix = agyEntryOnly
       ? approval?.fix
+      : handFix !== null
+      ? handFix
       : installNeeded
       ? `treecontext install --force --agent ${agent.slug}${flag}`
       : hasModeProblem
@@ -8474,6 +8513,7 @@ export async function doctor(): Promise<DiagnosticResult[]> {
     agentRows.push(agentRow)
     if (approval) approvalRemedies.set(agentRow, approval.remedy)
     if (hasModeProblem && fix) modeFixes.push(fix)
+    if (unhooked && mcpArgs && serveCaptures(mcpArgs, globalConfigCapture())) agentsUnhooked.push({ name: agent.name, fix: fix ?? INSTALL_COMMAND })
     if (agent.slug === 'claude') {
       const settingsPath = getHookSettingsPath(agent, platform)
       if (settingsPath) {
@@ -8535,7 +8575,14 @@ export async function doctor(): Promise<DiagnosticResult[]> {
   // hooks runs its server without capture, and that is correct.
   if (agentsTotal > 0) {
     const plural = (n: number): string => `${n} agent${n !== 1 ? 's' : ''}`
-    if (agentsModeWrong === 0) {
+    if (agentsModeWrong === 0 && agentsUnhooked.length > 0) {
+      // D1855: capture mode is the server's half; with no hook that runs there is nothing to index.
+      results.push({
+        check: 'Conversation indexer', status: 'warn',
+        detail: `${agentsCapture} of ${plural(agentsTotal)} in capture mode, but no capture hook of ${andList(agentsUnhooked.map(a => a.name))} is wired, so nothing of its sessions is captured`,
+        fix: agentsUnhooked[0]!.fix,
+      })
+    } else if (agentsModeWrong === 0) {
       results.push({
         check: 'Conversation indexer', status: 'ok',
         detail: `${agentsCapture} of ${plural(agentsTotal)} in capture mode, each as its capture hooks call for`,

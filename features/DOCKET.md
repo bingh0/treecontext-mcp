@@ -9674,3 +9674,11 @@ D1854 2026-12-25 [I]
   serves: N9
   touches: D1544 D1601 D1853 D406 D399
 # the audit of 2026-12-24, subject 3, finding B2 without its `cbm-` part: whether a command that holds `cbm-` is treecontext's is the owner's question and stands as it was (`D1544`, `D1601`); a joined line is kept rather than cut, since cutting a part out of a shell line can change what the rest does; the forms were read from the seven tags; src/server/hook-command-owner.ts `hookOwnership`, src/server/installer.ts `hookCommandsLeft`; unit u30-install-fixes
+
+D1855 2026-12-25 [I]
+  resp:  `D51`'s honest diagnosis, for the hooks of Claude Code: doctor says "hooks installed" only where a settings file Claude Code reads for the directory runs one of them; where none does, though the scripts are there, its row says that no hook is wired, names the settings file and why, and that nothing of Claude Code's sessions is captured, with the command that wires them; the conversation indexer's row is not ok while a server serves in capture mode and no capture hook of its client is wired; a `hooks` shape install refuses is said with what to correct by hand; and an install that could not wire an agent says it is incomplete, never "Install complete" [I]
+  ->     structural
+  sib:   none -- a row that says the hooks are installed over a settings file that runs none is what this prevents, not a behaviour
+  serves: N9
+  touches: D51 D386 D1440 D1853
+# the audit of 2026-12-24, subject 3, finding B3, the same on `0.1.0-beta.5`; hooks wired in the managed settings or the project's count, since Claude Code runs them; `D1440`'s own row stands beside it where the hooks sit in the directory the client does not read; src/server/installer.ts `claudeHooksNotWired`; unit u30-install-fixes
