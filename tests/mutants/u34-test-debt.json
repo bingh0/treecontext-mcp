@@ -259,5 +259,14 @@
   "test": "tests/sandboxed-workers.test.ts",
   "filter": "bwrap without --proc: records its own worker's start",
   "note": "u34-test-debt, 2026-12-25: flake record, row 8; the test waits, bounded, and a door that never does it is still red; D1875"
+ },
+ {
+  "name": "u34 D1875 [3]: a command that meets the record's lock does not wait for it",
+  "file": "src/server/install-state.ts",
+  "find": "const RECORD_BUSY_MS = 10_000",
+  "replace": "const RECORD_BUSY_MS = 0",
+  "test": "tests/server/install-state.test.ts",
+  "filter": "every update lands, and the record is one a serial order of them gives",
+  "note": "u34-test-debt, 2026-12-25: flake record, row 9 (the test prints the error stream of a process that failed); D976, D1875"
  }
 ]
