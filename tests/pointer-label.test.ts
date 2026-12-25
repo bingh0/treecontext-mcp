@@ -7,7 +7,7 @@
  * the self registrations are seeded by the registry's own writer.
  */
 import { describe, expect, it, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -93,6 +93,12 @@ describe('the readers of the label (D1788)', () => {
       // newest pointer that is not a bookmark, whatever it is labelled.
       const { text } = buildClearPacket(raw, ['m'], now, '2026-12-24')
       expect(text.split('\n')[0]).toBe(`Resume pointer (decision), 3 minutes old (id ${ruling}): ruling: keep the header row`)
+      // The README and the skill say the older chapter summary is then in no line of it (u38).
+      expect(text).not.toContain('plan: main\'s chapter')
+      expect(text).not.toContain(chapter)
+      const said = 'chapter summary is then not in the packet'
+      expect(readFileSync(join(import.meta.dirname, '..', 'README.md'), 'utf8').replace(/\s+/g, ' ')).toContain(said)
+      expect(SKILL_REFERENCE_BODY.replace(/\s+/g, ' ')).toContain(said)
     } finally {
       raw.close()
       await store.close()

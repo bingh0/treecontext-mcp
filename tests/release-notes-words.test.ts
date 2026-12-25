@@ -7,12 +7,17 @@
  * (case 4 as the owner's narrowing of 2026-11-29 left the register, D1580).
  */
 import { describe, it, expect } from 'vitest'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { claudeHooksBlock } from '../src/server/installer.js'
 import { CLAUDE_HOOK_SCRIPTS } from '../src/server/hook-command-owner.js'
 import { WHOLE_FEATURE_WIP } from './journal/wip-register.js'
+import { isClientEnvelope } from '../src/prompt-kind.js'
+import { PEER_MESSAGES_HEADING, PROMPT_ORIGIN_LINES } from '../src/door-tools.js'
+import { ECHO_OUTPUT_STAND_IN, IMPORT_INPUT_STAND_IN } from '../src/persistence/echo-index.js'
+import { maxSupportedVersion, migrations } from '../src/persistence/migrations/index.js'
+import { readTaskNotificationOf } from '../src/workflow-runs.js'
 import { gateReport, rulingLines } from '../scripts/release-gate.js'
 
 const ROOT = join(import.meta.dirname, '..')
@@ -41,6 +46,71 @@ const mdSection = (text: string, heading: string): string => {
   return text.slice(at, end < 0 ? undefined : end)
 }
 const oneLine = (s: string): string => s.replace(/\s+/g, ' ')
+
+const next = (): string => {
+  const c = read('CHANGELOG.md')
+  return c.slice(c.indexOf('\n## ') + 1, c.indexOf('\n## 0.1.0-beta.5'))
+}
+
+describe('the pages say what beta.6 does (u38-docs, the audit of 2026-12-24)', () => {
+  it('the README has the upgrade to beta.6: the schema it moves to, the copy it leaves', () => {
+    const readme = oneLine(read('README.md'))
+    const at = readme.indexOf('**Upgrading to `0.1.0-beta.6`.**')
+    expect(at).toBeGreaterThan(0)
+    const upgrade = readme.slice(at, readme.indexOf('**Upgrading to `0.1.0-beta.5`.**'))
+    // 54 is beta.5's schema: what a released store is at.
+    expect(upgrade).toContain(`moves from 54 to ${maxSupportedVersion} the first time`)
+    expect(upgrade).toContain('`treecontext.db.pre-migration-v54.bak`')
+    for (const v of migrations.map((m) => m.version).filter((n) => n > 54)) expect(upgrade).toContain(`Migration 0${v}`)
+  })
+
+  it('the README\'s two edges of a task notification are the ones the prompt hook\'s reader has', () => {
+    const readme = oneLine(read('README.md'))
+    expect(readme).toContain('so what you type after it stays your turn, whatever tags it holds. Two edges remain')
+    expect(readme).toContain('a report that quotes that closing tag alone on a line')
+    expect(readme).toContain('and a closing tag followed by a space or a carriage return, read as yours')
+    const recorded = read('tests/fixtures/claude-code-hooks/2.1.332/headless-remark-reply.ndjson').split('\n').filter(Boolean)
+      .map((l) => JSON.parse(l) as { prompt?: string; payload?: { prompt?: string } }).map((l) => (l.payload ?? l).prompt)
+      .find((p) => p?.startsWith('<task-notification>'))!
+    const tag = '</task-notification>'
+    const report = (text: string): string => recorded.replace(/<result>[\s\S]*<\/result>/, () => `<result>${text}</result>`)
+    const client = (p: string): boolean => isClientEnvelope(p, readTaskNotificationOf)
+    expect([recorded, report(`the tag ${tag} ends it`)].map(client)).toEqual([true, true])
+    expect([`${recorded}\nwhat now? ${tag}`, `${recorded}\nwhat is this:\n${tag}`].map(client), 'typed after it').toEqual([false, false])
+    expect([report(`x\n${tag}\ny`), `${recorded} `, `${recorded}\r\n`].map(client), 'the edges').toEqual([false, false, false])
+  })
+
+  it('the README quotes the build\'s own words on another session\'s message and on a held record', () => {
+    const readme = oneLine(read('README.md'))
+    expect(readme).toContain(`a hit says "${PROMPT_ORIGIN_LINES.peer}"`)
+    expect(readme).toContain(`under "${PEER_MESSAGES_HEADING}"`)
+    const held = readme.slice(readme.indexOf('**The journal\'s record of treecontext\'s own calls**'))
+    for (const line of [ECHO_OUTPUT_STAND_IN, IMPORT_INPUT_STAND_IN]) expect(line.startsWith('(not shown:')).toBe(true)
+    expect(held.slice(0, 400)).toContain('a line beginning "(not shown:"')
+  })
+
+  it('the newest release says itself what is not built, with nothing this build has built or a recording shows', () => {
+    const s = next()
+    const list = s.slice(s.indexOf('### Not in this build yet'))
+    expect(s).toContain('### Not in this build yet')
+    expect(list, 'D1765 built it').not.toMatch(/when it is a briefed leg/)
+    expect(list, 'D1798').not.toContain('open for beta.6')
+    expect(oneLine(list)).toContain('is not built (D1798)')
+    // Recorded, and replayed by scenarios of journal-workflow-continuity.
+    for (const f of ['logout-with-workflow', 'compact-during-workflow']) expect(existsSync(join(ROOT, `tests/fixtures/claude-code-hooks/2.1.332/${f}.ndjson`))).toBe(true)
+    expect(oneLine(list)).toContain('a logout and a `/compact` are checked against recordings of Claude Code')
+    const readme = oneLine(read('README.md'))
+    expect(readme).not.toContain('a session end for `logout`')
+    expect(readme).toContain('under "Not in this build yet" of this release')
+  })
+
+  it('the newest release\'s entries stand one blank line apart, each once', () => {
+    const lines = next().trimEnd().split('\n')
+    lines.forEach((l, i) => { if (i > 0) expect(l === '', `line ${i}: ${l.slice(0, 60)}`).toBe(lines[i - 1] !== '') })
+    const titles = lines.filter((l) => l.startsWith('- **')).map((l) => l.slice(4, l.indexOf('**', 4)))
+    expect(new Set(titles).size).toBe(titles.length)
+  })
+})
 
 describe('the release notes say what the build does (gate 2, D-words)', () => {
   it('1. the CHANGELOG does not say only searches use the call record while the insert uses it (D-words-1, A2-2)', () => {

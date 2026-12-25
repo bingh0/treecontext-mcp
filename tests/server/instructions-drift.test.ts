@@ -2,6 +2,17 @@
  * TRIGGER_CORE protocol conformance + BRIEF golden pin.
  */
 import { describe, it, expect } from 'vitest'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
+import { FlatStore } from '../../src/flat-store.js'
+import { attributeColumn, type FtsColumn } from '../../src/persistence/fts-columns.js'
+import { DEFAULT_ROLE_WEIGHTS } from '../../src/persistence/fts.js'
+import { openNodeSqlite } from '../../src/persistence/node-sqlite.js'
+import { createServer } from '../../src/server/server.js'
+import { rmTree } from '../helpers/fs.js'
 import {
   INSTRUCTIONS_BRIEF_LEXICAL, INSTRUCTIONS_WORKER_LEXICAL, TRIGGER_CORE,
   SKILL_REFERENCE_BODY, resolveInstructions,
@@ -99,6 +110,43 @@ describe('TRIGGER_CORE protocol conformance (AC2.2)', () => {
       expect(text.toLowerCase()).toContain(TRIGGER_CORE.gate.toLowerCase())
     })
   }
+})
+
+describe('the skill says what the build does (u38-docs)', () => {
+  const skill = SKILL_REFERENCE_BODY.replace(/\s+/g, ' ')
+
+  it('each kind of text it names is searched at the weight it says (D1829)', () => {
+    const w = (c: FtsColumn): string => DEFAULT_ROLE_WEIGHTS[c.replace('_text', '') as 'user'].toFixed(1 + Number(c === 'assistant_text'))
+    expect(skill).toContain(`(user ${w('user_text')}, note ${w('note_text')})`)
+    expect(skill).toContain(`(assistant ${w('assistant_text')}, tool ${w('tool_text')})`)
+    const summary = attributeColumn({ source: 'auto-capture', kind: 'subagent-summary', role: 'assistant', tool_name: 'x' })
+    const delivered = attributeColumn({ source: 'auto-capture', kind: 'client-envelope', role: 'user' })
+    const notice = attributeColumn({ _tombstone: true, _archived_session: 's' })
+    expect(skill).toContain(`A subagent's summary weighs as ${summary.replace('_text', '')}; a report the client delivered into the conversation, and the journal's own notices, as ${delivered.replace('_text', '')}.`)
+    expect(notice).toBe(delivered)
+  })
+
+  it('it and the search tool say that the call\'s own record tells a subagent\'s search apart (D1240)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tc-drift-'))
+    const store = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(join(dir, 's.db'))), ownsDatabase: true })
+    const server = createServer(store)
+    const [ct, st] = InMemoryTransport.createLinkedPair()
+    const client = new Client({ name: 'drift', version: '0' })
+    try {
+      await server.connect(st)
+      await client.connect(ct)
+      const tools = (await client.listTools()).tools
+      const scope = (tools.find((t) => t.name === 'treecontext_query')!.inputSchema.properties as Record<string, { description: string }>)['scope']!.description
+      for (const text of [scope, skill]) {
+        expect(text).toMatch(/from the call's own record, whatever else is running/)
+        expect(text).toMatch(/[Ww]here no record names the caller, only while one subagent is the only live one/)
+      }
+      expect(tools.find((t) => t.name === 'treecontext_delete')!.description).toContain('by its whole node_id')
+    } finally {
+      await client.close(); await server.close(); await store.close()
+      await rmTree(dir)
+    }
+  })
 })
 
 /**

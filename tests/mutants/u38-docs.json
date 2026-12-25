@@ -1,0 +1,155 @@
+[
+ {
+  "name": "u38 docs [1]: the store has one migration fewer than the upgrade notes say",
+  "file": "src/persistence/migrations/index.ts",
+  "find": "m055, m056]",
+  "replace": "m055]",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "the README has the upgrade to beta.6",
+  "note": "u38-docs, 2026-12-25"
+ },
+ {
+  "name": "u38 docs [2]: the upgrade notes name another copy than the store leaves",
+  "file": "README.md",
+  "find": "copy `treecontext.db.pre-migration-v54.bak` beside it. On a journal",
+  "replace": "copy `treecontext.db.pre-migration-v37.bak` beside it. On a journal",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "the README has the upgrade to beta.6",
+  "note": "u38-docs, 2026-12-25"
+ },
+ {
+  "name": "u38 docs [3]: a task notification ends at any closing tag at the start of a line",
+  "file": "src/prompt-kind.ts",
+  "find": "if (end === prompt.length || prompt[end] === '\\n') return end",
+  "replace": "return end",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "two edges of a task notification",
+  "note": "u38-docs, 2026-12-25"
+ },
+ {
+  "name": "u38 docs [4]: the build says something else of another session's message",
+  "file": "src/door-tools.ts",
+  "find": "peer: 'Another Claude session or a teammate sent this;",
+  "replace": "peer: 'Another session sent this;",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "quotes the build's own words",
+  "note": "u38-docs, 2026-12-25"
+ },
+ {
+  "name": "u38 docs [5]: a held record is said in other words",
+  "file": "src/persistence/echo-index.ts",
+  "find": "'(not shown: a reply that may quote",
+  "replace": "'(held: a reply that may quote",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "quotes the build's own words",
+  "note": "u38-docs, 2026-12-25"
+ },
+ {
+  "name": "u38 docs [6]: the server's notice at exit is open again",
+  "file": "CHANGELOG.md",
+  "find": "which could settle some of these, is not built (D1798).",
+  "replace": "which could settle some of these, is open for beta.6.",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "the newest release says itself what is not built",
+  "note": "u38-docs, 2026-12-25"
+ },
+ {
+  "name": "u38 docs [7]: the README calls a logout unseen again",
+  "file": "README.md",
+  "find": "(the extremes of size among it) is listed",
+  "replace": "(a session end for `logout` among it) is listed",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "the newest release says itself what is not built",
+  "note": "u38-docs, 2026-12-25"
+ },
+ {
+  "name": "u38 docs [8]: two entries of the newest release run together",
+  "file": "CHANGELOG.md",
+  "find": "\n\n- **`other_lanes` in the status reply",
+  "replace": "\n- **`other_lanes` in the status reply",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "stand one blank line apart",
+  "note": "u38-docs, 2026-12-25"
+ },
+ {
+  "name": "u38 docs [9]: a subagent's summary is searched at a note's weight",
+  "file": "src/persistence/fts-columns.ts",
+  "find": "if (isSummaryRow(meta)) return 'assistant_text'",
+  "replace": "if (isSummaryRow(meta)) return 'note_text'",
+  "test": "tests/server/instructions-drift.test.ts",
+  "filter": "each kind of text it names",
+  "note": "u38-docs, 2026-12-25"
+ },
+ {
+  "name": "u38 docs [10]: the search tool forgets the call's record",
+  "file": "src/server/server.ts",
+  "find": "read as its own from the call\\'s own '\n        + 'record, whatever else is running.",
+  "replace": "read as its own while '\n        + 'nothing else is running.",
+  "test": "tests/server/instructions-drift.test.ts",
+  "filter": "the call's own record tells",
+  "note": "u38-docs, 2026-12-25"
+ },
+ {
+  "name": "u38 docs [11]: the skill forgets the call's record",
+  "file": "src/server/instructions.ts",
+  "find": "apart: on Claude Code from the call\\'s own record, whatever else is',\n  '  running; where",
+  "replace": "apart; where",
+  "test": "tests/server/instructions-drift.test.ts",
+  "filter": "the call's own record tells",
+  "note": "u38-docs, 2026-12-25"
+ },
+ {
+  "name": "u38 docs [12]: the delete tool does not ask for a whole id",
+  "file": "src/server/server.ts",
+  "find": "from the journal by its whole node_id.",
+  "replace": "from the journal by its node_id.",
+  "test": "tests/server/instructions-drift.test.ts",
+  "filter": "the call's own record tells",
+  "note": "u38-docs, 2026-12-25"
+ },
+ {
+  "name": "u38 docs [13]: an edited copy is kept in a folder no page names",
+  "file": "src/server/installer.ts",
+  "find": "join(dirname(installStatePath()), 'replaced', backupStamp())",
+  "replace": "join(dirname(installStatePath()), 'kept-edits', backupStamp())",
+  "test": "tests/server/readme-commands.test.ts",
+  "filter": "docs/security.md has a row for each thing",
+  "note": "u38-docs, 2026-12-25"
+ },
+ {
+  "name": "u38 docs [14]: init leaves an earlier build's block in place",
+  "file": "src/server/installer.ts",
+  "find": "if (match && match[0] === INSTRUCTIONS_CONTENT && !force) {",
+  "replace": "if (match && !force) {",
+  "test": "tests/server/readme-commands.test.ts",
+  "filter": "install leaves a project's block",
+  "note": "u38-docs, 2026-12-25"
+ },
+ {
+  "name": "u38 docs [15]: the README's table has no row for Codex CLI's instruction file",
+  "file": "README.md",
+  "find": "| `~/.codex/AGENTS.md` (in `$CODEX_HOME` when that is set, as the two files above) | the instruction block of Codex CLI |\n",
+  "replace": "| `~/.codex/config.toml` | Codex CLI |\n",
+  "test": "tests/server/readme-commands.test.ts",
+  "filter": "the README names the instruction file",
+  "note": "u38-docs, 2026-12-25"
+ },
+ {
+  "name": "u38 docs [16]: the skill promises the older chapter summary beside a newer decision",
+  "file": "src/server/instructions.ts",
+  "find": "is newer: the older chapter summary is then not',\n  'in the packet, and status lists it)",
+  "replace": "is newer, before the older chapter',\n  'summary)",
+  "test": "tests/pointer-label.test.ts",
+  "filter": "status names each pointer",
+  "note": "u38-docs, 2026-12-25"
+ },
+ {
+  "name": "u38 docs [17]: the README leaves out the edge of a closing tag with a space after it",
+  "file": "README.md",
+  "find": "and a closing tag followed by a\n  space or a carriage return, read as yours.",
+  "replace": "read as yours.",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "two edges of a task notification",
+  "note": "u38-docs, 2026-12-25"
+ }
+]
