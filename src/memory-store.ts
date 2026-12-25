@@ -45,6 +45,8 @@ export interface ImportResult {
 export interface MemoryStore {
   insert(content: string, opts?: InsertOptions): Promise<InsertResult>
   query(text: string, opts?: QueryOptions): Promise<QueryResult[]>
+  /** A store that returns a DeleteResult, as FlatStore does, has the delete
+   *  tool name what it leaves retired (D1870); it need not return anything. */
   delete(nodeId: string): void
   exportJson(opts?: { maxExportNodes?: number; nodeId?: string }): string
   /** The rows of a handoff, oldest first: the default `summaries` or the

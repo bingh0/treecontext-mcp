@@ -8,6 +8,7 @@ export type { FlatStoreOptions } from './flat-store.js'
 
 // Core
 export type {
+  DeleteResult,
   InsertResult,
   CheckpointRefusal,
   QueryResult,

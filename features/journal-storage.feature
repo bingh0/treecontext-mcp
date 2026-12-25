@@ -93,6 +93,42 @@ Feature: Journal storage — the store is durable, bounded, and honest about los
     But an explicit clear or delete command removes content with no archive
     # Automatic machinery demotes; only the human deletes.
 
+  @D1869 @D48 @D261
+  Scenario: a deleted note's text stays in the record of the call that wrote it, and the delete tool says so
+    Given a note "the staging host answers on port quollgate" that an agent wrote with treecontext_insert and found again by a search, on a client whose hooks journal its calls
+    When the agent deletes the note by its id
+    Then the note is gone, a search for "quollgate" finds nothing, and the journal's records of those two calls hold the words
+    And the delete tool's description says that the records of such calls keep the text, and that listing them writes it into one more
+    When the agent lists its own records to find them
+    Then the journal's record of that listing holds the words too
+    # The record of a call is kept whole (D261, D269), so a delete of the
+    # entry alone never took the words out of the store; nothing said so.
+    # Nor does a delete of the records: the call that lists them shows
+    # their text, and is a call the hooks journal like any other.
+
+  @D1870 @D185
+  Scenario: deleting an entry that replaced a plan names the plan it leaves retired, and says how to bring it back
+    Given a resume pointer "Plan one: the importer first, next the exporter" that the resume pointer "Plan two: the exporter first, next the importer" replaced
+    When the agent deletes the newer plan by its id
+    Then the reply names the older plan, says it stays retired, and says that its text inserted again as a next step brings it back
+    And the older plan is untouched in the store, and status lists no resume pointer
+    When the agent writes "Plan one: the importer first, next the exporter" again as its next step
+    Then status lists that plan, and no other
+    # The older plan is not restored: the lane may hold a newer plan by
+    # then, and a plan is taken back by a newer entry (D185).
+
+  @D1870 @D185
+  Scenario: deleting a correction says that the note it corrected stays retired, and that only new words bring it back
+    Given a note "the staging port is 8080" that the note "the staging port is 8081" corrected
+    When the agent deletes the correction by its id
+    Then the reply names the older note, says it stays retired, and says that its own text again leaves it so and new words bring it back
+    When the agent writes the note "the staging port is 8080" again
+    Then no new entry is written, and the older note is still marked as superseded by the deleted one
+    When the agent writes the note in new words, "port 8080 is the staging port, checked today"
+    Then a new entry holds them, and nothing marks it as superseded
+    # Only a plan's text written again as a next step makes the retired
+    # entry live; a plain note's folds into it and changes nothing.
+
   @D55
   Scenario: demotion archives before it shrinks
     Given a store over its byte budget holding demotable full-view prose

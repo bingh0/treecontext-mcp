@@ -662,7 +662,16 @@ expect.
 - **`fence` on a reply.** A `_query`, `_export` or `_status` reply carries
   `"fence": "closed"`, or `"opened"` when it may hold text Claude Code
   wrote by itself because the call asked for it (§7). `_status` always
-  says "closed".
+  says "closed", and so does an error, a refusal or a warning, which shows
+  no entry. These carry no `fence`: a key lookup, the list of lanes with
+  no summary, a run's export or the warning ahead of it, a session's
+  registration, a file written, an error that may repeat stored text, an
+  argument refused for its type or value, an error inside `_status`, the
+  note of a reply saved to a file, and the line that asks you to restart
+  an outdated server.
+  Where hooks journal the call, the journal shows a reply in its record
+  of the call only when it said "closed"; in the place of any other it
+  shows a line saying so, and a whole export keeps it as stored.
 - **A label only the hooks may give is dropped, and the reply says so.**
   `_insert` drops a `kind` only the store writes (`client-side-call`,
   `compaction-summary`, `internal-summary`, `subagent-summary`,

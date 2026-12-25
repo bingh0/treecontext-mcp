@@ -37,7 +37,12 @@ Two consumption modes, one store:
   `merge_from_agent` — gated by tool-access policies
   (`full` / `contributor` / `read_only`). A delete of an id the store
   does not hold deletes nothing and says the id was not found.
-  [ruled: D1772]
+  [ruled: D1772] A delete makes no retired resume pointer or note live
+  again: its reply names those the deleted entry had superseded, and how
+  one comes back. (A run's checkpoints and briefs carry no such mark:
+  which is in effect is read from the newer row, so with that row gone the
+  older one is in effect again.) The tool says that the journal's record
+  of the call that wrote an entry keeps its text. [ruled: D1869, D1870]
 - **Library** (`FlatStore`): the same journal with no server, no
   transport, no hooks — for programs that want a memory, not an agent.
 
@@ -616,6 +621,13 @@ ratification. [ruled: D253] The constraints the build must not cross:
   Amended 2026-12-24: on Antigravity CLI the server's word is read after
   the two lines agy writes ahead of every reply, those two alone, whole
   and in order, and in agy's own rows only. [ruled: D1793]
+  Added 2026-12-25 (the audit of beta.6): a refusal of the three tools
+  that shows no entry (an error, a refused path, the whole export's
+  warning, an id's first characters that fit several) says closed too, so
+  its echo is shown as stored (an error's on Claude Code only: Codex CLI
+  reports no result for a treecontext call answered with an error, and
+  Antigravity CLI writes words of its own ahead of the reply's); an error of the language, whose text may
+  quote a stored value, says nothing and stays held. [ruled: D1871]
   Amended 2026-11-30 (the owner's ruling after the second attack): "the
   developer said it" is the hooks' word alone. The insert tool writes
   notes: a caller's capture label is dropped and said back, its capture
@@ -1396,3 +1408,6 @@ newest lines had been prepended out of order.*
 - **2026-12-24** — a call's own record names its session where nothing exact does (D1810 to D1815, amending D1240 and
   D1350, ending D598's deferral, the owner's ruling of 2026-12-24): the constraint on who makes a treecontext call says
   so; no other constraint changed. What the ruling left to the build stands apart as inferred (D1822).
+- **2026-12-25** — what the tools say of themselves (D1869 to D1872, inferred, from the audit of beta.6): the tool
+  surface says what a delete leaves (the record of the call, the entries still retired), and the fence says that a
+  refusal is closed; no other constraint changed.

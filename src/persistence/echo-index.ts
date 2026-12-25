@@ -70,7 +70,10 @@ export const ECHO_OUTPUT_FENCED_KEY = '_output_fenced'
 /** D1623: the one top-level key a server of this build puts in every reply
  *  of a read whose rows went through the fence: "closed" when no row of a
  *  fenced kind is in the reply, "opened" when the caller named the kind,
- *  a fenced row's id, the `claude-code` writer or the whole export. The
+ *  a fenced row's id, the `claude-code` writer or the whole export. An
+ *  error, a refusal or a warning that shows no entry says "closed" too
+ *  (D1871); a key lookup, a lane list, a run's export, a session read, the
+ *  reply of a file written and an argument the SDK refused say nothing. The
  *  answering server's own word, read from the reply's top level, where a
  *  row's quoted text cannot reach (rows sit inside `results` or `nodes`). */
 export const REPLY_FENCE_KEY = 'fence'

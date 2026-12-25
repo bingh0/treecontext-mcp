@@ -17,6 +17,16 @@ export interface SupersedeMiss {
   reason: 'not_found' | 'read_only' | 'self' | 'other_writer' | 'not_exact'
 }
 
+/** What a delete left as it was (D1870). */
+export interface DeleteResult {
+  /** The entries the deleted one had superseded that are still retired,
+   *  newest first: a delete brings none of them back (D185). Empty where
+   *  it had superseded nothing, or where each was made live again, and for
+   *  a run's checkpoint or brief: no mark retires the one it superseded
+   *  (runs.ts reads that from the newer row), so it is in effect again. */
+  leftRetired: string[]
+}
+
 export interface InsertResult {
   nodeId: string
   path: string[]

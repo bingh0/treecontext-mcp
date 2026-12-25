@@ -21,6 +21,7 @@ import { handoffMetadata, claimedSender, exporterName, HANDOFF_LANE_PREFIX, SUBA
 import type {
   ConversationWindow,
   InsertOptions,
+  DeleteResult,
   InsertResult,
   CheckpointRefusal,
   JournalVitals,
@@ -3923,16 +3924,36 @@ export class FlatStore implements MemoryStore {
   }
 
   // ── Delete ──────────────────────────────────────────────────────────
-  delete(nodeId: string): void {
+  delete(nodeId: string): DeleteResult {
     this.ensureOpen()
-    // No content decode, no anchor bookkeeping (G2): the curated index
-    // entry vanishes with the row, and the FK cascade takes the window
-    // anchors — structural, not a calling convention.
-    // D1772: an id the store does not hold is said to be not found, never
-    // `deleted: true`. "Holds" is the store's, not the caller's tree: the
-    // narrowest reading (the builder's, marked; a delete by whole id of an
-    // entry in another tree of the same file is left as it was).
-    if (!this.persistence.deleteNode(nodeId)) throw new NodeNotFoundError(`Node ${nodeId} not found`)
+    // One transaction, so what the reply says stayed retired is what the
+    // store held when the row went.
+    return this.db.transaction(() => {
+      const tree = (this.db.prepare('SELECT tree_id FROM nodes WHERE node_id = ?').get(nodeId) as { tree_id: number } | undefined)?.tree_id
+      // No content decode, no anchor bookkeeping (G2): the curated index
+      // entry vanishes with the row, and the FK cascade takes the window
+      // anchors — structural, not a calling convention.
+      // D1772: an id the store does not hold is said to be not found, never
+      // `deleted: true`. "Holds" is the store's, not the caller's tree: the
+      // narrowest reading (the builder's, marked; a delete by whole id of an
+      // entry in another tree of the same file is left as it was).
+      if (!this.persistence.deleteNode(nodeId)) throw new NodeNotFoundError(`Node ${nodeId} not found`)
+      return { leftRetired: tree === undefined ? [] : this.stillRetiredBy(tree, nodeId) }
+    })
+  }
+
+  /** D1870: the entries of a tree that `by` superseded and that are still
+   *  retired, newest first; one that was made live again since (its text
+   *  written again as a pointer, mergePointerFlags) is not. The id is
+   *  looked for as text first, so no other row's metadata is parsed. */
+  private stillRetiredBy(treeId: number, by: string): string[] {
+    const rows = this.db
+      .prepare('SELECT node_id, metadata_json FROM nodes WHERE tree_id = ? AND instr(metadata_json, ?) > 0 ORDER BY created_at DESC, rowid DESC')
+      .all(treeId, by) as Array<{ node_id: string; metadata_json: string | null }>
+    return rows.filter((r) => {
+      const meta = parseMeta(r.metadata_json)
+      return meta?.['superseded_by'] === by && meta['next_session'] !== true && meta['status'] !== 'active'
+    }).map((r) => r.node_id)
   }
 
   // ── Status / resume pointers ────────────────────────────────────────

@@ -1,0 +1,326 @@
+[
+ {
+  "name": "u33 D1869 [1]: the delete tool says nothing of the record of the call again",
+  "file": "src/server/server.ts",
+  "find": "        + 'the record of the call that wrote it, and of any call whose reply showed it, keeps the text; '\n        + 'listing those records with treecontext_export writes the text into one more.',\n",
+  "replace": "        ,\n",
+  "test": "tests/journal/shards/journal-storage.test.ts",
+  "filter": "a deleted note's text stays in the record of the call that wrote it",
+  "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1869 [2]: the delete tool promises again that deleting the records removes the text",
+  "file": "src/server/server.ts",
+  "find": "keeps the text; '\n        + 'listing those records with treecontext_export writes the text into one more.',",
+  "replace": "keeps the text; '\n        + 'delete those records too to remove it (treecontext_export with writer lists them).',",
+  "test": "tests/journal/shards/journal-storage.test.ts",
+  "filter": "a deleted note's text stays in the record of the call that wrote it",
+  "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1869 [3]: the delete tool names the record of the write alone, not those of the calls that showed the entry",
+  "file": "src/server/server.ts",
+  "find": "the call that wrote it, and of any call whose reply showed it, keeps",
+  "replace": "the call that wrote it keeps",
+  "test": "tests/journal/shards/journal-storage.test.ts",
+  "filter": "a deleted note's text stays in the record of the call that wrote it",
+  "note": "u33-tool-words, fix round, 2026-12-25; the review's hand mutation, green before"
+ },
+ {
+  "name": "u33 D1869 [4]: docs/security.md says nothing of what a delete leaves",
+  "file": "docs/security.md",
+  "find": "**What a delete leaves:** `treecontext_delete` removes the one entry it\nnames.",
+  "replace": "`treecontext_delete` removes the one entry it\nnames.",
+  "test": "tests/tool-words.test.ts",
+  "filter": "D1869",
+  "note": "u33-tool-words, fix round, 2026-12-25; the review's hand mutation, green before"
+ },
+ {
+  "name": "u33 D1869 [5]: docs/security.md promises again that deleting the records removes the text",
+  "file": "docs/security.md",
+  "find": "Each of these records can be deleted\nby its id, but that does not rid the journal of the text: the call that\nlists them (`treecontext_export` with `writer`) shows it, so its own record\nholds it again.",
+  "replace": "To remove the text, delete those\nentries too.",
+  "test": "tests/tool-words.test.ts",
+  "filter": "D1869",
+  "note": "u33-tool-words, fix round, 2026-12-25"
+ },
+ {
+  "name": "u33 D1870 [1]: the reply of a delete does not name what it leaves retired",
+  "file": "src/server/server.ts",
+  "find": "        const left = leftRetired.length > 0\n",
+  "replace": "        const left = leftRetired.length < 0\n",
+  "test": "tests/journal/shards/journal-storage.test.ts",
+  "filter": "deleting an entry that replaced a plan names the plan it leaves retired",
+  "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1870 [2]: an entry made live again is still named as left retired",
+  "file": "src/flat-store.ts",
+  "find": "      return meta?.['superseded_by'] === by && meta['next_session'] !== true && meta['status'] !== 'active'\n",
+  "replace": "      return meta?.['superseded_by'] === by\n",
+  "test": "tests/tool-words.test.ts",
+  "filter": "D1870",
+  "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1870 [3]: any entry that names the deleted one is named as left retired",
+  "file": "src/flat-store.ts",
+  "find": "      return meta?.['superseded_by'] === by && meta['next_session'] !== true && meta['status'] !== 'active'\n",
+  "replace": "      return meta?.['next_session'] !== true && meta?.['status'] !== 'active'\n",
+  "test": "tests/tool-words.test.ts",
+  "filter": "D1870",
+  "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1870 [4]: another namespace's entry is named as left retired",
+  "file": "src/flat-store.ts",
+  "find": "SELECT node_id, metadata_json FROM nodes WHERE tree_id = ? AND instr(metadata_json, ?) > 0 ORDER BY",
+  "replace": "SELECT node_id, metadata_json FROM nodes WHERE ? IS NOT NULL AND instr(metadata_json, ?) > 0 ORDER BY",
+  "test": "tests/tool-words.test.ts",
+  "filter": "D1870",
+  "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1870 [5]: the entries left retired are named oldest first",
+  "file": "src/flat-store.ts",
+  "find": "instr(metadata_json, ?) > 0 ORDER BY created_at DESC, rowid DESC",
+  "replace": "instr(metadata_json, ?) > 0 ORDER BY created_at, rowid",
+  "test": "tests/tool-words.test.ts",
+  "filter": "D1870",
+  "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1870 [7]: the reply does not say that a plain note's own text leaves it retired",
+  "file": "src/server/server.ts",
+  "find": "write it in new words: the retired entry keeps the old ones, so inserting that text again writes no new entry and leaves it retired.'",
+  "replace": "insert it again.'",
+  "test": "tests/journal/shards/journal-storage.test.ts",
+  "filter": "deleting a correction says that the note it corrected stays retired",
+  "note": "u33-tool-words, fix round, 2026-12-25"
+ },
+ {
+  "name": "u33 D1870 [8]: an entry made active again is still named as left retired",
+  "file": "src/flat-store.ts",
+  "find": "      return meta?.['superseded_by'] === by && meta['next_session'] !== true && meta['status'] !== 'active'\n",
+  "replace": "      return meta?.['superseded_by'] === by && meta['next_session'] !== true\n",
+  "test": "tests/tool-words.test.ts",
+  "filter": "made active again",
+  "note": "u33-tool-words, fix round, 2026-12-25; the review's hand mutation, green before"
+ },
+ {
+  "name": "u33 D1870 [6]: a delete through a caller's own store, which returns nothing, is an error",
+  "file": "src/server/server.ts",
+  "find": "(resolve().delete(node_id) as DeleteResult | undefined)?.leftRetired ?? []",
+  "replace": "(resolve().delete(node_id) as unknown as DeleteResult).leftRetired",
+  "test": "tests/tool-words.test.ts",
+  "filter": "a store of the caller's own",
+  "note": "u33-tool-words, fix round, 2026-12-25"
+ },
+ {
+  "name": "u33 D1871 [1]: a read's refusal carries no word again",
+  "file": "src/server/server.ts",
+  "find": "withReplyFence(JSON.stringify(body, null, indent), 'closed')",
+  "replace": "JSON.stringify(body, null, indent)",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "the journal shows how a search or an export was refused",
+  "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1871 [2]: an export's error carries no word again",
+  "file": "src/server/server.ts",
+  "find": "        return readError(err)\n      }\n    },\n  )\n\n  // ── treecontext_import (mutating)",
+  "replace": "        return toolError(err)\n      }\n    },\n  )\n\n  // ── treecontext_import (mutating)",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "the journal shows how a search or an export was refused",
+  "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1871 [3]: a search's error carries no word again",
+  "file": "src/server/server.ts",
+  "find": "        return readError(err)\n      }\n    },\n  )\n\n  // ── treecontext_status ",
+  "replace": "        return toolError(err)\n      }\n    },\n  )\n\n  // ── treecontext_status ",
+  "test": "tests/tool-words.test.ts",
+  "filter": "each reply, asked for through the server",
+  "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1871 [4]: an error of the language is said to hold no stored text",
+  "file": "src/server/server.ts",
+  "find": "  err instanceof TreecontextError || (err instanceof Error && Object.getPrototypeOf(err) === Error.prototype)\n",
+  "replace": "  err instanceof TreecontextError || err instanceof Error\n",
+  "test": "tests/tool-words.test.ts",
+  "filter": "an error of the language",
+  "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1871 [5]: this package's own error is not said closed",
+  "file": "src/server/server.ts",
+  "find": "  err instanceof TreecontextError || (err instanceof Error && Object.getPrototypeOf(err) === Error.prototype)\n",
+  "replace": "  (err instanceof Error && Object.getPrototypeOf(err) === Error.prototype)\n",
+  "test": "tests/tool-words.test.ts",
+  "filter": "an error of the language",
+  "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1871 [6]: a key lookup is said closed",
+  "file": "src/server/server.ts",
+  "find": "text: serializeUnderCeiling(reply as unknown as Record<string, unknown>) }] })",
+  "replace": "text: withReplyFence(serializeUnderCeiling(reply as unknown as Record<string, unknown>), 'closed') }] })",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "the echo of a key lookup, whose reply may hold an entry's text",
+  "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1871 [7]: a run's inline export is said closed",
+  "file": "src/server/server.ts",
+  "find": "text: out.built.text }] })",
+  "replace": "text: withReplyFence(out.built.text, 'closed') }] })",
+  "test": "tests/tool-words.test.ts",
+  "filter": "each reply, asked for through the server",
+  "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1871 [8]: the reply of a run written to a file is said closed",
+  "file": "src/server/server.ts",
+  "find": "            ({ content: [{ type: 'text' as const, text: JSON.stringify(o, null, 2) }] })\n",
+  "replace": "            closedReply(o, 2)\n",
+  "test": "tests/tool-words.test.ts",
+  "filter": "each reply, asked for through the server",
+  "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1871 [9]: a lane list is said closed",
+  "file": "src/server/server.ts",
+  "find": "text: serializeUnderCeiling({ [LANE_LIST_PARAM]: list }) }] })",
+  "replace": "text: withReplyFence(serializeUnderCeiling({ [LANE_LIST_PARAM]: list }), 'closed') }] })",
+  "test": "tests/tool-words.test.ts",
+  "filter": "each reply, asked for through the server",
+  "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1871 [10]: a new reply of the export tool has no row in the list",
+  "file": "src/server/server.ts",
+  "find": "          if (out.status === 'empty') return text({",
+  "replace": "          if (run === '') return closedReply({ run }, 2)\n          if (out.status === 'empty') return text({",
+  "test": "tests/tool-words.test.ts",
+  "filter": "the list above is every reply",
+  "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1871 [11]: the descriptions do not say which replies carry no word",
+  "file": "src/server/server.ts",
+  "find": "else \"closed\"; ${none} has none. `",
+  "replace": "else \"closed\". `",
+  "test": "tests/tool-words.test.ts",
+  "filter": "the words on the fence are true",
+  "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1871 [12]: the README says every reply carries a word again",
+  "file": "README.md",
+  "find": "These carry no `fence`: a key lookup, the list of lanes with\n  no summary, a run's export or the warning ahead of it, a session's\n  registration, a file written, an error that may repeat stored text, an\n  argument refused for its type or value, an error inside `_status`, the\n  note of a reply saved to a file, and the line that asks you to restart\n  an outdated server.\n",
+  "replace": "\n",
+  "test": "tests/tool-words.test.ts",
+  "filter": "the words on the fence are true",
+  "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1871 [13]: the README's list leaves out the refusal of an argument",
+  "file": "README.md",
+  "find": "an\n  argument refused for its type or value, an error inside `_status`, the\n",
+  "replace": "the\n",
+  "test": "tests/tool-words.test.ts",
+  "filter": "the words on the fence are true",
+  "note": "u33-tool-words, fix round, 2026-12-25"
+ },
+ {
+  "name": "u33 D1871 [14]: the descriptions say that every other reply has a fence",
+  "file": "src/server/server.ts",
+  "find": "`The reply's \"fence\", where it has one, is",
+  "replace": "`The reply's \"fence\" is",
+  "test": "tests/tool-words.test.ts",
+  "filter": "the words on the fence are true",
+  "note": "u33-tool-words, fix round, 2026-12-25"
+ },
+ {
+  "name": "u33 D1872 [1]: the skill gives the order alone for a question of what is recent",
+  "file": "src/server/instructions.ts",
+  "find": "recently\" → time_range: { after: <period_start_ts> } + sort_by",
+  "replace": "recently\" → sort_by",
+  "test": "tests/journal/shards/journal-agent-surface.test.ts",
+  "filter": "an agent that asks what it worked on recently is told to name the period",
+  "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1872 [4]: the skill does not say what an order by time leaves out",
+  "file": "src/server/instructions.ts",
+  "find": "  'time_range chooses the period a search looks in. sort_by only puts the',\n  'top_k strongest matches in order of time: alone, it can miss a newer,',\n  'weaker match.',\n",
+  "replace": "  'treecontext_query supports time_range and sort_by for temporal access:',\n",
+  "test": "tests/journal/shards/journal-agent-surface.test.ts",
+  "filter": "an agent that asks what it worked on recently is told to name the period",
+  "note": "u33-tool-words, fix round, 2026-12-25; the review's hand mutation, green before"
+ },
+ {
+  "name": "u33 D1872 [2]: the order's description says no more than newest first",
+  "file": "src/server/server.ts",
+  "find": "        + '(oldest first), \"reverse_chronological\" (newest first). By time, the '\n        + 'reply still holds the top_k strongest matches, so a newer, weaker '\n        + 'match may be missing: for a period, use time_range.',\n",
+  "replace": "        + '(oldest first), \"reverse_chronological\" (newest first).',\n",
+  "test": "tests/journal/shards/journal-agent-surface.test.ts",
+  "filter": "an agent that asks what it worked on recently is told to name the period",
+  "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1872 [3]: an order by time chooses the newest matches in place of the strongest",
+  "file": "src/server/server.ts",
+  "find": "        if (timeRange) queryOpts.timeRange = timeRange\n",
+  "replace": "        if (timeRange) queryOpts.timeRange = timeRange\n        if (sort_by) queryOpts.sortBy = sort_by\n",
+  "test": "tests/journal/shards/journal-agent-surface.test.ts",
+  "filter": "an agent that asks what it worked on recently is told to name the period",
+  "note": "u33-tool-words, 2026-12-25; the audit's second reading: the scenario tagged D56 stays green under it"
+ },
+ {
+  "name": "u33 D1869 [6]: docs/security.md does not name the staged copy",
+  "file": "docs/security.md",
+  "find": "A copy of a captured call also waits in the store's staging table\nand is purged once the call is a day old, while a server runs\n(`purgeProcessedStaging`, `src/persistence/store.ts`). ",
+  "replace": " ",
+  "test": "tests/tool-words.test.ts",
+  "filter": "D1869",
+  "note": "u33-tool-words, after the second review, 2026-12-25; the review's hand mutation, green before"
+ },
+ {
+  "name": "u33 D1869 [7]: docs/security.md says the entries around a hit never include a record",
+  "file": "docs/security.md",
+  "find": "around another hit can include one.",
+  "replace": "around another hit never include one.",
+  "test": "tests/tool-words.test.ts",
+  "filter": "D1869",
+  "note": "u33-tool-words, after the second review, 2026-12-25; the review's hand mutation, green before"
+ },
+ {
+  "name": "u33 D1870 [9]: after a delete in another namespace the entries left retired are looked for in the caller's",
+  "file": "src/flat-store.ts",
+  "find": "this.stillRetiredBy(tree, nodeId)",
+  "replace": "this.stillRetiredBy(this.treeId, nodeId)",
+  "test": "tests/tool-words.test.ts",
+  "filter": "of an entry of another namespace",
+  "note": "u33-tool-words, after the second review, 2026-12-25; the review's hand mutation, green before"
+ },
+ {
+  "name": "u33 D1871 [15]: the README does not say what the journal shows of a reply",
+  "file": "README.md",
+  "find": "  Where hooks journal the call, the journal shows a reply in its record\n  of the call only when it said \"closed\"; in the place of any other it\n  shows a line saying so, and a whole export keeps it as stored.\n",
+  "replace": "\n",
+  "test": "tests/tool-words.test.ts",
+  "filter": "the words on the fence are true",
+  "note": "u33-tool-words, after the second review, 2026-12-25; the review's hand mutation, green before"
+ },
+ {
+  "name": "u33 D1870 [10]: the reply does not say that a plan comes back in its own lane alone",
+  "file": "src/server/server.ts",
+  "find": " from the lane it was written in, or write it in new words from another. '",
+  "replace": ". '",
+  "test": "tests/journal/shards/journal-storage.test.ts",
+  "filter": "deleting an entry that replaced a plan names the plan it leaves retired",
+  "note": "u33-tool-words, after the second review, 2026-12-25"
+ }
+]
