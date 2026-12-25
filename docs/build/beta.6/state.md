@@ -2,6 +2,8 @@
 
 Written 2026-12-25 07:25 UTC. The branch is `beta.6/scoping`, ahead of its remote; nothing since 1546e98 is pushed.
 "The notes folder" is the coordinator's, outside the repository; the journal's newest chapter names it.
+The journal's entries of this night: chapter `5c127ba8`, bookmark `edc045b7`. A subagent's compaction may have left the session that wrote them registered
+in a unit's worktree (what u36 repairs); then the main checkout's status and search do not list them: export them by id, or ask with scope `all`.
 
 ## How to spend the strongest model
 
