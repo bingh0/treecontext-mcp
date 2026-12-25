@@ -69,6 +69,12 @@ export function orderByTimeSteps(reg: Registry<W>): void {
   reg.define(/^the reply holds the entry written two hours ago alone$/, (w: W) => {
     expect(w.u33Order!.found).toEqual([w.u33Order!.recent])
   })
+  reg.define(/^the skill says, ahead of that line, that the period is chosen by time_range and that the order alone can miss a newer, weaker match$/, () => {
+    const at = SKILL_REFERENCE_BODY.indexOf('\n## Temporal queries\n')
+    const ahead = SKILL_REFERENCE_BODY.slice(at, SKILL_REFERENCE_BODY.indexOf('\n- "what was I working on recently"', at)).replace(/\s+/g, ' ')
+    expect(ahead).toMatch(/time_range chooses the period a search looks in\./)
+    expect(ahead).toMatch(/sort_by only puts the top_k strongest matches in order of time: alone, it can miss a newer, weaker match\.$/)
+  })
   reg.define(/^the query tool's description of the order says that a newer, weaker match may be missing, and to name the period for a period$/, async (w: W) => {
     const tool = (await w.client!.listTools()).tools.find((t) => t.name === 'treecontext_query')!
     const said = (tool.inputSchema.properties!['sort_by'] as { description: string }).description

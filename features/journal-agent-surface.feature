@@ -176,6 +176,7 @@ Feature: Journal agent surface — the parts the agent reads are product
     Then the reply holds the three old entries and not the newer one
     When the agent searches it as the reference skill says for "what was I working on recently", for the last day
     Then the reply holds the entry written two hours ago alone
+    And the skill says, ahead of that line, that the period is chosen by time_range and that the order alone can miss a newer, weaker match
     And the query tool's description of the order says that a newer, weaker match may be missing, and to name the period for a period
     # A listing in order of time holds the strongest matches (D56), as
     # ruled; the skill's line promised the newest.

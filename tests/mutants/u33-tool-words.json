@@ -252,6 +252,15 @@
   "note": "u33-tool-words, 2026-12-25"
  },
  {
+  "name": "u33 D1872 [4]: the skill does not say what an order by time leaves out",
+  "file": "src/server/instructions.ts",
+  "find": "  'time_range chooses the period a search looks in. sort_by only puts the',\n  'top_k strongest matches in order of time: alone, it can miss a newer,',\n  'weaker match.',\n",
+  "replace": "  'treecontext_query supports time_range and sort_by for temporal access:',\n",
+  "test": "tests/journal/shards/journal-agent-surface.test.ts",
+  "filter": "an agent that asks what it worked on recently is told to name the period",
+  "note": "u33-tool-words, fix round, 2026-12-25; the review's hand mutation, green before"
+ },
+ {
   "name": "u33 D1872 [2]: the order's description says no more than newest first",
   "file": "src/server/server.ts",
   "find": "        + '(oldest first), \"reverse_chronological\" (newest first). By time, the '\n        + 'reply still holds the top_k strongest matches, so a newer, weaker '\n        + 'match may be missing: for a period, use time_range.',\n",
