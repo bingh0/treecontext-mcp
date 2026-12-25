@@ -268,5 +268,50 @@
   "test": "tests/packet-own-chapter.test.ts",
   "filter": "beside an open run's section and two handoffs, under the longest label",
   "note": "u25-packet-chapter, fix round, 2026-12-25"
+ },
+ {
+  "name": "u25 D1833 [31]: the handoffs of a packet with live pointers give way too",
+  "file": "src/checkpoints.ts",
+  "find": "  if (replaced.length > 0) {\n",
+  "replace": "  if (replaced.length >= 0) {\n",
+  "test": "tests/packet-own-chapter.test.ts",
+  "filter": "a packet with live pointers does at its limit",
+  "note": "u25-packet-chapter, after the second review, 2026-12-25"
+ },
+ {
+  "name": "u25 D1832 [32]: a pointer retired from outside stands before a live one of the same moment",
+  "file": "src/checkpoints.ts",
+  "find": "AND created_at > ?\n        AND COALESCE(source_label, '') != 'auto-capture' AND ${clientFenceSql('metadata_json')}\n        AND ${kindClauseOf(kind)} AND ${NOT_SUBAGENT} ${which.only}",
+  "replace": "AND created_at >= ?\n        AND COALESCE(source_label, '') != 'auto-capture' AND ${clientFenceSql('metadata_json')}\n        AND ${kindClauseOf(kind)} AND ${NOT_SUBAGENT} ${which.only}",
+  "test": "tests/packet-own-chapter.test.ts",
+  "filter": "a live pointer of the same moment",
+  "note": "u25-packet-chapter, after the second review, 2026-12-25"
+ },
+ {
+  "name": "u25 D1833 [33]: the two lines give way before the messages from other sessions",
+  "file": "src/checkpoints.ts",
+  "find": "  const committed = linesLen(lines) - 1 +",
+  "replace": "  if (linesLen(lines) - 1 > PACKET_MOST) for (const r of replaced) lines[r.at] = replacedByIdLine(r.by)\n  const committed = linesLen(lines) - 1 +",
+  "test": "tests/packet-own-chapter.test.ts",
+  "filter": "give way before the two lines",
+  "note": "u25-packet-chapter, after the second review, 2026-12-25"
+ },
+ {
+  "name": "u25 D1833 [34]: the briefs' one line is not counted beside a run",
+  "file": "src/checkpoints.ts",
+  "find": "linesLen(oneLiners) + linesLen(runs.compose(0)) + runs.briefs.one",
+  "replace": "linesLen(oneLiners) + linesLen(runs.compose(0))",
+  "test": "tests/packet-own-chapter.test.ts",
+  "filter": "beside a run, the briefs' one line is counted",
+  "note": "u25-packet-chapter, after the second review, 2026-12-25"
+ },
+ {
+  "name": "u25 D1833 [35]: the lines that never give way are not counted beside a run",
+  "file": "src/checkpoints.ts",
+  "find": "linesLen(oneLiners) + linesLen(runs.compose(0)) + runs.briefs.one",
+  "replace": "linesLen(runs.compose(0)) + runs.briefs.one",
+  "test": "tests/packet-own-chapter.test.ts",
+  "filter": "beside a run, a line that never gives way is counted",
+  "note": "u25-packet-chapter, after the second review, 2026-12-25"
  }
 ]

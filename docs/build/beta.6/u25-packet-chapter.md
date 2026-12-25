@@ -175,6 +175,14 @@ session (2.1.327).
 9. **Pointers retired before `0.1.0-beta.1` (D1832).** They carry no record of having been one, so the packet never
    keeps them. Only journals from before the first public beta hold such rows. I recommend leaving it.
 10. **What gives way at the client's cap** (the second table above). Older than this unit. I recommend a unit of its own.
+11. **A session's own plan leaves its packet when the session closes the other session's entry (D1832; the second
+    review's N1).** Example: session A writes plan ONE. Session B replaces it with Z, B's plan for other work. A later
+    tidies the lane's list, as status asks, and closes Z among the old pointers. A never closed ONE, yet after its next
+    `/clear` the packet says "No chapter summary or bookmark exists for this session", with no word on why. That is the
+    rule's cost: the store cannot tell a tidy from A having gone on from Z and finished, and it takes the second. The way
+    back: A writes ONE's text again as its plan, and it opens the packet. The case against: the loss is silent, which is
+    what the ruling is about. I recommend keeping it: going on from Z and closing it is the ordinary road, and there a
+    plan ONE that comes back is wrong. No real chain the review read is a case of either.
 
 ## Fix round
 

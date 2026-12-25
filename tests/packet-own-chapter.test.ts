@@ -21,6 +21,7 @@ import { randomBytes } from 'node:crypto'
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
 import { FlatStore } from '../src/flat-store.js'
 import { createServer } from '../src/server/server.js'
+import { writeSessionBeacon } from '../src/session-beacon.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { registerSelf, type GitSelf } from '../src/persistence/session-registry.js'
 import { buildClearPacket, newestOwn, newestLive, selfLines, localDateOf, PACKET_BUDGET_CHARS, CHAPTER_HOWTO } from '../src/checkpoints.js'
@@ -54,14 +55,17 @@ async function world(sessions: string[] = ['a', 'b']) {
   const raw = new DatabaseSync(path)
   closers.push(() => raw.close())
   const clients = new Map<string, Client>()
-  for (const s of sessions) {
-    registerSelf(raw, s, MAIN, now - 5000)
-    const server = createServer(store, { ccSessionId: s })
+  const serve = async (name: string, opts: Parameters<typeof createServer>[1]): Promise<void> => {
+    const server = createServer(store, opts)
     const [ct, st] = InMemoryTransport.createLinkedPair()
     const c = new Client({ name: 'u25', version: '0' })
     await server.connect(st); await c.connect(ct)
     closers.push(async () => { await c.close(); await server.close() })
-    clients.set(s, c)
+    clients.set(name, c)
+  }
+  for (const s of sessions) {
+    registerSelf(raw, s, MAIN, now - 5000)
+    await serve(s, { ccSessionId: s })
   }
   /** One entry by `session`'s agent through the insert tool, dated `ago`
    *  seconds back. */
@@ -79,7 +83,7 @@ async function world(sessions: string[] = ['a', 'b']) {
   const packet = (chain: string[]): string[] => buildClearPacket(raw as never, chain, now, localDateOf(new Date())).text.split('\n')
   const status = async (session: string): Promise<Array<{ node_id: string; kind: string }>> =>
     (parseToolResult(await clients.get(session)!.callTool({ name: 'treecontext_status', arguments: {} }))['resume_pointers'] as Array<{ node_id: string; kind: string }> | undefined) ?? []
-  return { store, raw, now, put, chapter, bookmark, meta, packet, status }
+  return { path, serve, store, raw, now, put, chapter, bookmark, meta, packet, status }
 }
 
 const REPLACED = /^ {2}replaced in the lane's list by: /
@@ -170,6 +174,14 @@ describe('a session\'s packet keeps its own chapter when another session retired
     expect(lines[1]!.startsWith(`  replaced in the lane's list by: ${tidy.id}, main, `)).toBe(true)
     expect(newestOwn(w.raw as never, ['a2', 'a'], 'chapter')).toMatchObject({ row: { nodeId: third.id }, replacedBy: tidy.id })
     expect(newestLive(w.raw as never, ['a2', 'a'], 'chapter')?.nodeId).toBe(second.id)
+  })
+
+  it('a live pointer of the same moment as one retired from outside stands (D1832)', async () => {
+    const w = await world()
+    const tidied = await w.chapter('a', 'plan one: the header row', 7200)
+    const live = await w.chapter('a', 'plan two: the totals', 7200)
+    await w.put('b', 'tidied: plan one', {}, 600, [tidied.id])
+    expect(newestOwn(w.raw as never, ['a2', 'a'], 'chapter')).toMatchObject({ row: { nodeId: live.id }, replacedBy: null })
   })
 
   it('a chapter other sessions retired twice is followed by the line naming the later entry alone', async () => {
@@ -410,12 +422,15 @@ describe('the entry named is an entry and a writer, never a session (D1831)', ()
   it('an entry the server filed under a guessed session counts as outside, and the line names it by id and writer', async () => {
     const w = await world()
     const mine = await w.chapter('a', 'rework the importer', 7200)
-    // The session's own newer plan, filed under the other session by the
-    // ladder's guess (session-beacon.ts, the ambiguous rung): the row as the
-    // server stamps one, its session a guess and marked so.
-    const guessed = await w.chapter('b', 'rework the importer, second pass', 600, [mine.id])
-    const m = { ...w.meta(guessed.id), _cc_session_src: 'beacon-ambiguous', _cc_session_ambiguous: true, _cc_session_candidates: ['a', 'b'] }
-    w.raw.prepare('UPDATE nodes SET metadata_json = ? WHERE node_id = ?').run(JSON.stringify(m), guessed.id)
+    // The session's own newer plan, through a server that is told no session
+    // and finds one live marker, the other session's: it files the plan there
+    // (session-beacon.ts, rung 3a). Where two live markers disagree the entry
+    // has no writer and retires nothing, so no line follows.
+    writeSessionBeacon(w.path, 222, 'b', '/repo', { rewrite: true })
+    await w.serve('guessing', { info: { storePath: w.path }, claudePid: 111, claudeCwd: '/repo' })
+    const guessed = await w.chapter('guessing', 'rework the importer, second pass', 600, [mine.id])
+    expect(guessed.reply['superseded']).toEqual([mine.id])
+    expect(w.meta(guessed.id)).toMatchObject({ _cc_session_id: 'b', _cc_session_src: 'beacon-unanimous', _writer: 'main', _writer_src: 'self' })
     const lines = w.packet(['a2', 'a'])
     expect(lines[0]!.startsWith(`Chapter summary, 2 hours old (id ${mine.id})`)).toBe(true)
     expect(lines[1]).toBe(`  replaced in the lane's list by: chapter summary ${guessed.id}, main, 10 minutes old: "rework the importer, second pass". Read it before you resume.`)
@@ -494,8 +509,9 @@ describe('the two added lines at the packet\'s budget (D1830, D1833)', () => {
    *  (none reads "Chapter summary", the shortest); with `peers` messages
    *  from other sessions; with `ahead` the handoffs' chapters stamped ahead
    *  of this machine's clock, which their lines then say. Whole, and under
-   *  the limit unless `overLimit` says it is not. */
-  async function fullPacket(handoffs: number, opts: { open?: PacketRun; kind?: string; peers?: boolean; ahead?: boolean; overLimit?: boolean } = {}) {
+   *  the limit unless `overLimit` says it is not. With `live` nobody replaced
+   *  the two, and the packet is handed back unread. */
+  async function fullPacket(handoffs: number, opts: { open?: PacketRun; kind?: string; peers?: boolean; ahead?: boolean; overLimit?: boolean; live?: boolean } = {}) {
     const { open, kind } = opts
     const w = await world()
     const chapter = await w.put('a', `chapter: ${'the login form is wired and its submit handler validates; next the session expiry. '.repeat(30)}`.slice(0, 2400), { next_session: true, ...(kind === undefined ? {} : { kind }) }, 3 * 86400)
@@ -503,8 +519,8 @@ describe('the two added lines at the packet\'s budget (D1830, D1833)', () => {
     // Each replaced by a pointer of a long kind word whose first line passes
     // the clip, written by a lane with a long name.
     const long = (head: string): string => `${head}: ${'the importer moved to the other session, read this first. '.repeat(4)}`
-    const z1 = await w.put('b', long('replaced the chapter'), { next_session: true, kind: 'k'.repeat(40) }, 86400 + 60, [chapter.id])
-    const z2 = await w.put('b', long('replaced the bookmark'), { next_session: true, kind: 'k'.repeat(40) }, 86400, [mark.id])
+    const z1 = await w.put('b', long('replaced the chapter'), { next_session: true, kind: 'k'.repeat(40) }, 86400 + 60, opts.live ? [] : [chapter.id])
+    const z2 = await w.put('b', long('replaced the bookmark'), { next_session: true, kind: 'k'.repeat(40) }, 86400, opts.live ? [] : [mark.id])
     for (const id of [z1.id, z2.id]) {
       w.raw.prepare('UPDATE nodes SET metadata_json = ? WHERE node_id = ?').run(JSON.stringify({ ...w.meta(id), _writer: `worktree:${'w'.repeat(60)}` }), id)
     }
@@ -525,6 +541,7 @@ describe('the two added lines at the packet\'s budget (D1830, D1833)', () => {
     const text = buildClearPacket(w.raw as never, ['a2', 'a'], w.now, localDateOf(new Date()), [],
       open === undefined ? undefined : { compose: (room) => composeRunsSection([open], room, w.now), briefs: { full: 0, one: 0 } }, { recordLine: PACKET_RECORD_LINE }).text
     const lines = text.split('\n')
+    if (opts.live) return { text, lines, replaced: lines.filter((l) => REPLACED.test(l)), z1: z1.id, z2: z2.id }
     // The packet is whole: nothing was cut at the budget, the five turns are
     // listed, and it closes with the record line and the way to checkpoint.
     expect(text).not.toContain('packet cut at its budget')
@@ -586,6 +603,35 @@ describe('the two added lines at the packet\'s budget (D1830, D1833)', () => {
     if ('peers' in opts) expect(before).toBe("Messages from other sessions and teammates (not the developer): 5 messages since the bookmark, not listed for the packet's room; search for them.")
     else expect(before.startsWith('  - "turn 11: ')).toBe(true)
     console.log(`the same with ${_name}, ${named} handoffs named: ${p.text.length} characters of ${PACKET_BUDGET_CHARS}`)
+  })
+
+  it('a packet with live pointers does at its limit what it did before the two lines: the handoffs stay named', async () => {
+    const p = await fullPacket(3, { live: true, kind: LONGEST_KIND, peers: true, ahead: true })
+    expect(p.replaced).toEqual([])
+    // Past its limit, so the step on the handoffs would be taken if it were
+    // this packet's: it is cut at its end instead.
+    expect(p.text).toContain('packet cut at its budget')
+    expect(p.lines.filter((l) => l.startsWith('Handoff '))).toHaveLength(2)
+  })
+
+  it('the messages from other sessions give way before the two lines, which stay whole', async () => {
+    const p = await fullPacket(0, { peers: true })
+    expect(p.lines.some((l) => l.startsWith('Messages from other sessions') && l.includes("not listed for the packet's room"))).toBe(true)
+    for (const l of p.replaced) expect(l).toContain('24 hours old: "replaced the ')
+  })
+
+  it.each([
+    ['the briefs\' one line', [], 2600],
+    ['a line that never gives way', ['k'.repeat(2600)], 0],
+  ])('beside a run, %s is counted: the line gives way for it', async (_name, kept, one) => {
+    const w = await world()
+    const mine = await w.chapter('a', 'rework the importer', 7200)
+    const theirs = await w.chapter('b', 'take over the importer', 3600, [mine.id])
+    const open: PacketRun = { run: 'wf_0123abcd', label: null, total: 41, noStop: 0, lastHeard: null, notYetEnded: [] }
+    const second = (lines: readonly string[], briefs: number): string => buildClearPacket(w.raw as never, ['a2', 'a'], w.now, localDateOf(new Date()), lines,
+      { compose: (room) => composeRunsSection([open], room, w.now), briefs: { full: briefs, one: briefs } }).text.split('\n')[1]!
+    expect(second([], 0)).toContain('"take over the importer"')
+    expect(second(kept, one)).toBe(`  replaced in the lane's list by: ${theirs.id}. Read it before you resume.`)
   })
 
   it('beside an open run\'s section, both lines give way where the packet with that section at its least would pass the limit', async () => {
