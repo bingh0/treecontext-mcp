@@ -1,7 +1,6 @@
 # u24-columns-retention: hand-over
 
-Branch `b6/u24-columns-retention`, from `08f8077`. Docket D1823 to D1826 (`[V]`), D1827 and D1828 (`[I]`); D1829 is
-not used. Migration 056. The unit was begun by one builder, cut off by a usage limit, and finished by a second.
+Branch `b6/u24-columns-retention`, from `08f8077`. Docket D1823 to D1826 (`[V]`), D1827 to D1829 (`[I]`). Migration 056. The unit was begun by one builder, cut off by a usage limit, and finished by a second.
 
 ## Built
 
@@ -87,7 +86,8 @@ stronger. Its three mutants are still red. The effect is item 1 for the owner.
 ## Tried and rejected
 
 - Stamping a kind on the old reports. The owner ruled against it (item 7).
-- Reading retention's class from the column alone, or from the mark alone: each misses one kind of row (D1828).
+- Reading retention's class from the column alone, or from the mark alone. The mark is the hook's own word,
+  and the column is the only sign an old row has (D1828).
 - Letting the column move also cover what an import brings later. It is another door's write (item 4 for the owner).
 - Aiming the retention scenario at a single run of the valve. It could not show both boundaries, so the binding lowers
   the budget step by step and requires each boundary to be crossed.
@@ -108,7 +108,8 @@ stronger. Its three mutants are still red. The effect is item 1 for the owner.
 - The note tags the second recall scenario `@D1570` as well. The docket lint refuses it (a boundary ruling cited by a
   scenario), so the tag is left off and the comment cites D1570.
 - The first builder's notes said a beta.5 server left open files marked reports in the user column after the upgrade. It
-  files none. A program on that release's library can; the test and the docket row say that now.
+  files none, and neither can a program on that release's library: its insert is refused (D928). See "After the second
+  review".
 
 ## Choices a reviewer may question
 
@@ -165,12 +166,12 @@ Three new scenarios: hollow 0, half-lit 1, vacuous 0, narrowed 0, unlit 0, absen
    summary "CSRF token mismatch seen." comes after them. Before, it was on the page. This follows from what you ruled,
    and nothing is hidden: a longer page shows it. Case against: a summary often says what was found, your prompt only what
    was asked. Recommendation: keep it for this release, and give summaries a weight of their own if it bothers you in use.
-2. **The pass mark is missed: 3 of 80 lookups left the page on each of three journals, and the mark is 2.** On the same
-   three, 4, 5 and 4 others came on, and the entry looked for stood first more often than before. Measured again in
-   the fix round, on later copies: 3, 2 and 5 left, 4, 4 and 6 came on. The cause: the default search gives newer
+2. **The pass mark is missed: between 2 and 6 of 80 lookups left the page, by the day's sample, and the mark is 2.** That
+   is the range of three measurements on three journals each. On every one more came on (4 to 7) than left, and the entry
+   looked for stood first more often than before. The cause: the default search gives newer
    entries a small push by their place in the list. When old reports leave the top, the places below close up, and a newer
-   entry can pass an older one that was just ahead of it. With that push off, no lookup lost its entry, on any of the
-   three, in either measurement. Case against accepting: a mark you may pass by explaining is no mark. Recommendation:
+   entry can pass an older one that was just ahead of it. With that push off, no lookup lost its entry, on any
+   journal, in any of the three measurements. Case against accepting: a mark you may pass by explaining is no mark. Recommendation:
    accept. Nothing that was meant to go down displaced them, and more came on than left.
 3. **On that store, 22 rows that look like old reports are still searched as your words.** They open like a subagent's
    report but lack the line Claude Code writes at the top of every one we recorded, so the test leaves them yours. They
@@ -180,7 +181,9 @@ Three new scenarios: hollow 0, half-lit 1, vacuous 0, narrowed 0, unlit 0, absen
 4. **An old report you bring in later is searched as your words again, even from a journal the upgrade had put right.**
    Example: two of your journals are upgraded, and in one the upgrade moved 434 old reports to the weight of tool output.
    You run `treecontext stores merge` into the other: there all 434 are at your weight again, and over the size limit they
-   are shortened with your turns. An archive restored from October and a teammate's file do the same. The merge files a row
+   are shortened with your turns. An archive restored from October and a teammate's file do the same, and so does
+   `treecontext_merge_from_agent`, between two agents' namespaces of one journal: the review ran it on three journals, and
+   the copies of 434, 316 and 124 old reports all landed at your weight. The merge files a row
    by its metadata, and an old report carries no mark, by your ruling. The changelog and D1827 say so. The options:
    (a) leave it; its weakness is the example. (b) The merge carries the place the other journal had given the report. It
    reads no text, but an import and a restore still bring reports in at your weight. (c) The import, the restore and the
@@ -197,7 +200,17 @@ Three new scenarios: hollow 0, half-lit 1, vacuous 0, narrowed 0, unlit 0, absen
    ```
 
    Case against: three tests already hold it. Recommendation: add it; the ruling is yours, and only a scenario shows it.
-6. D1827 and D1828 are this unit's readings and wait for your word.
+6. D1827 and D1828 are this unit's readings and wait for your word, and so does D1829 (the words of the search tool).
+7. **Two lines the journal writes about an imported run are still searched like a decision.** When a run is exported, the
+   file carries one line on the state the run was in and one line for each agent that worked in it. Example: a teammate
+   sends you a run of 14 agents. You import it, and 15 lines such as "treecontext: registration of the ... of the run
+   ..." now have the weight of your plans, so a search for the run's name can fill a short page with them. The run's open
+   and close lines, in the same file, are at the weight of tool output. You ruled "archive and run notices", and the note
+   behind it names only the open and the close, so this unit left the two others out. The options: (a) leave them; its
+   weakness is the example. (b) Rank them with the notices. Case against: your words do not name them, the state line is
+   the one place that says how an imported run stood, and rows already imported need another pass over the journal.
+   Recommendation: (b), in the same small later unit as item 4. Nothing is hidden by it, and until then only journals that
+   import runs are touched.
 
 ## Fix round
 
@@ -275,3 +288,25 @@ door read one import deep (N2).
 
 Bindings of this round: hollow 0, half-lit 1 (the stand-in for the earlier release, as before; beta.2's real tool ran once,
 by hand), vacuous 0, narrowed 0, unlit 0, absent 1 (D1825's scenario, item 5), mirror 0.
+
+## After the second review
+
+By a fourth agent, on `review-u24-columns-retention-2.md` (MERGEABLE WITH NOTES). Only its notes 1 to 6.
+
+| Note | What was done |
+|---|---|
+| 1 | The false reason is gone from D1828's comment, `isDeliveryRow`'s, the stand-in (its option `writtenAfterUpgrade` too), the test and this file. The rule is unchanged. The test of a state no writer makes is dropped; "reads a delivery by its mark, ..." holds the rule, and the mutant "a delivery is read by its column alone" is red through it. What a program on beta.3's or beta.4's library can write late, an unmarked report, is said in D1827's comment. |
+| 2 | Item 2 gives the range, 2 to 6 of 80, and the cause. |
+| 3 | The changelog and item 4 name `treecontext_merge_from_agent`. |
+| 4 | Item 7 for the owner. No code, and D1827 is not changed: its clause waits for his choice. |
+| 5 | The storage scenario's binding asks, at every run of the valve, that the reports shrunk so far are the oldest. The review's mutant is a row, red. The feature file is untouched. |
+| 6 | The two descriptions of `role_weights`, as proposed above, under D1829 (`[I]`), with a test and two mutant rows. The reference text (`instructions.ts`) is not changed. |
+| 7 | For the merge. D1829 is dated 2026-12-25 and goes with D1823 to D1828, above D1869. |
+
+"Not taken: N3" in the fix round is overtaken by note 6.
+
+**Tests** (load 5 to 9, no rerun): the unit's two test files, the shards storage and agent-surface, the unit's recall
+scenarios, instructions-drift, flat-store-server, policy, the design tier's flat-store-role-weights, feature guards,
+release-notes words, mutation-table guard: green. Typecheck, lint, release-scan: clean. Docket lint with the corpus: 147,
+one more than before, the `[inferred]` mark of D1829. Mutants: the three new rows and the five others of retention's
+class, 8 red. The other rows of the unit were not run again. Not run: the full suite.
