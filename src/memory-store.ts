@@ -2,6 +2,7 @@
  * MemoryStore — the backend-agnostic contract the MCP server drives.
  */
 import type {
+  DeleteResult,
   InsertOptions,
   InsertResult,
   QueryOptions,
@@ -45,7 +46,7 @@ export interface ImportResult {
 export interface MemoryStore {
   insert(content: string, opts?: InsertOptions): Promise<InsertResult>
   query(text: string, opts?: QueryOptions): Promise<QueryResult[]>
-  delete(nodeId: string): void
+  delete(nodeId: string): DeleteResult
   exportJson(opts?: { maxExportNodes?: number; nodeId?: string }): string
   /** The rows of a handoff, oldest first: the default `summaries` or the
    *  `whole` lane; `limit` keeps the newest that many (the inline cap). */

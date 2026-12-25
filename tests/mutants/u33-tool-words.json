@@ -16,5 +16,50 @@
   "test": "tests/journal/shards/journal-storage.test.ts",
   "filter": "a deleted note's text stays in the record of the call that wrote it",
   "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1870 [1]: the reply of a delete does not name what it leaves retired",
+  "file": "src/server/server.ts",
+  "find": "        const left = leftRetired.length > 0\n",
+  "replace": "        const left = leftRetired.length < 0\n",
+  "test": "tests/journal/shards/journal-storage.test.ts",
+  "filter": "deleting an entry that replaced a plan names the plan it leaves retired",
+  "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1870 [2]: an entry made live again is still named as left retired",
+  "file": "src/flat-store.ts",
+  "find": "      return meta?.['superseded_by'] === by && meta['next_session'] !== true && meta['status'] !== 'active'\n",
+  "replace": "      return meta?.['superseded_by'] === by\n",
+  "test": "tests/tool-words.test.ts",
+  "filter": "D1870",
+  "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1870 [3]: any entry that names the deleted one is named as left retired",
+  "file": "src/flat-store.ts",
+  "find": "      return meta?.['superseded_by'] === by && meta['next_session'] !== true && meta['status'] !== 'active'\n",
+  "replace": "      return meta?.['next_session'] !== true && meta?.['status'] !== 'active'\n",
+  "test": "tests/tool-words.test.ts",
+  "filter": "D1870",
+  "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1870 [4]: another namespace's entry is named as left retired",
+  "file": "src/flat-store.ts",
+  "find": "SELECT node_id, metadata_json FROM nodes WHERE tree_id = ? AND instr(metadata_json, ?) > 0 ORDER BY",
+  "replace": "SELECT node_id, metadata_json FROM nodes WHERE ? IS NOT NULL AND instr(metadata_json, ?) > 0 ORDER BY",
+  "test": "tests/tool-words.test.ts",
+  "filter": "D1870",
+  "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1870 [5]: the entries left retired are named oldest first",
+  "file": "src/flat-store.ts",
+  "find": "instr(metadata_json, ?) > 0 ORDER BY created_at DESC, rowid DESC",
+  "replace": "instr(metadata_json, ?) > 0 ORDER BY created_at, rowid",
+  "test": "tests/tool-words.test.ts",
+  "filter": "D1870",
+  "note": "u33-tool-words, 2026-12-25"
  }
 ]

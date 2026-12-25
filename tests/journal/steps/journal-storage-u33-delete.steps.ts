@@ -1,6 +1,7 @@
 /**
  * Unit u33-tool-words: what a delete leaves behind, and what the tool says
- * of it. D1869, the record of the call that wrote the deleted entry; the
+ * of it. D1869, the record of the call that wrote the deleted entry; D1870,
+ * the entries it had superseded, which stay retired. For D1869 the
  * calls go through the real server, each one's PostToolUse payload is made
  * of the server's actual reply (tests/helpers/echo-capture.ts) and handed
  * to the real hook process, the production drain journals it, and the
@@ -9,12 +10,14 @@
 import { expect } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { type CaptureWorld, openCaptureWorld, drainStaging, rawJournal, runHook, spawnHook } from '../capture-harness.js'
-import { mcpOver, parseTool } from '../world.js'
+import { mcpOver, openLiveStore, parseTool, rawAll } from '../world.js'
 import { callEchoed, echoTool, ftsNodeIds } from '../../helpers/echo-capture.js'
 import type { StorageWorld } from './journal-storage.steps.js'
 
 interface Deleted { noteId: string; words: string; mark: string; recordId?: string; reply?: Record<string, unknown> }
-type W = StorageWorld & CaptureWorld & { u33?: Deleted }
+/** D1870: the two plans, the older one's stored row before the delete, and the reply. */
+interface Replaced { older: string; newer: string; rowBefore: string; reply?: Record<string, unknown> }
+type W = StorageWorld & CaptureWorld & { u33?: Deleted; u33Plans?: Replaced }
 
 /** Every row that holds `word` anywhere in its stored text, read raw. */
 const holding = (w: W, word: string): Array<{ nodeId: string; tool: unknown }> =>
@@ -67,5 +70,40 @@ export function deleteWordsDefiner(reg: Registry<W>): void {
   reg.define(/^no entry of the journal holds the words$/, (w: W) => {
     expect(rawJournal(w).length, 'the delete\'s own record is still there, so the read has something to read').toBeGreaterThan(0)
     expect(holding(w, w.u33!.mark)).toEqual([])
+  })
+  const rowOf = (w: W, id: string): string => JSON.stringify(rawAll<Record<string, unknown>>(w, 'SELECT node_id, hex(content) AS content, metadata_json, updated_at FROM nodes WHERE node_id = ?', id))
+  const pointersOf = async (w: W): Promise<Array<Record<string, unknown>>> =>
+    (parseTool(await w.client!.callTool({ name: 'treecontext_status', arguments: { scope: 'all' } }))['resume_pointers'] ?? []) as Array<Record<string, unknown>>
+  const plan = async (w: W, content: string, supersedes?: string[]): Promise<Record<string, unknown>> =>
+    parseTool(await w.client!.callTool({ name: 'treecontext_insert', arguments: { content, metadata: { next_session: true }, ...(supersedes ? { supersedes } : {}) } }))
+  reg.define(/^a resume pointer "(.+)" that the resume pointer "(.+)" replaced$/, async (w: W, one, two) => {
+    await openLiveStore(w)
+    await mcpOver(w)
+    const older = String((await plan(w, String(one)))['node_id'])
+    const second = await plan(w, String(two), [older])
+    expect(second['superseded'], 'the newer plan retired the older').toEqual([older])
+    const newer = String(second['node_id'])
+    expect((await pointersOf(w)).map((p) => p['node_id'])).toEqual([newer])
+    w.u33Plans = { older, newer, rowBefore: rowOf(w, older) }
+  })
+  reg.define(/^the agent deletes the newer plan by its id$/, async (w: W) => {
+    w.u33Plans!.reply = parseTool(await w.client!.callTool({ name: 'treecontext_delete', arguments: { node_id: w.u33Plans!.newer } }))
+  })
+  reg.define(/^the reply names the older plan, says it stays retired, and says that a new entry brings it back$/, (w: W) => {
+    const r = w.u33Plans!.reply!
+    expect(r['deleted']).toBe(true)
+    expect(r['node_id']).toBe(w.u33Plans!.newer)
+    expect(r['left_retired']).toEqual([w.u33Plans!.older])
+    expect(String(r['left_retired_note'])).toMatch(/stay retired/)
+    expect(String(r['left_retired_note'])).toMatch(/new entry/)
+    expect(String(r['left_retired_note'])).toMatch(/next_session/)
+  })
+  reg.define(/^the older plan is untouched in the store, and status lists no resume pointer$/, async (w: W) => {
+    expect(rowOf(w, w.u33Plans!.older), 'the delete changed the older plan').toBe(w.u33Plans!.rowBefore)
+    expect(await pointersOf(w)).toEqual([])
+  })
+  reg.define(/^the agent writes "(.+)" again as its next step$/, async (w: W, text) => { await plan(w, String(text)) })
+  reg.define(/^status lists that plan, and no other$/, async (w: W) => {
+    expect((await pointersOf(w)).map((p) => p['preview'])).toEqual(['Plan one: the importer first, next the exporter'])
   })
 }

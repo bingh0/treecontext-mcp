@@ -104,6 +104,17 @@ Feature: Journal storage — the store is durable, bounded, and honest about los
     # The record of a call is kept whole (D261, D269), so a delete of the
     # entry alone never took the words out of the store; nothing said so.
 
+  @D1870 @D185
+  Scenario: deleting an entry that replaced a plan names the plan it leaves retired, and says how to bring it back
+    Given a resume pointer "Plan one: the importer first, next the exporter" that the resume pointer "Plan two: the exporter first, next the importer" replaced
+    When the agent deletes the newer plan by its id
+    Then the reply names the older plan, says it stays retired, and says that a new entry brings it back
+    And the older plan is untouched in the store, and status lists no resume pointer
+    When the agent writes "Plan one: the importer first, next the exporter" again as its next step
+    Then status lists that plan, and no other
+    # The older plan is not restored: the lane may hold a newer plan by
+    # then, and a plan is taken back by a newer entry (D185).
+
   @D55
   Scenario: demotion archives before it shrinks
     Given a store over its byte budget holding demotable full-view prose

@@ -2105,9 +2105,17 @@ export function createServer(
       takeCall(ctx, 'treecontext_delete')
       try {
         await ensureReady()
-        resolve().delete(node_id)
+        const { leftRetired } = resolve().delete(node_id)
         stats.recordDelete()
-        return { content: [{ type: 'text' as const, text: JSON.stringify({ deleted: true, node_id }) }] }
+        // D1870: a delete restores nothing, so it names what it leaves.
+        const left = leftRetired.length > 0
+          ? {
+              left_retired: leftRetired,
+              left_retired_note: 'The deleted entry had superseded these, and they stay retired: a delete brings none back. '
+                + 'To bring one back, insert a new entry that says it again, with metadata.next_session=true if it is a plan to resume.',
+            }
+          : {}
+        return { content: [{ type: 'text' as const, text: JSON.stringify({ deleted: true, node_id, ...left }) }] }
       } catch (err) {
         if (err instanceof NodeNotFoundError) {
           return { content: [{ type: 'text' as const, text: JSON.stringify({ error: `Node ${node_id} not found` }) }], isError: true }
