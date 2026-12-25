@@ -606,9 +606,12 @@ describe('the two added lines at the packet\'s budget (D1830, D1833)', () => {
     console.log(`the /clear packet with an open run's section, no handoff, both replaced-by lines as ids: ${p.text.length} characters of ${PACKET_BUDGET_CHARS}`)
   })
 
-  it('beside an open run\'s section and two handoffs both lines give way and the handoffs stay: such a packet is never cut, and passes the limit as it did before the two lines', async () => {
+  it.each([
+    ['the shortest label', undefined],
+    ['the longest label', LONGEST_KIND],
+  ])('beside an open run\'s section and two handoffs, under %s, both lines give way and the handoffs stay: such a packet is never cut, and passes the limit as it did before the two lines', async (label, kind) => {
     const open: PacketRun = { run: 'wf_0123abcd', label: null, total: 41, noStop: 0, lastHeard: null, notYetEnded: [] }
-    const p = await fullPacket(3, { open, overLimit: true })
+    const p = await fullPacket(3, { open, overLimit: true, ...(kind === undefined ? {} : { kind }) })
     expect(p.replaced).toEqual([
       `  replaced in the lane's list by: ${p.z1}. Read it before you resume.`,
       `  replaced in the lane's list by: ${p.z2}. Read it before you resume.`,
@@ -618,7 +621,7 @@ describe('the two added lines at the packet\'s budget (D1830, D1833)', () => {
     // Past the limit with neither of the two lines there at all.
     const without = p.text.length - p.replaced.reduce((n, l) => n + l.length + 1, 0)
     expect(without).toBeGreaterThan(PACKET_BUDGET_CHARS)
-    console.log(`the /clear packet with an open run's section and two handoffs, both replaced-by lines as ids: ${p.text.length} characters of ${PACKET_BUDGET_CHARS}, ${without} without the two lines`)
+    console.log(`the /clear packet with an open run's section and two handoffs, ${label}, both replaced-by lines as ids: ${p.text.length} characters of ${PACKET_BUDGET_CHARS}, ${without} without the two lines`)
   })
 })
 

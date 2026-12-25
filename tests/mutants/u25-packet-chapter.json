@@ -266,7 +266,7 @@
   "find": "    for (let most = MAX_HANDOFF_LINES - 1; most >= 0 && named > 0 && runs === undefined && linesLen(lines) - 1 > PACKET_MOST; most--) {\n",
   "replace": "    for (let most = MAX_HANDOFF_LINES - 1; most >= 0 && named > 0 && linesLen(lines) - 1 > PACKET_MOST; most--) {\n",
   "test": "tests/packet-own-chapter.test.ts",
-  "filter": "beside an open run's section and two handoffs",
+  "filter": "beside an open run's section and two handoffs, under the longest label",
   "note": "u25-packet-chapter, fix round, 2026-12-25"
  }
 ]
