@@ -30,8 +30,12 @@ async function setup() {
   const dir = mkdtempSync(join(tmpdir(), 'tc-idle-concurrent-'))
   const undo = redirectHome(dir)
   cleanups.push(() => { undo(); rmSync(dir, { recursive: true, force: true }) })
-  const { recordIdleCompactionWrite, removeIdleCompactionWritten } = await import('../../src/server/idle-compaction.js')
-  const { readInstallState } = await import('../../src/server/install-state.js')
+  const idle = await import('../../src/server/idle-compaction.js')
+  const { recordIdleCompactionWrite } = idle
+  const { readInstallState, writeAtomic } = await import('../../src/server/install-state.js')
+  // The take-back is handed its writer (D1852): here the wrapped one above.
+  const removeIdleCompactionWritten = (dryRun: boolean): ReturnType<typeof idle.removeIdleCompactionWritten> =>
+    idle.removeIdleCompactionWritten(dryRun, (file, content) => writeAtomic(file, content, 0o644))
   mkdirSync(join(dir, 'a'))
   const a = join(dir, 'a', 'settings.json')
   writeFileSync(a, JSON.stringify({ idleCompaction: false }))

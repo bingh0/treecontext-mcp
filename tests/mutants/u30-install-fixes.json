@@ -1,0 +1,29 @@
+[
+ {
+  "name": "u30 D1852 [1]: uninstall writes a plain file over the settings link, its mode 0644, as it did",
+  "file": "src/server/installer.ts",
+  "find": "removeIdleCompactionWritten(opts.dryRun, atomicWrite)",
+  "replace": "removeIdleCompactionWritten(opts.dryRun, (f, c) => writeReplacing(f, c, 0o644))",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "two profiles share by a link stays a link",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B1; what the build did before"
+ },
+ {
+  "name": "u30 D1852 [2]: the key's take-back sets the file's mode instead of keeping it",
+  "file": "src/server/installer.ts",
+  "find": "removeIdleCompactionWritten(opts.dryRun, atomicWrite)",
+  "replace": "removeIdleCompactionWritten(opts.dryRun, (f, c) => atomicWrite(f, c, 0o644))",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "its owner alone reads is still so",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W1"
+ },
+ {
+  "name": "u30 D1852 [3]: the charter scenario's link becomes a plain file",
+  "file": "src/server/installer.ts",
+  "find": "removeIdleCompactionWritten(opts.dryRun, atomicWrite)",
+  "replace": "removeIdleCompactionWritten(opts.dryRun, (f, c) => writeReplacing(f, c, 0o644))",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "uninstall takes the idle-compaction key out of a settings file two profiles share by a link",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B1; the scenario's own binding"
+ }
+]

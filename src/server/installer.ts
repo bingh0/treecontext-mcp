@@ -5080,7 +5080,7 @@ export async function uninstall(opts: {
   // The idle-compaction key install wrote (D361): out again only while the
   // file still holds the value install wrote, by install's own record.
   if (!opts.hooksOnly && (fullScope || agents.some(a => a.slug === 'claude'))) {
-    for (const r of removeIdleCompactionWritten(opts.dryRun)) {
+    for (const r of removeIdleCompactionWritten(opts.dryRun, atomicWrite)) {
       if (r.removed) {
         results.push({ agent: 'Claude Code (idle compaction)', slug: 'claude', actions: [{ type: 'hook-settings', path: r.file, status: opts.dryRun ? 'dry-run' : 'updated', detail: `${IDLE_COMPACTION_KEY} removed` }] })
         console.log(`Claude Code: idle compaction setting that install wrote removed from ${r.file}`)

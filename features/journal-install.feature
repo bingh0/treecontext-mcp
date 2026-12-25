@@ -945,3 +945,13 @@ Feature: Journal install — setup is auditable, reversible, and honest
     And install has run
     When uninstall runs
     Then neither settings file holds any hook of treecontext's
+
+  @D1852 @D1440 @D361
+  Scenario: uninstall takes the idle-compaction key out of a settings file two profiles share by a link, and the link stays
+    Given two Claude Code profiles whose settings.json links to one shared file that only its owner may read, and install has run for one of them
+    When uninstall runs
+    Then the shared file no longer holds the idle-compaction key install wrote, and may be read by its owner alone
+    And both profiles' settings.json still link to the shared file
+    # Until 0.1.0-beta.6 the take-back of this one key replaced the link with
+    # a plain file and left the key in the shared one, where no later
+    # uninstall found it.
