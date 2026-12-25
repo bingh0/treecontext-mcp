@@ -40,7 +40,8 @@ import { shieldResponse, defaultShieldConfig, cleanShieldDir, cleanLegacyShieldD
 import { serializeUnderCeiling, exceedsCeiling, exportOverCeilingMessage } from './reply-ceiling.js'
 import { SessionStats } from './session-stats.js'
 import { activeIndexCap, envIndexCapOverride, INDEX_CAP_ENV_FLOOR, STORE_BUDGET_CONFIG_KEY } from '../persistence/capture-constants.js'
-import { readSessionBeacon, resolveCcSessionId, writeNamespaceAnnotation, type CcSessionResolution } from '../session-beacon.js'
+import { pidRungReadableOn, readSessionBeacon, resolveCcSessionId, writeNamespaceAnnotation, type CcSessionResolution } from '../session-beacon.js'
+import { CLAIMED_SESSION_KEY, STORE_SESSION_KEYS } from '../dedup-identity.js'
 import { dbg, warn } from '../debug.js'
 import type { FlatStore } from '../flat-store.js'
 import { MAIN_WRITER, CLIENT_WRITER, fenceOpenedBy, isFencedKind, stampMetadata, WRITER_STAMP_KEYS, STORE_ONLY_KINDS, type WriterStamp, type CallCaller } from '../persistence/session-registry.js'
@@ -50,9 +51,6 @@ import { DRAIN_CALL_KEYS, STORE_ONLY_SOURCES } from '../persistence/capture-mark
 /** The marks the drain writes on a captured call from staging, never a
  *  caller's to claim (D400, D401, D404). */
 const CAPTURE_MARK_KEYS = ['outcome', 'captured_from', 'tool_use_id', 'exit_type', 'stated_by'] as const
-/** D1664: where a caller's own `session_id` claim is kept when the server
- *  resolved the caller's session and keyed the row to that one. */
-const CLAIMED_SESSION_KEY = 'claimed_session_id'
 /** D1666: a namespace merge's back-pointer on its copy (flat-store.ts
  *  mergeFromNamespace), the store's alone. */
 const MERGED_FROM_KEY = '_merged_from_node_id'
@@ -60,6 +58,10 @@ const MERGED_FROM_KEY = '_merged_from_node_id'
 /** The `_meta` key Claude Code puts its own id for a tools/call under
  *  (seen live on 2.1.330, D837). */
 export const CLIENT_CALL_ID_META = 'claudecode/toolUseId'
+
+/** The name Claude Code gives itself in the MCP handshake (recorded:
+ *  tests/fixtures/claude-code-hooks/2.1.332/*.mcp-requests.jsonl). */
+const CLAUDE_CODE_CLIENT_NAME = 'claude-code'
 
 /** D837: the client's call id a tools/call request carries in `_meta`, or
  *  null where it carries none or one not shaped as a call id. The server
@@ -111,15 +113,18 @@ const SERVER_VERSION: string = (() => {
 
 /** D1240: why a search's caller was not read from its call's own record,
  *  in the reply's words; said only where the time rule could not tell the
- *  caller (concurrent, ambiguous), beside the words D646 gives. */
+ *  caller (concurrent, ambiguous), beside the words D646 gives, and, by any
+ *  tool that says it, where the session itself is a guess (D1810). */
 export const CALL_RECORD_WHY = {
   noId: "the call carried no id of the client's for it",
   noRecord: "no record of this call's caller was found",
   otherSession: "the call's own record named another session than this connection's",
   otherTool: "the call's own record named another tool than this one",
+  stale: "the call's own record was too old to say which session made it",
 } as const
 
-/** The key the reason is under in the search reply's scope. */
+/** The key the reason is under: in the scope of a search's and a status's
+ *  reply, and at the top of an insert's. */
 export const CALL_RECORD_WHY_KEY = 'caller_record'
 
 /** How many calls in a row that carry an id and find no record make the
@@ -129,6 +134,18 @@ export const CALL_RECORD_MISSES_FOR_SIGN = 3
 /** How recent an unconsumed record of the same session and tool must be
  *  for a call that carried no id to be the sign S1, seconds. */
 export const CALL_ID_SIGN_WINDOW_S = 10
+
+/** D1811: how old a call's own record may be and still name the call's
+ *  SESSION, seconds, one read again from the records used included. The
+ *  client runs the hook to its end and then sends the call, so a record is
+ *  moments old; the bound leaves room for another hook of the same call or
+ *  a developer answering a permission prompt (both come between the two).
+ *  It is there for a client whose call ids repeat in a later session (a
+ *  gateway that numbers each conversation's calls): a record left from
+ *  before a /clear must not name the session of a call after it. Past it
+ *  the call is answered as one with no record. The record's word on the
+ *  AGENT of a session the server knows exactly has no such bound (D1240). */
+export const CALL_SESSION_MAX_AGE_S = 120
 
 /** How many of the records used are kept in memory, for a call retried
  *  with the same id after its first attempt consumed its record. */
@@ -277,6 +294,10 @@ export interface CreateServerOptions {
    * this.
    */
   claudePid?: number
+  /** The platform the pid rung is judged for (pidRungReadableOn, D1812).
+   *  Defaults to `process.platform`. Test-only knob: how a server on
+   *  Windows resolves its session, run on any system. */
+  clientPlatform?: NodeJS.Platform
   /**
    * Override for the working directory used by the rung-3 cross-project
    * beacon narrowing (docs/session-identity.md §7.5 adjunct). Defaults to
@@ -483,7 +504,10 @@ export function createServer(
   // and its successor's prompt never takes it back: the cache stands, as
   // it did before Finding 47.
   let cachedPidResolution: CcSessionResolution | null = null
-  const resolveCcSession = (): CcSessionResolution => {
+  /** `callSession`: the session this call's own record names, where it is
+   *  usable (sessionToldBy, D1810); read only where no exact rung answers,
+   *  and never remembered past its call. */
+  const resolveCcSession = (callSession: string | null = null): CcSessionResolution => {
     if (cachedPidResolution) {
       const dbPath = getInfo().storePath
       const now = dbPath ? readSessionBeacon(dbPath, serverOpts.claudePid ?? process.ppid) : null
@@ -499,7 +523,9 @@ export function createServer(
     const resolution = resolveCcSessionId(dbPath, {
       claudePid: serverOpts.claudePid ?? process.ppid,
       stdio: (serverOpts.transport ?? 'stdio') === 'stdio',
+      pidRung: pidRungReadableOn(serverOpts.clientPlatform ?? process.platform),
       explicitCcSessionId: explicit,
+      callSession,
       cwd: serverOpts.claudeCwd ?? process.cwd(),
     })
     if (resolution.src === 'pid') cachedPidResolution = resolution
@@ -525,11 +551,13 @@ export function createServer(
    *  a beacon that names another session costs one store read a call, not
    *  one for each of them. Keyed by the request's own context object. */
   const resolvedForCall = new WeakMap<object, CcSessionResolution>()
+  /** The session each request's own record names (takeCall), by the same key. */
+  const toldForCall = new WeakMap<object, string>()
   const resolveCcSessionFor = (ctx: unknown): CcSessionResolution => {
     if (typeof ctx !== 'object' || ctx === null) return resolveCcSession()
     const had = resolvedForCall.get(ctx)
     if (had !== undefined) return had
-    const cc = resolveCcSession()
+    const cc = resolveCcSession(toldForCall.get(ctx) ?? null)
     resolvedForCall.set(ctx, cc)
     return cc
   }
@@ -615,7 +643,17 @@ export function createServer(
   const fieldStore = (): (Stamping & Partial<Pick<FlatStore, 'noteFieldSighting' | 'noteFieldWorking'>>) | null => {
     try { return resolve() as Stamping & Partial<Pick<FlatStore, 'noteFieldSighting' | 'noteFieldWorking'>> } catch { return null }
   }
+  /** D1810, D1811: the session a call's record names for that call: the
+   *  record is of the tool being served and moments old. */
+  const sessionToldBy = (r: CallRecord | null, tool: string): string | null =>
+    (r !== null && echoToolOf(r.toolName) === tool && Math.abs(Date.now() / 1000 - r.at) <= CALL_SESSION_MAX_AGE_S ? r.sessionId : null)
   const takeCall = (ctx: unknown, tool: string): CallTake => {
+    const take = readCall(ctx, tool)
+    const told = sessionToldBy(take.record, tool)
+    if (told !== null && typeof ctx === 'object' && ctx !== null) toldForCall.set(ctx, told)
+    return take
+  }
+  const readCall = (ctx: unknown, tool: string): CallTake => {
     const callId = callIdOfRequest(ctx)
     let dbPath: string | null = null
     try { dbPath = getInfo().storePath ?? null } catch { dbPath = null }
@@ -625,10 +663,15 @@ export function createServer(
       if (callId === null) {
         // S1: the record its PreToolUse wrote is there, the id is not.
         const cc = resolveCcSessionFor(ctx)
-        if (cc.ccSessionId !== null && !cc.ambiguous) {
-          const waiting = unconsumedRecordsOf(dbPath, cc.ccSessionId, tool, now, CALL_ID_SIGN_WINDOW_S)
-          if (waiting.length > 0) fieldStore()?.noteFieldSighting?.({ id: 'call-id', at: now, version: null, task: waiting[0]!.callId })
-        }
+        // Where several sessions are live the call is one of theirs
+        // (D1813), read only for Claude Code: another client in the same
+        // directory never sends the id, and another session's record in
+        // flight beside its call would be no sign.
+        const sessions = cc.ccSessionId === null ? []
+          : !cc.ambiguous ? [cc.ccSessionId]
+            : server.server.getClientVersion()?.name === CLAUDE_CODE_CLIENT_NAME ? cc.candidates ?? [] : []
+        const waiting = sessions.flatMap((s) => unconsumedRecordsOf(dbPath, s, tool, now, CALL_ID_SIGN_WINDOW_S))
+        if (waiting.length > 0) fieldStore()?.noteFieldSighting?.({ id: 'call-id', at: now, version: null, task: waiting[0]!.callId })
         return { callId, record: null, tool }
       }
       if (!idSeenWorking) { idSeenWorking = true; fieldStore()?.noteFieldWorking?.('call-id', now) }
@@ -667,6 +710,12 @@ export function createServer(
     }
     return { caller: { sessionId: r.sessionId, agentId: r.agentId, agentType: r.agentType }, why: null }
   }
+
+  /** D1810: why the call's own record did not name its session, where the
+   *  session is a guess among several live ones; null elsewhere. A record
+   *  that is this call's and still named nothing was too old (D1811). */
+  const whyAGuess = (cc: CcSessionResolution, why: string | null): string | null =>
+    (cc.ambiguous === true ? why ?? CALL_RECORD_WHY.stale : null)
 
   const writerStamp = (ctx: MemoryStore, cc: CcSessionResolution, caller: CallCaller | null = null): WriterStamp => {
     const store = ctx as Stamping
@@ -791,6 +840,10 @@ export function createServer(
           // `_writer`, `_worktree` and kin are a claim, dropped like the
           // importer's marks, and the stamp below replaces them.
           for (const k of WRITER_STAMP_KEYS) delete metadataCopy[k]
+          // So is how the row's session was told (D1814): a copied
+          // `_cc_session_prev` would read as a session this insert's echo
+          // displaced, and raise D1813's sign where nothing was wrong.
+          for (const k of STORE_SESSION_KEYS) delete metadataCopy[k]
           // D404: what decided a captured call's class is the drain's mark
           // (`exit_by`), never a caller's: a note claiming `exit_by` client
           // would be counted as the client's word.
@@ -1128,7 +1181,15 @@ export function createServer(
           // `unregistered`, naming no writer; the reply says so.
           response.writer = null
           response.writer_src = stamp.src
-          response.writer_note = 'No session-start hook placed this session in a checkout, so the store cannot tell who wrote '
+          // D1810: why the call's own record did not name its session.
+          const unplaced = whyAGuess(ccResolution, told.why)
+          if (unplaced !== null) response[CALL_RECORD_WHY_KEY] = unplaced
+          response.writer_note = unplaced !== null
+            ? 'Several sessions were live in this directory and nothing named the one that made this call, so the store cannot yet tell '
+              + 'who wrote this entry: it is stamped "writer unknown" (unregistered), in the lane of undetermined writers, and filed under '
+              + `the session last seen here ("${ccResolution.ccSessionId}") as a guess. The call's own echo corrects both when it is captured; `
+              + 'a role named in its metadata is kept as a claim, not as its writer.'
+            : 'No session-start hook placed this session in a checkout, so the store cannot tell who wrote '
             + 'this entry: it is stamped "writer unknown" (unregistered), in the lane of undetermined writers, never the main '
             + 'checkout\'s or any other lane\'s own, and a role named in its metadata is kept as a claim, not as its writer.'
         }
@@ -1147,6 +1208,9 @@ export function createServer(
           response.session_id_note = workerLane
             ? `This session is a worker of the ticket door, whose lane is its own session ("${ccResolution.ccSessionId}"), `
               + 'so the session_id this insert\'s metadata named was ignored: the entry is keyed to that session, never the one named.'
+            : ccResolution.ambiguous === true
+              ? `Several sessions were live in this directory and nothing named the one that made this call, so the entry is filed under the one last seen here ("${ccResolution.ccSessionId}") as a guess, `
+                + 'and the session_id this insert\'s metadata named was not taken for it: it is kept as claimed_session_id, and the call\'s own echo corrects the session when it is captured.'
             : `The server knows this call's session ("${ccResolution.ccSessionId}"), so the session_id this insert's metadata named was ignored: `
               + 'the entry is keyed to that session and keeps the one named as claimed_session_id, never another session\'s chapter, bookmark or turn.'
         }
@@ -1588,6 +1652,7 @@ export function createServer(
             } else {
               aside = { lane: null }
               if (stamp.src === 'unregistered') {
+                const guess = whyAGuess(cc, told.why)
                 scopeNote = {
                   searched: 'the whole store',
                   unplaced: cc.ccSessionId === null
@@ -1595,6 +1660,7 @@ export function createServer(
                     : cc.ambiguous
                       ? 'this session could not be placed: its session id is ambiguous on this machine, so the search covers the whole store'
                       : 'this session could not be placed: no session-start hook registered it in a checkout, so the search covers the whole store',
+                  ...(guess !== null ? { [CALL_RECORD_WHY_KEY]: guess } : {}),
                 }
               }
             }
@@ -1739,7 +1805,7 @@ export function createServer(
       }),
     },
     async ({ scope }, ctx?: unknown) => {
-      takeCall(ctx, 'treecontext_status')
+      const call = takeCall(ctx, 'treecontext_status')
       // Status swallows ensureReady's failures, so the D265 check is
       // spelled here too: a stale server's status is the restart line.
       const stale = newerSchema()
@@ -1768,7 +1834,7 @@ export function createServer(
       // session the server cannot place see every lane flat, the block
       // saying which.
       let lane: string | undefined
-      let flatWhy: { worker: string } | { unplaced: string } | undefined
+      let flatWhy: { worker: string } | { unplaced: string; [CALL_RECORD_WHY_KEY]?: string } | undefined
       if (scope !== 'all') {
         const cc = resolveCcSessionFor(ctx)
         const placing = c as Stamping
@@ -1781,12 +1847,14 @@ export function createServer(
               const placed = cc.ccSessionId !== null && !cc.ambiguous ? placing.placedLaneOf(cc.ccSessionId) : null
               if (placed) lane = placed
               else {
+                const guess = whyAGuess(cc, callerOf(call, cc, placing).why)
                 flatWhy = {
                   unplaced: cc.ccSessionId === null
                     ? 'this session could not be placed: the server knows no session for this connection, so status lists every lane'
                     : cc.ambiguous
                       ? 'this session could not be placed: its session id is ambiguous on this machine, so status lists every lane'
                       : 'this session could not be placed: no session-start hook registered it in a checkout, so status lists every lane',
+                  ...(guess !== null ? { [CALL_RECORD_WHY_KEY]: guess } : {}),
                 }
               }
             }
@@ -2388,7 +2456,7 @@ export function createServer(
           result = await resolve().importJson(json, {
             label: file,
             readOnly: read_only,
-            handoff: { file, importer: resolveCcSession().ccSessionId },
+            handoff: { file, importer: resolveCcSessionFor(ctx).ccSessionId },
             ...(path !== undefined ? { fromFile: true } : {}),
           })
         } catch (err) {

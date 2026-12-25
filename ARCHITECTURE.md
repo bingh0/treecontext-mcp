@@ -421,6 +421,16 @@ since 2026-10-08 install writes each POSIX hook command as `exec`
 matches where `/bin/sh` is dash; that document records what remains
 platform-bound on Windows.
 
+Since 0.1.0-beta.6 (D1810 to D1814) the server never reads the pid rung on
+Windows (`pidRungReadableOn`), and between the exact rungs and the beacon
+guesses, on every platform, sits the **call's own record**
+(`hooks/call-record.ts`): the file the client's PreToolUse hook wrote for
+this one call, found by the id the request carries, names the session
+(`_cc_session_src` `call`), for that call alone and only while it is
+moments old (`CALL_SESSION_MAX_AGE_S`). The echo may still correct a
+`call` session. At the drain the session heal runs before the writer heal,
+so the writer heal never acts under a guessed session.
+
 ### Writer identity (0.1.0-beta.1)
 
 An orchestrating agent and every subagent it spawns share one Claude

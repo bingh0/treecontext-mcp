@@ -443,9 +443,18 @@ hand-written models, never the client's word.
 - `src/hooks/gap-ledger.ts` — the events a hook could not write while the
   store refused them, kept beside the store; the drain writes each as a
   capture-gap row
-- `src/session-beacon.ts` — pid-keyed session identity; on a /clear the
-  session-start hook reads the predecessor session from it before
-  rewriting it
+- `src/session-beacon.ts` — which session a server serves
+  (`resolveCcSessionId`): told explicitly, else by the client's process (the
+  pid-keyed marker; never read on Windows, D1812), else by the call's own
+  record (D1810), else guessed from the live markers; on a /clear the
+  session-start hook reads the predecessor session from the marker before
+  rewriting it (on Windows not found, or by a number given out again the
+  wrong one)
+- `src/hooks/call-record.ts` — the call record (D1240, D1810): one file per
+  treecontext call, written by Claude Code's PreToolUse hook under the
+  call's id, naming the session and the calling agent; the server's `takeCall`
+  reads and deletes it, and `sessionToldBy` says whether it may name the
+  call's session (the tool served, at most `CALL_SESSION_MAX_AGE_S` old)
 - `src/persistence/recovery-snapshot.ts` — the recovery snapshot row the
   drain writes after a compaction (D286), claimed only in its own lane
   (D375)
@@ -812,6 +821,20 @@ node dist/server/cli.js doctor      # after a build
   against, so the result does not depend on which echo drains first.
   `concurrent` still applies at once. Never fill the pending
   targets from the insert-time stamp's lane
+- A session told by the call's record (`_cc_session_src` `call`) is for that
+  one call: never cache it, never let it outrank `explicit` or `pid`, and
+  never add it to the sources an echo may not touch (store.ts
+  `computeEchoHeal`: `kept-exact` is `explicit` and `pid` alone). The drain
+  runs the session heal before the writer heal (D1814): the writer heal
+  refuses a row of another session, and must; never relax that for a guessed
+  row, or one window's bookmark retires another's. After the session heal the
+  session the insert acted under is `_cc_session_prev`: read the insert-time
+  lane through `displacedSessionOf`. A row so displaced takes `_worktree` and
+  `_branch` from the echo's own registration, and where the registry does not
+  hold that session it ends `unregistered`, never `main` (D1822); the insert tool drops a caller's copy of
+  it and its kin (`STORE_SESSION_KEYS`). A test of a server on Windows sets
+  `clientPlatform: 'win32'` and gives its calls records; the real wrappers
+  run in `tests/session-through-wrappers.test.ts` alone
 - A curated dedup hit arms the insert's pointer tags on the survivor only
   in the survivor's own lane (`laneOfRow`), and its echo heals the survivor
   only from that lane (D391); the reply names the survivor's writer and

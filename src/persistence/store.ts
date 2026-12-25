@@ -14,7 +14,7 @@ import type { Database, Statement } from './database.js'
 import { encodeContent, decodeContent } from './content-codec.js'
 import { indexTextFor, applyLiftedBoundaries, EXPLICIT_INDEX_LEN_KEY, EXPLICIT_PREVIEW_LEN_KEY } from './index-text.js'
 import { contentFingerprint } from '../fingerprint.js'
-import { sessionOf, dedupClassOf, reliedCountOf, liftBoundary, subagentLaneOf } from '../dedup-identity.js'
+import { sessionOf, CLAIMED_SESSION_KEY, dedupClassOf, reliedCountOf, liftBoundary, subagentLaneOf } from '../dedup-identity.js'
 import { FOLD_MEMORY_PREFIX, recordFold, recordLaneAsk, expireFoldMemories, type FoldEntry, type RestoredNote, type Tags, type TagBaseline } from './fold-memory.js'
 import { laneSessionsOfNote } from '../fork-owner.js'
 import { pendingLedgerExists, readPendingLines, heldEventOfLine } from './held-events.js'
@@ -794,7 +794,20 @@ export class Persistence {
     if (!opts.deduplicated && src !== 'echo') {
       // Creator echo displacing a guess (or absence): exact heal, with
       // a disagreeing displaced id kept countable.
-      if (curId && curId !== opts.echoSessionId) next['_cc_session_prev'] = curId
+      if (curId && curId !== opts.echoSessionId) {
+        next['_cc_session_prev'] = curId
+        // D1664 read with D1810: where the insert named a `session_id`, the
+        // server keyed the row to the session it had resolved, the one this
+        // echo displaces, and `session_id` outranks `_cc_session_id`
+        // (sessionOf): the key moves with the session, or the row would stay
+        // filed under the guess for good. The caller's own word is kept as
+        // the claim it is, unless it was right.
+        if (next['session_id'] === curId) {
+          next['session_id'] = opts.echoSessionId
+          if (next[CLAIMED_SESSION_KEY] === undefined) next[CLAIMED_SESSION_KEY] = curId
+          else if (next[CLAIMED_SESSION_KEY] === opts.echoSessionId) delete next[CLAIMED_SESSION_KEY]
+        }
+      }
       next['_cc_session_id'] = opts.echoSessionId
       next['_cc_session_src'] = 'echo'
       healed = true

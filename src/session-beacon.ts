@@ -33,10 +33,12 @@ export interface SessionBeacon {
 }
 
 /** Attribution sources for `_cc_session_src`. The resolver below returns
- *  the first four; `'echo'` is stamped only by the drain's V2 echo heal
+ *  the first five; `'echo'` is stamped only by the drain's V2 echo heal
  *  (docs/session-identity.md §7.3 — causal, post-insert), never resolved
- *  at insert time. */
-export type CcSessionSrc = 'pid' | 'explicit' | 'beacon-unanimous' | 'beacon-ambiguous' | 'echo'
+ *  at insert time. `'call'` (D1810): the session the call's own record names
+ *  (hooks/call-record.ts), for that one call; the call's echo still checks
+ *  it, so it is not among the sources an echo may not touch. */
+export type CcSessionSrc = 'pid' | 'explicit' | 'call' | 'beacon-unanimous' | 'beacon-ambiguous' | 'echo'
 
 export interface CcSessionResolution {
   ccSessionId: string | null
@@ -445,6 +447,19 @@ export function listSessionBeacons(dbPath: string): Array<{ pid: number; beacon:
 }
 
 /**
+ * Whether the pid rung can be read on a platform (D1810). On Windows the
+ * wrappers install writes are `.cmd` files, and batch cannot exec: the
+ * server's parent is a cmd.exe of its own and each hook's is another, gone
+ * when the hook ends, so the number the server would look for is never its
+ * client's. A marker under that number is one a dead hook left whose number
+ * the system gave out again: a stranger's session, which the rung would
+ * take as exact and no echo would correct.
+ */
+export function pidRungReadableOn(platform: NodeJS.Platform): boolean {
+  return platform !== 'win32'
+}
+
+/**
  * Resolution ladder (docs/session-identity.md §3),
  * first hit wins:
  *   1. pid          — exact match: a beacon whose file is keyed by the
@@ -455,8 +470,16 @@ export function listSessionBeacons(dbPath: string): Array<{ pid: number; beacon:
  *                      meaningless there; the design note scopes rung 1 to
  *                      "stdio path (current production)" and calls out
  *                      explicit-header as the daemon/HTTP mechanism.
+ *                      Not read where `pidRung` is false (Windows,
+ *                      pidRungReadableOn): it can only be right by accident.
  *   2. explicit      — caller supplied a Claude Code session id directly
  *                      (daemon/HTTP `X-Treecontext-CC-Session` header).
+ *   2b. call          — the session the call's own record names (D1810,
+ *                      amending D1240): the client's PreToolUse hook wrote it
+ *                      for this one call, under the id the request carries.
+ *                      The caller hands it only where it is usable for the
+ *                      call (server.ts sessionToldBy: the tool served, and
+ *                      fresh). Never remembered: the next call has its own.
  *   3a. beacon-unanimous — no pid match, but every live beacon (within
  *                      AMBIGUOUS_LIVE_MS) names the SAME session id. A
  *                      distinct-set of one is certainty, not ambiguity:
@@ -484,7 +507,12 @@ export function resolveCcSessionId(
   opts: {
     claudePid: number
     stdio: boolean
+    /** Whether the pid rung is read; default true. False on Windows
+     *  (pidRungReadableOn). */
+    pidRung?: boolean
     explicitCcSessionId?: string | null
+    /** The session this call's own record names, where it is usable (D1810). */
+    callSession?: string | null
     /** The caller's working directory; when set, rung 3 ignores live
      *  beacons recorded under a different cwd (cross-project kill). */
     cwd?: string | null
@@ -496,12 +524,14 @@ export function resolveCcSessionId(
 
   const now = Date.now() / 1000
 
-  if (opts.stdio) {
+  if (opts.stdio && opts.pidRung !== false) {
     const own = readSessionBeacon(dbPath, opts.claudePid)
     if (own && (now - own.last_seen) * 1000 <= PID_MATCH_STALE_MS) {
       return { ccSessionId: own.cc_session_id, src: 'pid' }
     }
   }
+
+  if (opts.callSession) return { ccSessionId: opts.callSession, src: 'call' }
 
   const live = listSessionBeacons(dbPath).filter(
     ({ beacon }) =>

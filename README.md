@@ -85,8 +85,8 @@ both in one of these:
 
 Native Windows (the agent started from PowerShell or cmd) is still
 supported and tested on every release. It is the setup most likely to meet
-a Windows-only limit (section 7, "Windows and links"; section 5, "Headless
-workers"). A WSL2 agent and a native Windows agent keep separate journals,
+a Windows-only limit (section 7, "Windows and sessions" and "Windows and
+links"; section 5, "Headless workers"). A WSL2 agent and a native Windows agent keep separate journals,
 because each has its own home folder.
 
 `treecontext install` also turns Claude Code's idle compaction off, because
@@ -1780,7 +1780,9 @@ store (the directory private to your user, the file `0600`; else a private
 place in the system temp directory), named by the client's id for the
 call. It holds the session id, the calling agent's id and type, the tool's
 name and the moment, never what the call asked. The server reads it when
-the call arrives and deletes it; one that no call read (a call you denied,
+the call arrives and deletes it (it says who made the call and, where the
+server cannot tell its session exactly, which session: "Windows and
+sessions" below); one that no call read (a call you denied,
 or a session that crashed) is deleted once it is a day old, by the next
 sweep of that store (a server open on the store sweeps it; so does about
 one record write in a hundred there), so one written beside a store no
@@ -1814,6 +1816,49 @@ group or others; any
 other is not read or replayed, and `treecontext doctor` names it (on a
 shared machine, set `TMPDIR` to a directory of your own). On Windows no
 such check is made: the temp directory there is each user's own.
+
+**Windows and sessions (beta.6):** on Linux and macOS the server and the
+hooks are started by the agent's own process, and that is how treecontext
+knows which session a call comes from. On Windows each of them runs under
+a shell of its own, so treecontext reads the session from the call's own
+record instead (above), and two windows open on one project are told
+apart. What stays different on Windows:
+
+- **A `/clear` is not linked to the session before it.** The packet the
+  new session gets says it could not tell which session the clear
+  continues, and hands over no chapter summary, bookmark or recent turns.
+  Ask the agent for `treecontext_status` after a `/clear`: your
+  checkout's chapter summaries and bookmarks are listed there. By chance
+  it can be linked to the wrong one: Windows gives process numbers out
+  again, and when the shell of the `/clear`'s hook gets a number that the
+  shell of an earlier hook had, the new session is taken to continue that
+  hook's session, an earlier one of the same project that need not be the
+  one before it, and the packet hands over that session's work without a
+  doubt. How often this happens is not measured, and it is not repaired
+  yet.
+- **A call with no record is a guess** when several sessions were active
+  in the project in the last 15 minutes: status and search say the session
+  is ambiguous, say why the record did not tell it (`caller_record`) and
+  cover every checkout, and a note is filed under the
+  session last seen, marked as a guess, until the journal reads the call's
+  own event a moment later and corrects its session, its writer, its
+  checkout and its branch (where no session-start hook registered that
+  session, the writer reads "writer unknown"). A call
+  has no record where the client sends no id for it (Codex CLI,
+  Antigravity CLI, VS Code's own agent), where the hook is not installed
+  (`treecontext doctor` says so) or did not run, and where the record is
+  more than two minutes old when the call arrives, as after a long wait at
+  a permission prompt.
+- **With one session active in those 15 minutes, the server takes that
+  one,** and does not mark it. A call with no record from a window quiet
+  for longer than that is filed under the other window's session until its
+  own event corrects it. Two things are not undone: a bookmark filed so
+  has by then retired the other window's, where both windows are in one
+  checkout, and a run opened or closed so keeps the name it was given,
+  which matters where the windows are in two checkouts.
+
+An import records the session that ran it by the same rules, and nothing
+corrects that one later.
 
 **Windows and links (beta.5):** where the system has no flag that refuses
 a link at the end of a path (Windows), treecontext reads a client's

@@ -28,6 +28,18 @@ import { WORKER_AGENT_ID } from './persistence/leg-registry.js'
  *  session_key column all group "unresolved" rows together under it. */
 export const NO_SESSION = '__nosession__'
 
+/** The key a caller's `session_id` is kept under where the server resolved
+ *  the caller's session itself (D1664, server.ts): the row is keyed to the
+ *  resolved session. */
+export const CLAIMED_SESSION_KEY = 'claimed_session_id'
+
+/** What the store alone writes of how a row's session was told: the session
+ *  its echo displaced (the writer heal reads the insert's lane under it,
+ *  D1814), the echoes that named the row, and the disclosure of several
+ *  candidates. The insert tool drops a caller's copy, which an entry's
+ *  exported metadata carries (server.ts). */
+export const STORE_SESSION_KEYS: readonly string[] = ['_cc_session_prev', '_cc_session_echo_asserts', '_cc_session_ambiguous', '_cc_session_candidates']
+
 // Session-key grouping (docs/session-identity.md §3, Fix
 // 1). `session_id` and `_cc_session_id` are the SAME namespace (both hold
 // the real Claude Code session UUID) — `session_id` on hook-captured

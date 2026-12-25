@@ -1,0 +1,344 @@
+[
+ {
+  "name": "u22 D1810 [1]: the record is taken where the exact rung answers",
+  "file": "src/session-beacon.ts",
+  "find": "  if (opts.stdio && opts.pidRung !== false) {\n",
+  "replace": "  if (opts.callSession) return { ccSessionId: opts.callSession, src: 'call' }\n  if (opts.stdio && opts.pidRung !== false) {\n",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "an exact rung comes first",
+  "note": "u22-windows-identity, 2026-12-24"
+ },
+ {
+  "name": "u22 D1810 [2]: the record names no session, through the scenario",
+  "file": "src/session-beacon.ts",
+  "find": "  if (opts.callSession) return { ccSessionId: opts.callSession, src: 'call' }\n",
+  "replace": "  void opts.callSession\n",
+  "test": "tests/journal/shards/journal-session-echo.test.ts",
+  "filter": "with two windows open on one project, a call is answered",
+  "note": "u22-windows-identity, 2026-12-24"
+ },
+ {
+  "name": "u22 D1810 [3]: the same, one window under two ids",
+  "file": "src/session-beacon.ts",
+  "find": "  if (opts.callSession) return { ccSessionId: opts.callSession, src: 'call' }\n",
+  "replace": "  void opts.callSession\n",
+  "test": "tests/journal/shards/journal-session-echo.test.ts",
+  "filter": "a conversation resumed under its older id",
+  "note": "u22-windows-identity, 2026-12-24"
+ },
+ {
+  "name": "u22 D1810 [4]: the same, through the installed wrappers",
+  "file": "src/session-beacon.ts",
+  "find": "  if (opts.callSession) return { ccSessionId: opts.callSession, src: 'call' }\n",
+  "replace": "  void opts.callSession\n",
+  "test": "tests/session-through-wrappers.test.ts",
+  "filter": "with a shell of its own above",
+  "note": "u22-windows-identity, 2026-12-24; the tree of Windows on Linux and macOS"
+ },
+ {
+  "name": "u22 D1810 [5]: the record trusted for another tool than the one served",
+  "file": "src/server/server.ts",
+  "find": "(r !== null && echoToolOf(r.toolName) === tool && Math.abs(",
+  "replace": "(r !== null && Math.abs(",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "a record of another tool",
+  "note": "u22-windows-identity, 2026-12-24"
+ },
+ {
+  "name": "u22 D1810 [6]: the session of a call remembered for the next",
+  "file": "src/server/server.ts",
+  "find": "if (resolution.src === 'pid') cachedPidResolution = resolution",
+  "replace": "if (resolution.src === 'pid' || resolution.src === 'call') cachedPidResolution = resolution",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "the record is never remembered",
+  "note": "u22-windows-identity, 2026-12-24"
+ },
+ {
+  "name": "u22 D1810 [7]: the import reads the session without its request",
+  "file": "src/server/server.ts",
+  "find": "importer: resolveCcSessionFor(ctx).ccSessionId",
+  "replace": "importer: resolveCcSession().ccSessionId",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "the import records",
+  "note": "u22-windows-identity, 2026-12-24"
+ },
+ {
+  "name": "u22 D1810 [8]: a call with no record is told its guess",
+  "file": "src/server/server.ts",
+  "find": "    if (typeof store.writerStampFor !== 'function' || cc.ccSessionId === null || cc.ambiguous) return { src: 'unregistered' }",
+  "replace": "    if (typeof store.writerStampFor !== 'function' || cc.ccSessionId === null) return { src: 'unregistered' }",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "the reply of a guess says why",
+  "note": "u22-windows-identity, 2026-12-24"
+ },
+ {
+  "name": "u22 D1811 [1]: no age bound, a record left from before a /clear",
+  "file": "src/server/server.ts",
+  "find": " && Math.abs(Date.now() / 1000 - r.at) <= CALL_SESSION_MAX_AGE_S ?",
+  "replace": " ?",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "X4: one id sent again",
+  "note": "u22-windows-identity, 2026-12-24"
+ },
+ {
+  "name": "u22 D1811 [2]: the same, through the scenario",
+  "file": "src/server/server.ts",
+  "find": " && Math.abs(Date.now() / 1000 - r.at) <= CALL_SESSION_MAX_AGE_S ?",
+  "replace": " ?",
+  "test": "tests/journal/shards/journal-session-echo.test.ts",
+  "filter": "a record left from before a /clear",
+  "note": "u22-windows-identity, 2026-12-24"
+ },
+ {
+  "name": "u22 D1811 [3]: a clock ahead is fresh",
+  "file": "src/server/server.ts",
+  "find": "Math.abs(Date.now() / 1000 - r.at) <= CALL_SESSION_MAX_AGE_S",
+  "replace": "Date.now() / 1000 - r.at <= CALL_SESSION_MAX_AGE_S",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "inside the bound a retried call",
+  "note": "u22-windows-identity, 2026-12-24"
+ },
+ {
+  "name": "u22 D1812 [1]: the process rung read on Windows",
+  "file": "src/session-beacon.ts",
+  "find": "  return platform !== 'win32'\n",
+  "replace": "  return platform !== null\n",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "a dead hook's number",
+  "note": "u22-windows-identity, 2026-12-24"
+ },
+ {
+  "name": "u22 D1812 [2]: the server reads the rung whatever the system",
+  "file": "src/server/server.ts",
+  "find": "      pidRung: pidRungReadableOn(serverOpts.clientPlatform ?? process.platform),\n",
+  "replace": "      pidRung: true,\n",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "a dead hook's number",
+  "note": "u22-windows-identity, 2026-12-24"
+ },
+ {
+  "name": "u22 D1813 [1]: the sign compares agents alone",
+  "file": "src/persistence/writer-heal.ts",
+  "find": "\n        && (displaced === null || oneConversation(db, opts.echoSessionId, displaced))",
+  "replace": "\n        && true",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "X3: B",
+  "note": "u22-windows-identity, 2026-12-24"
+ },
+ {
+  "name": "u22 D1813 [2]: a /clear while the call ran is a sign",
+  "file": "src/persistence/writer-heal.ts",
+  "find": "  if (callerSessionAgrees(db as never, echoed, recorded)) return true\n",
+  "replace": "  if (echoed === recorded) return true\n",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "one conversation under two ids",
+  "note": "u22-windows-identity, 2026-12-24"
+ },
+ {
+  "name": "u22 D1813 [3]: a branch while the call ran is a sign",
+  "file": "src/persistence/writer-heal.ts",
+  "find": "  return walksFork(link) && link.origin === recorded\n",
+  "replace": "  return false && walksFork(link)\n",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "one conversation under two ids",
+  "note": "u22-windows-identity, 2026-12-24"
+ },
+ {
+  "name": "u22 D1813 [4]: a call with no id is not read over the live sessions",
+  "file": "src/server/server.ts",
+  "find": "? cc.candidates ?? [] : []",
+  "replace": "? [] : []",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "Claude Code: a call with no id",
+  "note": "u22-windows-identity, 2026-12-24"
+ },
+ {
+  "name": "u22 D1813 [5]: another client's call is read as Claude Code's",
+  "file": "src/server/server.ts",
+  "find": "server.server.getClientVersion()?.name === CLAUDE_CODE_CLIENT_NAME ?",
+  "replace": "server.server.getClientVersion()?.name !== '' ?",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "another client in the same directory",
+  "note": "u22-windows-identity, 2026-12-24"
+ },
+ {
+  "name": "u22 D1814 [1]: the heals in the old order, the writer first",
+  "file": "src/server/ingestion.ts",
+  "find": "                let outcome: ReturnType<typeof this.ctx.store.healCuratedSessionIdentity> | null = null\n                try {\n                  outcome = this.ctx.store.healCuratedSessionIdentity({\n                    nodeId: echo.nodeId,\n                    echoSessionId: row.sessionId,\n                    // D904: the echoing subagent's row at its present owner.\n                    ...(row.agentId != null ? { laneSessionId: this.laneSessionOf(row) ?? row.sessionId } : {}),\n                    echoTs: row.timestamp,\n                    deduplicated: echo.deduplicated,\n                    // D391: a hit's echo heals only from the survivor's lane.\n                    agentId: row.agentId ?? null,\n                    agentType: row.agentType ?? null,\n                  })\n                  dbg('ingest', 'echo heal', { node: echo.nodeId, outcome, deduplicated: echo.deduplicated })\n                } catch (sessionErr) {\n                  if (sessionErr instanceof SchemaVersionError) throw sessionErr\n                  dbg('ingest', 'echo heal failed (row keeps its ladder attribution)', {\n                    error: sessionErr instanceof Error ? sessionErr.message : String(sessionErr),\n                  })\n                }\n                // D190 (F1): the echo carries the CALLER's agent fields, so\n                // it names the row's writer exactly; the insert-time stamp\n                // was the registry's reading. Its own try: a failed writer\n                // heal leaves the provisional stamp, disclosed as such.\n                try {\n                  const healed = this.ctx.store.healWriterFromEcho({\n                    nodeId: echo.nodeId, echoSessionId: row.sessionId, echoTs: row.timestamp,\n                    ...((this.laneSessionOf(row) ?? row.sessionId) !== row.sessionId ? { laneSessionId: this.laneSessionOf(row)! } : {}),\n                    deduplicated: echo.deduplicated, agentId: row.agentId, agentType: row.agentType,\n                    echoCallId: row.toolUseId ?? null,\n                  })\n                  dbg('ingest', 'writer heal', { node: echo.nodeId, ...healed })\n                  // D1350's sign S3: the call's own record and its echo\n                  // named different agents, or different sessions (D1813;\n                  // the echo won); seen working again the next time they\n                  // agree.\n                  if (healed.callAgreed !== undefined) {\n                    try {\n                      if (healed.callAgreed) noteWorking(this.ctx.store.database, 'call-echo', row.timestamp)\n                      else noteSighting(this.ctx.store.database, { id: 'call-echo', at: row.timestamp, version: null, task: row.toolUseId ?? null })\n                    } catch { /* the check never costs the drain */ }\n                  }\n                  // D302: a leg whose key the echo settled under a run it\n                  // had no run of (an ambiguous key across runs) opens that\n                  // run as at a registration; a no-op otherwise.\n                  const opener = (this.ctx as { openRunOfLeg?: (ref: { sessionId: string; agentId: string }) => void }).openRunOfLeg\n                  if (row.agentId != null && typeof opener === 'function') opener.call(this.ctx, { sessionId: this.laneSessionOf(row) ?? row.sessionId, agentId: row.agentId })\n                } catch (writerErr) {\n                  if (writerErr instanceof SchemaVersionError) throw writerErr\n                  dbg('ingest', 'writer heal failed (row keeps its insert-time stamp)', {\n                    error: writerErr instanceof Error ? writerErr.message : String(writerErr),\n                  })\n                }\n",
+  "replace": "                let outcome = null\n                // D190 (F1): the echo carries the CALLER's agent fields, so\n                // it names the row's writer exactly; the insert-time stamp\n                // was the registry's reading. Its own try: a failed writer\n                // heal leaves the provisional stamp, disclosed as such.\n                try {\n                  const healed = this.ctx.store.healWriterFromEcho({\n                    nodeId: echo.nodeId, echoSessionId: row.sessionId, echoTs: row.timestamp,\n                    ...((this.laneSessionOf(row) ?? row.sessionId) !== row.sessionId ? { laneSessionId: this.laneSessionOf(row)! } : {}),\n                    deduplicated: echo.deduplicated, agentId: row.agentId, agentType: row.agentType,\n                    echoCallId: row.toolUseId ?? null,\n                  })\n                  dbg('ingest', 'writer heal', { node: echo.nodeId, ...healed })\n                  // D1350's sign S3: the call's own record and its echo\n                  // named different agents, or different sessions (D1813;\n                  // the echo won); seen working again the next time they\n                  // agree.\n                  if (healed.callAgreed !== undefined) {\n                    try {\n                      if (healed.callAgreed) noteWorking(this.ctx.store.database, 'call-echo', row.timestamp)\n                      else noteSighting(this.ctx.store.database, { id: 'call-echo', at: row.timestamp, version: null, task: row.toolUseId ?? null })\n                    } catch { /* the check never costs the drain */ }\n                  }\n                  // D302: a leg whose key the echo settled under a run it\n                  // had no run of (an ambiguous key across runs) opens that\n                  // run as at a registration; a no-op otherwise.\n                  const opener = (this.ctx as { openRunOfLeg?: (ref: { sessionId: string; agentId: string }) => void }).openRunOfLeg\n                  if (row.agentId != null && typeof opener === 'function') opener.call(this.ctx, { sessionId: this.laneSessionOf(row) ?? row.sessionId, agentId: row.agentId })\n                } catch (writerErr) {\n                  if (writerErr instanceof SchemaVersionError) throw writerErr\n                  dbg('ingest', 'writer heal failed (row keeps its insert-time stamp)', {\n                    error: writerErr instanceof Error ? writerErr.message : String(writerErr),\n                  })\n                }\n                try {\n                  outcome = this.ctx.store.healCuratedSessionIdentity({\n                    nodeId: echo.nodeId,\n                    echoSessionId: row.sessionId,\n                    // D904: the echoing subagent's row at its present owner.\n                    ...(row.agentId != null ? { laneSessionId: this.laneSessionOf(row) ?? row.sessionId } : {}),\n                    echoTs: row.timestamp,\n                    deduplicated: echo.deduplicated,\n                    // D391: a hit's echo heals only from the survivor's lane.\n                    agentId: row.agentId ?? null,\n                    agentType: row.agentType ?? null,\n                  })\n                  dbg('ingest', 'echo heal', { node: echo.nodeId, outcome, deduplicated: echo.deduplicated })\n                } catch (sessionErr) {\n                  if (sessionErr instanceof SchemaVersionError) throw sessionErr\n                  dbg('ingest', 'echo heal failed (row keeps its ladder attribution)', {\n                    error: sessionErr instanceof Error ? sessionErr.message : String(sessionErr),\n                  })\n                }\n",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "X1: A",
+  "note": "u22-windows-identity, 2026-12-24; the whole of the two heals; re-aim it from the source when either is edited"
+ },
+ {
+  "name": "u22 D1814 [2]: the same, through the scenario",
+  "file": "src/server/ingestion.ts",
+  "find": "                let outcome: ReturnType<typeof this.ctx.store.healCuratedSessionIdentity> | null = null\n                try {\n                  outcome = this.ctx.store.healCuratedSessionIdentity({\n                    nodeId: echo.nodeId,\n                    echoSessionId: row.sessionId,\n                    // D904: the echoing subagent's row at its present owner.\n                    ...(row.agentId != null ? { laneSessionId: this.laneSessionOf(row) ?? row.sessionId } : {}),\n                    echoTs: row.timestamp,\n                    deduplicated: echo.deduplicated,\n                    // D391: a hit's echo heals only from the survivor's lane.\n                    agentId: row.agentId ?? null,\n                    agentType: row.agentType ?? null,\n                  })\n                  dbg('ingest', 'echo heal', { node: echo.nodeId, outcome, deduplicated: echo.deduplicated })\n                } catch (sessionErr) {\n                  if (sessionErr instanceof SchemaVersionError) throw sessionErr\n                  dbg('ingest', 'echo heal failed (row keeps its ladder attribution)', {\n                    error: sessionErr instanceof Error ? sessionErr.message : String(sessionErr),\n                  })\n                }\n                // D190 (F1): the echo carries the CALLER's agent fields, so\n                // it names the row's writer exactly; the insert-time stamp\n                // was the registry's reading. Its own try: a failed writer\n                // heal leaves the provisional stamp, disclosed as such.\n                try {\n                  const healed = this.ctx.store.healWriterFromEcho({\n                    nodeId: echo.nodeId, echoSessionId: row.sessionId, echoTs: row.timestamp,\n                    ...((this.laneSessionOf(row) ?? row.sessionId) !== row.sessionId ? { laneSessionId: this.laneSessionOf(row)! } : {}),\n                    deduplicated: echo.deduplicated, agentId: row.agentId, agentType: row.agentType,\n                    echoCallId: row.toolUseId ?? null,\n                  })\n                  dbg('ingest', 'writer heal', { node: echo.nodeId, ...healed })\n                  // D1350's sign S3: the call's own record and its echo\n                  // named different agents, or different sessions (D1813;\n                  // the echo won); seen working again the next time they\n                  // agree.\n                  if (healed.callAgreed !== undefined) {\n                    try {\n                      if (healed.callAgreed) noteWorking(this.ctx.store.database, 'call-echo', row.timestamp)\n                      else noteSighting(this.ctx.store.database, { id: 'call-echo', at: row.timestamp, version: null, task: row.toolUseId ?? null })\n                    } catch { /* the check never costs the drain */ }\n                  }\n                  // D302: a leg whose key the echo settled under a run it\n                  // had no run of (an ambiguous key across runs) opens that\n                  // run as at a registration; a no-op otherwise.\n                  const opener = (this.ctx as { openRunOfLeg?: (ref: { sessionId: string; agentId: string }) => void }).openRunOfLeg\n                  if (row.agentId != null && typeof opener === 'function') opener.call(this.ctx, { sessionId: this.laneSessionOf(row) ?? row.sessionId, agentId: row.agentId })\n                } catch (writerErr) {\n                  if (writerErr instanceof SchemaVersionError) throw writerErr\n                  dbg('ingest', 'writer heal failed (row keeps its insert-time stamp)', {\n                    error: writerErr instanceof Error ? writerErr.message : String(writerErr),\n                  })\n                }\n",
+  "replace": "                let outcome = null\n                // D190 (F1): the echo carries the CALLER's agent fields, so\n                // it names the row's writer exactly; the insert-time stamp\n                // was the registry's reading. Its own try: a failed writer\n                // heal leaves the provisional stamp, disclosed as such.\n                try {\n                  const healed = this.ctx.store.healWriterFromEcho({\n                    nodeId: echo.nodeId, echoSessionId: row.sessionId, echoTs: row.timestamp,\n                    ...((this.laneSessionOf(row) ?? row.sessionId) !== row.sessionId ? { laneSessionId: this.laneSessionOf(row)! } : {}),\n                    deduplicated: echo.deduplicated, agentId: row.agentId, agentType: row.agentType,\n                    echoCallId: row.toolUseId ?? null,\n                  })\n                  dbg('ingest', 'writer heal', { node: echo.nodeId, ...healed })\n                  // D1350's sign S3: the call's own record and its echo\n                  // named different agents, or different sessions (D1813;\n                  // the echo won); seen working again the next time they\n                  // agree.\n                  if (healed.callAgreed !== undefined) {\n                    try {\n                      if (healed.callAgreed) noteWorking(this.ctx.store.database, 'call-echo', row.timestamp)\n                      else noteSighting(this.ctx.store.database, { id: 'call-echo', at: row.timestamp, version: null, task: row.toolUseId ?? null })\n                    } catch { /* the check never costs the drain */ }\n                  }\n                  // D302: a leg whose key the echo settled under a run it\n                  // had no run of (an ambiguous key across runs) opens that\n                  // run as at a registration; a no-op otherwise.\n                  const opener = (this.ctx as { openRunOfLeg?: (ref: { sessionId: string; agentId: string }) => void }).openRunOfLeg\n                  if (row.agentId != null && typeof opener === 'function') opener.call(this.ctx, { sessionId: this.laneSessionOf(row) ?? row.sessionId, agentId: row.agentId })\n                } catch (writerErr) {\n                  if (writerErr instanceof SchemaVersionError) throw writerErr\n                  dbg('ingest', 'writer heal failed (row keeps its insert-time stamp)', {\n                    error: writerErr instanceof Error ? writerErr.message : String(writerErr),\n                  })\n                }\n                try {\n                  outcome = this.ctx.store.healCuratedSessionIdentity({\n                    nodeId: echo.nodeId,\n                    echoSessionId: row.sessionId,\n                    // D904: the echoing subagent's row at its present owner.\n                    ...(row.agentId != null ? { laneSessionId: this.laneSessionOf(row) ?? row.sessionId } : {}),\n                    echoTs: row.timestamp,\n                    deduplicated: echo.deduplicated,\n                    // D391: a hit's echo heals only from the survivor's lane.\n                    agentId: row.agentId ?? null,\n                    agentType: row.agentType ?? null,\n                  })\n                  dbg('ingest', 'echo heal', { node: echo.nodeId, outcome, deduplicated: echo.deduplicated })\n                } catch (sessionErr) {\n                  if (sessionErr instanceof SchemaVersionError) throw sessionErr\n                  dbg('ingest', 'echo heal failed (row keeps its ladder attribution)', {\n                    error: sessionErr instanceof Error ? sessionErr.message : String(sessionErr),\n                  })\n                }\n",
+  "test": "tests/journal/shards/journal-session-echo.test.ts",
+  "filter": "a note first filed under the wrong window",
+  "note": "u22-windows-identity, 2026-12-24; as [1]"
+ },
+ {
+  "name": "u22 D1814 [3]: the old order with the writer heal let into another session's row",
+  "file": "src/server/ingestion.ts",
+  "find": "                let outcome: ReturnType<typeof this.ctx.store.healCuratedSessionIdentity> | null = null\n                try {\n                  outcome = this.ctx.store.healCuratedSessionIdentity({\n                    nodeId: echo.nodeId,\n                    echoSessionId: row.sessionId,\n                    // D904: the echoing subagent's row at its present owner.\n                    ...(row.agentId != null ? { laneSessionId: this.laneSessionOf(row) ?? row.sessionId } : {}),\n                    echoTs: row.timestamp,\n                    deduplicated: echo.deduplicated,\n                    // D391: a hit's echo heals only from the survivor's lane.\n                    agentId: row.agentId ?? null,\n                    agentType: row.agentType ?? null,\n                  })\n                  dbg('ingest', 'echo heal', { node: echo.nodeId, outcome, deduplicated: echo.deduplicated })\n                } catch (sessionErr) {\n                  if (sessionErr instanceof SchemaVersionError) throw sessionErr\n                  dbg('ingest', 'echo heal failed (row keeps its ladder attribution)', {\n                    error: sessionErr instanceof Error ? sessionErr.message : String(sessionErr),\n                  })\n                }\n                // D190 (F1): the echo carries the CALLER's agent fields, so\n                // it names the row's writer exactly; the insert-time stamp\n                // was the registry's reading. Its own try: a failed writer\n                // heal leaves the provisional stamp, disclosed as such.\n                try {\n                  const healed = this.ctx.store.healWriterFromEcho({\n                    nodeId: echo.nodeId, echoSessionId: row.sessionId, echoTs: row.timestamp,\n                    ...((this.laneSessionOf(row) ?? row.sessionId) !== row.sessionId ? { laneSessionId: this.laneSessionOf(row)! } : {}),\n                    deduplicated: echo.deduplicated, agentId: row.agentId, agentType: row.agentType,\n                    echoCallId: row.toolUseId ?? null,\n                  })\n                  dbg('ingest', 'writer heal', { node: echo.nodeId, ...healed })\n                  // D1350's sign S3: the call's own record and its echo\n                  // named different agents, or different sessions (D1813;\n                  // the echo won); seen working again the next time they\n                  // agree.\n                  if (healed.callAgreed !== undefined) {\n                    try {\n                      if (healed.callAgreed) noteWorking(this.ctx.store.database, 'call-echo', row.timestamp)\n                      else noteSighting(this.ctx.store.database, { id: 'call-echo', at: row.timestamp, version: null, task: row.toolUseId ?? null })\n                    } catch { /* the check never costs the drain */ }\n                  }\n                  // D302: a leg whose key the echo settled under a run it\n                  // had no run of (an ambiguous key across runs) opens that\n                  // run as at a registration; a no-op otherwise.\n                  const opener = (this.ctx as { openRunOfLeg?: (ref: { sessionId: string; agentId: string }) => void }).openRunOfLeg\n                  if (row.agentId != null && typeof opener === 'function') opener.call(this.ctx, { sessionId: this.laneSessionOf(row) ?? row.sessionId, agentId: row.agentId })\n                } catch (writerErr) {\n                  if (writerErr instanceof SchemaVersionError) throw writerErr\n                  dbg('ingest', 'writer heal failed (row keeps its insert-time stamp)', {\n                    error: writerErr instanceof Error ? writerErr.message : String(writerErr),\n                  })\n                }\n",
+  "replace": "                let outcome = null\n                // D190 (F1): the echo carries the CALLER's agent fields, so\n                // it names the row's writer exactly; the insert-time stamp\n                // was the registry's reading. Its own try: a failed writer\n                // heal leaves the provisional stamp, disclosed as such.\n                try {\n                  const healed = this.ctx.store.healWriterFromEcho({\n                    nodeId: echo.nodeId, echoSessionId: String((JSON.parse((this.ctx.store.database.prepare('SELECT metadata_json AS m FROM nodes WHERE node_id = ?').get(echo.nodeId) as { m: string }).m) as Record<string, unknown>)['_cc_session_id'] ?? row.sessionId), echoTs: row.timestamp,\n                    ...((this.laneSessionOf(row) ?? row.sessionId) !== row.sessionId ? { laneSessionId: this.laneSessionOf(row)! } : {}),\n                    deduplicated: echo.deduplicated, agentId: row.agentId, agentType: row.agentType,\n                    echoCallId: row.toolUseId ?? null,\n                  })\n                  dbg('ingest', 'writer heal', { node: echo.nodeId, ...healed })\n                  // D1350's sign S3: the call's own record and its echo\n                  // named different agents, or different sessions (D1813;\n                  // the echo won); seen working again the next time they\n                  // agree.\n                  if (healed.callAgreed !== undefined) {\n                    try {\n                      if (healed.callAgreed) noteWorking(this.ctx.store.database, 'call-echo', row.timestamp)\n                      else noteSighting(this.ctx.store.database, { id: 'call-echo', at: row.timestamp, version: null, task: row.toolUseId ?? null })\n                    } catch { /* the check never costs the drain */ }\n                  }\n                  // D302: a leg whose key the echo settled under a run it\n                  // had no run of (an ambiguous key across runs) opens that\n                  // run as at a registration; a no-op otherwise.\n                  const opener = (this.ctx as { openRunOfLeg?: (ref: { sessionId: string; agentId: string }) => void }).openRunOfLeg\n                  if (row.agentId != null && typeof opener === 'function') opener.call(this.ctx, { sessionId: this.laneSessionOf(row) ?? row.sessionId, agentId: row.agentId })\n                } catch (writerErr) {\n                  if (writerErr instanceof SchemaVersionError) throw writerErr\n                  dbg('ingest', 'writer heal failed (row keeps its insert-time stamp)', {\n                    error: writerErr instanceof Error ? writerErr.message : String(writerErr),\n                  })\n                }\n                try {\n                  outcome = this.ctx.store.healCuratedSessionIdentity({\n                    nodeId: echo.nodeId,\n                    echoSessionId: row.sessionId,\n                    // D904: the echoing subagent's row at its present owner.\n                    ...(row.agentId != null ? { laneSessionId: this.laneSessionOf(row) ?? row.sessionId } : {}),\n                    echoTs: row.timestamp,\n                    deduplicated: echo.deduplicated,\n                    // D391: a hit's echo heals only from the survivor's lane.\n                    agentId: row.agentId ?? null,\n                    agentType: row.agentType ?? null,\n                  })\n                  dbg('ingest', 'echo heal', { node: echo.nodeId, outcome, deduplicated: echo.deduplicated })\n                } catch (sessionErr) {\n                  if (sessionErr instanceof SchemaVersionError) throw sessionErr\n                  dbg('ingest', 'echo heal failed (row keeps its ladder attribution)', {\n                    error: sessionErr instanceof Error ? sessionErr.message : String(sessionErr),\n                  })\n                }\n",
+  "test": "tests/journal/shards/journal-session-echo.test.ts",
+  "filter": "a bookmark filed by a guess under the other window",
+  "note": "u22-windows-identity, 2026-12-24; the design as first drafted, which the attack ran: one window retires the other's bookmark"
+ },
+ {
+  "name": "u22 D1814 [4]: the lane the insert acted in read under the echo's session",
+  "file": "src/persistence/writer-heal.ts",
+  "find": "laneOf(displaced === null ? meta : filedUnder(meta, displaced))",
+  "replace": "laneOf(meta)",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "a worktree's chapter filed as sure",
+  "note": "u22-windows-identity, 2026-12-24"
+ },
+ {
+  "name": "u22 D1814 [5]: a named session_id keeps the row under the guess",
+  "file": "src/persistence/store.ts",
+  "find": "        if (next['session_id'] === curId) {\n",
+  "replace": "        if (next['session_id'] === null) {\n",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "a session_id the note named",
+  "note": "u22-windows-identity, 2026-12-24"
+ },
+ {
+  "name": "u22 D1814 [6]: a call session an echo may not touch",
+  "file": "src/persistence/store.ts",
+  "find": "if (src === 'explicit' || src === 'pid') return { outcome: 'kept-exact' }",
+  "replace": "if (src === 'explicit' || src === 'pid' || src === 'call') return { outcome: 'kept-exact' }",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "X3: B",
+  "note": "u22-windows-identity, 2026-12-24"
+ },
+ {
+  "name": "u22 D1814 [7]: the insert's lane read under the session_id the echo moved",
+  "file": "src/persistence/writer-heal.ts",
+  "find": ", ...(meta['session_id'] !== undefined ? { session_id: session } : {}) }",
+  "replace": " }",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "a session_id of its own named",
+  "note": "u22-windows-identity, the fix round, 2026-12-24"
+ },
+ {
+  "name": "u22 D1813 [6]: a caller's copy of a displaced session is kept",
+  "file": "src/server/server.ts",
+  "find": "          for (const k of STORE_SESSION_KEYS) delete metadataCopy[k]\n",
+  "replace": "          void STORE_SESSION_KEYS\n",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "a caller's copy of the store's own session keys",
+  "note": "u22-windows-identity, the fix round, 2026-12-24"
+ },
+ {
+  "name": "u22 D1810 [9]: the status of a guess does not say why",
+  "file": "src/server/server.ts",
+  "find": "const guess = whyAGuess(cc, callerOf(call, cc, placing).why)",
+  "replace": "const guess = null",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "the status and the search of a guess say why",
+  "note": "u22-windows-identity, the fix round, 2026-12-24"
+ },
+ {
+  "name": "u22 D1810 [10]: the search of a guess does not say why",
+  "file": "src/server/server.ts",
+  "find": "                const guess = whyAGuess(cc, told.why)\n",
+  "replace": "                const guess = null\n",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "the status and the search of a guess say why",
+  "note": "u22-windows-identity, the fix round, 2026-12-24"
+ },
+ {
+  "name": "u22 D1810 [11]: the status of a guess does not say why, through the scenario",
+  "file": "src/server/server.ts",
+  "find": "const guess = whyAGuess(cc, callerOf(call, cc, placing).why)",
+  "replace": "const guess = null",
+  "test": "tests/journal/shards/journal-session-echo.test.ts",
+  "filter": "a call that left no record",
+  "note": "u22-windows-identity, the fix round, 2026-12-24"
+ },
+ {
+  "name": "u22 D1811 [4]: a record too old gives no reason",
+  "file": "src/server/server.ts",
+  "find": "why ?? CALL_RECORD_WHY.stale : null",
+  "replace": "why : null",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "the status and the search of a guess say why",
+  "note": "u22-windows-identity, the fix round, 2026-12-24"
+ },
+ {
+  "name": "u22 D1822 [1]: a moved note keeps the displaced session's checkout and branch",
+  "file": "src/persistence/writer-heal.ts",
+  "find": "      delete next['_worktree']\n      delete next['_branch']\n",
+  "replace": "      void 0\n",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "A in main, B in a worktree",
+  "note": "u22-windows-identity, second fix round, 2026-12-24"
+ },
+ {
+  "name": "u22 D1822 [2]: a moved note never gets its own session's branch",
+  "file": "src/persistence/writer-heal.ts",
+  "find": "      if (place?.branch) next['_branch'] = place.branch\n",
+  "replace": "      void 0\n",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "both in main, on two branches",
+  "note": "u22-windows-identity, second fix round, 2026-12-24"
+ },
+ {
+  "name": "u22 D1822 [3]: a subagent's own registration is not read for its place",
+  "file": "src/persistence/writer-heal.ts",
+  "find": "selfOf(db, opts.echoSessionId) ?? subagentOf(db, opts.laneSessionId ?? opts.echoSessionId, opts.agentId ?? '')",
+  "replace": "selfOf(db, opts.echoSessionId)",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "where only the subagent is registered",
+  "note": "u22-windows-identity, second fix round, 2026-12-24"
+ },
+ {
+  "name": "u22 D1822 [4]: a session no hook registered is read as main, exact",
+  "file": "src/persistence/writer-heal.ts",
+  "find": "const unplaced = displaced !== null && !isAgent && !worker && !self\n",
+  "replace": "const unplaced = false as boolean\n",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "its echo names a session no hook registered",
+  "note": "u22-windows-identity, second fix round, 2026-12-24"
+ },
+ {
+  "name": "u22 D1822 [5]: the same, where a record named the wrong session",
+  "file": "src/persistence/writer-heal.ts",
+  "find": "const unplaced = displaced !== null && !isAgent && !worker && !self\n",
+  "replace": "const unplaced = false as boolean\n",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "a record that named the wrong session, the echo",
+  "note": "u22-windows-identity, second fix round, 2026-12-24"
+ },
+ {
+  "name": "u22 D1822 [6]: a row of an unknown writer still says a hook registered it",
+  "file": "src/persistence/writer-heal.ts",
+  "find": "      delete next[IDENTITY_KEY]\n",
+  "replace": "      void 0\n",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "its echo names a session no hook registered",
+  "note": "u22-windows-identity, second fix round, 2026-12-24"
+ },
+ {
+  "name": "u22 D1822 [7]: a run opened by an unknown writer is named",
+  "file": "src/persistence/writer-heal.ts",
+  "find": "if (writer !== null && (runKind === RUN_OPEN_KIND",
+  "replace": "if ((runKind === RUN_OPEN_KIND",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "a run opened so stays",
+  "note": "u22-windows-identity, second fix round, 2026-12-24"
+ },
+ {
+  "name": "u22 D1814 [8]: a session heal that fails costs the row its writer",
+  "file": "src/server/ingestion.ts",
+  "find": "                  if (sessionErr instanceof SchemaVersionError) throw sessionErr\n",
+  "replace": "                  throw sessionErr\n",
+  "test": "tests/session-told-by-call.test.ts",
+  "filter": "a session heal that fails",
+  "note": "u22-windows-identity, second fix round, 2026-12-24"
+ }
+]

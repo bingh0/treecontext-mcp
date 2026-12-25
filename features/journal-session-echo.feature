@@ -74,3 +74,50 @@ Feature: Echo-correlated session identity — the store's own capture attributes
     Given a rejected insert whose echo carries only the error payload
     When the drain runs
     Then no curated row gains an attribution from that echo
+
+  # On Windows a server cannot be told apart by its client's process, so a
+  # call's own record says which session made it (D1810).
+
+  @D1810 @D1812
+  Scenario: with two windows open on one project, a call is answered for the window that made it
+    Given two sessions of the main checkout are live over one store and the server of the first cannot tell its session by its client's process
+    And the second session was prompted last
+    When the first session's agent asks for the status and then writes a note
+    Then the status lists the main checkout's own lane
+    And the note is filed under the first session with its own agent as the writer, before any echo is read
+
+  @D1810
+  Scenario: a conversation resumed under its older id is told from the id its window started with
+    Given one window whose start registered a new session and whose conversation runs under an older one
+    When its agent writes a note
+    Then the note is filed under the older session
+
+  @D1810
+  Scenario: a call that left no record is never answered for a session it only might be
+    Given two sessions of the main checkout are live and a call whose own record was not found
+    When the agent asks for the status
+    Then the reply says the session could not be told, and names no session as this one
+
+  @D1811
+  Scenario: a record left from before a /clear never names the session of a later call
+    Given a call id the client used before a /clear and sends again long after it, with no new record
+    When the later call writes a note
+    Then the note is not filed as told by the call's record
+
+  @D1814
+  Scenario: a note first filed under the wrong window gets its session and its writer from its own echo
+    Given a note filed by a guess under the other window's session
+    When the note's echo is read
+    Then the note names the session that wrote it and that session's agent as its writer
+
+  @D1814
+  Scenario: a bookmark filed by a guess under the other window's session never retires that window's bookmark
+    Given the second window's live bookmark and a bookmark of the first filed by a guess under the second's session
+    When the first window's bookmark has its echo read
+    Then each window's bookmark is live in its own session
+
+  @D1810
+  Scenario: a new chapter summary retires the earlier one with two windows open
+    Given the main checkout's chapter summary and two sessions of it live
+    When the first session's agent writes a chapter summary that supersedes it
+    Then the earlier one is no longer a live resume pointer

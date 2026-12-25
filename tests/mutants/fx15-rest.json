@@ -20,10 +20,10 @@
  {
   "name": "fx15 D1350: the call-echo sign compares the agents' writer names, not their ids (review6-insert M2)",
   "file": "src/persistence/writer-heal.ts",
-  "find": "if (before.src === 'call') result.callAgreed = (meta['_writer_agent_id'] ?? null) === (next['_writer_agent_id'] ?? null)",
-  "replace": "if (before.src === 'call') result.callAgreed = before.writer === writer",
+  "find": "result.callAgreed = (meta['_writer_agent_id'] ?? null) === (next['_writer_agent_id'] ?? null)",
+  "replace": "result.callAgreed = before.writer === writer",
   "test": "tests/writer-heal-call-echo.test.ts",
-  "note": "fx15-rest, 2026-11-28; item 3 N1"
+  "note": "fx15-rest, 2026-11-28; item 3 N1; re-aimed by u22-windows-identity, 2026-12-24"
  },
  {
   "name": "fx15 D556: the list ignores the start of the time window",
