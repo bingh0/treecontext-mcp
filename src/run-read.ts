@@ -39,6 +39,7 @@ import type { RunCensus } from './workflow-run-census.js'
 import { quoteClientText, type ResultLineSubagent } from './workflow-result-line.js'
 import { WORKFLOW_LABEL_KEY } from './workflow-runs.js'
 import { heardAt } from './heard-at.js'
+import { isoMoment } from './packet-limit.js'
 import { workerOutcomeOf, TIED_BY_DOOR_LINE, type RunWorker } from './worker-starts.js'
 import { NOT_YET_ENDED_LISTED_LIMIT, noSummaryWords, type RunStateFacts, type NotYetEndedFact } from './run-export.js'
 
@@ -96,7 +97,6 @@ export function parentsDifferLine(declared: string, under: string): string {
 }
 
 const plural = (n: number, word: string): string => `${String(n)} ${word}${n === 1 ? '' : 's'}`
-const iso = (t: number): string => new Date(t * 1000).toISOString()
 
 /** What the journal saw of one subagent (D573). A workflow's lane is
  *  registered by its start event alone, so a lane read here is one whose
@@ -157,7 +157,7 @@ export interface RunRead {
  *  archive is, each part in a sentence and as facts. A lane's count of tool
  *  calls is of those still in the store. */
 function archivedOf(census: RunCensus): Record<string, unknown> {
-  const parts = census.archived.map((a) => ({ part: a.part, entries: a.entries, archive: a.archive, archived_at: iso(a.at) }))
+  const parts = census.archived.map((a) => ({ part: a.part, entries: a.entries, archive: a.archive, archived_at: isoMoment(a.at) }))
   const says = census.archived.map((a) => `the ${a.part} of this run (${a.entries} ${a.entries === 1 ? 'entry' : 'entries'}) are archived, in ${a.archive}`)
   return {
     says: `Part of this run was moved to an archive to make room: ${says.join('; ')}. A lane's count of tool calls is of those still in the store.`,
@@ -305,17 +305,17 @@ export function runReadOf(census: RunCensus, o: RunReadOptions = {}): RunRead {
     run: census.run,
     label: clientLabel(typeof label === 'string' && label !== '' ? label : null),
     state: runStateWordOf(census),
-    ...(census.closed === false && census.unlistedAt !== null ? { noticed_at: iso(census.unlistedAt) } : {}),
+    ...(census.closed === false && census.unlistedAt !== null ? { noticed_at: isoMoment(census.unlistedAt) } : {}),
     ...(census.closed === false && census.unlistedAt !== null && (census.stoppedWithSession ?? null) !== null ? { noticed_by: census.stoppedWithSession } : {}),
     // D529: a read of the run says when the journal last heard from any of its subagents.
     last_heard: census.lastHeard === null ? HEARD_FROM_NONE : heardAt(census.lastHeard, o.nowSec ?? Date.now() / 1000),
-    ...(census.open !== null ? { opened_at: iso(census.open.createdAt) } : {}),
-    ...(census.closedAt !== null && census.closed === true ? { closed_at: iso(census.closedAt) } : {}),
+    ...(census.open !== null ? { opened_at: isoMoment(census.open.createdAt) } : {}),
+    ...(census.closedAt !== null && census.closed === true ? { closed_at: isoMoment(census.closedAt) } : {}),
     launched: census.launches === 0 ? LAUNCH_NOT_SEEN : census.launches === 1 ? 'once' : `${census.launches} times`,
     // D524: a run launched more than once reads with the moment of each
     // launch, oldest first (the first is the run's opening, the others its
     // relaunches); a run launched once has its moment in opened_at.
-    ...(census.launches > 1 && (census.launchedAt ?? []).length === census.launches ? { launched_at: census.launchedAt!.map(iso) } : {}),
+    ...(census.launches > 1 && (census.launchedAt ?? []).length === census.launches ? { launched_at: census.launchedAt!.map(isoMoment) } : {}),
     // D886, D888, D904: for a run a fork's link moved, the session it was
     // launched in, the fork it went with and by what, and the run's session
     // now (for an exit, a kill and the client's list alike, the fork's). A
@@ -332,7 +332,7 @@ export function runReadOf(census: RunCensus, o: RunReadOptions = {}): RunRead {
         ...(census.clientWords!.status !== null ? { status: { text: census.clientWords!.status, mark: CLIENT_WORDS_MARK } } : {}),
         ...(census.clientWords!.summary !== null ? { summary: { text: census.clientWords!.summary, mark: CLIENT_WORDS_MARK } } : {}),
         said_in: census.clientWords!.session,
-        at: iso(census.clientWords!.at),
+        at: isoMoment(census.clientWords!.at),
         reads: 'the client\'s words about this run after it stopped with its session; the run stays as the journal recorded it',
       },
     } : {}),
@@ -533,9 +533,9 @@ export function importedRunStateRead(newest: ImportedRunState, all: readonly Imp
     account: "the exporter's",
     reads: IMPORTED_STATE_READS,
     held_by: f.held_by,
-    held_at: iso(f.held_at),
+    held_at: isoMoment(f.held_at),
     file: newest.file,
-    ...(newest.importedAt !== null ? { imported_at: iso(newest.importedAt) } : {}),
+    ...(newest.importedAt !== null ? { imported_at: isoMoment(newest.importedAt) } : {}),
     node_id: newest.nodeId,
     when_exported: whenExportedWords(f.state),
     state_when_exported: f.state,

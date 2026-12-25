@@ -35,7 +35,7 @@
  */
 import { HOOK_CONTEXT_CAP } from './persistence/capture-constants.js'
 import { prefixWithin } from './persistence/json-cut.js'
-import { onOneLine } from './packet-limit.js'
+import { isoMoment, onOneLine } from './packet-limit.js'
 export const RESULT_LINE_LIMIT = 3000
 
 export type LaneOutcome = 'summary' | 'no-summary' | 'no-stop' | 'live' | 'no-end'
@@ -130,11 +130,6 @@ function q(s: string): string {
 /** A client's text quoted as the line quotes it (q), for a reader of the
  *  run that gives the same words (run-read.ts). */
 export const quoteClientText = (s: string): string => q(s)
-
-/** Choice 7: the moment the run was opened, in ISO UTC. */
-function iso(t: number): string {
-  return new Date(t * 1000).toISOString()
-}
 
 /** Choice 8: seconds under a minute (at least 1), minutes under an hour,
  *  then hours and minutes, each rounded to the nearest. */
@@ -351,7 +346,7 @@ export function workflowResultLine(
   })`
 
   if (run.openedBeforeClearAt !== null) {
-    prefix += `, opened at ${iso(run.openedBeforeClearAt)} before this ${run.carriedByEvent === true ? 'session was forked' : `session's ${run.carriedByBranch === true ? '/branch' : '/clear'}`}`
+    prefix += `, opened at ${isoMoment(run.openedBeforeClearAt)} before this ${run.carriedByEvent === true ? 'session was forked' : `session's ${run.carriedByBranch === true ? '/branch' : '/clear'}`}`
   }
 
   let summary = 0

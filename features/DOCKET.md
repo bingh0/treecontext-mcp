@@ -9901,3 +9901,27 @@ D1872 2026-12-25 [I]
   serves: N1 N4
   touches: D56 D275 D264 D273
 # the audit of beta.6, finding W4 of its report on the tools (4-tools), refuted as a defect in its second reading (4-tools-verified) and left as a note on the words; not new in this release: the released `0.1.0-beta.5` has the same words; a search that returned the newest matches in place of the strongest would reverse `D56`, which is the owner's; built in src/server/server.ts (the description of `sort_by`) and src/server/instructions.ts (the skill's section on questions of time; the instructions card is unchanged); held by the journal-agent-surface scenario tagged `@D1872`, which reads the skill's own line and makes the call it gives, and tests/mutants/u33-tool-words.json; unit u33-tool-words (docs/build/beta.6/u33-tool-words.md)
+
+D1887 2026-12-25 [I] amends D1863
+  resp:  one entry dated by any number a file can hold (past any calendar, before it, a fraction, too large for a number at all), or holding such a number in its metadata, never makes a search, an export, the status, a key's lookup, the read of a run, a merge of a namespace or of a store, the retention sweep or a hook fail: an integer past `2^53`, which the store's reader refused to hand over, is read as the nearest number, which is the number the file held; this ends `D1863`'s last clause, that such a search or export still fails; the date is stored as the file wrote it (`D184`), nothing is refused at the import (`D165`), and entries that landed before are covered; the entry can be deleted by the id a search gives, whatever that id holds, since a reply gives it whole, and not by the id as a line of the packet prints it, where that one was cleaned or cut (`D1860`) [I]
+  ->     structural
+  sib:   none -- a journal that no search or export reads, for one number in one entry of a file, is what this prevents, not a behaviour
+  serves: N23 N5 N1
+  touches: D1863 D1860 D165 D184 D1772
+# note 3 of the review of unit u31-packet-lines (docs/build/beta.6/review-u31-packet-lines.md) and item 1 of that unit's "For the owner": one word shared with the entry was enough for a search to fail; unit u37-odd-dates of beta.6 batch 10 (docs/build/beta.6/u37-odd-dates.md); in every release since `0.1.0-beta.3`, the first on node:sqlite (the reader before it rounded such an integer); mended where a row is read, src/persistence/node-sqlite.ts `roundedRead`, under every connection treecontext opens, and not at each of the reads; road not taken: every read casts the date to a real number, as `D1863`'s three do, some hundred places, and a number in the metadata would still fail; held by the journal-handoff scenario tagged `@D1887`, tests/odd-dates.test.ts over fifteen numbers through the real tools, and rows of tests/mutants/u37-odd-dates.json
+
+D1888 2026-12-25 [I]
+  resp:  wherever treecontext writes a stored entry's moment as text (the status's pointers, the read of a run, a leg's first message, the line beside a workflow's result, the entry that says what the retention sweep moved out), a moment no calendar holds is written as "unknown (no calendar holds <number> seconds)", with the number the entry gives, and never makes the reader fail; the line on Claude Code's summary of a compaction says "an unknown date"; a field that gives the moment as a number (a search's hit, an exported entry) gives the entry's number as it is; an age is counted from the number as before (`D1863`) [I]
+  ->     structural
+  sib:   none -- a status that is one line on an invalid time is what this prevents, not a behaviour
+  serves: N23 N5
+  touches: D1887 D1863 D184
+# the brief of unit u37-odd-dates (batch 10): a moment no calendar holds is shown as unknown, in words, beside the number the file gave; a date below `2^53` but past the calendar's end (`8.64e12` seconds) failed the status although the store handed it over; one helper, src/packet-limit.ts `isoMoment`; the doctor's row on workflow runs goes through it too, since a restored archive gives a launch its moments (note 3 of docs/build/beta.6/review-u37-odd-dates.md); held by tests/odd-dates.test.ts and rows of tests/mutants/u37-odd-dates.json
+
+D1889 2026-12-25 [I]
+  resp:  the recency part of a search's ranking (`D273`) takes an entry whose date no calendar holds as the oldest of the entries it ranks, so such a date never gives it the first place by itself, now or later; it is still found by its words, and an order by time (`sort_by`) stays the order of the numbers; the retention sweep takes such an entry of a restored archive as the oldest too, so it never counts as the present session (`D221`), whose place would send the real one to the archive [I]
+  ->     structural
+  sib:   none -- an imported entry dated past every calendar that ranks as the newest for ever is what this prevents, not a behaviour
+  serves: N4 N23
+  touches: D1887 D273 D56 D184 D221
+# the brief of unit u37-odd-dates (batch 10): bound what such an entry does to the ranking only if that is a few lines; `D273`'s weight and its rank fusion are unchanged; a date a calendar holds that is ahead of this clock (a year `2096`) still ranks as the newest, and the lists that give the newest first still begin with such an entry: both are under "For the owner" in docs/build/beta.6/u37-odd-dates.md; the sweep's part is the builder's: before `D1887` such an entry made the sweep fail, and mended, the sweep moved the present session out (run); held by tests/odd-dates.test.ts and two rows of tests/mutants/u37-odd-dates.json

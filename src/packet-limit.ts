@@ -43,3 +43,18 @@ export const printedId = (id: unknown): string => printedName(id, PRINTED_ID_CHA
 /** The most characters of a name on the line beside a tool's result, and of
  *  a run's name on a line of runs: the cut of `quoteClientText`. */
 export const PRINTED_NAME_CHARS = 100
+
+/** Whether a calendar holds `sec`, a moment in unix seconds: a handoff file
+ *  may date an entry with any number at all, 1e18 among them, and a Date past
+ *  its range (some 270,000 years either way) throws where it is written. */
+export const onCalendar = (sec: number): boolean => !Number.isNaN(new Date(sec * 1000).getTime())
+
+/**
+ * D1888: a moment in unix seconds as text, in universal time (D184), and
+ * never an error: one that no calendar holds is said to be unknown, beside
+ * the number the entry gives. Every reader that writes a stored entry's
+ * moment goes through it.
+ */
+export function isoMoment(sec: number): string {
+  return onCalendar(sec) ? new Date(sec * 1000).toISOString() : `unknown (no calendar holds ${String(sec)} seconds)`
+}

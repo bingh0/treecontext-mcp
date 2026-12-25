@@ -72,6 +72,7 @@ export function callIdOfRequest(ctx: unknown): string | null {
   return typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id) ? id : null
 }
 import { ageText, pointerLabel, OTHER_LANES_NAMED } from '../references.js'
+import { isoMoment } from '../packet-limit.js'
 import { NOTICED_BY_STATUS, WORKER_AGENT_ID } from '../persistence/leg-registry.js'
 import {
   DOOR_KEY, IDENTITY_KEY, RUN_OPEN_KIND, RUN_CLOSE_KIND, OPENED_BY_KEY, OPENED_VIA_KEY, CLOSED_BY_KEY, REASON_KEY,
@@ -1976,8 +1977,7 @@ export function createServer(
           ...(p.supersedes ? { supersedes: p.supersedes } : {}),
           preview: p.preview,
           metadata: p.metadata,
-          // createdAt is Unix SECONDS — a bare Date(p.createdAt) renders 1970.
-          created_at: new Date(p.createdAt * 1000).toISOString(),
+          created_at: isoMoment(p.createdAt),
         }))
         const total = status.resumePointerTotal ?? status.resumePointers.length
         const countText =
@@ -1998,7 +1998,7 @@ export function createServer(
         const withheld = { withheld: "another lane's entry: its id and text are not shown in this lane's status" }
         response.pending_supersessions = pendingSup.map((p) => ({
           ...(p.nodeId !== null ? { node_id: p.nodeId, preview: p.preview } : withheld),
-          lane: p.lane, created_at: new Date(p.createdAt * 1000).toISOString(),
+          lane: p.lane, created_at: isoMoment(p.createdAt),
           pending: p.held.map((h) => ({
             ...(h.nodeId !== null ? { node_id: h.nodeId, preview: h.preview } : withheld),
             lane: h.lane,
