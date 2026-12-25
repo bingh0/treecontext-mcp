@@ -318,7 +318,7 @@
   "name": "u34 D1874 [13]: an archived call with no id is not matched by its text",
   "file": "scripts/capture-census.ts",
   "find": "          .concat(archives().nodesOf(session, tool))\n",
-  "replace": "",
+  "replace": "          // mutant\n",
   "test": "tests/capture-census.test.ts",
   "filter": "an archived call journaled with no id",
   "note": "u34-test-debt, 2026-12-25: its review's note 2; D1874"
