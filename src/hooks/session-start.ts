@@ -84,6 +84,9 @@ const placeOfRow = (row: RegistryRow, cwd: string): GitSelf =>
  * Not Codex CLI's: the directory of its event is the session's own ("Working
  * directory for the session", its hooks page), it says a compaction of the
  * root session alone, and its transcript lies in a folder named for a date.
+ * A hook in Codex's file that an earlier build wrote names no client and is
+ * read here as Claude Code's, so the rule holds its session, until install is
+ * run again (doctor names such a block).
  * In the registered checkout the branch and the directory are read anew, as at
  * every start; a session with no registration is registered where the event
  * is, as at every start. Returns the place the registry now holds.

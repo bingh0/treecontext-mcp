@@ -778,7 +778,8 @@ expect.
   worktree, a compaction does not say that the session moved, so its lane
   stays that of the checkout it was started in; start Claude Code inside the
   worktree, or with `--worktree`, to work in the worktree's lane. A `cd`
-  into another worktree does not change the lane, nor does a subagent
+  into another worktree does not change the lane, except for a `/branch` or a
+  `/resume` you type while the agent's shell stands there; nor does a subagent
   working in one.
   A caller the server cannot place, such as a client
   without hooks, is stamped `unregistered` and shows as "writer unknown":

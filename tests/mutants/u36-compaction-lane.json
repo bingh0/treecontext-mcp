@@ -225,6 +225,15 @@
   "note": "u36-compaction-lane, the fix round, 2026-12-25"
  },
  {
+  "name": "u36 D1883 [3]: a session started with --agent leaves no recovery note",
+  "file": "src/hooks/pre-compact.ts",
+  "find": "    if (payloadWriter(input).agentId !== undefined) {\n",
+  "replace": "    if (payloadWriter(input).agentId !== undefined || input.agent_type) {\n",
+  "test": "tests/hooks/subagent-compaction.test.ts",
+  "filter": "leaves its own recovery note",
+  "note": "u36-compaction-lane, the second fix round, 2026-12-25"
+ },
+ {
   "name": "u36 D1884 [12]: a session is held in a worktree that was removed",
   "file": "src/hooks/session-start.ts",
   "find": " && checkoutStands(known.toplevel)",
@@ -240,6 +249,15 @@
   "replace": "existsSync(toplevel)",
   "test": "tests/hooks/subagent-compaction.test.ts",
   "filter": "though a directory with build output is left",
+  "note": "u36-compaction-lane, the second fix round, 2026-12-25"
+ },
+ {
+  "name": "u36 D1884 [14]: the registered checkout is told by the directory, not by its top",
+  "file": "src/hooks/session-start.ts",
+  "find": "!sameCheckout(known.toplevel, self.toplevel)",
+  "replace": "!sameCheckout(known.cwd, self.cwd)",
+  "test": "tests/hooks/subagent-compaction.test.ts",
+  "filter": "reads the branch anew whatever the transcript says",
   "note": "u36-compaction-lane, the second fix round, 2026-12-25"
  }
 ]

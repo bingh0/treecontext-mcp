@@ -148,6 +148,17 @@ it('the recordings hold what these tests rest on: a compaction names its subagen
   }
 })
 
+it('a session started with --agent leaves its own recovery note: an agent type names no subagent (D1883)', async () => {
+  const { w, session } = await running(IN_WORKTREE)
+  const own = { ...w.u36!.events.find((e) => e['hook_event_name'] === 'PreCompact')!, cwd: w.repo!, agent_type: 'reviewer' } as Record<string, unknown>
+  const notes = (): unknown[] => rawAll(w, 'SELECT session_id FROM snapshots')
+  runHook(w, 'pre-compact', own)
+  expect(notes(), 'with the subagent\'s id').toEqual([])
+  delete own['agent_id']
+  runHook(w, 'pre-compact', own)
+  expect(notes()).toEqual([{ session_id: session }])
+}, LONG)
+
 describe('the reminder script and the event on its stdin (D1882)', () => {
   /** Every SessionStart the recordings hold, of Claude Code and of Codex CLI. */
   const starts = ((): Array<{ from: string; event: Record<string, unknown> }> => [['claude-code', RECORDED_HOOK_EVENTS], ['codex', RECORDED_CODEX_EVENTS]].flatMap(([client, root]) =>
@@ -293,10 +304,15 @@ describe('a compaction in another checkout than the one registered (D1884)', () 
 
   it('in the registered checkout, reads the branch anew whatever the transcript says', async () => {
     const { w, session, worktree, start } = await misplaced()
-    execFileSync('git', ['checkout', '-q', '-b', 'renamed'], { cwd: worktree, stdio: 'ignore' })
-    const run = runHook(w, 'session-start', { ...start, cwd: worktree, transcript_path: folder(w, w.repo!, session) })
-    expect(placeOf(w, session)).toMatchObject({ branch: 'renamed', cwd: worktree })
-    expect(says(run.stdout)).toContain('on the branch "renamed"')
+    const below = join(worktree, 'src')
+    mkdirSync(below)
+    // At its top, then in a directory below it: one checkout, not one directory.
+    for (const [branch, cwd] of [['renamed', worktree], ['renamed-again', below]] as const) {
+      execFileSync('git', ['checkout', '-q', '-b', branch], { cwd: worktree, stdio: 'ignore' })
+      const run = runHook(w, 'session-start', { ...start, cwd, transcript_path: folder(w, w.repo!, session) })
+      expect(placeOf(w, session)).toMatchObject({ branch, cwd, toplevel: worktree })
+      expect(says(run.stdout)).toContain(`on the branch "${branch}"`)
+    }
   }, LONG)
 
   it.each([
