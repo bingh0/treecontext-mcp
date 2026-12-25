@@ -641,8 +641,8 @@
  {
   "name": "u30 D1855 [12]: a developer's line counts as no hook at all",
   "file": "src/server/installer.ts",
-  "find": "hookOwnership(entry.command) !== 'other'))) return null",
-  "replace": "hookOwnership(entry.command) === 'own'))) return null",
+  "find": "hookOwnership(entry.command) !== 'other' || namesHookScript(",
+  "replace": "hookOwnership(entry.command) === 'own' || namesHookScript(",
   "test": "tests/server/install-u30-fixes.test.ts",
   "filter": "after.sh && treecontext hook stop\" is the only one",
   "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 1; the reviewer's mutation that lived"
@@ -844,5 +844,23 @@
   "test": "tests/server/install-u30-fixes.test.ts",
   "filter": "one that is a link stays a link",
   "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 4"
+ },
+ {
+  "name": "u30 D1855 [13]: a hook counts as wired only under the home this run sees",
+  "file": "src/server/installer.ts",
+  "find": "hookOwnership(entry.command) !== 'other' || namesHookScript(entry.command))))",
+  "replace": "hookOwnership(entry.command) !== 'other')))",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a home reached through a link",
+  "note": "u30-install-fixes, after review round 2, 2026-12-25; note 1; what the build did before"
+ },
+ {
+  "name": "u30 D1855 [14]: settings copied from another machine are said to hold none of the hooks",
+  "file": "src/server/installer.ts",
+  "find": "hookOwnership(entry.command) !== 'other' || namesHookScript(entry.command))))",
+  "replace": "hookOwnership(entry.command) !== 'other')))",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "settings copied from another machine",
+  "note": "u30-install-fixes, after review round 2, 2026-12-25; note 1; the contradiction in one line"
  }
 ]

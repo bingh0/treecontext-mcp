@@ -2831,11 +2831,13 @@ function hooksShapeProblem(hooks: unknown): string | null {
 /**
  * Why Claude Code runs none of treecontext's hooks though their scripts are in
  * place, naming the settings file install writes, or null where a settings file
- * it reads for this directory runs one (D1855).
+ * it reads for this directory runs one (D1855), under whatever home the
+ * command spells it: a home with two spellings (a link to it) runs them, and
+ * one that is gone is the row of the commands that will not run (D1856).
  */
 function claudeHooksNotWired(platform: Platform): string | null {
   const { sources, unreadable, userFile } = claudeSettingsSources(platform, process.cwd())
-  if (sources.some(s => hookEntries(s.data?.['hooks']).some(({ entry }) => hookOwnership(entry.command) !== 'other'))) return null
+  if (sources.some(s => hookEntries(s.data?.['hooks']).some(({ entry }) => hookOwnership(entry.command) !== 'other' || namesHookScript(entry.command)))) return null
   const user = sources.find(s => s.file === userFile)
   const why = unreadable.includes(userFile) ? 'does not parse' : !user ? 'is not there' : "holds none of treecontext's"
   return `no hook wired (${userFile} ${why}): nothing of Claude Code's sessions is captured`

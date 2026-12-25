@@ -898,3 +898,28 @@ describe('D1858: what a reinstall says of the launcher and of an instructions fi
     expect([after.ino, after.mtimeNs]).toEqual([before.ino, before.mtimeNs])
   }, 180_000)
 })
+
+// ── Round 2 of the unit's review (docs/build/beta.6/review-u30-install-fixes-2.md) ──
+
+describe('D1855: doctor where the settings spell the home another way than this run does', () => {
+  it.skipIf(!posix)('a home reached through a link: the hooks run, and doctor says so', () => {
+    const h = mkHome()
+    ok(h.run(['install', '--yes']))
+    const link = `${h.home}-link`; dirs.push(link)
+    symlinkSync(h.home, link)
+    const PATH = `${join(h.home, 'client-bin')}${delimiter}${process.env['PATH'] ?? ''}`
+    const { out } = spawnCli(['doctor'], { home: link, cwd: link, env: { PATH } })
+    expect(doctorRow(out, 'Claude Code: MCP ')).toMatch(/^\[ok\] .*hooks installed/)
+    expect(doctorRow(out, 'Conversation indexer: ')).toMatch(/^\[ok\]/)
+  }, 180_000)
+
+  it('settings copied from another machine: the row says that the commands will not run, not that the file holds none', () => {
+    const h = mkHome()
+    ok(h.run(['install', '--yes']))
+    const text = readFileSync(h.settings, 'utf8')
+    writeFileSync(h.settings, text.replaceAll(JSON.stringify(h.home.replace(/\\/g, '/')).slice(1, -1), '/nowhere'))
+    const row = doctorRow(h.run(['doctor']).out, 'Claude Code: MCP ')
+    expect(row).toMatch(new RegExp(`^\\[warn\\] .*${BLOCK_COMMANDS} hook commands will not run`))
+    expect(row).not.toMatch(/no hook wired/)
+  }, 180_000)
+})
