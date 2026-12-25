@@ -50,7 +50,7 @@
   "find": "full content ${content.length} chars via",
   "replace": "full content via",
   "test": "tests/journal/shards/journal-workflow-reading.test.ts",
-  "filter": "gives its report once, and the hand-back call as a preview",
+  "filter": "a hand-back replayed from a recording, long enough",
   "note": "u26-trail-preview, 2026-12-25"
  },
  {
@@ -59,7 +59,7 @@
   "find": " via treecontext_export with node_id \"${o.nodeId}\"",
   "replace": " in the store",
   "test": "tests/journal/shards/journal-workflow-reading.test.ts",
-  "filter": "gives its report once, and the hand-back call as a preview",
+  "filter": "a hand-back replayed from a recording, long enough",
   "note": "u26-trail-preview, 2026-12-25"
  },
  {
