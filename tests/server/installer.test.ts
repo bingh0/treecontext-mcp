@@ -23,7 +23,7 @@ import {
   claudeHookCommand, claudeHookDispatch, claudeHookCommandsWithoutExec, withoutExec, withoutClientArg, expectedHookCopy, hookShellFor,
   removeGeminiHooks,
   claudeHooksBlock, claudeHookSummaryLines, claudeCaptureEventsUnwired, claudeUnwiredEventsDetail, removeCodexHooks, parseJsonc,
-  removeVscodeHooks, removeCursorHooks,
+  removeFlatHooks,
   buildVscodeHooksConfig, vscodeHooksComplete,
   resetManagedLayoutScan,
   buildMcpEntry, configRootKey, mcpCommand, convergeMcpEntry,
@@ -1831,7 +1831,7 @@ describe('removeGeminiHooks (the archived sweep, D399)', () => {
  * upsertCursorHooks MERGES so foreign hooks survive, with a test asserting
  * 'somethingForeign' lives through an install, and then uninstall deleted it.
  */
-describe('removeCursorHooks / removeVscodeHooks: owned entries only', () => {
+describe('removeFlatHooks (Cursor, VS Code): owned entries only', () => {
   let dir: string
 
   beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'tc-inst-')) })
@@ -1844,7 +1844,7 @@ describe('removeCursorHooks / removeVscodeHooks: owned entries only', () => {
       hooks: { somethingForeign: [{ command: 'other-tool run' }] },
     }))
     upsertCursorHooks(p)
-    const r = removeCursorHooks(p, false)
+    const r = removeFlatHooks(p, false)
 
     expect(r).not.toBeNull()
     expect(existsSync(p), 'the file holding a foreign hook was deleted outright').toBe(true)
@@ -1858,7 +1858,7 @@ describe('removeCursorHooks / removeVscodeHooks: owned entries only', () => {
     const p = join(dir, 'hooks.json')
     writeFileSync(p, '{}')
     upsertCursorHooks(p)
-    expect(removeCursorHooks(p, false)).not.toBeNull()
+    expect(removeFlatHooks(p, false)).not.toBeNull()
     expect(existsSync(p), 'an empty husk was left for cursor to keep reading').toBe(false)
   })
 
@@ -1868,7 +1868,7 @@ describe('removeCursorHooks / removeVscodeHooks: owned entries only', () => {
     const p = join(dir, 'treecontext.json')
     writeFileSync(p, '{}')
     upsertVscodeHooks(p)
-    expect(removeVscodeHooks(p, false)).not.toBeNull()
+    expect(removeFlatHooks(p, false)).not.toBeNull()
     expect(existsSync(p)).toBe(false)
   })
 
@@ -1881,7 +1881,7 @@ describe('removeCursorHooks / removeVscodeHooks: owned entries only', () => {
     hooks.sessionStart!.push({ type: 'command', bash: 'other-tool run', timeoutSec: 5 })
     writeFileSync(p, JSON.stringify(seeded))
 
-    expect(removeVscodeHooks(p, false)).not.toBeNull()
+    expect(removeFlatHooks(p, false)).not.toBeNull()
     expect(existsSync(p)).toBe(true)
     const after = (readJson(p).hooks as Record<string, Array<{ bash?: string }>>)
     expect(after.sessionStart!.map(e => e.bash)).toEqual(['other-tool run'])
@@ -1890,30 +1890,30 @@ describe('removeCursorHooks / removeVscodeHooks: owned entries only', () => {
 
   it("an old build's backslash-spelled entry is still ours to take", () => {
     // The windows-latest lane caught this live: a config written by an old
-    // build (or by hand) spells the entry-point path with native backslashes
-    // — `dist\hooks\vscode\session-start.js` — and the forward-slash
-    // `hooks/vscode/` marker looked straight past it, so doctor's own
-    // offered fix (`uninstall --agent vscode --hooks-only`) left the file
-    // in place and the finding never cleared.
+    // build spells the entry-point path with native backslashes —
+    // `dist\hooks\vscode\session-start.js`, in the package's own folder — and
+    // the forward-slash `hooks/vscode/` marker looked straight past it, so
+    // doctor's own offered fix (`uninstall --agent vscode --hooks-only`) left
+    // the file in place and the finding never cleared.
     const p = join(dir, 'treecontext.json')
     writeFileSync(p, JSON.stringify({
       version: 1,
       hooks: {
         sessionStart: [{
           type: 'command',
-          bash: '"node" "C:\\old-build\\dist\\hooks\\vscode\\session-start.js"',
-          powershell: '& "node" "C:\\old-build\\dist\\hooks\\vscode\\session-start.js"',
+          bash: '"node" "C:\\old-build\\node_modules\\treecontext\\dist\\hooks\\vscode\\session-start.js"',
+          powershell: '& "node" "C:\\old-build\\node_modules\\treecontext\\dist\\hooks\\vscode\\session-start.js"',
         }],
       },
     }))
-    expect(removeVscodeHooks(p, false)).not.toBeNull()
+    expect(removeFlatHooks(p, false)).not.toBeNull()
     expect(existsSync(p), 'the backslash spelling was not recognized as owned').toBe(false)
   })
 
   it('returns null when nothing owned is present', () => {
     const p = join(dir, 'hooks.json')
     writeFileSync(p, JSON.stringify({ version: 1, hooks: { somethingForeign: [{ command: 'other-tool run' }] } }))
-    expect(removeCursorHooks(p, false)).toBeNull()
+    expect(removeFlatHooks(p, false)).toBeNull()
     expect(existsSync(p)).toBe(true)
   })
 
@@ -1922,7 +1922,7 @@ describe('removeCursorHooks / removeVscodeHooks: owned entries only', () => {
     writeFileSync(p, '{}')
     upsertCursorHooks(p)
     const before = readFileSync(p, 'utf8')
-    expect(removeCursorHooks(p, true)!.status).toBe('dry-run')
+    expect(removeFlatHooks(p, true)!.status).toBe('dry-run')
     expect(readFileSync(p, 'utf8')).toBe(before)
   })
 })

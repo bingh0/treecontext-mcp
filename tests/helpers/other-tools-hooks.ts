@@ -44,6 +44,12 @@ export const CODEBASE_MEMORY_MCP: Record<'claude v0.5.6' | 'claude v0.10.8' | 'c
   },
 }
 
+/** The same tool's hooks in the `[hooks]` of Codex CLI's config.toml, where no hooks.json is there (`toml_codex_build_block`, src/cli/config_toml_edit.c, v0.10.8). */
+export const CODEBASE_MEMORY_MCP_CODEX_TOML = [['SessionStart', 'startup|resume|clear|compact'], ['SubagentStart', '*']].map(([event, matcher]) => [
+  `[[hooks.${event}]]`, `matcher = "${matcher}"`, '', `[[hooks.${event}.hooks]]`, 'type = "command"',
+  `command = "'${BINARY}' hook-augment"`, `command_windows = "& '${BINARY}' hook-augment"`, 'timeout = 5', '',
+].join('\n')).join('\n')
+
 /** The commands that hold `cbm-`, which every release up to 0.1.0-beta.5 deleted from Claude Code's settings unsaid: the first five
  *  rows of the audit's table (2026-12-24, subject 3, finding B2), then the tool's own forms for a profile named by
  *  CLAUDE_CONFIG_DIR and on Windows (`cbm_build_claude_hook_command`, v0.10.8). */
@@ -55,6 +61,50 @@ export const CBM_COMMANDS = [
   'notify-send --tag cbm-ok done',
   "'/srv/profile/hooks/cbm-subagent-reminder'",
   'cmd.exe /d /v:off /s /c \'""%USERPROFILE%\\.claude\\hooks\\cbm-code-discovery-gate.cmd""\'',
+]
+
+/** Deleted, unsaid, by every release up to 0.1.0-beta.5, and not treecontext's: the audit's list, whole (the `cbm-` rows, D1877). */
+export const TAKEN_WRONGLY = [
+  ...CBM_COMMANDS,
+  'node /opt/othertool/dist/cli.js hook stop',
+  'node "/opt/other tool/cli.js" hook session-start --json',
+  'node /opt/x/mycli.js hook stop',
+  'node /opt/x/cli.js hook stop-all',
+  'my-treecontext hook stop',
+  'echo "see treecontext hook stop"',
+  'node ~/.claude/hooks/codex/session-start.js',
+  'node /opt/mytool/hooks/gemini/after-tool.js',
+]
+/** Kept before, and still: the audit's list, in a home `/home/ada`. */
+export const KEPT = [
+  '/home/ada/.local/bin/codebase-memory-mcp',
+  'cbm_done',
+  '/opt/CBM-tool',
+  "node '/opt/x/cli.js' hook stop",
+  '/opt/othertool/bin/othertool hook post-tool-use',
+  'cli.js hooks stop',
+  'node /opt/x/cli.js hook notification',
+  'node /opt/x/cli.mjs hook stop',
+  'node /opt/x/cli.js --json hook stop',
+  'node /opt/x/cli.js hook Stop',
+  'mytreecontext hook stop',
+  'treecontext-mcp hook stop',
+  'treecontext doctor',
+  '/home/ada/.claude/hooks/tc-stop-notify',
+  '/home/ada/.claude/hooks/tc-notes',
+  'bash ~/opt/etc-tools/greet.sh',
+  'node ~/hooks/codex/notify.js',
+  // The same places under another name than the package's own folder.
+  'node /opt/othertool/dist/hooks/codex/session-start.js',
+  'node /opt/not-treecontext/dist/server/cli.js hook stop',
+  'treecontext hook stop-all',
+  '/srv/app/.git/hooks/tc-stop',
+  // Words printed, and a comment, run nothing.
+  'echo treecontext hook stop',
+  '/bin/echo treecontext hook stop >> ~/log',
+  'printf treecontext hook stop',
+  '~/bin/mine.sh # treecontext hook stop',
+  "~/bin/mine.sh # it's done; treecontext hook stop",
 ]
 
 /** Several hooks maps as one: each event's groups one after the other. */

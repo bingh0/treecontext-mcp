@@ -1,6 +1,6 @@
 /**
- * journal-install, beta.6 unit u35 (D1877): install and uninstall never touch
- * a hook that is not treecontext's.
+ * journal-install, beta.6 unit u35 (D1877, D1878): install and uninstall never
+ * touch a hook that is not treecontext's.
  *
  * Every run is the real CLI in the world's scratch home. The foreign parties
  * are the clients that read the files (Codex CLI reads its own here, asked by
@@ -14,7 +14,8 @@ import { dirname, join } from 'node:path'
 import { expect } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { type InstallWorld, codexReading, openInstallWorld, setClaudeVersion, tcCli } from '../install-harness.js'
-import { CODEBASE_MEMORY_MCP, hooksTogether, onEveryEventOf, type HooksMap } from '../../helpers/other-tools-hooks.js'
+import { EARLIER_HOOKS_FILES, type EarlierHooksFile } from '../earlier-hooks-files.js'
+import { CBM_COMMANDS, CODEBASE_MEMORY_MCP, hooksTogether, onEveryEventOf, type HooksMap } from '../../helpers/other-tools-hooks.js'
 import { claudeHooksBlock } from '../../../src/server/installer.js'
 import { codexHooksBlock } from '../../../src/server/codex-hooks.js'
 
@@ -97,5 +98,27 @@ export const installU35OtherHooksDefiner = (reg: Registry<InstallWorld>): void =
 
   reg.define(/^after the uninstall both files are byte for byte what they were before the first install$/, (w: InstallWorld) => {
     for (const f of files.get(w)!) expect(f.after[2], f.path).toBe(f.before)
+  })
+
+  const earlier = new WeakMap<object, { of: EarlierHooksFile; theirs: Record<string, unknown[]> }>()
+  reg.define(/^(Cursor|VS Code|Gemini CLI)'s hooks file as an earlier build left it, with other tools' hooks beside its own whose commands read like its own, codebase-memory-mcp's among them$/, async (w: InstallWorld, client: string) => {
+    await openInstallWorld(w, ['.claude'])
+    const of = EARLIER_HOOKS_FILES.find((f) => f.client === client)!
+    // That build registered the server too, as this one does; Gemini CLI's entry is in the file laid below.
+    if (of.agent !== 'gemini') expect(tcCli(w, ['install', '--yes', '--agent', of.agent]).status).toBe(0)
+    const theirs = of.lay(w.ihome!, [
+      ...CBM_COMMANDS, 'bash ~/bin/etc-cursor-notes.sh', 'bash ~/bin/tc-vscode-mine', 'bash ~/bin/tc-gemini-mine',
+      ...['cursor', 'vscode', 'gemini'].map((c) => `node /opt/othertool/dist/hooks/${c}/session-start.js`),
+    ])
+    expect(ours(readFileSync(of.file(w.ihome!), 'utf8')).length).toBeGreaterThan(3)
+    earlier.set(w, { of, theirs })
+  })
+
+  reg.define(/^every hook of those tools is in that file as it was and in its order, and none of treecontext's$/, (w: InstallWorld) => {
+    const { of, theirs } = earlier.get(w)!
+    expect(w.irun!.status, w.irun!.out).toBe(0)
+    const text = readFileSync(of.file(w.ihome!), 'utf8')
+    expect(JSON.stringify(hooksIn(text))).toBe(JSON.stringify(theirs))
+    expect(ours(text)).toEqual([])
   })
 }

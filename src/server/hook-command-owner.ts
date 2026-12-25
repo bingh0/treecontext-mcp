@@ -48,8 +48,8 @@ export function runsOwnHookScript(cmd: string, names: readonly string[]): boolea
 }
 
 export const CLAUDE_SCRIPT_NAMES = CLAUDE_HOOK_SCRIPTS.map(n => `${TC_HOOK_PREFIX}${n}`)
-const LEGACY_WRAPPER_NAMES = (['codex', 'gemini'] as const)
-  .flatMap(a => AGENT_HOOK_WRAPPER_STEMS[a].map(st => `${TC_HOOK_PREFIX}${a}-${st}`))
+const LEGACY_WRAPPER_NAMES = Object.entries(AGENT_HOOK_WRAPPER_STEMS)
+  .flatMap(([a, stems]) => stems.map(st => `${TC_HOOK_PREFIX}${a}-${st}`))
 
 const OWN_SCRIPT_NAMES = [...CLAUDE_SCRIPT_NAMES, ...LEGACY_WRAPPER_NAMES]
 
@@ -57,7 +57,7 @@ const OWN_SCRIPT_NAMES = [...CLAUDE_SCRIPT_NAMES, ...LEGACY_WRAPPER_NAMES]
  *  that build ran from: never `hooks/codex/session-start.js` or `cli.js` of
  *  another program (D1854). */
 const LEGACY_ENTRY_RE = new RegExp(
-  `(?:^|/)treecontext(?:-mcp)?/dist/hooks/(?:codex|gemini)/(?:${[...new Set([...AGENT_HOOK_WRAPPER_STEMS.codex, ...AGENT_HOOK_WRAPPER_STEMS.gemini])].join('|')})\\.js$`,
+  `(?:^|/)treecontext(?:-mcp)?/dist/hooks/(?:${Object.keys(AGENT_HOOK_WRAPPER_STEMS).join('|')})/(?:${[...new Set(Object.values(AGENT_HOOK_WRAPPER_STEMS).flat())].join('|')})\\.js$`,
 )
 const OWN_CLI_RE = /(?:^|\/)treecontext(?:-mcp)?\/dist\/server\/cli\.js$/
 const TREECONTEXT_BIN_RE = /(?:^|\/)treecontext(?:\.cmd|\.exe|\.ps1)?$/

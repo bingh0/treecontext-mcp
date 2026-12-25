@@ -1040,7 +1040,9 @@ node dist/server/cli.js doctor      # after a build
   groups, groups with no `hooks` list and entries with no command. Whose a
   command is is `hookOwnership`'s answer alone (D1854), never a prefix's: a
   hook that is not treecontext's is never removed, changed or moved, whatever
-  its name or command says (D1877, the owner's); which script a command
+  its name or command says (D1877, the owner's); a file that lists hooks with
+  no groups (Cursor's, Copilot's) goes through `stripOwnedFlatHooks`, by the
+  same answer (D1878); which script a command
   is for, whatever home it was written under, is `namesHookScript`'s and
   `namesScript`'s, for doctor's rows (D1856): never `includes('tc-...')`.
   Antigravity CLI's hooks file is keyed by hook name, one level above the

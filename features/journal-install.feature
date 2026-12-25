@@ -1084,3 +1084,18 @@ Feature: Journal install — setup is auditable, reversible, and honest
     # other hooks." Every release up to 0.1.0-beta.5 took any hook out of
     # Claude Code's settings whose command held "cbm-", the prefix of
     # codebase-memory-mcp's scripts, and said nothing.
+
+  @D1878 @D1877 @D399
+  Scenario Outline: uninstall takes out of <client>'s hooks file what an earlier build wrote there, and no other tool's hook
+    Given <client>'s hooks file as an earlier build left it, with other tools' hooks beside its own whose commands read like its own, codebase-memory-mcp's among them
+    When uninstall runs
+    Then every hook of those tools is in that file as it was and in its order, and none of treecontext's
+
+    Examples:
+      | client     |
+      | Cursor     |
+      | VS Code    |
+      | Gemini CLI |
+    # Cursor's and VS Code's were known by letters: "hooks/cursor/" or
+    # "tc-cursor-" anywhere in a command was enough to delete it, so
+    # "bash ~/bin/etc-cursor-notes.sh" went.

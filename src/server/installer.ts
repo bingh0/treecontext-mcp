@@ -1903,9 +1903,10 @@ exit 0
  * machine that still runs cursor capture must not delete the scripts
  * cursor's config points at. Gemini CLI's, from earlier builds, go with the
  * archived sweep (D399). Both dialect spellings are taken, so a
- * cross-platform home sync never strands the other platform's copy.
+ * cross-platform home sync never strands the other platform's copy. One a
+ * hook command left in a client's file still names stays (D1854).
  */
-export function removeAgentHookWrappers(agent: AgentHookAgent, dryRun: boolean): ActionResult[] {
+export function removeAgentHookWrappers(agent: AgentHookAgent, dryRun: boolean, leftCommands: readonly string[] = []): ActionResult[] {
   const results: ActionResult[] = []
   const hooksDir = join(homedir(), '.claude', HOOK_SCRIPTS_DIR_NAME)
   const written = readWritten()
@@ -1913,6 +1914,7 @@ export function removeAgentHookWrappers(agent: AgentHookAgent, dryRun: boolean):
     for (const ext of ['', '.cmd']) {
       const scriptPath = join(hooksDir, `${TC_HOOK_PREFIX}${agent}-${stem}${ext}`)
       if (!existsSync(scriptPath)) continue
+      if (leftCommands.some(c => runsOwnHookScript(withHomeSpelledOut(c), [`${TC_HOOK_PREFIX}${agent}-${stem}`]))) continue
       // D1761: a wrapper install's record names and the developer edited is kept, and named.
       if (wholeFileState(scriptPath, written) === 'edited') {
         results.push({ type: 'hook-script', path: scriptPath, status: 'skipped', detail: 'kept: you edited it after install wrote it' })
@@ -2890,11 +2892,11 @@ interface LeftCommand { file: string; event: string; command: string }
 
 /** The commands that run treecontext's hooks in the hooks of a client's file
  *  once treecontext's own entries are out of them (in a dry run: would be). */
-function commandsLeftIn(file: string, hooks: unknown): LeftCommand[] {
+function commandsLeftIn(file: string, hooks: unknown, strip: (hooks: Record<string, unknown>) => boolean = stripOwnedHooks): LeftCommand[] {
   if (!hooks || typeof hooks !== 'object') return []
   const rest = structuredClone(hooks)
   if (Array.isArray(rest)) return ownCommandsIn(rest).map(command => ({ file, event: 'hooks', command }))
-  stripOwnedHooks(rest as Record<string, unknown>)
+  strip(rest as Record<string, unknown>)
   return Object.entries(rest).flatMap(([event, value]) => ownCommandsIn(value).map(command => ({ file, event, command })))
 }
 
@@ -2921,8 +2923,10 @@ function agyCommandsLeft(): LeftCommand[] {
 /**
  * Every command an uninstall leaves that still runs a script in treecontext's
  * hooks folder, or its `hook` subcommand (D1853, D1854): in Claude Code's
- * settings files, and in the hooks of Codex CLI and Antigravity CLI, whose own
- * steps have taken treecontext's out by then. The scripts they name stay.
+ * settings files, in the hooks of Codex CLI and Antigravity CLI, whose own
+ * steps have taken treecontext's out by then, and in the files an earlier
+ * build wrote its hooks into (VS Code, Cursor, Gemini CLI; D1878). The scripts
+ * they name stay.
  */
 function hookCommandsLeft(platform: Platform, inScope: (slug: string) => boolean): LeftCommand[] {
   const out = inScope('claude') ? claudeSettingsFiles(platform).flatMap(file => commandsLeftIn(file, settingsData(file)['hooks'])) : []
@@ -2930,6 +2934,11 @@ function hookCommandsLeft(platform: Platform, inScope: (slug: string) => boolean
   const codex = getAgent('codex')
   if (codex && inScope('codex')) out.push(...copiedHookSources(codex, platform).flatMap(({ where, hooks }) => commandsLeftIn(where, hooks)).filter(joined))
   if (inScope('agy')) out.push(...agyCommandsLeft())
+  for (const slug of ['vscode', 'cursor']) {
+    const file = inScope(slug) ? getHookSettingsPath(getAgent(slug)!, platform) : null
+    if (file) out.push(...commandsLeftIn(file, readJsonSafe(file)?.['hooks'], stripOwnedFlatHooks).filter(joined))
+  }
+  if (inScope('gemini')) out.push(...commandsLeftIn(geminiSettingsPath(), readJsonSafe(geminiSettingsPath())?.['hooks']).filter(joined))
   return out
 }
 
@@ -3141,48 +3150,41 @@ export function buildVscodeHooksConfig(): Record<string, unknown> {
 
 
 /**
- * Strip one agent's OWN entries from a hooks-map config, deleting the file
- * only when nothing foreign is left in it.
- *
- * Shared by the cursor and Copilot removers because they share a shape
- * (`{ version, hooks: { <event>: [entry, …] } }`) and shared a mistake: both
- * unlinked the whole file. For cursor that destroyed data the install side
- * deliberately preserves — upsertCursorHooks MERGES so foreign hooks survive,
- * with a test asserting exactly that, and then uninstall deleted them anyway.
- * The Copilot file is treecontext's alone in practice, so it gets the same
- * shape not because it is failing today but so a hand-added entry there is
- * never collateral tomorrow.
- *
- * Ownership is the marker pair the other removers use — the generated wrapper
- * name and the entry-point directory — read through collectCommandStrings, so
- * a Copilot entry's `bash`/`powershell` spelling is judged along with
- * `command`.
+ * stripOwnedHooks where an event lists its hooks with no groups, as Cursor's
+ * file and Copilot's do (`{ version, hooks: { <event>: [entry, …] } }`), by
+ * the same reading of whose a command is (D1878), never by letters it shares
+ * with one of treecontext's: an entry loses the commands that are
+ * treecontext's (Copilot's carries one for each shell), and goes when it
+ * carries no other.
  */
-function removeOwnedHooksMap(
-  path: string, agent: AgentHookAgent, dryRun: boolean,
-): ActionResult | null {
-  if (!existsSync(path)) return null
-  const data = readJsonSafe(path)
-  const hooks = (data.hooks ?? {}) as Record<string, unknown>
-  // Slashes normalized before matching: claudeHookCommand spells paths with
-  // forward slashes even on Windows, but a config written by an OLD build (or
-  // by hand) carries native backslashes — `dist\hooks\vscode\...` — and the
-  // windows-latest lane proved the forward-slash marker looks straight past
-  // it, leaving the file for doctor to flag forever after its own fix ran.
-  const owned = (entry: unknown): boolean => collectCommandStrings(entry)
-    .map(c => c.replace(/\\/g, '/'))
-    .some(c => c.includes(`${TC_HOOK_PREFIX}${agent}-`) || c.includes(`hooks/${agent}/`))
-
-  let changed = false
+function stripOwnedFlatHooks(hooks: Record<string, unknown>): boolean {
+  let changed = stripOwnedHooks(hooks)
   for (const [event, entries] of Object.entries(hooks)) {
     if (!Array.isArray(entries)) continue
-    const kept = entries.filter(e => !owned(e))
+    const kept = (entries as Array<Record<string, unknown> | null>).filter(e => {
+      const commands = [...COMMAND_KEYS].filter(k => typeof e?.[k] === 'string')
+      const own = commands.filter(k => copyOwnedCommand(e![k]))
+      for (const k of own) delete e![k]
+      if (own.length > 0) changed = true
+      return own.length === 0 || own.length < commands.length
+    })
     if (kept.length === entries.length) continue
-    changed = true
     if (kept.length > 0) hooks[event] = kept
     else delete hooks[event]
   }
-  if (!changed) return null
+  return changed
+}
+
+/**
+ * Take treecontext's entries out of Cursor's or Copilot's hooks file, where an
+ * earlier build wrote them, deleting the file only when nothing of the
+ * developer's or another tool's is left in it.
+ */
+export function removeFlatHooks(path: string, dryRun: boolean): ActionResult | null {
+  if (!existsSync(path)) return null
+  const data = readJsonSafe(path) ?? {}
+  const hooks = (data.hooks ?? {}) as Record<string, unknown>
+  if (!stripOwnedFlatHooks(hooks)) return null
 
   // Nothing left but our own scaffolding (an emptied hooks map, the schema's
   // `version`): the file is ours alone, so take it rather than leave a husk
@@ -3198,10 +3200,6 @@ function removeOwnedHooksMap(
     }
   }
   return { type: 'hook-settings', path, status: dryRun ? 'dry-run' : 'updated', detail: 'removed' }
-}
-
-export function removeVscodeHooks(path: string, dryRun: boolean): ActionResult | null {
-  return removeOwnedHooksMap(path, 'vscode', dryRun)
 }
 
 // ── Codex CLI hooks (~/.codex/hooks.json) ─────────────────────────
@@ -3249,14 +3247,6 @@ export function removeCodexHooks(path: string, dryRun: boolean): ActionResult | 
   if (!changed) return null
   if (!dryRun) atomicWrite(path, JSON.stringify(data, null, 2) + '\n')
   return { type: 'hook-settings', path, status: dryRun ? 'dry-run' : 'updated', detail: 'removed' }
-}
-
-// ── Cursor hooks (~/.cursor/hooks.json) ────────────────────────────
-
-
-
-export function removeCursorHooks(path: string, dryRun: boolean): ActionResult | null {
-  return removeOwnedHooksMap(path, 'cursor', dryRun)
 }
 
 // ── Instruction file injection ─────────────────────────────────────
@@ -5052,10 +5042,12 @@ export async function uninstall(opts: {
   // uninstall visits these as well as the places it computes from this shell.
   const recordedClaude = readWritten().filter(w => w.client === 'claude')
   // The commands a client's hooks keep (D1853, D1854), each named; its uninstall is then not complete.
-  const sayLeft = (agent: AgentDefinition, result: AgentInstallResult, left: LeftCommand[]): void => {
+  const sayLeft = (agent: Pick<AgentDefinition, 'name'>, result: AgentInstallResult, left: LeftCommand[]): void => {
     for (const l of left) console.log(`${agent.name}: ${leftCommandLine(l)}`)
     if (left.length > 0) result.refused ??= `treecontext's hooks are still named in ${andList([...new Set(left.map(l => l.file))])}`
   }
+  // Those of every client's file: the scripts and the wrappers they name stay.
+  const stillNamedAnywhere = (): string[] => hookCommandsLeft(platform, () => true).map(l => l.command)
   // The skills visited so far, by real path, so a skill folder two profiles share is one file.
   const skillsVisited = new Set<string>()
 
@@ -5211,8 +5203,10 @@ export async function uninstall(opts: {
       // One in another client's file is said by that client's own step, or here
       // where this run has none for it and leaves it no hook of treecontext's.
       const saidElsewhere = new Set([...agents, ...copies].map(a => a.slug))
+      // Gemini CLI's is said by its own sweep below, which a hooks-only run has not.
+      if (!opts.hooksOnly) saidElsewhere.add('gemini')
       const stillNamed = hookCommandsLeft(platform, slug => slug === 'claude' || !saidElsewhere.has(slug))
-      const scriptResults = removeClaudeHookScripts(opts.dryRun, opts.hooksOnly, copies.length > 0, launcherUsers.length > 0, hookCommandsLeft(platform, () => true).map(l => l.command))
+      const scriptResults = removeClaudeHookScripts(opts.dryRun, opts.hooksOnly, copies.length > 0, launcherUsers.length > 0, stillNamedAnywhere())
       sayLeft(agent, agentResult, stillNamed)
       if (launcherUsers.length > 0 && !opts.hooksOnly) {
         console.log(`${agent.name}: kept the MCP launcher ${mcpLauncherPath()}: ${launcherUsers.map(a => a.name).join(', ')} still start${launcherUsers.length === 1 ? 's' : ''} treecontext through it`)
@@ -5226,22 +5220,21 @@ export async function uninstall(opts: {
         console.log(`${agent.name}: refused — ${agentResult.refused}`)
       }
       if (scriptResults.some(r => r.status !== 'skipped')) console.log(`${agent.name}: hooks removed`)
-    } else if (agent.hooks?.format === 'vscode-hooks') {
-      // Wrapper removal sits outside the settingsPath gate: the wrappers
-      // exist whether or not the config file still does, and an explicit
-      // `uninstall vscode` must orphan neither half.
-      agentResult.actions.push(...removeAgentHookWrappers('vscode', opts.dryRun))
+    } else if (agent.slug === 'vscode' || agent.slug === 'cursor') {
       const settingsPath = getHookSettingsPath(agent, platform)
-      if (settingsPath) {
-        const hookResult = removeVscodeHooks(settingsPath, opts.dryRun)
-        if (hookResult) {
-          agentResult.actions.push(hookResult)
-          console.log(`${agent.name}: hooks removed from ${settingsPath}`)
-        }
+      const hookResult = settingsPath ? removeFlatHooks(settingsPath, opts.dryRun) : null
+      if (hookResult) {
+        agentResult.actions.push(hookResult)
+        console.log(`${agent.name}: hooks removed from ${settingsPath}`)
       }
+      sayLeft(agent, agentResult, hookCommandsLeft(platform, slug => slug === agent.slug))
+      // Outside the settingsPath gate: the wrappers exist whether or not the
+      // config file still does, and an explicit `uninstall vscode` must
+      // orphan neither half.
+      agentResult.actions.push(...removeAgentHookWrappers(agent.slug, opts.dryRun, stillNamedAnywhere()))
     } else if (agent.hooks?.format === 'codex-hooks') {
       // An earlier build's per-agent wrappers, known by their names.
-      agentResult.actions.push(...removeAgentHookWrappers('codex', opts.dryRun))
+      agentResult.actions.push(...removeAgentHookWrappers('codex', opts.dryRun, stillNamedAnywhere()))
       // D406: the hooks install recorded writing and, where no record names
       // them, an earlier build's (its verbatim copy of the Claude Code block
       // among them), known by their commands; never a hook of the
@@ -5268,16 +5261,6 @@ export async function uninstall(opts: {
       if (tomlResult) {
         agentResult.actions.push(tomlResult)
         console.log(`${agent.name}: hooks removed from [hooks] in ${tomlPath} [${tomlResult.detail ?? ''}]`)
-      }
-    } else if (agent.hooks?.format === 'cursor-hooks') {
-      agentResult.actions.push(...removeAgentHookWrappers('cursor', opts.dryRun))
-      const settingsPath = getHookSettingsPath(agent, platform)
-      if (settingsPath) {
-        const hookResult = removeCursorHooks(settingsPath, opts.dryRun)
-        if (hookResult) {
-          agentResult.actions.push(hookResult)
-          console.log(`${agent.name}: hooks removed from ${settingsPath}`)
-        }
       }
     }
 
@@ -5417,7 +5400,7 @@ export async function uninstall(opts: {
       const removing = leaving
       const launcherUsers = AGENTS.filter(a => !removing.has(a.slug) && hasTreecontextEntry(a, platform))
       const copies = copiesRunningClaudeScripts(platform, removing)
-      const orphaned = removeClaudeHookScripts(opts.dryRun, false, copies.length > 0, launcherUsers.length > 0, hookCommandsLeft(platform, () => true).map(l => l.command))
+      const orphaned = removeClaudeHookScripts(opts.dryRun, false, copies.length > 0, launcherUsers.length > 0, stillNamedAnywhere())
       if (orphaned.some(r => r.status !== 'skipped')) {
         results.push({ agent: 'Claude Code (hook scripts)', slug: 'claude', actions: orphaned })
         console.log(`Claude Code: orphaned hook scripts removed from ${join(homedir(), '.claude', HOOK_SCRIPTS_DIR_NAME)}`)
@@ -5427,7 +5410,7 @@ export async function uninstall(opts: {
       }
     }
     for (const agent of Object.keys(AGENT_HOOK_WRAPPER_STEMS) as AgentHookAgent[]) {
-      const swept = removeAgentHookWrappers(agent, opts.dryRun)
+      const swept = removeAgentHookWrappers(agent, opts.dryRun, stillNamedAnywhere())
       if (!swept.some(r => r.status !== 'skipped')) continue
       results.push({ agent: `${agent} (hook wrappers)`, slug: agent, actions: swept })
       console.log(`${agent}: orphaned hook wrappers removed`)
@@ -5446,7 +5429,8 @@ export async function uninstall(opts: {
   // and hooks there stay; `~/.gemini/GEMINI.md` is Antigravity CLI's.
   if (!opts.hooksOnly) {
     for (const legacy of legacyMcpConfigs(platform)) {
-      const actions: ActionResult[] = []
+      const swept: AgentInstallResult = { agent: `${legacy.slug} (archived)`, slug: legacy.slug, actions: [] }
+      const actions = swept.actions
       const removed = existsSync(legacy.path) ? removeJsonMcp(legacy.path, legacy.rootKey, opts.dryRun, legacy.slug === 'gemini') : null
       if (removed) {
         actions.push(removed)
@@ -5466,7 +5450,8 @@ export async function uninstall(opts: {
             console.log(`${legacy.slug} (archived): deleted ${legacy.path} — install created it, and it is left empty`)
           }
         }
-        const wrappers = removeAgentHookWrappers('gemini', opts.dryRun)
+        sayLeft({ name: swept.agent }, swept, hookCommandsLeft(platform, slug => slug === 'gemini'))
+        const wrappers = removeAgentHookWrappers('gemini', opts.dryRun, stillNamedAnywhere())
         if (wrappers.length > 0) {
           actions.push(...wrappers)
           if (wrappers.some(r => r.status !== 'skipped')) console.log(`${legacy.slug} (archived): hook wrappers removed`)
@@ -5487,7 +5472,7 @@ export async function uninstall(opts: {
           }
         }
       }
-      if (actions.length > 0) results.push({ agent: `${legacy.slug} (archived)`, slug: legacy.slug, actions })
+      if (actions.length > 0 || swept.refused) results.push(swept)
     }
   }
 
@@ -6036,7 +6021,8 @@ export function unmanagedHookState(
   if (!settingsPath || !existsSync(settingsPath)) return absent
 
   const data = readJsonSafe(settingsPath)
-  const ours = hookCommandStrings(data).filter(c => TC_COMMAND_HINT_RE.test(c))
+  // What the uninstall this row names takes out, and nothing else (D1878).
+  const ours = hookCommandStrings(data).filter(copyOwnedCommand)
   if (ours.length === 0) return absent
 
   const foreign: string[] = []
@@ -6047,7 +6033,7 @@ export function unmanagedHookState(
       else if (!isCurrentInstallTarget(target)) foreign.push(target)
     }
   }
-  const issue = hookSettingsInterpreterIssue(data)
+  const issue = ours.map(interpreterIssue).find(i => i !== null) ?? null
 
   // Hooks that point at this install and run a resolvable interpreter are
   // working hooks, the state an earlier build's opt-in left. Warning about

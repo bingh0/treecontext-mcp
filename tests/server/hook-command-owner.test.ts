@@ -15,7 +15,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { hookOwnership, isOwnHookCommand, namesHookScript } from '../../src/server/hook-command-owner.js'
 import { redirectHome } from '../helpers/home.js'
-import { CBM_COMMANDS } from '../helpers/other-tools-hooks.js'
+import { KEPT, TAKEN_WRONGLY } from '../helpers/other-tools-hooks.js'
 
 const undo: Array<() => void> = []
 afterEach(() => { for (const f of undo.splice(0).reverse()) f() })
@@ -87,50 +87,6 @@ describe('D1854: every command a published build wrote is still treecontext\'s',
     expect(hookOwnership('/Users/Ada Lovelace/.claude/hooks/tc-stop')).toBe('own')
   })
 })
-
-/** Deleted, unsaid, by every release up to 0.1.0-beta.5, and not treecontext's: the audit's list, whole (the `cbm-` rows, D1877). */
-const TAKEN_WRONGLY = [
-  ...CBM_COMMANDS,
-  'node /opt/othertool/dist/cli.js hook stop',
-  'node "/opt/other tool/cli.js" hook session-start --json',
-  'node /opt/x/mycli.js hook stop',
-  'node /opt/x/cli.js hook stop-all',
-  'my-treecontext hook stop',
-  'echo "see treecontext hook stop"',
-  'node ~/.claude/hooks/codex/session-start.js',
-  'node /opt/mytool/hooks/gemini/after-tool.js',
-]
-/** Kept before, and still: the audit's list. */
-const KEPT = [
-  '/home/ada/.local/bin/codebase-memory-mcp',
-  'cbm_done',
-  '/opt/CBM-tool',
-  "node '/opt/x/cli.js' hook stop",
-  '/opt/othertool/bin/othertool hook post-tool-use',
-  'cli.js hooks stop',
-  'node /opt/x/cli.js hook notification',
-  'node /opt/x/cli.mjs hook stop',
-  'node /opt/x/cli.js --json hook stop',
-  'node /opt/x/cli.js hook Stop',
-  'mytreecontext hook stop',
-  'treecontext-mcp hook stop',
-  'treecontext doctor',
-  '/home/ada/.claude/hooks/tc-stop-notify',
-  '/home/ada/.claude/hooks/tc-notes',
-  'bash ~/opt/etc-tools/greet.sh',
-  'node ~/hooks/codex/notify.js',
-  // The same places under another name than the package's own folder.
-  'node /opt/othertool/dist/hooks/codex/session-start.js',
-  'node /opt/not-treecontext/dist/server/cli.js hook stop',
-  'treecontext hook stop-all',
-  '/srv/app/.git/hooks/tc-stop',
-  // Words printed, and a comment, run nothing.
-  'echo treecontext hook stop',
-  '/bin/echo treecontext hook stop >> ~/log',
-  'printf treecontext hook stop',
-  '~/bin/mine.sh # treecontext hook stop',
-  "~/bin/mine.sh # it's done; treecontext hook stop",
-]
 
 describe('D1854, D1877: another program\'s command, and a developer\'s, is theirs', () => {
   it('whatever its text shares with one of treecontext\'s', () => {

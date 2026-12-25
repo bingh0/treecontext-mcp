@@ -11,21 +11,11 @@
  * agents.ts computes AGENTS paths from homedir() at module load, so HOME must
  * be redirected before the installer module graph is imported.
  */
-import { describe, it, expect, afterAll } from 'vitest'
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'node:fs'
-import { join, dirname, resolve } from 'node:path'
+import { describe, it, expect, afterAll, vi } from 'vitest'
+import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs'
+import { join, dirname } from 'node:path'
 import { tmpdir } from 'node:os'
-import { fileURLToPath } from 'node:url'
 import { redirectHome } from '../helpers/home.js'
-
-/**
- * The tree doctor treats as "this install" (see isCurrentInstallTarget). Under
- * vitest the modules load from source, so that is `src/`, and the one test
- * that needs a hook target inside it has to place a real file there — and
- * remove it again, since this is the repository working tree.
- */
-const currentInstallRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src')
-const inTreeHookTarget = join(currentInstallRoot, 'hooks', 'vscode', '__doctor-test-target.js')
 
 const fakeHome = mkdtempSync(join(tmpdir(), 'tc-unmanaged-home-'))
 const restoreHome = redirectHome(fakeHome)
@@ -50,8 +40,9 @@ writeFileSync(vscodeMcp, JSON.stringify({
 }))
 
 // Leftover Copilot hooks from an older install, pointing at a build that is
-// not this one — exactly the state the tester was stuck in.
-const staleBuild = join(fakeHome, 'old-checkout', 'ts', 'dist', 'hooks', 'vscode')
+// not this one — the state the tester was stuck in — in the package's own
+// folder, which is what tells them from another tool's (D1878).
+const staleBuild = join(fakeHome, 'old-install', 'node_modules', 'treecontext', 'dist', 'hooks', 'vscode')
 mkdirSync(staleBuild, { recursive: true })
 for (const f of ['session-start.js', 'user-prompt-submit.js', 'post-tool-use.js', 'pre-compact.js']) {
   writeFileSync(join(staleBuild, f), '// stale build\n')
@@ -69,12 +60,12 @@ writeFileSync(copilotHooksFile, JSON.stringify({
   },
 }))
 
-const { doctor, buildVscodeHooksConfig } = await import('../../src/server/installer.js')
+const { doctor, uninstall, buildVscodeHooksConfig } = await import('../../src/server/installer.js')
+const { installAgentHookWrappers } = await import('../helpers/earlier-build-writers.js')
 
 afterAll(() => {
   restoreHome()
   rmSync(fakeHome, { recursive: true, force: true })
-  rmSync(inTreeHookTarget, { force: true })
 })
 
 describe('doctor: hooks on unmanaged platforms', () => {
@@ -127,24 +118,19 @@ describe('doctor: hooks on unmanaged platforms', () => {
   }, 60_000)
 
   it('a working copy from an earlier opt-in gets no unmanaged row, but its agent row still names the second route', async () => {
-    // Hooks pointing at *this* install with a resolvable interpreter are what
-    // an earlier build's `install --experimental-capture` produced. They are
-    // not broken, so no unmanaged-hooks row; but VS Code also reads the
-    // Claude settings file, so the agent row warns of two routes (D226).
-    mkdirSync(dirname(inTreeHookTarget), { recursive: true })
-    writeFileSync(inTreeHookTarget, '// stands in for a hook shipped by this build\n')
-    writeFileSync(copilotHooksFile, JSON.stringify({
-      version: 1,
-      hooks: {
-        SessionStart: [{ hooks: [{ type: 'command', command: `"${process.execPath}" "${inTreeHookTarget}"` }] }],
-      },
-    }))
+    // The config an earlier build's `install --experimental-capture` wrote,
+    // its wrappers there, is not broken, so no unmanaged-hooks row; but VS
+    // Code also reads the Claude settings file, so the agent row warns of two
+    // routes (D226).
+    const wrappers = installAgentHookWrappers('vscode').map(r => r.path)
+    writeFileSync(copilotHooksFile, JSON.stringify(buildVscodeHooksConfig()))
 
     const results = await doctor()
     expect(results.find(r => r.check === 'VS Code hooks (unmanaged)')).toBeUndefined()
     const vscode = results.find(r => r.check === 'VS Code')!
     expect(vscode.detail).toContain('(two hook routes)')
     expect(vscode.fix).toBe('treecontext uninstall --agent vscode --hooks-only')
+    for (const p of wrappers) rmSync(p)
   }, 60_000)
 
   it('stays silent when no treecontext hooks were left behind', async () => {
@@ -176,5 +162,19 @@ describe('doctor: hooks on unmanaged platforms', () => {
     const results = await doctor()
 
     expect(results.find(r => r.check === 'VS Code hooks (unmanaged)')).toBeUndefined()
+  }, 60_000)
+
+  it("names no hook of another tool's, whatever its command shares with treecontext's, and the command it does name clears what it names (D1878)", async () => {
+    const theirs = ['node /opt/othertool/hooks/vscode/stop.js', 'node /opt/othertool/dist/cli.js hook stop', 'bash ~/bin/tc-vscode-mine'].map(bash => ({ type: 'command', bash }))
+    writeFileSync(copilotHooksFile, JSON.stringify({ version: 1, hooks: { agentStop: theirs } }))
+    expect((await doctor()).find(r => r.check === 'VS Code hooks (unmanaged)')).toBeUndefined()
+
+    const stale = { type: 'command', bash: `node "${join(staleBuild, 'session-start.js')}"` }
+    writeFileSync(copilotHooksFile, JSON.stringify({ version: 1, hooks: { agentStop: theirs, sessionStart: [stale] } }))
+    expect((await doctor()).find(r => r.check === 'VS Code hooks (unmanaged)')!.fix).toBe('treecontext uninstall --agent vscode --hooks-only')
+    const quiet = vi.spyOn(console, 'log').mockImplementation(() => { /* quiet */ })
+    try { await uninstall({ yes: true, dryRun: false, agents: ['vscode'], hooksOnly: true }) } finally { quiet.mockRestore() }
+    expect((await doctor()).find(r => r.check === 'VS Code hooks (unmanaged)')).toBeUndefined()
+    expect(JSON.parse(readFileSync(copilotHooksFile, 'utf8'))).toEqual({ version: 1, hooks: { agentStop: theirs } })
   }, 60_000)
 })
