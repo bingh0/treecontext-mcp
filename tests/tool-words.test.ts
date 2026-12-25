@@ -67,6 +67,8 @@ describe('what a delete leaves in the records of the calls (D1869)', () => {
     expect(said, 'the section has the paragraph').toBeDefined()
     expect(said).toContain('the text stays in the record of the `treecontext_insert` call that wrote the entry, and in the record of any later call whose reply showed it')
     expect(said).toContain('that does not rid the journal of the text: the call that lists them (`treecontext_export` with `writer`) shows it, so its own record holds it again')
+    expect(said).toContain('but the entries shown around another hit can include one.')
+    expect(said).toContain('A copy of a captured call also waits in the store\'s staging table and is purged once the call is a day old, while a server runs')
     expect(said).toContain('Backups, archives and handoff files made before the delete keep what they held.')
   })
 })
@@ -100,6 +102,41 @@ describe('a delete names what it leaves retired (D1870)', () => {
     // What it names is what status no longer lists, and nothing came back.
     const pointers = ((await call('status', { scope: 'all' })).json['resume_pointers'] as Json[]).map((p) => p['node_id'])
     expect(pointers).toEqual([two])
+  })
+
+  it('of an entry of another namespace, names that namespace\'s entries, and none of the caller\'s', async () => {
+    const path = join(dirOf(), 's.db')
+    const theirs = await serve(await open(path, 'elsewhere'))
+    const old = await plan(theirs, 'Plan one: write the importer')
+    const newer = await plan(theirs, 'Plan two: write the exporter', { supersedes: [old] })
+    const own = await open(path)
+    await own.insert('A plan of the caller\'s namespace', { metadata: { superseded_by: newer } })
+    const call = await serve(own)
+    expect((await call('delete', { node_id: newer })).json).toMatchObject({ deleted: true, node_id: newer, left_retired: [old] })
+    // The text written again here is a new entry of this namespace; theirs stays retired.
+    expect(await plan(call, 'Plan one: write the importer')).not.toBe(old)
+    expect((await theirs('status', { scope: 'all' })).json['resume_pointers'] ?? []).toEqual([])
+  })
+
+  it('a plan comes back from the lane it was written in; from another its text lands nothing, and new words do', async () => {
+    const dir = dirOf()
+    const store = await open(join(dir, 's.db'))
+    const at = { branch: 'main', cwd: dir, toplevel: dir, commonDir: join(dir, '.git') }
+    const now = Math.floor(Date.now() / 1000) - 100
+    registerSelf(store.store.database, 'cc-u33-main', { ...at, worktree: null }, now)
+    registerSelf(store.store.database, 'cc-u33-tree', { ...at, worktree: 'side', cwd: join(dir, 'side'), toplevel: join(dir, 'side') }, now)
+    const main = await serve(store, { ccSessionId: 'cc-u33-main' })
+    const tree = await serve(store, { ccSessionId: 'cc-u33-tree' })
+    const live = async (): Promise<unknown[]> => ((await main('status', { scope: 'all' })).json['resume_pointers'] as Json[] | undefined ?? []).map((p) => p['node_id'])
+    const old = await plan(tree, 'Plan one: write the importer')
+    const newer = await plan(tree, 'Plan two: write the exporter', { supersedes: [old] })
+    expect((await main('delete', { node_id: newer })).json['left_retired']).toEqual([old])
+    expect((await main('insert', { content: 'Plan one: write the importer', metadata: { next_session: true } })).json).toMatchObject({ node_id: old, landed: false })
+    expect(await live()).toEqual([])
+    const reworded = await plan(main, 'The importer is the plan once more')
+    expect(await live()).toEqual([reworded])
+    expect(await plan(tree, 'Plan one: write the importer')).toBe(old)
+    expect((await live()).sort()).toEqual([old, reworded].sort())
   })
 
   it('does not name an entry made active again, by its text inserted again with status "active"', async () => {
@@ -449,5 +486,6 @@ describe('every reply of status, search and export says what it holds of the fen
     const para = readme.slice(at, readme.indexOf(' - **', at + 10))
     expect(para).toContain('so does an error, a refusal or a warning, which shows no entry.')
     expect(para).toContain('These carry no `fence`: a key lookup, the list of lanes with no summary, a run\'s export or the warning ahead of it, a session\'s registration, a file written, an error that may repeat stored text, an argument refused for its type or value, an error inside `_status`, the note of a reply saved to a file, and the line that asks you to restart an outdated server.')
+    expect(para).toContain('the journal shows a reply in its record of the call only when it said "closed"; in the place of any other it shows a line saying so, and a whole export keeps it as stored.')
   })
 })

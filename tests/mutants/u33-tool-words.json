@@ -277,5 +277,50 @@
   "test": "tests/journal/shards/journal-agent-surface.test.ts",
   "filter": "an agent that asks what it worked on recently is told to name the period",
   "note": "u33-tool-words, 2026-12-25; the audit's second reading: the scenario tagged D56 stays green under it"
+ },
+ {
+  "name": "u33 D1869 [6]: docs/security.md does not name the staged copy",
+  "file": "docs/security.md",
+  "find": "A copy of a captured call also waits in the store's staging table\nand is purged once the call is a day old, while a server runs\n(`purgeProcessedStaging`, `src/persistence/store.ts`). ",
+  "replace": " ",
+  "test": "tests/tool-words.test.ts",
+  "filter": "D1869",
+  "note": "u33-tool-words, after the second review, 2026-12-25; the review's hand mutation, green before"
+ },
+ {
+  "name": "u33 D1869 [7]: docs/security.md says the entries around a hit never include a record",
+  "file": "docs/security.md",
+  "find": "around another hit can include one.",
+  "replace": "around another hit never include one.",
+  "test": "tests/tool-words.test.ts",
+  "filter": "D1869",
+  "note": "u33-tool-words, after the second review, 2026-12-25; the review's hand mutation, green before"
+ },
+ {
+  "name": "u33 D1870 [9]: after a delete in another namespace the entries left retired are looked for in the caller's",
+  "file": "src/flat-store.ts",
+  "find": "this.stillRetiredBy(tree, nodeId)",
+  "replace": "this.stillRetiredBy(this.treeId, nodeId)",
+  "test": "tests/tool-words.test.ts",
+  "filter": "of an entry of another namespace",
+  "note": "u33-tool-words, after the second review, 2026-12-25; the review's hand mutation, green before"
+ },
+ {
+  "name": "u33 D1871 [15]: the README does not say what the journal shows of a reply",
+  "file": "README.md",
+  "find": "  Where hooks journal the call, the journal shows a reply in its record\n  of the call only when it said \"closed\"; in the place of any other it\n  shows a line saying so, and a whole export keeps it as stored.\n",
+  "replace": "\n",
+  "test": "tests/tool-words.test.ts",
+  "filter": "the words on the fence are true",
+  "note": "u33-tool-words, after the second review, 2026-12-25; the review's hand mutation, green before"
+ },
+ {
+  "name": "u33 D1870 [10]: the reply does not say that a plan comes back in its own lane alone",
+  "file": "src/server/server.ts",
+  "find": " from the lane it was written in, or write it in new words from another. '",
+  "replace": ". '",
+  "test": "tests/journal/shards/journal-storage.test.ts",
+  "filter": "deleting an entry that replaced a plan names the plan it leaves retired",
+  "note": "u33-tool-words, after the second review, 2026-12-25"
  }
 ]

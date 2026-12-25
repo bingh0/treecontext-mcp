@@ -102,7 +102,7 @@ export function deleteWordsDefiner(reg: Registry<W>): void {
     return String(r['left_retired_note'])
   }
   reg.define(/^the reply names the older plan, says it stays retired, and says that its text inserted again as a next step brings it back$/, (w: W) => {
-    expect(namesTheOlder(w)).toMatch(/To bring a plan back, insert its text again with metadata\.next_session=true\./)
+    expect(namesTheOlder(w)).toMatch(/To bring a plan back, insert its text again with metadata\.next_session=true from the lane it was written in, or write it in new words from another\./)
   })
   reg.define(/^the reply names the older note, says it stays retired, and says that its own text again leaves it so and new words bring it back$/, (w: W) => {
     expect(namesTheOlder(w)).toMatch(/To bring a plain note back, write it in new words: .*inserting that text again writes no new entry and leaves it retired\./)

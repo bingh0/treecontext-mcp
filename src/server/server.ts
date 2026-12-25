@@ -2147,7 +2147,7 @@ export function createServer(
           ? {
               left_retired: leftRetired,
               left_retired_note: 'The deleted entry had superseded these, and they stay retired. '
-                + 'To bring a plan back, insert its text again with metadata.next_session=true. '
+                + 'To bring a plan back, insert its text again with metadata.next_session=true from the lane it was written in, or write it in new words from another. '
                 + 'To bring a plain note back, write it in new words: the retired entry keeps the old ones, so inserting that text again writes no new entry and leaves it retired.',
             }
           : {}
