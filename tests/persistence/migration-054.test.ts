@@ -30,8 +30,8 @@ afterEach(() => { for (const d of dirs.splice(0)) rmTree(d) })
 
 describe('migration 054 (D1618)', () => {
   it('the hooks\' head is the ladder\'s head', () => {
-    expect(maxSupportedVersion).toBe(55)
-    expect(SCHEMA_HEAD).toBe(55)
+    expect(maxSupportedVersion).toBe(56)
+    expect(SCHEMA_HEAD).toBe(56)
   })
 
   it('fences the untyped unregistered reports (handoff lanes too) and every internal summary; nothing else changes, content bytes never', async () => {
@@ -87,7 +87,7 @@ describe('migration 054 (D1618)', () => {
     await (await open()).close()
     expect(existsSync(`${path}.pre-migration-v53.bak`), 'taken behind the copy every migration is').toBe(true)
     const db = new DatabaseSync(path, { readOnly: true })
-    expect(pragmaValue(db, 'user_version')).toBe(55)
+    expect(pragmaValue(db, 'user_version')).toBe(56)
     const after = read(db)
     db.close()
 

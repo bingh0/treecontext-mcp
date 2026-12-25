@@ -107,12 +107,12 @@ export function agentMessageFromOf(prompt: unknown): string | null {
 
 // ── The client's tags read as a whole prompt (D1754, D1755, D1767) ──────
 //
-// One table, read by the prompt hook's scan (user-prompt-submit.ts
-// promptKindOf), by the catalogue test (tests/client-tag-catalogue.test.ts)
-// and by the hit line (session-registry.ts clientKindLine, through
-// PROMPT_ORIGIN_LINES). A tag that is not in it (`teammate-message`, which
-// no recording shows, and every other tag of the client's) opens no piece:
-// a prompt that holds one is the developer's.
+// One table, read by the prompt scan (prompt-kind.ts promptKindOf), by the
+// catalogue test (tests/client-tag-catalogue.test.ts) and by the hit line
+// (session-registry.ts clientKindLine, through PROMPT_ORIGIN_LINES). A tag
+// that is not in it (`teammate-message`, which no recording shows, and every
+// other tag of the client's) opens no piece: a prompt that holds one is the
+// developer's.
 
 /** Whose a prompt read whole by the table is: `client`, Claude Code's own
  *  (a background task's notification, a subagent's report: staged as kind

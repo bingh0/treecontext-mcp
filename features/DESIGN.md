@@ -672,9 +672,13 @@ ratification. [ruled: D253] The constraints the build must not cross:
   the client builds with no task id is the client's only in its builder's
   shapes (a task type it gives one, or a log watch's event), and after a
   compaction a message another session sent is listed apart from "Recent
-  user messages". [ruled: D1773, D1774] Open for beta.6, not built:
-  the envelope list by origin and envelope rows out of the user column.
-  [ruled: D1668]
+  user messages". [ruled: D1773, D1774] What the client delivers as a
+  prompt is searched at the weight of captured tool output and, over the
+  byte budget, archived after tool output and before the conversation; an
+  old store's deliveries are re-ranked by what they read as and never
+  relabelled, so a packet that reaches back to them lists them as before.
+  [ruled: D1823, D1826] Open, not built: of the envelope list by origin,
+  a teammate's message. [ruled: D1668]
   Amended 2026-11-30 (the owner's ruling on the read list): text an
   agent pastes into the input of one of treecontext's own read calls is
   outside the fence. The input is the caller's own words and its echo
@@ -1272,6 +1276,8 @@ index is a transcription, not a new decision.
 - a dead peer earns a swallowed write or a shutdown, never a storm; a server serving a client writes its diagnostics to its log file under `~/.treecontext/logs/` only and keeps its stderr for warnings, errors and fatals, because the client records every stderr line as an error; `--debug` stays wired, the log file stays what `doctor --dump-logs` reads, and a hook keeps its diagnostics on stderr [ruled: D258]
 - the design document's canonical home is `features/DESIGN.md`, beside the fence, the ledger and the docket, where the docket lint reads it; the root `DESIGN.md` becomes a one-paragraph pointer to it [ruled: D200]
 - captured tool output ranks like assistant prose: the default role weights are user `1.0`, curated note `1.0`, assistant `0.25`, tool `0.25`, amended 2026-10-10 to `0.1` on the mature-journal arm's sweep (D272), so directives and curated notes outrank the tools' chatter and captured tool output ranks below assistant prose; a weight below one never hides a row, and `role_weights` still tunes each query [ruled: D260, D272]
+- what a row's words are searched at follows who wrote them, not which door stored them: what the client delivered as a prompt, and the store's own notices of what it archived and of a run's open and close, at the weight of captured tool output; a subagent's or a worker's summary at the weight of an agent's prose; a gap warning, and a run's open or close an agent wrote through the tools, at a curated note's; another session's message at the developer's; an additive migration puts right the rows a store already holds, its text untouched, and any doubt about whose words an old prompt is leaves it the developer's, one an import or a merge brings in later among them; a kind a note gives itself ranks nothing; the search tool's words on `role_weights` name the reports, the notices and the summaries each weight covers [ruled: D1823, D1824, D1825, D1827, D1829]
+- over the byte budget room is made in three classes, each oldest first: captured tool output and the doors' own capture, then what the client delivered, then the conversation; curated notes and a run's rows are never shrunk [ruled: D1826, D1828]
 - the store's own capture of a treecontext tool call is stored in full and still serves attribution and the writer heal, but enters the search index by its arguments at most and never by results or inserted content, a query, insert, export or status echo by its tool name alone; nothing is indexed twice, and an additive migration re-indexes the echoes a store already holds [ruled: D261, D269] — 2026-12-24: Antigravity CLI's echoes, journaled under its own tool, follow the same rule by the tool their input names, any doubt at the tool line alone, those a store holds re-indexed [ruled: D1792]; the tool is read from the call's whole input and never from its reply, and a call the size limit shortens later is not judged again [ruled: D1795]
 - a call Antigravity CLI's transcript says failed, in the words agy writes for one, a server's refusal among them, is classed an error by its text [ruled: D1794]
 - the handshake keeps its second session-start step, the orientation query, described as recovering the thread around the resume pointers, and its search paragraph states the ranking order as it is; no orientation parameter is added [ruled: D264]
@@ -1424,3 +1430,7 @@ newest lines had been prepended out of order.*
   refusal is closed; no other constraint changed.
 - **2026-12-24** — a turn an interrupt ends on Claude Code (D1816, the owner's ruling of the day; D1817 to D1821 for
   what the ruling left to the build): one paragraph beside the PostCompact event's; no other constraint changed.
+- **2026-12-24** — what each row's words are searched at, and what the byte budget archives first (D1823 to D1826, the
+  owner's rulings of 2026-12-02, closing two of D1668's items; D1827 to D1829 for what the rulings left to the build):
+  the envelope constraint in the journal's capture section says so, and two lines are added, on the index columns and on
+  the three classes; no other constraint changed.

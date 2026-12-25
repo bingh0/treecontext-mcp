@@ -9651,6 +9651,59 @@ D1822 2026-12-24 [I]
   touches: D1810 D1811 D1813 D1814 D1240 D1350 D376 D169 D241 D571 D1664
 # the builder's choices and the fixers' (unit u22-windows-identity), for the owner's read, moved out of the ruled rows at the merge gate (docs/build/beta.6/gate-batch7.md, "For the owner", questions 2 and 4 to 9, each with its example and the case against); the length: the attack said "a minute or so", and a developer at a permission prompt comes between the hook and the call; the client's name: another client in the same directory never sends the id, and a false finding is not acceptable (`D571`); the bookmark: it is older than this entry, and a row does not say which of its retirements the store made by itself (`D241`), so the heal cannot tell which to undo; the checkout, the branch and the unknown writer are the second review's notes 1 and 2 and the gate's items 1 and 2, needed once a row can move out of another session; the run's name was found by running in the second fix round and is not repaired: only a run row whose name is still pending is named by the echo; src/persistence/writer-heal.ts `healWriterFromEcho`, src/dedup-identity.ts `STORE_SESSION_KEYS`, src/server/server.ts `CALL_SESSION_MAX_AGE_S`, `whyAGuess`; held by tests/session-told-by-call.test.ts
 
+D1823 2026-12-24 [V] amends D1668
+  resp:  what Claude Code delivers into a conversation as a prompt, a subagent's report or a task's result, is searched at the weight of captured tool output, below the developer's own words and below an agent's prose; a store an earlier release wrote is put right the first time this release opens it, an old report nothing marked included, known by reading it whole as `D1570` does; such a report is re-ranked and not relabelled, so it still counts as a turn in a packet that reaches back that far (`D1570`'s last clause stands); a message another Claude session sent (`D1767`) keeps the developer's weight; no text is changed and nothing is hidden [V]
+  ->     structural
+  sib:   none -- a delivered report leading a search over the words the developer typed, or a turn of the developer's that quotes a report ranked as tool output, is what this prevents, not a behaviour
+  serves: N4 N1 N21
+  touches: D1668 D909 D272 D263 D1570 D1661 D1767 D4
+# the owner's ruling of 2026-12-02, by a structured question: the option he chose, in the coordinator's wording (recs-reads, Part 1 items 6 and 7, and Part 2, sections A F6 to F9, C2, D and E; the clause on another session's message from recs-turns, Part 2, section B, its fifth line, ruled the same day); on his own store what Claude Code delivered was 94 percent of the text searched as his words. D1668's item "moving the client's envelope rows out of the user column" is closed by this row and its item "retention's order of prose for envelopes" by D1826; its catalogue was closed by D1755, its two residuals of a task notification by D1754, and of its envelope list `cross-session-message` by D1767. D1668 keeps open `teammate-message` (no recording yet) and whether a caller the server resolved to one session may supersede another session's chapter. Unit u24-columns-retention: src/persistence/fts-columns.ts `attributeColumn`, src/persistence/migrations/056_delivery_and_notice_columns.ts, src/prompt-kind.ts; held by the two journal-recall scenarios tagged `@D1823`, tests/persistence/migration-056.test.ts and tests/row-columns-by-writer.test.ts
+
+D1824 2026-12-24 [V]
+  resp:  a subagent's or a worker's summary is searched at the weight of an agent's prose, whichever of the journal's doors wrote it, as the drain's summaries always were; those a store holds are re-ranked the first time this release opens it [V]
+  ->     structural
+  serves: N4 N21
+  touches: D1823 D1668 D272
+# the owner's ruling of 2026-12-02, with D1823, the coordinator's wording; before it a summary the drain wrote ranked as prose and one the hooks door or the ticket door wrote ranked as a note, so two reports of one kind led or trailed a search by which code had written them; held by the journal-recall scenario tagged `@D1824` and the two test files of D1823
+
+D1825 2026-12-24 [V]
+  resp:  the notices the store writes about itself, that a session's or a run's entries were archived and that a run opened or closed, are searched at the weight of captured tool output; a gap warning keeps a note's weight, since it is to be heeded; those a store holds are re-ranked the first time this release opens it [V]
+  ->     structural
+  serves: N4 N7
+  touches: D1823 D1668 D909 D48 D592
+# the owner's ruling of 2026-12-02, with D1823, the coordinator's wording; no scenario of the reads note says it, so it is held below the charter (tests/row-columns-by-writer.test.ts "the store's own notices", tests/persistence/migration-056.test.ts) and a scenario is proposed to the owner in the unit's hand-over
+
+D1826 2026-12-24 [V]
+  resp:  over its byte budget the store shrinks and archives what Claude Code delivered after captured tool output and before any of the developer's turns or the agent's replies; the text archived stays readable from the archive the row names [V]
+  ->     structural
+  sib:   none -- the developer's own turns shrunk while the reports delivered between them stay whole is what this prevents, not a behaviour
+  serves: N7 N4
+  touches: D1668 D1823 D579 D735 D339 D48 D55
+# the owner's ruling of 2026-12-02, by a structured question: the option he chose, in the coordinator's wording (recs-reads, Part 1 item 11, and Part 2, section C6): after tool output because some deliveries have no other row in the store (a workflow's own result, a background command's), before the conversation because they are nobody's own words; closes D1668's retention item; built in src/flat-store.ts `demoteOverBudget`; held by the journal-storage scenario tagged `@D1826` and tests/row-columns-by-writer.test.ts
+
+D1827 2026-12-24 [I]
+  resp:  what `D1823` to `D1825` left to the build: the copy of a delivery that an import or a merge had brought in before the upgrade is re-ranked with the rest; no row the insert tool wrote is ranked by the kind it gives itself, so a row is a summary only where the store captured it or a door other than the insert tool wrote it, and a run's open or close is a notice only where such a door wrote it; a report cut short before the upgrade, by the store's cap on one entry or by its size limit, cannot be read whole and keeps the developer's weight unless it was marked; an old unmarked report that an import, a restore or a merge brings in after the upgrade is searched at the developer's weight, also where the journal it comes from had already put it right; a notice, and a run an agent closed, keep their own weight through all three, however often they are handed on; a run's open or close written by the harness through the library is the store's notice, one written by an agent through the insert tool is that agent's words and keeps a note's weight [I]
+  ->     structural
+  sib:   none -- a developer's prompt ranked as tool output because it was cut inside a report it quotes is what this prevents, not a behaviour
+  serves: N4 N1
+  touches: D1823 D1824 D1825 D1570 D165
+# the builder's choices (unit u24-columns-retention), for the owner's read; the case for the rows that keep the developer's weight is D1570's tie, that ranking the developer's words as the client's is the worse error; a merge carries no column and an export file names none, and both file a row by its metadata, which says nothing of an unmarked report: whether a merge carries the place, and an import re-ranks, is put to him in the unit's hand-over; the insert tool of `0.1.0-beta.1` and `beta.2` stamped no door, so a caller of theirs who also labelled his row as a capture cannot be told from the capture; a program that still holds the store open through the library of `0.1.0-beta.3` or `0.1.0-beta.4` can write an unmarked report after the upgrade, which keeps the developer's weight (the library of `0.1.0-beta.5` is refused, `D928`); held by tests/persistence/migration-056.test.ts "what must stay, stays" and tests/row-columns-by-writer.test.ts "the rows a kind alone must not move" and "what comes into a journal after the upgrade"
+
+D1828 2026-12-24 [I]
+  resp:  for `D1826` a delivery is a captured prompt marked as the client's, wherever its words are searched, or a prompt with no mark that the upgrade moved to the weight of tool output; an old report the upgrade could not read whole, or that was brought in after it (`D1827`), is shrunk with the conversation, oldest first [I]
+  ->     structural
+  serves: N7
+  touches: D1826 D1823 D1827
+# the builder's choice (unit u24-columns-retention): the mark is the prompt hook's own word on the row and is believed wherever the row sits, and the place its words are searched at is the only sign a report has that was stored before the mark existed; built in src/persistence/fts-columns.ts `isDeliveryRow`; held by tests/row-columns-by-writer.test.ts "how the byte budget reads a delivery"
+
+D1829 2026-12-25 [I]
+  resp:  the search tool's words on `role_weights` say which rows a weight covers: the tool weight also what the client delivered into the conversation and the journal's own notices, the assistant weight also a subagent's summary; the weights and what a search returns are unchanged [I]
+  ->     structural
+  sib:   none -- an agent that looks for a delivered report and raises the weight of the developer's words is what this prevents, not a behaviour
+  serves: N4
+  touches: D1823 D1824 D1825 D272
+# the unit's choice (u24-columns-retention, after its second review, note 6): the old words, "Weight for tool-event text", were true until D1823 moved the reports; built in src/server/server.ts (the descriptions of `role_weights`); held by tests/row-columns-by-writer.test.ts "what the search tool says of role_weights"
+
 D1842 2026-12-24 [V]
   resp:  on macOS nothing is built for an import whose `path` differs from the handoff file's own name only in letter case until one probe on the macOS lane of the release matrix has run; only if the probe shows the problem, the import's echo held, does a difference in letter case alone count as the same name there, as on Windows since `D1725`; a path through a linked folder never counts [V]
   ->     structural

@@ -197,14 +197,16 @@ export const workflowReadingFx13CallerDefiner = (reg: Registry<Fx13World>): void
     }))
   const hitsOf = (r: Record<string, unknown>): Array<{ id: string; agent: string | null; content: string }> =>
     ((r['results'] ?? []) as Array<Record<string, unknown>>).map((h) => ({ id: String(h['nodeId'] ?? h['node_id']), agent: ((h['metadata'] ?? {}) as Record<string, unknown>)['_writer_agent_id'] as string | null ?? null, content: String(h['content']) }))
-  const search2 = async (w: Fx13World, line: number, words: string, withRecord: boolean): Promise<Record<string, unknown>> => {
+  /** More hits than this recording's session holds in its own agent's scope. */
+  const WHOLE_PAGE = 20
+  const search2 = async (w: Fx13World, line: number, words: string, withRecord: boolean, page?: number): Promise<Record<string, unknown>> => {
     const s = state(w)
     const e = s.events[line]!
     expect(e).toMatchObject({ hook_event_name: 'PreToolUse', tool_name: 'mcp__treecontext__treecontext_query', tool_input: { query: words } })
     if (withRecord) replayTo(w, line)
     else { replayTo(w, line - 1); s.next = line + 1 } // its PreToolUse reaches no hook
     await drainStaging(w)
-    return parseTool(await (await clientOf(w, e)).callTool({ name: 'treecontext_query', arguments: e['tool_input'] as never, _meta: { 'claudecode/toolUseId': String(e['tool_use_id']) } }))
+    return parseTool(await (await clientOf(w, e)).callTool({ name: 'treecontext_query', arguments: { ...(e['tool_input'] as object), ...(page === undefined ? {} : { top_k: page }) }, _meta: { 'claudecode/toolUseId': String(e['tool_use_id']) } }))
   }
 
   // reading:250
@@ -285,7 +287,13 @@ export const workflowReadingFx13CallerDefiner = (reg: Registry<Fx13World>): void
     expect(lanes.filter((l) => l.outcome !== OUTCOME_WITH_SUMMARY)).toHaveLength(Number(n))
   })
   reg.define(/^a search for "([^"]+)" comes from an agent of that session the journal cannot tell$/, async (w: Fx13World, words: unknown) => {
-    rs2Of(w).reply = await search2(w, B3_SEARCH, String(words), false)
+    // The recorded call, asked for a page that holds every row in scope: the
+    // promise is whose rows answer it, not which three lead. Two prompts of
+    // this recording's developer hold the words, and a summary ranks below
+    // the developer's words (D1824), so the default page of three has no
+    // place for it.
+    rs2Of(w).reply = await search2(w, B3_SEARCH, String(words), false, WHOLE_PAGE)
+    expect(hitsOf(rs2Of(w).reply!).length, 'every row in scope is on the page').toBeLessThan(WHOLE_PAGE)
   })
   reg.define(/^the search reply returns the note and the summary as hits, and no tool call of "agent-a17"$/, (w: Fx13World) => {
     const r = rs2Of(w)

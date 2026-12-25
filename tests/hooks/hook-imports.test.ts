@@ -52,7 +52,10 @@ const COMMON = [
 ]
 const BASELINE: Record<string, readonly string[]> = {
   'post-tool-use': [...COMMON, 'hooks/codex-calls.ts', 'hooks/post-tool-use.ts', 'persistence/echo-index.ts', 'persistence/index-text.ts'],
-  'user-prompt-submit': [...COMMON, 'hooks/user-prompt-submit.ts', 'persistence/json-cut.ts', 'persistence/run-by-notice.ts', 'workflow-result-line.ts'],
+  // prompt-kind.ts (unit u24): the prompt's own kind test, which the prompt
+  // hook always ran; moved out of the hook into a leaf of two leaf imports so
+  // that migration 056 reads it without the hooks' graph. One small module.
+  'user-prompt-submit': [...COMMON, 'hooks/user-prompt-submit.ts', 'persistence/json-cut.ts', 'persistence/run-by-notice.ts', 'prompt-kind.ts', 'workflow-result-line.ts'],
   'stop': [], // filled from the recording below: see STOP_EXTRA
 }
 /** The ordinary stop's own duties beyond the common set: the stale-recapture

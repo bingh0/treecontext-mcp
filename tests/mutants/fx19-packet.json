@@ -19,7 +19,7 @@
  },
  {
   "name": "fx19-packet D1570 [3]: an agent-message report is not read as the client's",
-  "file": "src/hooks/user-prompt-submit.ts",
+  "file": "src/prompt-kind.ts",
   "find": "    case 'agent-message': return agentMessageFromOf(piece) !== null\n",
   "replace": "    case 'agent-message': return agentMessageFromOf(piece) === '\\u0000'\n",
   "test": "tests/packet-client-envelope-turns.test.ts",
@@ -28,7 +28,7 @@
  },
  {
   "name": "fx19-packet D1570 [4]: a notification with the developer's text after it is read as the client's",
-  "file": "src/hooks/user-prompt-submit.ts",
+  "file": "src/prompt-kind.ts",
   "find": "    if (start === prompt.length) return origin === null ? null : KIND_OF_ORIGIN[origin]\n",
   "replace": "    if (start === prompt.length || (at > 0 && !prompt.startsWith('<', start))) return origin === null ? null : KIND_OF_ORIGIN[origin]\n",
   "test": "tests/packet-client-envelope-turns.test.ts",
@@ -73,7 +73,7 @@
  },
  {
   "name": "fx19-packet D1570 [9]: only the first piece is read whole: the developer's words between two envelopes are hidden",
-  "file": "src/hooks/user-prompt-submit.ts",
+  "file": "src/prompt-kind.ts",
   "find": "    if (tag === undefined) return null\n",
   "replace": "    if (tag === undefined) return at > 0 ? KIND_OF_ORIGIN[origin!] : null\n",
   "test": "tests/packet-client-envelope-turns.test.ts",
@@ -82,7 +82,7 @@
  },
  {
   "name": "fx19-packet D1570 [10]: only the first piece is read whole (the reader itself)",
-  "file": "src/hooks/user-prompt-submit.ts",
+  "file": "src/prompt-kind.ts",
   "find": "    if (tag === undefined) return null\n",
   "replace": "    if (tag === undefined) return at > 0 ? KIND_OF_ORIGIN[origin!] : null\n",
   "test": "tests/packet-client-envelope-turns.test.ts",
@@ -91,7 +91,7 @@
  },
  {
   "name": "fx19-packet D1570 [11]: whitespace after the last closing tag makes it the developer's",
-  "file": "src/hooks/user-prompt-submit.ts",
+  "file": "src/prompt-kind.ts",
   "find": "    if (start === prompt.length) return origin === null ? null : KIND_OF_ORIGIN[origin]\n",
   "replace": "    if (at === prompt.length) return origin === null ? null : KIND_OF_ORIGIN[origin]\n",
   "test": "tests/packet-client-envelope-turns.test.ts",
@@ -100,7 +100,7 @@
  },
  {
   "name": "fx19-packet D1570 [12]: a prompt of whitespace alone is read as the client's",
-  "file": "src/hooks/user-prompt-submit.ts",
+  "file": "src/prompt-kind.ts",
   "find": "    if (start === prompt.length) return origin === null ? null : KIND_OF_ORIGIN[origin]\n",
   "replace": "    if (start === prompt.length) return KIND_OF_ORIGIN[origin ?? 'client']\n",
   "test": "tests/packet-client-envelope-turns.test.ts",
@@ -109,7 +109,7 @@
  },
  {
   "name": "fx19-packet D1570 [13]: a notification with no closing line of its own is closed by the report's closing tag",
-  "file": "src/hooks/user-prompt-submit.ts",
+  "file": "src/prompt-kind.ts",
   "find": "  }\n  return -1\n}",
   "replace": "  }\n  const other = prompt.indexOf('\\n' + AGENT_MESSAGE_CLOSE, start)\n  return other === -1 ? -1 : other + 1 + AGENT_MESSAGE_CLOSE.length\n}",
   "test": "tests/packet-client-envelope-turns.test.ts",
@@ -118,7 +118,7 @@
  },
  {
   "name": "fx19-packet D1570 [14]: one envelope only: two back to back are the developer's",
-  "file": "src/hooks/user-prompt-submit.ts",
+  "file": "src/prompt-kind.ts",
   "find": "    if (start === prompt.length) return origin === null ? null : KIND_OF_ORIGIN[origin]\n",
   "replace": "    if (start === prompt.length) return origin === null ? null : KIND_OF_ORIGIN[origin]\n    if (at > 0) return null\n",
   "test": "tests/packet-client-envelope-turns.test.ts",

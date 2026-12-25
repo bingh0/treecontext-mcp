@@ -1768,7 +1768,9 @@ tombstoned before any of its rows is deleted, and the newest session is
 never evicted. Behind it sits a safety net of 200 captured entries per
 session the cap allows (20 000 at the default). A byte budget (256 MiB
 of stored content by default) shrinks old auto-captured rows to a
-bounded preview, after writing their full text to an archive file. With
+bounded preview, after writing their full text to an archive file: tool
+output first, then what Claude Code delivered into the conversation (from
+`0.1.0-beta.6`), then your turns and the agent's replies. With
 no archive destination configured, both refuse rather than lose
 anything. Both figures are yours to set per project in a
 `treecontext.toml` at the project's root, or for every project in

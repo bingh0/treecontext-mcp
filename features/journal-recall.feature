@@ -207,6 +207,30 @@ Feature: Journal recall — a cold-started agent recovers prior context
     # an old finding ranked first for the orientation search, its quotes
     # indexed as a note. Down-ranked, never dropped (D909, D286).
 
+  @D1668 @D1823 @D1824
+  Scenario: a report Claude Code delivered ranks like tool output, below the developer's own words
+    Given a subagent's report delivered to the main agent, and the developer's own turn, both mentioning "CSRF token refresh"
+    When the session searches "CSRF token refresh"
+    Then the developer's turn ranks above the delivered report, which is still among the hits
+    And the subagent's summary of that report ranks like any subagent's summary, below the developer's turn
+    # On the developer's own store what Claude Code delivered was 94% of
+    # the text indexed as the developer's words, so an old report could
+    # lead a search for the plan (D1717). Down-ranked, never dropped, no
+    # text changed. A summary ranks as an agent's prose, whichever of the
+    # journal's doors wrote it.
+
+  @D1668 @D1823
+  Scenario: a store from before this release has its delivered reports re-ranked by what they read as, and not relabelled
+    Given a store an earlier release wrote, holding a delivered report with no kind, a task's result with no kind, and a developer's turn that quotes a report
+    When this release first opens it
+    Then the delivered report and the task's result rank like tool output
+    And neither is marked as the client's, and a packet that reaches back to them lists them as before
+    And the developer's turn that quotes a report stays the developer's, in the user column
+    And no row's text is changed and no row is removed
+    # Migration 056. Where a row's words are indexed is a view and can be
+    # moved again by a better test; a label written on an old row could
+    # not be taken back, so none is written (D1570's last clause).
+
   @D287
   Scenario: a query reply never approaches the transport's message limit
     Given a store whose entries, returned whole, would make a reply far over the reply ceiling

@@ -534,13 +534,24 @@ hand-written models, never the client's word.
   index, 048 the recovery snapshot's tool column, 049 the guessed-note
   reclass, 050 the `/clear` carrier, 051 `list_seen_at`, 052 the `/clear`
   mark's triggers. 053 gives those triggers every subagent but a worker, 054
-  fences the client's own side calls, and 055 re-indexes the treecontext
-  calls Antigravity CLI journaled whole (D1792, `echo-reindex.ts`)
+  fences the client's own side calls, 055 re-indexes the treecontext
+  calls Antigravity CLI journaled whole (D1792, `echo-reindex.ts`), and 056
+  re-indexes what the client delivered as a prompt, subagents' summaries and
+  the store's own notices (D1823 to D1825)
+- `src/persistence/fts-columns.ts` — the four index columns, their weights,
+  and which one a row's words go to by who wrote it (`attributeColumn`);
+  what counts as a delivery of the client's (`isMarkedDelivery`,
+  `isDeliveryRow`), a summary or a notice of the store's
+- `src/prompt-kind.ts` — whose a prompt is (`promptKindOf`,
+  `isClientEnvelope`), read whole; a leaf the prompt hook and migration 056
+  share
 
 ## Design decisions worth not re-litigating
 
 1. **Flat store, lexical retrieval.** FTS5 BM25 with per-role column
-   weights (user/note 1.0, assistant prose 0.25, tool output 0.1; D260 amended by D272). Recency fusion is served at 0.25 (D56 amended by D273). Dense retrieval has
+   weights (user/note 1.0, assistant prose 0.25, tool output 0.1; D260 amended by D272).
+   What the client delivers as a prompt and the store's own notices are
+   searched as tool output, a subagent's summary as prose (D1823 to D1825). Recency fusion is served at 0.25 (D56 amended by D273). Dense retrieval has
    no seat at any tier; if it ever earns one it enters as a fused, opt-in
    second ranked list — see the fence.
 2. **Capture is judged by one question:** if a future agent needed this
@@ -813,6 +824,18 @@ node dist/server/cli.js doctor      # after a build
   the door's capture, evicted with their session and demoted in the
   tool-bulk class (`isDoorCapture`), not with user text, whatever `role`
   they carry
+- Which column a row's words are indexed in is decided once, at its insert
+  (`attributeColumn`), and stored in `nodes.index_col`; a shrink or an update
+  keeps it. A new kind of row the store or a client writes needs its place
+  there. A kind alone makes no summary and no notice: read the door that
+  wrote the row (`writtenThrough`, through every import), since a note may
+  name any kind and the insert tool stamped no door before beta.3. An old
+  unmarked delivery is recognised only by reading its text whole, which
+  migration 056 alone does (an import or a merge files one as the
+  developer's again, D1827): never stamp a kind on it (D1570), and never
+  take the column for whose words they are outside `isDeliveryRow`. Over
+  the byte budget the classes are tool bulk, deliveries, conversation
+  (`demoteOverBudget`, D1826)
 - The curated unique index is partial: `dedup_class = 'curated'` outside
   handoff lanes (`CURATED_INDEX_WHERE`). Inside a handoff lane identity
   decides, not content; any rebuild must reuse the shared DDL. A

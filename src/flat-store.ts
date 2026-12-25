@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto'
 import { closeSync, existsSync, fsyncSync, mkdirSync, linkSync, openSync, readdirSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { TURN_PROMPT_KIND, turnBoundarySql, developerTurnSql, turnOpenerSql, isCapturedRow, isTurnOpener } from './persistence/capture-marks.js'
+import { ARCHIVE_NOTICE_KIND, isDeliveryRow } from './persistence/fts-columns.js'
 import { WorkflowRunCloseRefusedError, isWorkflowRun, isWorkflowRunEnded } from './workflow-run-close.js'
 import { CATCH_ALL_BRIEF_ROLE, BriefRefusedError, builtInReachLine, briefLines as briefLinesOf } from './brief-policy.js'
 import { resolveNodePrefix, resolveSessionPrefix, type IdResolution } from './id-prefix.js'
@@ -5830,6 +5831,8 @@ export class FlatStore implements MemoryStore {
       utilityScore: 0.5,
       sourceLabel: null,
       metadata: {
+        // D1825: the store's own notice, ranked as tool output.
+        kind: ARCHIVE_NOTICE_KIND,
         _tombstone: true,
         [ARCHIVED_RUN_KEY]: run,
         _archive_path: archivePath,
@@ -6095,6 +6098,8 @@ export class FlatStore implements MemoryStore {
       utilityScore: 0.5,
       sourceLabel: null,
       metadata: {
+        // D1825: the store's own notice, ranked as tool output.
+        kind: ARCHIVE_NOTICE_KIND,
         _tombstone: true,
         _archived_session: session,
         _archive_path: archivePath,
@@ -6178,8 +6183,9 @@ export class FlatStore implements MemoryStore {
    * `_archive_path`. Without an archive destination the valve refuses to
    * demote — same rule eviction already follows.
    *
-   * Victim order: tool bulk before conversational prose (journal-recall
-   * calls user/assistant text "sacred"), oldest-first within each class.
+   * Victim order: tool bulk, then what Claude Code delivered into the
+   * conversation (D1826), then conversational prose (journal-recall calls
+   * user/assistant text "sacred"), oldest-first within each class.
    *
    * Reuses `Persistence.updateNode` (not a bespoke SQL path) so the
    * FTS recompute goes through the exact same C2 machinery: the old index
@@ -6210,7 +6216,7 @@ export class FlatStore implements MemoryStore {
     const rows = this.db
       .prepare(
         'SELECT node_id, content, summary, created_at, read_only, decay_exempt, decay_rate, ' +
-          'utility_score, source_label, metadata_json, index_len, preview_len, LENGTH(CAST(content AS BLOB)) AS byte_len ' +
+          'utility_score, source_label, metadata_json, index_col, index_len, preview_len, LENGTH(CAST(content AS BLOB)) AS byte_len ' +
           'FROM nodes WHERE tree_id = ? ORDER BY created_at ASC, rowid ASC',
       )
       .all(this.treeId) as unknown as Array<{
@@ -6224,6 +6230,7 @@ export class FlatStore implements MemoryStore {
         utility_score: number
         source_label: string | null
         metadata_json: string | null
+        index_col: number | null
         index_len: number | null
         preview_len: number | null
         byte_len: number
@@ -6239,6 +6246,7 @@ export class FlatStore implements MemoryStore {
       saving: number
     }
     const toolBulk: Victim[] = []
+    const deliveries: Victim[] = []
     const prose: Victim[] = []
     for (const r of rows) {
       if (this.unshrinkable.has(r.node_id)) continue // proved on a prior sweep
@@ -6279,12 +6287,21 @@ export class FlatStore implements MemoryStore {
       // (D313), kept behind a tool-sized preview: D339 has the valve treat
       // them "as it treats captured tool output", so they demote with the
       // tool bulk, first, never with a person's words.
-      const isProse = !isDoorCapture(meta) && (role === 'user' || (role === 'assistant' && meta?.['tool_name'] == null))
-      ;(isProse ? prose : toolBulk).push({ row: r, meta, decoded, idxText, saving })
+      const door = isDoorCapture(meta)
+      // D1826 (the owner's ruling of 2026-12-02): what Claude Code
+      // delivered into the conversation (a subagent's report, a task's
+      // result) is a class of its own between the two: after the tool
+      // bulk, since some deliveries have no other row (a workflow's own
+      // result, a background command's), and before any of the developer's
+      // or the agents' words. Read by the hook's mark, or by where migration
+      // 056 put the words of one staged before the mark existed.
+      const delivered = isDeliveryRow(meta, r.index_col, r.source_label)
+      const isProse = !door && !delivered && (role === 'user' || (role === 'assistant' && meta?.['tool_name'] == null))
+      ;(delivered ? deliveries : isProse ? prose : toolBulk).push({ row: r, meta, decoded, idxText, saving })
     }
 
     const planned: Victim[] = []
-    for (const v of [...toolBulk, ...prose]) {
+    for (const v of [...toolBulk, ...deliveries, ...prose]) {
       if (total <= this.maxStoreBytes) break
       planned.push(v)
       total -= v.saving

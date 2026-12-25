@@ -1401,8 +1401,8 @@ export function createServer(
       ),
       role_weights: z.object({
         user: z.number().min(0).max(10).optional().describe('Weight for user-authored text. Default 1.0.'),
-        assistant: z.number().min(0).max(10).optional().describe('Weight for assistant prose text. Default 0.25.'),
-        tool: z.number().min(0).max(10).optional().describe('Weight for tool-event text. Default 0.1.'),
+        assistant: z.number().min(0).max(10).optional().describe('Weight for assistant prose, a subagent\'s summary included. Default 0.25.'),
+        tool: z.number().min(0).max(10).optional().describe('Weight for tool-event text, for what the client delivered into the conversation (a subagent\'s report, a task\'s result) and for the journal\'s own notices. Default 0.1.'),
         note: z.number().min(0).max(10).optional().describe('Weight for agent-authored (curated) text. Default 1.0.'),
       }).optional().describe(
         'Per-role bm25 column weights (0-10 each), this query only. Weight '
