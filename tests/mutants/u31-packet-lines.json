@@ -484,5 +484,14 @@
   "test": "tests/packet-printed-fields.test.ts",
   "filter": "a date no calendar holds",
   "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1860 [55]: the branch a session runs on is printed as it is",
+  "file": "src/persistence/session-registry.ts",
+  "find": "on the branch \"${printedName(branch, PRINTED_NAME_CHARS)}\"",
+  "replace": "on the branch \"${branch}\"",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "a fresh start's own lines",
+  "note": "u31-packet-lines, 2026-12-25"
  }
 ]

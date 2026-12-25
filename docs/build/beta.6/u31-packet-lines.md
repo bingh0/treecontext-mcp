@@ -47,8 +47,13 @@ Each later commit can be dropped alone, with its rows, its changelog line and it
 
 ### Places read and left
 
-- A worktree and a branch (`placeInWords`), the store's name and path, a client's version: git, the install or the client
-  sets them, not a row.
+- A worktree, the store's name and path, a client's version: this machine's own directory, the install or the client
+  sets them, not a row. (A branch was here too; it is cleaned since the review.)
+- A worker's role, run, key and session in what tells it who it is (`hooks/session-start.ts` `workerIdentityLine` and
+  `workerStart`), in the line on a ticket that could not be read (`hooks/stop-worker.ts` `invalidStopLine`) and in the
+  ticket door's lines on stderr (`ticket-door.ts` `exitLine`): they come from the ticket through the registration, never
+  from a stored row, and whoever writes a ticket writes the worker's whole prompt.
+- The session ids and the sign in a fork's lines (`forks.ts` `forkStartLine`): the client's payload and transcript.
 - First moments, the send-back and the key lookup: the entry's own text is what they hand over, on purpose.
 - The fields of a status, search or export reply: JSON, where a line break is escaped. NEL, LS, PS and direction marks
   are not escaped there.
@@ -122,7 +127,7 @@ On the final source, most with the load between 12 and 30; an earlier round of D
 - D1862: 3 of the 4 cases failed before the code for their subject. The fourth (a bookmark alone) is a packet that is not
   cut; it holds that the end stays as it was.
 - D1863: all 5 dates failed before the code, and the forgery case fails with the two files at the commit before.
-- `tests/mutants/u31-packet-lines.json`: 54 rows, one for each place printed and the rules: 54 RED. Row 42 was a survivor
+- `tests/mutants/u31-packet-lines.json`: 54 rows (55 since the review), one for each place printed and the rules: 54 RED. Row 42 was a survivor
   first: the property's hostile value had its direction mark past the cut. The value was changed, and rows 2 and 8, whose
   filters matched no test, re-aimed; the five rows were run again.
 - Other units' rows within 12 lines of a line I changed: 31, all RED. Four had to be re-aimed to the new source text: one in
@@ -135,6 +140,28 @@ Mirror: the property restates the character set and the cuts, so it cannot say t
 and the forgery tests compare with literal lines and do not.
 Provenance: the handoff files are written by the tests, as someone who edits one would.
 
+## After the review
+
+The review (round 1) passed the unit with six notes. What was done, in one commit:
+
+- Note 1: item 2 of "For the owner" corrected: no record line at a resume or a compaction, and a brief dated ahead hides
+  the real one.
+- Note 2: the branch goes through `printedName` in `placeInWords` (`src/persistence/session-registry.ts`), cut at 100. A
+  `branch` field in the property test of a fresh start's lines, and mutant 55. The session read prints it by the same function.
+  The worktree's name is left: it is this machine's own directory, and nobody can push it.
+- Note 3: item 1, D1863's row and the changelog say when a delete does not reach the entry.
+- Note 4: the row's promise is narrowed, no code: D1862 and the changelog no longer say that the turns are whole whatever an
+  entry holds. Bounding the age would need code, a test and a mutant for a shape no file can make.
+- Note 5: the places are under "Places read and left", with the reason.
+- Note 6: D1860 names the `lane` field as the exception.
+
+The small unit for an imported entry whose date makes a search fail is not built here: it gets a brief of its own.
+
+Run after the last change to the source, load about 10: `packet-printed-fields`, `developer-turn-forgery`, `packet-own-chapter`,
+`session-read-place` and `session-registry` (160 tests), `release-notes-words`, `feature-guards`, `mutation-table-guard` and
+`hooks/hook-imports` (39), and the unit's scenario of `journal-handoff`: all passed. Mutant 55: RED. Typecheck, lint and
+release-scan: clean. Docket lint with the corpus: 151, as before. The unit's other mutant rows and the full suite were not run.
+
 ## Not done
 
 - Refusing or renaming an odd id at the import (D164, D165), as the brief says.
@@ -144,12 +171,20 @@ Provenance: the handoff files are written by the tests, as someone who edits one
 
 1. **One imported entry can stop every search (found, not changed).** Example, run: a file holds an entry dated `1e18`. After
    the import a search that meets it, and an export of the whole journal, fail with "Value is too large to be represented as
-   a JavaScript number". Deleting the entry mends both. The case against a change: no real file is known to hold one, and
+   a JavaScript number". One common word shared with
+   the entry's text is enough ("rework the importer" failed on "the"), so one file can stop nearly every search. A merge
+   of a namespace that holds such an entry fails too, and a caller's metadata number that large makes the retention sweep
+   after an insert fail, though the insert stands (the review's runs). Deleting the entry mends it, but only by its id as
+   the file wrote it: where that id holds a line break or passes 64 characters, the id as printed deletes nothing, and the
+   search that should give the real one is what fails. The case against a change: no real file is known to hold one, and
    the import promises to keep a file's dates as written (D184). I recommend a small unit: the store's reads take the date
    as D1863's do, and nothing is refused or changed at the import.
 2. **A brief from a file is shown as this checkout's own (found, not changed).** Example, run: an entry in a handoff file says
    `brief_for: "main"`. A fresh start then shows "Brief for this checkout from an unnamed writer", with no word that a file
-   brought it. It is one clean line, and the record line stands after it. The case against a change: a teammate may send
+   brought it. It is one clean line. At a fresh start the record line stands after
+   it; a resume and a compaction show the same brief with no record line (D1644 leaves it out there). And a file's brief
+   dated ahead of the clock is always the newest, so it hides the checkout's real brief: with one dated 2096, only the
+   file's was shown, as "0 minutes old" (the review's run; the base does the same). The case against a change: a teammate may send
    a brief this way on purpose. I recommend that the line names the file, as "referenced by" does.
 3. **D1861 and D1863 as rulings.** Both are my reading of the brief. The case against: neither is in the audit's finding. I
    recommend ratifying both: each was a way for a file to change what the packet shows.

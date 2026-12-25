@@ -193,7 +193,7 @@ describe('D1860: a printed name or id adds no line and removes none', () => {
     const pointer = (which: string): Fields => ({ [`${which}-id`]: ID, [`${which}-referrer-id`]: ID, [`${which}-referrer-writer`]: WRITER })
     const fields: Fields = {
       ...(withChapter ? { ...pointer('chapter'), ...pointer('bookmark') } : { 'bookmark-id': ID }),
-      'brief-id': ID, 'brief-writer': WRITER, lane: WRITER,
+      'brief-id': ID, 'brief-writer': WRITER, lane: WRITER, branch: NAME,
     }
     await holds(fields, async (v) => {
       const { store, raw, now } = await emptyStore()
@@ -209,7 +209,7 @@ describe('D1860: a printed name or id adds no line and removes none', () => {
         )
       }
       await store.importJson(JSON.stringify({ version: 1, nodes }))
-      return selfLines(raw as never, { worktree: null, branch: 'main', toplevel: '/repo' }, now).join('\n')
+      return selfLines(raw as never, { worktree: null, branch: v['branch']!, toplevel: '/repo' }, now).join('\n')
     })
   })
 
