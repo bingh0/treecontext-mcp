@@ -256,7 +256,9 @@ re-run it, Claude Code keeps summarising idle sessions.
   failure, a session end) **waits whole beside the store**, in arrival
   order, and the new server **replays** each at its own moment as soon as
   it has migrated the store. The main agent's other events are captured as
-  before. While events wait, a session start says so in one line; the
+  before. While events wait, a session start says so in one line, and
+  names an older treecontext only while one serves the store (a first start
+  whose own event is all that waits says nothing); the
   first start after the replay says how many events, of how many sessions,
   were replayed and how many could not be. A store a migration holds
   locked for long, or any store that cannot be written, is treated the

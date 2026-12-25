@@ -10,6 +10,7 @@ import { hookNamespaceOf } from './hook-store.js'
 import { hookClientFrom } from './hook-client.js'
 import { pragmaValue } from '../persistence/node-sqlite.js'
 import { SCHEMA_HEAD as maxSupportedVersion } from '../persistence/schema-head.js'
+import { leaseHolders } from '../persistence/leases.js'
 import {
   DOOR_EVENT_KIND, PENDING_HARD_BYTES, anyWaiting, eventLedgerId, markSessionWaiting, pendHeldEvent, pendingBytes,
   doorEventName, readPendingLines, heldEventOfLine, tellOnce, markSessionOutage, type HeldEvent,
@@ -90,23 +91,42 @@ export function waitAtDoor(dbPath: string, input: Record<string, unknown>, o: {
   return kept
 }
 
+/** Whether a server holds the store now: a live row of `leases`, which every
+ *  server from schema 021 on keeps while it runs and gives back when it
+ *  ends. One killed outright gives nothing back: its row reads live until
+ *  its time runs out (NS_LEASE_TTL_SECS, 90 s). A store that cannot say (no
+ *  such table) is held by no server this can name. */
+function heldByServer(db: { prepare(sql: string): { get(...a: never[]): unknown } }): boolean {
+  try { return leaseHolders(db as never).some((l) => l.live) } catch { return false }
+}
+
 /**
  * The one line a session start says while this build's hooks see events
  * waiting for an upgrade (what the developer is told, (c)): what waits, and
- * what lets it in. Null when nothing waits, or when this session was told
- * already (never twice within a session; the marks go when the window ends).
- * Reads the ledger, bounded by its own ceiling; any failure says nothing.
+ * what lets it in. That an older server holds the store is said only while
+ * one does (D706, D711, D1864): a store below this build's schema with a
+ * live lease, since this build's server migrates a store before it takes a
+ * lease on it. Below it with no lease is the ordinary first start after an
+ * upgrade, whose hook runs before its own server has opened the store.
+ * Null when nothing waits, when no older server holds the store and only
+ * this session's own start waits (its own server takes that in as it opens),
+ * or when this session was told already (never twice within a session; the
+ * marks go when the window ends). Reads the ledger, bounded by its own
+ * ceiling; any failure says nothing.
  */
 export function waitingLine(db: { prepare(sql: string): { get(...a: never[]): unknown } }, dbPath: string, sessionId: string): string | null {
   try {
     const version = pragmaValue(db as never, 'user_version') as number
     const below = version > 0 && version < maxSupportedVersion && !emptyJournal(db as never)
     if (!below && !anyWaiting(dbPath)) return null
-    const waiting = readPendingLines(dbPath).filter((l) => heldEventOfLine(l).kind === DOOR_EVENT_KIND).length
+    const events = readPendingLines(dbPath).map((l) => heldEventOfLine(l)).filter((e) => e.kind === DOOR_EVENT_KIND)
+    const waiting = events.length
     if (waiting === 0) return null
+    const older = below && heldByServer(db)
+    if (!older && events.every((e) => e.sessionId === sessionId && e.door?.hook === 'session-start')) return null
     if (!tellOnce(dbPath, sessionId)) return null
-    return below
-      ? `treecontext: this store is still at schema ${version}, served by an older treecontext; ${waiting} event${waiting === 1 ? '' : 's'} of subagents and workflows wait${waiting === 1 ? 's' : ''} beside it and ${waiting === 1 ? 'is' : 'are'} not in searches yet. Restart every session on this version to let ${waiting === 1 ? 'it' : 'them'} in.`
+    return older
+      ? `treecontext: this store is still at schema ${version}, served by an older treecontext; ${waiting} event${waiting === 1 ? '' : 's'} wait${waiting === 1 ? 's' : ''} beside it and ${waiting === 1 ? 'is' : 'are'} not in searches yet. Restart every session on this version to let ${waiting === 1 ? 'it' : 'them'} in.`
       : `treecontext: ${waiting} event${waiting === 1 ? '' : 's'} that arrived while this store waited for its upgrade ${waiting === 1 ? 'waits' : 'wait'} for this version's server to replay ${waiting === 1 ? 'it' : 'them'}, and ${waiting === 1 ? 'is' : 'are'} not in searches until then.`
   } catch { return null }
 }

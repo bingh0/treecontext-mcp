@@ -1,0 +1,47 @@
+[
+ {
+  "name": "u32 D1864 [1]: the start reads the schema number alone, as beta.5 does",
+  "file": "src/hooks/door-hold.ts",
+  "find": "    const older = below && heldByServer(db)",
+  "replace": "    const older = below",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "an older treecontext serves the store only while one does",
+  "note": "u32-upgrade-words, 2026-12-25; what an earlier build said"
+ },
+ {
+  "name": "u32 D1864 [2]: this session's own start is said to wait where no older server is",
+  "file": "src/hooks/door-hold.ts",
+  "find": "    if (!older && events.every((e) => e.sessionId === sessionId && e.door?.hook === 'session-start')) return null\n",
+  "replace": "    // nothing left out\n",
+  "test": "tests/upgrade-window-ledger.test.ts",
+  "filter": "its hook ahead of its own server on a store nothing holds",
+  "note": "u32-upgrade-words, 2026-12-25"
+ },
+ {
+  "name": "u32 D1864 [3]: any lease counts, one whose time ran out included",
+  "file": "src/hooks/door-hold.ts",
+  "find": ".some((l) => l.live)",
+  "replace": ".length > 0",
+  "test": "tests/upgrade-window-ledger.test.ts",
+  "filter": "beside an older server that is running the start says so",
+  "note": "u32-upgrade-words, 2026-12-25"
+ },
+ {
+  "name": "u32 D1864 [4]: no older server is ever named",
+  "file": "src/hooks/door-hold.ts",
+  "find": "    const older = below && heldByServer(db)",
+  "replace": "    const older = false",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "an older treecontext serves the store only while one does",
+  "note": "u32-upgrade-words, 2026-12-25"
+ },
+ {
+  "name": "u32 D1864 [5]: with no older server, other events that wait are not said either",
+  "file": "src/hooks/door-hold.ts",
+  "find": "    if (!older && events.every((e) => e.sessionId === sessionId && e.door?.hook === 'session-start')) return null\n",
+  "replace": "    if (!older) return null\n",
+  "test": "tests/upgrade-window-ledger.test.ts",
+  "filter": "the same events with no server holding the store",
+  "note": "u32-upgrade-words, 2026-12-25"
+ }
+]

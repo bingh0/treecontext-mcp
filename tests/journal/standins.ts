@@ -42,6 +42,13 @@
  *  |                                        | build's registration, then `started_schema` emptied on      |
  *  |                                        | those rows, which that build did not write. No published    |
  *  |                                        | build's recorded store holds a subagent left live           |
+ *  | `olderServerHolds`                      | a server of an earlier build that still holds a store below |
+ *  |   (over `storeOfAnEarlierBuild`)       | this build's schema (D706, D1864): it takes the two leases  |
+ *  |                                        | the released server takes and gives them back when it quits;|
+ *  |                                        | `killed` leaves them as a kill does, to run out. Checked by |
+ *  |                                        | hand against the published 0.1.0-beta.5's own server, whose |
+ *  |                                        | leases read the same. The store is this build's ladder run  |
+ *  |                                        | to that schema and no further                               |
  *  | `writeFakeClaude`                      | the `claude` on PATH whose `--version` install and doctor   |
  *  |                                        | read (journal-install, D290, D304, D338)                    |
  *  | `writeFakeCodex`                       | the `codex` on PATH whose `--version` install and doctor    |
@@ -390,13 +397,17 @@
  */
 import { spawn, spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { basename, join, relative, sep } from 'node:path'
+import { hostname, tmpdir } from 'node:os'
+import { basename, dirname, join, relative, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { WORKER_AGENT_ID, type LegRef, type LegRegistration } from '../../src/persistence/leg-registry.js'
 import { mintTicket, TICKET_ENV, type TicketFields } from '../../src/ticket.js'
 import { hostProbe, type ProcessProbe } from '../../src/persistence/process-probe.js'
 import { registerSelf, registerSubagent } from '../../src/persistence/session-registry.js'
+import { LeaseClient, NS_LEASE_TTL_SECS, DRAIN_LEASE_TTL_SECS } from '../../src/persistence/leases.js'
+import { openNodeSqlite } from '../../src/persistence/node-sqlite.js'
+import { runMigrations } from '../../src/persistence/migrations.js'
+import { migrations } from '../../src/persistence/migrations/index.js'
 import { killProbeTree } from '../../src/server/codex-client.js'
 import { spawnWorker, DOOR_LINE_PREFIX, type WorkerRunResult } from '../../src/ticket-door.js'
 import type { FlatStore } from '../../src/flat-store.js'
@@ -2231,4 +2242,58 @@ export function registeredByAnEarlierBuild(w: { dbPath?: string; proj?: string }
     o.subagents.forEach((agentId, i) => registerSubagent(db as never, sessionId, agentId, 'general-purpose', where, o.at + 1 + i))
     db.prepare('UPDATE session_registry SET started_schema = NULL WHERE session_id = ?').run(sessionId)
   } finally { db.close() }
+}
+
+// ── A server of an earlier build still holding a store (D706, D1864) ───
+
+/** Run `fn` with this build's migration ladder ending at `version`, as an
+ *  earlier build's ends there. */
+async function onLadderTo<T>(version: number, fn: () => T | Promise<T>): Promise<T> {
+  const all = migrations.slice()
+  migrations.length = migrations.findIndex((m) => m.version === version) + 1
+  try { return await fn() } finally { migrations.splice(0, migrations.length, ...all) }
+}
+
+/** The schema of the published 0.1.0-beta.5. */
+export const BETA5_SCHEMA = 54
+
+/** A store as an earlier build left it: the ladder run to `version` and no
+ *  further, and one row in staging, so that no hook takes it for a fresh
+ *  store to bring up to this build's schema. */
+export async function storeOfAnEarlierBuild(dbPath: string, version: number = BETA5_SCHEMA): Promise<void> {
+  mkdirSync(dirname(dbPath), { recursive: true })
+  await onLadderTo(version, () => {
+    const db = openNodeSqlite(new DatabaseSync(dbPath))
+    try { runMigrations(db, {}) } finally { db.close() }
+  })
+  const raw = new DatabaseSync(dbPath)
+  try {
+    raw.prepare("INSERT INTO staging (session_id, role, content, timestamp, priority, processed, created_at) VALUES ('before-the-upgrade', 'user', 'a turn from before', 1, 1, 1, 1)").run()
+    const at = (raw.prepare('PRAGMA user_version').get() as { user_version: number }).user_version
+    if (at !== version) throw new Error(`the stand-in store is at schema ${at}, not ${version}`)
+  } finally { raw.close() }
+}
+
+export interface OlderServer {
+  /** The session that started it ends: its leases given back. */
+  quit(): Promise<void>
+  /** Killed outright: its leases left to run out. */
+  killed(): Promise<void>
+}
+
+/** The server of an earlier build, holding the store at `w.dbPath`. */
+export async function olderServerHolds(w: CaptureWorld): Promise<OlderServer> {
+  const db = openNodeSqlite(new DatabaseSync(w.dbPath!))
+  const leases = new LeaseClient(db, { pid: process.pid, host: hostname(), label: 'serve:project' })
+  leases.tryAcquire('ns:project', NS_LEASE_TTL_SECS)
+  leases.tryAcquire('drain', DRAIN_LEASE_TTL_SECS)
+  let open = true
+  const end = async (release: boolean): Promise<void> => {
+    if (!open) return
+    open = false
+    if (release) leases.releaseAll()
+    db.close()
+  }
+  w.defer(() => end(false))
+  return { quit: () => end(true), killed: () => end(false) }
 }

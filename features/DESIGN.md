@@ -1045,6 +1045,9 @@ selected (D613, D614).
   the hooks would act on waits whole and is replayed in order by this
   build's drain once it has migrated the store, so the journal reads as
   if there had been no upgrade. [ruled: D706]
+  A session's start says that an older treecontext serves the store only
+  while a server holds it, never on the first start after an upgrade
+  made with every session quit. [ruled: D1864]
 - **The store keeps what was seen; the words shown are worked out when
   read.** An outcome, "not yet ended", "never identified", "stopped
   before finishing", is a reading of the evidence a row holds, so a

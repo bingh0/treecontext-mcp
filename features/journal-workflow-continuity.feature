@@ -529,6 +529,18 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
     And a reader of the store by plain SQL finds no capture-gap row
     And the context the session-start hook emits for the next session to start says in one line how many events waited and were replayed
 
+  @D1864
+  Scenario Outline: the first start after an upgrade says that an older treecontext serves the store only while one does
+    Given a store at the schema of 0.1.0-beta.5, <held>, and this build's hooks installed over it
+    When the first session after the upgrade starts, its start hook running before this build's server opens the store
+    Then the words the start hook shows the developer <say>
+
+    Examples:
+      | held                                  | say                                                                                           |
+      | held by no server                     | say nothing of waiting events, of an older treecontext or of restarting sessions              |
+      | once held by a server that has quit   | say nothing of waiting events, of an older treecontext or of restarting sessions              |
+      | still held by its 0.1.0-beta.5 server | say that an older treecontext serves the store and ask the developer to restart every session |
+
   # ---- the journal unable to write (D563, D564, D565, D587, D588)
 
   @D563 @D1463
