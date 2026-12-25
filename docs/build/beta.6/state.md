@@ -28,17 +28,15 @@ The workflows go on by themselves after a `/clear` and write their reviews to th
 
 1. Done: the gates of u23, of batch 8 and of batch 10, all MERGE, all merged (86776d4). Every unit built so far is in
    `beta.6/scoping`, u27 too.
-2. The owner is away on 2026-12-26 and agreed (2026-12-25, "ok those sound very reasonable to work on") to this work without him,
-   all on Opus, medium effort, gated here:
-   - wf_2b42726c-45d: the full mutation table on the merged head (`b6/mutation-table`, report `mutation-table-merged.md`, log
-     `mutation-table-merged.log` in the notes folder) and flake rows 11 and 10 (`b6/flakes-10-11`, report `flakes-10-11.md`). A
-     product cause of row 11 is NOT fixed by its agent: it comes to the gate.
-   - Done: u38-docs, gated (`gate-batch11.md`) and merged at 3c7d4f7. At the gate "Going back" in the README was changed: the
-     store's files are moved aside, never deleted.
-   - wf_1ca37842-297: smoke tests of the packed build in throw-away homes, the upgrade from the published beta.5 and the way back
-     as the README says it; report `smoke-beta6.md` (written into this folder, uncommitted).
-   - After the mutation and flake branches are merged: the full suite once.
-   Not agreed and not to be done without his yes: any push (the matrix), the outside review, the version, the release.
+2. The work the owner agreed to for while he is away (2026-12-25) is done, all merged at 8c751b0:
+   - u38-docs, gated (`gate-batch11.md`). "Going back" in the README changed twice after its last independent run (the gate's
+     rewrite, then the correction the smoke tests forced): run it whole, as written, at the release's smoke test.
+   - Smoke tests of the packed build (`smoke-beta6.md`): one failure, that sentence, corrected; the rest passed.
+   - The full mutation table (`mutation-table-merged.md`): 1,857 rows, all RED, on 446098b.
+   - Flake rows 7, 10, 11 and 12 closed, all in tests (`flakes-10-11.md`); row 11 was the test's, not the product's.
+   - **The whole suite on 8c751b0: 344 files, 6048 passed, 1 skipped, 0 failed.**
+   What is left needs the owner: the push for the three-system matrix (the whole branch, or u22 and u28 alone: asked, not
+   answered), the outside review, the version (`package.json` still reads 0.1.0-beta.5), the release; and his read lists.
 3. **Framing for the owner, one question at a time**, each with a second agent's attack first:
    - Events sent after the shell moved to another project go to that project's journal and wait there unread
      (`2-capture-verified.md`). Recommendation so far: the project the session started in.
@@ -53,7 +51,7 @@ The workflows go on by themselves after a `/clear` and write their reviews to th
      `treecontext`.
 4. **The read lists owed to the owner:** `gate-batch6.md` (13 items), `gate-batch7.md` (11 questions on u22, 9 on u23) and
    `gate-batch8.md` (19, the first three to be seen before the release: a subagent's report off a short page, the missed pass
-   mark, the packet's line naming an entry itself replaced). And `gate-batch9.md` (7), `gate-batch10.md` (13; the first four to rule: the recovery
+   mark, the packet's line naming an entry itself replaced). And `gate-batch9.md` (7), `gate-batch11.md` (5, and two from the smoke tests), `gate-batch10.md` (13; the first four to rule: the recovery
    notes of D430, a `settings.json` that does not parse, Codex's trust of another tool's hook at an uninstall, the second
    sentence of the hooks ruling).
 
