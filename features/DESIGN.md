@@ -190,19 +190,20 @@ ratification. [ruled: D253] The constraints the build must not cross:
   the local day, and later clears that day close with no reminder line
   (`src/checkpoints.ts`, the packet's closing branch). [ruled: D252]
   Amended 2026-12-24: sessions of one checkout share a lane, so one may
-  retire another's chapter or bookmark; the packet still gives a session
-  its own, followed by one line naming the entry that replaced it in the
-  lane's list (id, writer, age, first line) and asking the agent to read
-  it before it resumes. What the session's own chain retired stays
-  retired. Status and a fresh start show the lane's live pointers.
-  [ruled: D1830] The retiring entry's session is read as the store holds
-  it when the packet is built, a guessed one included, and the line names
-  an entry and a writer, never a session id. [ruled: D1831] A pointer the
-  chain itself retired, before or after another session did, stays
-  retired, as does one whose retiring entry the store no longer holds.
+  retire another's chapter; the packet still gives a session its own,
+  followed by one line naming the entry that replaced it in the lane's
+  list (id, writer, age, first line) and asking the agent to read it
+  before it resumes. Status and a fresh start show the lane's live
+  pointers. [ruled: D1830] A bookmark is kept the same way. The retiring
+  entry's session is read as the store holds it when the packet is built,
+  a guessed one included, and the line names an entry and a writer, never
+  a session id. [ruled: D1831] A pointer the chain itself retired, before
+  or after another session did, stays retired; so does one the session has
+  moved past (it retired the entry that replaced it, or wrote a newer
+  bookmark), and one whose retiring entry the store no longer holds.
   [ruled: D1832] The two lines stand among the opening lines and give way
-  to the entry's id and the ask where the packet would pass its limit.
-  [ruled: D1833]
+  to the entry's id and the ask where the packet would pass its limit, and
+  the handoffs to their count where it still would. [ruled: D1833]
 - **Scenarios bind on the packet and on the instructions, never on the
   model's reply.** [ruled: D188]
 - **The novice is carried by the instructions.** The handshake text

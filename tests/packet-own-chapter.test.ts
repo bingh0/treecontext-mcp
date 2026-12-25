@@ -26,6 +26,7 @@ import { registerSelf, type GitSelf } from '../src/persistence/session-registry.
 import { buildClearPacket, newestOwn, newestLive, selfLines, localDateOf, PACKET_BUDGET_CHARS, CHAPTER_HOWTO } from '../src/checkpoints.js'
 import { entryNamed, retirementsOf, writerNamedOf, FENCED_REFERRER_LINE, REFERRER_LINE_CHARS } from '../src/references.js'
 import { CLIENT_SIDE_CALL_KIND } from '../src/persistence/session-registry.js'
+import { PEER_MESSAGE_KIND } from '../src/persistence/capture-marks.js'
 import { PACKET_RECORD_LINE } from '../src/record-guidance.js'
 import { composeRunsSection, type PacketRun } from '../src/packet-runs.js'
 import { parseToolResult } from './helpers/mcp-result.js'
@@ -170,6 +171,19 @@ describe('a session\'s packet keeps its own chapter when another session retired
     expect(newestOwn(w.raw as never, ['a2', 'a'], 'chapter')).toMatchObject({ row: { nodeId: third.id }, replacedBy: tidy.id })
     expect(newestLive(w.raw as never, ['a2', 'a'], 'chapter')?.nodeId).toBe(second.id)
   })
+
+  it('a chapter other sessions retired twice is followed by the line naming the later entry alone', async () => {
+    const w = await world()
+    const mine = await w.chapter('a', 'rework the importer', 7200)
+    const first = await w.put('b', 'tidied: the importer plan is stale', {}, 3600, [mine.id])
+    const second = await w.chapter('b', 'take over the importer', 600, [mine.id])
+    expect(retirementsOf(w.meta(mine.id)).by.map((r) => r.id)).toEqual([second.id, first.id])
+    const lines = w.packet(['a2', 'a'])
+    expect(lines.filter((l) => REPLACED.test(l))).toEqual([
+      `  replaced in the lane's list by: chapter summary ${second.id}, main, 10 minutes old: "take over the importer". Read it before you resume.`,
+    ])
+    expect(lines.join('\n')).not.toContain(first.id)
+  })
 })
 
 describe('what the chain itself retired stays retired (D1830, D1832)', () => {
@@ -193,6 +207,20 @@ describe('what the chain itself retired stays retired (D1830, D1832)', () => {
     expect(lines[0]!.startsWith('No chapter summary or bookmark exists for this session')).toBe(true)
     expect(lines.join('\n')).not.toContain(mine.id)
     expect(newestOwn(w.raw as never, ['a2', 'a'], 'chapter')).toBeNull()
+  })
+
+  it('a chapter closed by a plain note written after a /clear stays closed, whichever session of the chain clears next', async () => {
+    const w = await world(['a', 'a2', 'b'])
+    const mine = await w.chapter('a', 'rework the importer', 7200)
+    // The /clear gave the session its new id; the note that closes the plan
+    // is filed under that id, not the chapter's.
+    const done = await w.put('a2', 'done: the importer shipped, nothing to resume', {}, 600, [mine.id])
+    expect(done.reply['superseded']).toEqual([mine.id])
+    expect(w.meta(done.id)).toMatchObject({ _cc_session_id: 'a2' })
+    expect(newestOwn(w.raw as never, ['a3', 'a2', 'a'], 'chapter')).toBeNull()
+    const lines = w.packet(['a3', 'a2', 'a'])
+    expect(lines[0]!.startsWith('No chapter summary or bookmark exists for this session')).toBe(true)
+    expect(lines.join('\n')).not.toContain(mine.id)
   })
 
   it('a chapter the chain retired and another session retired again stays retired (D1832)', async () => {
@@ -230,7 +258,7 @@ describe('what the chain itself retired stays retired (D1830, D1832)', () => {
     const theirs = await w.chapter('b', 'take over the importer', 600, [mine.id])
     expect(w.meta(mine.id)).toMatchObject({ superseded_by: theirs.id, _superseded_prior: { next_session: true, superseded_by: done.id } })
     // Retired since it was last live by the other session alone.
-    expect(retirementsOf(w.meta(mine.id))).toEqual({ by: [theirs.id], wasPointer: true })
+    expect(retirementsOf(w.meta(mine.id))).toMatchObject({ by: [{ id: theirs.id }], wasPointer: true })
     const lines = w.packet(['a2', 'a'])
     expect(lines[0]!.startsWith(`Chapter summary, 2 hours old (id ${mine.id}): rework the importer`)).toBe(true)
     expect(lines[1]).toBe(`  replaced in the lane's list by: chapter summary ${theirs.id}, main, 10 minutes old: "take over the importer". Read it before you resume.`)
@@ -272,8 +300,109 @@ describe('what the chain itself retired stays retired (D1830, D1832)', () => {
     const done = await w.put('a', 'done: the importer shipped', {}, 3600, [mine.id])
     const tidy = await w.put('b', 'tidied: every importer entry', {}, 600, [mine.id])
     await w.store.delete(done.id)
-    expect(retirementsOf(w.meta(mine.id))).toEqual({ by: [tidy.id, done.id], wasPointer: true })
+    expect(retirementsOf(w.meta(mine.id))).toMatchObject({ by: [{ id: tidy.id }, { id: done.id }], wasPointer: true })
     expect(newestOwn(w.raw as never, ['a2', 'a'], 'chapter')).toBeNull()
+  })
+
+  it('an entry Claude Code wrote by itself is never the session\'s own, whatever flag a file carried onto it (D1615)', async () => {
+    const w = await world()
+    const fenced = await w.store.insert('a side call of the client', { metadata: { kind: CLIENT_SIDE_CALL_KIND, next_session: true, session_id: 'a' }, createdAt: w.now - 7200 })
+    const tidy = await w.store.insert('tidied: a stale pointer', { metadata: { session_id: 'b' }, supersedes: [fenced.nodeId], createdAt: w.now - 600 })
+    expect(w.meta(fenced.nodeId)).toMatchObject({ superseded_by: tidy.nodeId, _superseded_prior: { next_session: true } })
+    expect(newestOwn(w.raw as never, ['a2', 'a'], 'chapter')).toBeNull()
+  })
+})
+
+describe('what the session has itself moved past does not come back (D1832)', () => {
+  it('a bookmark another session retired gives way to the session\'s own next bookmark, though that one is closed since', async () => {
+    // The same history with and without the other session's tidying: the
+    // session's packet is the same, since its second bookmark took the
+    // first one's place either way (D166).
+    for (const tidied of [false, true]) {
+      const w = await world()
+      const one = await w.bookmark('a', 'bookmark one: at the header row', 9000)
+      if (tidied) await w.put('b', 'tidied: a stale bookmark', {}, 8000, [one.id])
+      else expect(newestOwn(w.raw as never, ['a2', 'a'], 'bookmark')).toMatchObject({ row: { nodeId: one.id }, replacedBy: null })
+      const two = await w.bookmark('a', 'bookmark two: at the totals', 7000)
+      expect(newestOwn(w.raw as never, ['a2', 'a'], 'bookmark')).toMatchObject({ row: { nodeId: two.id }, replacedBy: null })
+      const chapter = await w.chapter('a', 'the importer is done; next the exporter', 5000, [two.id])
+      expect(chapter.reply['superseded']).toEqual([two.id])
+      expect(newestOwn(w.raw as never, ['a2', 'a'], 'bookmark')).toBeNull()
+      const lines = w.packet(['a2', 'a'])
+      expect(lines[0]!.startsWith(`Chapter summary, 83 minutes old (id ${chapter.id})`)).toBe(true)
+      expect(lines.join('\n')).not.toContain(one.id)
+      expect(lines.filter((l) => l.startsWith('Bookmark, ') || REPLACED.test(l))).toEqual([])
+    }
+  })
+
+  it('of two bookmarks other sessions retired, the newer is the session\'s own', async () => {
+    const w = await world()
+    const one = await w.bookmark('a', 'bookmark one: at the header row', 9000)
+    await w.put('b', 'tidied: a stale bookmark', {}, 8000, [one.id])
+    const two = await w.bookmark('a', 'bookmark two: at the totals', 7000)
+    const tidy = await w.put('b', 'tidied: another stale bookmark', {}, 6000, [two.id])
+    expect(newestOwn(w.raw as never, ['a2', 'a'], 'bookmark')).toMatchObject({ row: { nodeId: two.id }, replacedBy: tidy.id })
+  })
+
+  it.each([
+    ['with a note', false],
+    ['with a plan it closed later', true],
+  ])('a chapter whose replacement the session closed stays retired: %s', async (_how, planned) => {
+    const w = await world()
+    const one = await w.chapter('a', 'plan one: rework the importer', 9000)
+    const theirs = await w.chapter('b', 'take over the importer', 8000, [one.id])
+    expect(newestOwn(w.raw as never, ['a2', 'a'], 'chapter')).toMatchObject({ row: { nodeId: one.id }, replacedBy: theirs.id })
+    // The session reads the entry the line names, as it is asked to, and
+    // goes on from there.
+    let last = theirs.id
+    if (planned) {
+      const two = await w.chapter('a', 'plan two: the totals, from the other session\'s plan', 7000, [theirs.id])
+      expect(two.reply['superseded']).toEqual([theirs.id])
+      expect(newestOwn(w.raw as never, ['a2', 'a'], 'chapter')).toMatchObject({ row: { nodeId: two.id }, replacedBy: null })
+      last = two.id
+    }
+    const done = await w.put('a', 'done: the importer shipped', {}, 6000, [last])
+    expect(done.reply['superseded']).toEqual([last])
+    expect(newestOwn(w.raw as never, ['a2', 'a'], 'chapter')).toBeNull()
+    const lines = w.packet(['a2', 'a'])
+    expect(lines[0]!.startsWith('No chapter summary or bookmark exists for this session')).toBe(true)
+    expect(lines.join('\n')).not.toContain(one.id)
+  })
+
+  it('the same where the other session had replaced its own entry before the session closed it, after a /clear', async () => {
+    const w = await world(['a', 'a2', 'b'])
+    const one = await w.chapter('a', 'plan one: rework the importer', 9000)
+    const theirs = await w.chapter('b', 'take over the importer', 8000, [one.id])
+    const next = await w.chapter('b', 'the importer, second pass', 7000, [theirs.id])
+    // Replaced by an entry that was itself replaced, by the same other
+    // session: still the session's own, the line naming the entry that
+    // replaced it.
+    expect(newestOwn(w.raw as never, ['a2', 'a'], 'chapter')).toMatchObject({ row: { nodeId: one.id }, replacedBy: theirs.id })
+    await w.put('a2', 'done: the importer shipped', {}, 6000, [next.id])
+    expect(newestOwn(w.raw as never, ['a3', 'a2', 'a'], 'chapter')).toBeNull()
+  })
+
+  it('an entry the session had retired before that entry replaced its chapter closes nothing', async () => {
+    const w = await world()
+    const theirs = await w.put('b', 'the importer waits for the schema', {}, 9000)
+    const mine = await w.chapter('a', 'rework the importer', 8000, [theirs.id])
+    expect(mine.reply['superseded']).toEqual([theirs.id])
+    // The other session records the same finding again and retires the plan
+    // with it: the store has that entry already, and it is what replaced it.
+    const again = await w.put('b', 'the importer waits for the schema', {}, 9000, [mine.id])
+    expect(again.id).toBe(theirs.id)
+    expect(w.meta(mine.id)).toMatchObject({ superseded_by: theirs.id })
+    expect(w.meta(theirs.id)).toMatchObject({ superseded_by: mine.id })
+    expect(newestOwn(w.raw as never, ['a2', 'a'], 'chapter')).toMatchObject({ row: { nodeId: mine.id }, replacedBy: theirs.id })
+  })
+
+  it('an entry further on that the store no longer holds says nothing: the chapter is kept, the entry that replaced it named', async () => {
+    const w = await world()
+    const mine = await w.chapter('a', 'rework the importer', 9000)
+    const theirs = await w.chapter('b', 'take over the importer', 8000, [mine.id])
+    const next = await w.chapter('b', 'the importer, second pass', 7000, [theirs.id])
+    await w.store.delete(next.id)
+    expect(newestOwn(w.raw as never, ['a2', 'a'], 'chapter')).toMatchObject({ row: { nodeId: mine.id }, replacedBy: theirs.id })
   })
 })
 
@@ -359,11 +488,17 @@ describe('the entry named is an entry and a writer, never a session (D1831)', ()
 describe('the two added lines at the packet\'s budget (D1830, D1833)', () => {
   /** A chain whose chapter and bookmark another session replaced, every
    *  line of its packet at its clip: long first lines, a referrer of each,
-   *  twelve long turns since, `handoffs` handoff files, and with `open` a
-   *  section on one workflow run still open, composed by its own composer. */
-  async function fullPacket(handoffs: number, open?: PacketRun) {
+   *  twelve long turns since, `handoffs` handoff files; with `open` a
+   *  section on one workflow run still open, composed by its own composer;
+   *  with `kind` the kind word the chapter's opening line is labelled by
+   *  (none reads "Chapter summary", the shortest); with `peers` messages
+   *  from other sessions; with `ahead` the handoffs' chapters stamped ahead
+   *  of this machine's clock, which their lines then say. Whole, and under
+   *  the limit unless `overLimit` says it is not. */
+  async function fullPacket(handoffs: number, opts: { open?: PacketRun; kind?: string; peers?: boolean; ahead?: boolean; overLimit?: boolean } = {}) {
+    const { open, kind } = opts
     const w = await world()
-    const chapter = await w.chapter('a', `chapter: ${'the login form is wired and its submit handler validates; next the session expiry. '.repeat(30)}`.slice(0, 2400), 3 * 86400)
+    const chapter = await w.put('a', `chapter: ${'the login form is wired and its submit handler validates; next the session expiry. '.repeat(30)}`.slice(0, 2400), { next_session: true, ...(kind === undefined ? {} : { kind }) }, 3 * 86400)
     const mark = await w.bookmark('a', `bookmark: ${'at the submit handler, the expiry test failing on the refresh path; '.repeat(10)}`.slice(0, 600), 2 * 86400)
     // Each replaced by a pointer of a long kind word whose first line passes
     // the clip, written by a lane with a long name.
@@ -379,8 +514,12 @@ describe('the two added lines at the packet\'s budget (D1830, D1833)', () => {
     for (let i = 0; i < 12; i++) {
       await w.store.insert(`turn ${i}: ${'z'.repeat(300)}`, { metadata: { source: 'auto-capture', role: 'user', session_id: 'a' }, createdAt: w.now - 400 + i })
     }
+    for (let i = 0; i < (opts.peers ? 5 : 0); i++) {
+      await w.store.insert(`<cross-session-message from="uds:/tmp/cc-socks/1.sock" from-name="${'n'.repeat(60)}" from-mode="prompting">\nmessage ${i}: ${'m'.repeat(200)}\n</cross-session-message>`,
+        { metadata: { source: 'auto-capture', role: 'user', session_id: 'a', kind: PEER_MESSAGE_KIND }, createdAt: w.now - 300 + i })
+    }
     for (let n = 1; n <= handoffs; n++) {
-      const file = JSON.stringify({ exported_by: 's'.repeat(80), nodes: [{ nodeId: `h${n}`, content: `handoff chapter ${n}: ${'q'.repeat(200)}`, createdAt: w.now - 50, metadata: { next_session: true, session_id: `other-${n}` } }] })
+      const file = JSON.stringify({ exported_by: 's'.repeat(80), nodes: [{ nodeId: `h${n}`, content: `handoff chapter ${n}: ${'q'.repeat(200)}`, createdAt: w.now + (opts.ahead ? 3 * 86400 : -50), metadata: { next_session: true, session_id: `other-${n}` } }] })
       await w.store.importJson(file, { handoff: { file: `handoffs/${'f'.repeat(60)}-${n}.json`, importer: 'main' } })
     }
     const text = buildClearPacket(w.raw as never, ['a2', 'a'], w.now, localDateOf(new Date()), [],
@@ -392,11 +531,11 @@ describe('the two added lines at the packet\'s budget (D1830, D1833)', () => {
     expect(lines.filter((l) => /^ {2}- "/.test(l))).toHaveLength(5)
     expect(lines.at(-2)).toBe(PACKET_RECORD_LINE)
     expect(lines.at(-1)).toBe(CHAPTER_HOWTO)
-    expect(text.length).toBeLessThan(PACKET_BUDGET_CHARS)
+    if (!opts.overLimit) expect(text.length).toBeLessThan(PACKET_BUDGET_CHARS)
     const replaced = lines.filter((l) => REPLACED.test(l))
     expect(replaced).toHaveLength(2)
     // Each stands right after the line of the pointer it is about.
-    expect(lines[0]!.startsWith('Chapter summary, 3 days old ')).toBe(true)
+    expect(lines[0]!.startsWith(`${kind === undefined ? 'Chapter summary' : `Resume pointer (${[...kind].slice(0, 32).join('')})`}, 3 days old `)).toBe(true)
     expect(lines[1]).toBe(replaced[0])
     expect(lines[3]!.startsWith('Bookmark, 2 days old ')).toBe(true)
     expect(lines[4]).toBe(replaced[1])
@@ -415,20 +554,48 @@ describe('the two added lines at the packet\'s budget (D1830, D1833)', () => {
   it('beside every other line at its clip, two handoffs among them, both lines give way to the id and the ask, and nothing after them is cut', async () => {
     const p = await fullPacket(3)
     expect(p.lines.filter((l) => l.startsWith('Handoff '))).toHaveLength(2)
+    expect(p.lines).toContain('…and 1 more handoffs; search for them.')
     expect(p.replaced).toEqual([
       `  replaced in the lane's list by: ${p.z1}. Read it before you resume.`,
       `  replaced in the lane's list by: ${p.z2}. Read it before you resume.`,
     ])
     console.log(`the /clear packet with every line at its clip, two handoffs among them, and both replaced-by lines as ids: ${p.text.length} characters of ${PACKET_BUDGET_CHARS} (the two lines: ${p.replaced.map((l) => l.length).join(' + ')})`)
   })
+
+  const LONGEST_KIND = '\u{1F600}'.repeat(80)
+  it.each([
+    ['a kind word of 19 letters on the opening line', { kind: 'consolidated-ruling' }, 1],
+    ['the longest kind word the opening line shows', { kind: LONGEST_KIND }, 1],
+    ['the longest kind word, and messages from other sessions', { kind: LONGEST_KIND, peers: true }, 1],
+    ['the longest kind word, messages from other sessions, and handoffs stamped ahead of this clock', { kind: LONGEST_KIND, peers: true, ahead: true }, 0],
+  ])('the same with %s: the handoffs give way to their count, and nothing after them is cut', async (_name, opts, named) => {
+    // Neither the label nor the one line on the messages gives way: beside
+    // them both id forms and two named handoffs pass the limit.
+    const p = await fullPacket(3, opts)
+    expect(p.replaced).toEqual([
+      `  replaced in the lane's list by: ${p.z1}. Read it before you resume.`,
+      `  replaced in the lane's list by: ${p.z2}. Read it before you resume.`,
+    ])
+    // The rest of the packet stands: the turns end where the messages' line
+    // or the handoffs begin, and the handoffs' count is the line before the
+    // record line.
+    expect(p.lines.filter((l) => l.startsWith('Handoff '))).toHaveLength(named)
+    expect(p.lines.at(-3)).toBe(named === 1 ? '…and 2 more handoffs; search for them.' : "3 handoffs, not named for the packet's room; search for them.")
+    expect(p.lines.at(-3 - named)!.startsWith(named === 1 ? 'Handoff claimed from ' : '3 handoffs, ')).toBe(true)
+    const before = p.lines.at(-4 - named)!
+    if ('peers' in opts) expect(before).toBe("Messages from other sessions and teammates (not the developer): 5 messages since the bookmark, not listed for the packet's room; search for them.")
+    else expect(before.startsWith('  - "turn 11: ')).toBe(true)
+    console.log(`the same with ${_name}, ${named} handoffs named: ${p.text.length} characters of ${PACKET_BUDGET_CHARS}`)
+  })
+
   it('beside an open run\'s section, both lines give way where the packet with that section at its least would pass the limit', async () => {
     // Without the run both lines are whole (above); the run's own line with
     // its counts and the line on reading a run never give way (D643, D539),
     // so the two lines do. The run's names take what is left.
-    const p = await fullPacket(0, {
+    const p = await fullPacket(0, { open: {
       run: 'wf_0123abcd', label: null, total: 41, noStop: 0, lastHeard: null,
       notYetEnded: Array.from({ length: 40 }, (_, i) => ({ id: `agent-${String(i).padStart(4, '0')}`, label: null })),
-    })
+    } })
     expect(p.replaced).toEqual([
       `  replaced in the lane's list by: ${p.z1}. Read it before you resume.`,
       `  replaced in the lane's list by: ${p.z2}. Read it before you resume.`,
@@ -437,6 +604,21 @@ describe('the two added lines at the packet\'s budget (D1830, D1833)', () => {
     expect(line).toContain('41 subagents, 1 ended, 40 not yet ended')
     expect(line).toMatch(/Not yet ended: agent-0000, .* and \d+ more counted and not named\.$/)
     console.log(`the /clear packet with an open run's section, no handoff, both replaced-by lines as ids: ${p.text.length} characters of ${PACKET_BUDGET_CHARS}`)
+  })
+
+  it('beside an open run\'s section and two handoffs both lines give way and the handoffs stay: such a packet is never cut, and passes the limit as it did before the two lines', async () => {
+    const open: PacketRun = { run: 'wf_0123abcd', label: null, total: 41, noStop: 0, lastHeard: null, notYetEnded: [] }
+    const p = await fullPacket(3, { open, overLimit: true })
+    expect(p.replaced).toEqual([
+      `  replaced in the lane's list by: ${p.z1}. Read it before you resume.`,
+      `  replaced in the lane's list by: ${p.z2}. Read it before you resume.`,
+    ])
+    expect(p.lines.filter((l) => l.startsWith('Handoff '))).toHaveLength(2)
+    expect(p.lines.at(-3)).toBe('…and 1 more handoffs; search for them.')
+    // Past the limit with neither of the two lines there at all.
+    const without = p.text.length - p.replaced.reduce((n, l) => n + l.length + 1, 0)
+    expect(without).toBeGreaterThan(PACKET_BUDGET_CHARS)
+    console.log(`the /clear packet with an open run's section and two handoffs, both replaced-by lines as ids: ${p.text.length} characters of ${PACKET_BUDGET_CHARS}, ${without} without the two lines`)
   })
 })
 

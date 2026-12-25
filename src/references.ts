@@ -388,22 +388,27 @@ export function writerNamedOf(meta: Record<string, unknown> | null | undefined):
 /** Whether a row carries the flags of a live resume pointer. */
 const isLivePointer = (m: Record<string, unknown>): boolean => m['next_session'] === true || m['status'] === 'active'
 
+/** One retirement a row carries: the entry that made it, and the moment it
+ *  was made (NaN where the record holds none). */
+export interface Retirement { id: string; at: number }
+
 /** The retirements a row carries since it was last a live pointer, newest
  *  first, and whether it was one at all: `superseded_by`, then the earlier
  *  ones `retireMeta` (writer-heal.ts) keeps under `_superseded_prior`, one
  *  level each, back to the record that holds a live pointer's flags. A
  *  retirement before that record is not the row's any more: a write armed
- *  the pointer again after it (flat-store.ts mergePointerFlags). A row
- *  with no such record was no pointer as far as the store can tell. */
-export function retirementsOf(meta: Record<string, unknown>): { by: string[]; wasPointer: boolean } {
-  const by: string[] = []
-  let at: unknown = { superseded_by: meta['superseded_by'], prior: meta['_superseded_prior'] }
-  while (at !== null && typeof at === 'object') {
-    const r = at as Record<string, unknown>
-    if (by.length > 0 && isLivePointer(r)) return { by, wasPointer: true }
+ *  the pointer again after it (flat-store.ts mergePointerFlags), so a live
+ *  pointer carries none. A row with no such record was no pointer as far as
+ *  the store can tell. */
+export function retirementsOf(meta: Record<string, unknown>): { by: Retirement[]; wasPointer: boolean } {
+  const by: Retirement[] = []
+  let record: unknown = { ...meta, prior: meta['_superseded_prior'] }
+  while (record !== null && typeof record === 'object') {
+    const r = record as Record<string, unknown>
+    if (isLivePointer(r)) return { by, wasPointer: true }
     if (typeof r['superseded_by'] !== 'string') break
-    by.push(r['superseded_by'])
-    at = r['prior']
+    by.push({ id: r['superseded_by'], at: typeof r['superseded_at'] === 'number' ? r['superseded_at'] : NaN })
+    record = r['prior']
   }
   return { by, wasPointer: false }
 }
@@ -431,7 +436,7 @@ export function entryNamed(db: ReadHandle, nodeId: string, nowSec: number = Date
     nodeId,
     writer: writerNamedOf(meta),
     age: ageText(row.created_at, nowSec),
-    label: !fenced && (isLivePointer(meta) || retirementsOf(meta).wasPointer) ? pointerLabel(meta) : null,
+    label: !fenced && retirementsOf(meta).wasPointer ? pointerLabel(meta) : null,
     firstLine: fenced ? FENCED_REFERRER_LINE : clipText(firstLineOf(decodeContent(row.content as string | Buffer | null)), REFERRER_LINE_CHARS),
   }
 }

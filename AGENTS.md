@@ -207,9 +207,10 @@ hand-written models, never the client's word.
   start's self lines for a worktree and the main checkout alike, and its
   other-lanes line (counted, at most three named, never their text). The
   packet after a /clear alone reads `newestOwn` (D1830): the chain's own
-  pointer though only entries outside the chain retired it, with the line
-  naming what replaced it; a fresh start, status and the search read live
-  pointers. Never use `newestOwn` for those, nor `newestLive` for the packet
+  pointer though only entries outside the chain retired it, unless the
+  session has moved past it since (D1832), with the line naming what
+  replaced it; a fresh start, status and the search read live pointers.
+  Never use `newestOwn` for those, nor `newestLive` for the packet
 - `src/persistence/session-registry.ts` — the session registry (self and
   live subagents) and the writer stamp a tool-written row gets at insert
 - `src/persistence/leg-registry.ts` — legs and workers on the registry

@@ -15,6 +15,13 @@
  * recording's. The briefs no longer handed out (D532) are not written:
  * their lines are bounded at 1,500 characters by the packet's own rule,
  * and that much is added to the measure.
+ *
+ * NOT held here, so this is not the longest packet there can be: developer
+ * turns after the bookmark, an entry referring to each pointer, and handoff
+ * files. With twelve turns, two referrers and three handoffs added, the three
+ * cases below measure 10,724, 10,790 and 10,751 characters, past the
+ * client's cap (unit u25's fix round, 2026-12-25). It was so before that
+ * unit, and a later one has to say which of these lines give way.
  */
 import { afterEach, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
