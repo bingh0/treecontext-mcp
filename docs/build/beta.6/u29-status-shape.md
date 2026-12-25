@@ -5,6 +5,8 @@ and 12), D1848 to D1850 `[I]`. D1851 is not used. No migration. No dependency.
 
 ## Measured, on one copy of a real store (counts only)
 
+**Overtaken by "Fix round" at the end: a pointer no longer gives its moment, and the sizes are smaller.**
+
 `bench/start-reads.ts`, the same copy before and after (22,245 entries, 38 live pointers, 2 placed lanes):
 
 | | Before | After |
@@ -147,3 +149,44 @@ weight where previews are wide), mirror 0.
 4. **The 10 KB is a measure, not a limit.** *Example:* 20 plans written in Japanese give previews of three bytes a
    character, and the reply is then about 17 KB (computed, not run). *Case against a limit:* it would hide pointers you asked to keep.
    *Recommendation:* no limit; measure the second machine's store before the release.
+
+## Fix round
+
+A new agent, on the review's round 1 (`review-u29-status-shape.md`). Findings 1, 2, 3 and 5 are fixed. Finding 4 stands.
+
+1. **A pointer gives no `created_at` (finding 1).** The ruling names an age, not a moment. The export of the entry
+   gives the moment. `pending_supersessions` keeps its own. Changed with it: D1850, D1888's list (both `[I]`),
+   AGENTS.md, the changelog's sizes, D1844's comment, the scenario's exact key list and `tests/odd-dates.test.ts`,
+   which now reads the age of a pointer dated by an impossible number. Row "u37 D1888 [13]" is taken out: the line it
+   changed is gone. Row "u29 D1850 [19]" puts the moment back and is RED.
+
+   `bench/start-reads.ts` on one copy each of the review's two stores, 984348f and then this branch:
+
+   | Store | Main checkout, before | After | Share | Scope "all", before and after |
+   |---|---|---|---|---|
+   | A (38 live pointers) | 25,190 | 8,640 | 34% | 24,743 / 8,421 |
+   | B (about 50) | 25,193 | 9,330 | 37% | 24,843 / 9,107 |
+
+   Every acceptance line passes on both. These are the instrument's sizes (finding 5): it opens the server with no
+   store path, and a client's real reply also holds that path and the file's size, about 90 bytes on store A.
+   On store B 910 bytes are left under 10 KB, so "For the owner" 4 still stands.
+2. **The old lanes' count is absent where a run has none (finding 2).** One assertion in `tests/packet-runs.test.ts`,
+   on the recorded session. Row "u29 D1849 [20]" always writes the count and is RED.
+3. **"Never their text" (finding 3).** README, the reference skill, AGENTS.md and the comment in `src/checkpoints.ts`
+   now say that a lane is named with its newest pointer's kind and age, never its text. That is what the build does. If
+   the owner decides "For the owner" 3 the other way, these sentences go back with the code.
+4. **Not changed (finding 4).** "Since the chapter summary" after a `/clear`: the brief keeps the packet's "Since the"
+   lines, and D1848 says so. *For the owner:* a packet that opens "Resume pointer (decision)" later says "Since the
+   chapter summary". *Case against changing it:* the brief keeps those lines. *Recommendation:* let those lines follow
+   the label too, in a later unit.
+
+| Check | Result |
+|---|---|
+| typecheck, lint, release-scan | clean |
+| docket lint with the corpus | 206, as before the round |
+| Shards run whole | orchestration 95, clients 65, agent-surface 27: green |
+| status-shape, odd-dates, tool-words, packet-runs, session-registry, echo-heal, packet-printed-fields, instructions-drift, release-notes-words, feature guards, mutation-table guard | green |
+| Mutant rows, by name | the two new ones and "u29 D1844 [1]" and "[4]": 4 RED |
+
+Not run: the full suite, the full mutation table, the other rows of this unit (their source lines did not change), the
+second machine's store.
