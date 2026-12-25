@@ -775,11 +775,12 @@ function writeReplacing(filePath: string, content: string, mode?: number): void 
 
 // ── JSON config merge ──────────────────────────────────────────────
 
-/** The name a file that does not parse is kept under: `<file>.bak` while
- *  that name is free, else a dated name beside it, numbered where even
- *  that is taken. Never a name something already holds. */
-function freeBackupPath(filePath: string): string {
-  const first = `${filePath}.bak`
+/** The name a file that does not parse is kept under: `<file>.bak` (for
+ *  treecontext's own config.toml `<file>.corrupt`) while that name is free,
+ *  else a dated name beside it, numbered where even that is taken. Never a
+ *  name something already holds. */
+function freeBackupPath(filePath: string, suffix: '.bak' | '.corrupt' = '.bak'): string {
+  const first = `${filePath}${suffix}`
   if (!pathHeld(first)) return first
   const stem = `${first}-${backupStamp()}`
   let bak = stem
@@ -802,11 +803,11 @@ function pathHeld(path: string): boolean {
  * it; a directory at the file's path is moved, since nothing can be written
  * there while it stays.
  */
-function backupCorrupt(filePath: string): string {
+function backupCorrupt(filePath: string, suffix: '.bak' | '.corrupt' = '.bak'): string {
   let isDir = false
   try { isDir = statSync(filePath).isDirectory() } catch { /* the copy below says why */ }
   for (let attempt = 0; ; attempt++) {
-    const bak = freeBackupPath(filePath)
+    const bak = freeBackupPath(filePath, suffix)
     try {
       if (isDir) renameSync(filePath, bak)
       else copyFileSync(filePath, bak, fsConstants.COPYFILE_EXCL)
@@ -3456,8 +3457,11 @@ export function removeClaudeSkill(dryRun: boolean, path: string = skillFilePath(
 
 // ── Global config (capture mode) ───────────────────────────────────
 
+const CAPTURE_ALREADY_SET = 'capture already set'
+
 export function installGlobalConfig(dryRun: boolean): ActionResult {
   const configPath = join(homedir(), '.treecontext', 'config.toml')
+  let detail: string | null = null
   if (existsSync(configPath)) {
     // The catch below covers ONLY read+parse: 'corrupt' is a verdict on
     // the bytes, and a failed UPDATE write (ENOSPC, EACCES) on a valid
@@ -3480,7 +3484,7 @@ export function installGlobalConfig(dryRun: boolean): ActionResult {
       // Skipping also preserves the file byte-for-byte: the update path
       // below re-serializes and loses comments.
       if (server.capture !== undefined) {
-        return { type: 'global-config', path: configPath, status: 'skipped', detail: 'capture already set' }
+        return { type: 'global-config', path: configPath, status: 'skipped', detail: CAPTURE_ALREADY_SET }
       }
       server.capture = true
       // Retired marker keys from the skip-condition hack; drop them when
@@ -3494,15 +3498,16 @@ export function installGlobalConfig(dryRun: boolean): ActionResult {
       return { type: 'global-config', path: configPath, status: 'updated', ...(note.length > 0 ? { detail: note.join('; ') } : {}) }
     }
     // Corrupt file: the fresh template below replaces it, but the bytes
-    // are the user's — side-file them first, same contract as
-    // bindings.json.corrupt. If the side-file rename fails (Windows
-    // lock, permissions), REFUSE the replacement rather than clobber
-    // the only copy (same policy as persistBindings).
-    if (!dryRun) {
-      // unlink-first: Windows rename refuses an existing destination.
-      try { unlinkSync(`${configPath}.corrupt`) } catch { /* not present */ }
+    // are the user's — side-file them first, under a name nothing holds, so
+    // a second broken file never takes the first one's copy (D1859), and say
+    // where. If that copy cannot be made (Windows lock, permissions), REFUSE
+    // the replacement rather than clobber the only copy (same policy as
+    // persistBindings).
+    if (dryRun) {
+      detail = `it does not parse as TOML; install would keep it as it is at ${freeBackupPath(configPath, '.corrupt')} and write a fresh one`
+    } else {
       try {
-        renameSync(configPath, `${configPath}.corrupt`)
+        detail = `it did not parse as TOML, so a fresh one was written and what it set is back at the defaults; the file as it was is at ${backupCorrupt(configPath, '.corrupt')}`
       } catch {
         return {
           type: 'global-config', path: configPath, status: 'skipped',
@@ -3529,9 +3534,9 @@ capture = true
 # max_sessions = 100            # the default; the entry safety net is 200 per session
 `
 
-  if (dryRun) return { type: 'global-config', path: configPath, status: 'dry-run' }
+  if (dryRun) return { type: 'global-config', path: configPath, status: 'dry-run', ...(detail ? { detail } : {}) }
   atomicWrite(configPath, content, 0o600)
-  return { type: 'global-config', path: configPath, status: 'created' }
+  return { type: 'global-config', path: configPath, status: 'created', ...(detail ? { detail } : {}) }
 }
 
 // ── CCS (Claude Code Switch) compatibility ────────────────────────
@@ -4292,10 +4297,13 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
 
   // Global config
   const configResult = installGlobalConfig(opts.dryRun)
-  if (configResult.status !== 'skipped') {
+  // One that could not be set aside is said too: it stays, and still does not parse (D1859).
+  const configKept = configResult.status === 'skipped' && configResult.detail !== CAPTURE_ALREADY_SET
+  if (configResult.status !== 'skipped' || configKept) {
     console.log(`Global config:`)
-    console.log(`  ${configResult.path} [${configResult.status}]`)
-    console.log(`  capture = true (conversation indexer enabled)\n`)
+    console.log(`  ${configResult.path} [${configResult.status}${configResult.detail ? ` — ${configResult.detail}` : ''}]`)
+    if (!configKept) console.log(`  capture = true (conversation indexer enabled)`)
+    console.log()
   }
 
   // MCP launcher wrapper — resolves node at runtime so the MCP `command` in

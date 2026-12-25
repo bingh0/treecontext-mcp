@@ -545,3 +545,40 @@ describe('D1858: a reinstall writes only what changes, and replaces that whole',
     expect(readFileSync(`${config}.treecontext-backup`, 'utf8'), 'the copy worth having is replaced by install\'s own output').toBe(first)
   }, 180_000)
 })
+
+describe('D1859: a broken global config.toml is kept, each one, and said', () => {
+  const broken = (n: number): string => `# broken ${n}\n[server\nmax_store_bytes = ${n}\n`
+  it('three broken files over three installs: three copies, each named by its run, the first as config.toml.corrupt', () => {
+    const h = mkHome()
+    const dir = join(h.home, '.treecontext')
+    const config = join(dir, 'config.toml')
+    mkdirSync(dir, { recursive: true })
+    const named = [1, 2, 3].map((n) => {
+      writeFileSync(config, broken(n))
+      const dry = ok(h.run(['install', '--yes', '--dry-run'])).out
+      expect(dry).toMatch(/config\.toml \[dry-run — it does not parse as TOML; install would keep it as it is at .*config\.toml\.corrupt/)
+      expect(readFileSync(config, 'utf8')).toBe(broken(n))
+      const out = ok(h.run(['install', '--yes'])).out
+      expect(readFileSync(config, 'utf8')).toMatch(/^capture = true$/m)
+      return /config\.toml \[created — it did not parse as TOML, .*back at the defaults; the file as it was is at (.*)\]/.exec(out)?.[1] ?? `not named:\n${out}`
+    })
+    expect(named[0]).toBe(`${config}.corrupt`)
+    expect(new Set(named).size).toBe(3)
+    expect(named.map((p) => readFileSync(p, 'utf8'))).toEqual([1, 2, 3].map(broken))
+    expect(readdirSync(dir).filter((n) => n.startsWith('config.toml.'))).toHaveLength(3)
+  }, 180_000)
+
+  it.skipIf(!posix || process.getuid?.() === 0)('one that cannot be kept aside is left as it is, and the run says so', () => {
+    const h = mkHome()
+    ok(h.run(['install', '--yes']))
+    const dir = join(h.home, '.treecontext')
+    writeFileSync(join(dir, 'config.toml'), broken(9))
+    writeFileSync(join(dir, 'config.toml.corrupt'), broken(8))
+    chmodSync(dir, 0o500)
+    let out: string
+    try { out = h.run(['install', '--yes']).out } finally { chmodSync(dir, 0o700) }
+    expect(out).toMatch(/config\.toml \[skipped — unparseable config could not be side-filed; left untouched\]/)
+    expect(readFileSync(join(dir, 'config.toml'), 'utf8')).toBe(broken(9))
+    expect(readFileSync(join(dir, 'config.toml.corrupt'), 'utf8')).toBe(broken(8))
+  }, 180_000)
+})

@@ -340,4 +340,30 @@ export const installU30FixesDefiner = (reg: Registry<InstallWorld>): void => {
       expect(changes.filter((c) => c.path === f).map(({ how, there }) => ({ how, there })), f).toEqual([{ how: 'rename', there: process.platform !== 'win32' }])
     }
   })
+
+  const globalConfig = (w: InstallWorld): string => join(w.ihome!, '.treecontext', 'config.toml')
+  /** Two configs of the developer's, a bracket short of TOML, by their first line. */
+  const BROKEN = ['# the first\n[server\nmax_store_bytes = 5\n', '# the second\n[server\nmax_store_bytes = 7\n']
+  reg.define(/^a global config that did not parse and was set aside by an install, and another that does not parse in its place$/, async (w: InstallWorld) => {
+    await openInstallWorld(w, ['.claude'])
+    setClaudeVersion(w, '2.1.358')
+    mkdirSync(join(w.ihome!, '.treecontext'), { recursive: true })
+    writeFileSync(globalConfig(w), BROKEN[0]!)
+    const run = tcCli(w, ['install', '--yes'])
+    expect(run.status, run.out).toBe(0)
+    writeFileSync(globalConfig(w), BROKEN[1]!)
+  })
+
+  reg.define(/^the bytes of both are beside the config, each under a name of its own, and the run names the second one's$/, (w: InstallWorld) => {
+    expect(w.irun!.status, w.irun!.out).toBe(0)
+    const dir = join(w.ihome!, '.treecontext')
+    const aside = readdirSync(dir).filter((n) => n.startsWith('config.toml.')).sort()
+    expect(aside.map((n) => readFileSync(join(dir, n), 'utf8'))).toEqual(BROKEN)
+    expect(aside[1]).toMatch(/^config\.toml\.corrupt-\d{8}T\d{6}Z$/)
+    expect(w.irun!.out).toContain(`the file as it was is at ${join(dir, aside[1]!)}]`)
+  })
+
+  reg.define(/^the config in place is a fresh one with capture on$/, (w: InstallWorld) => {
+    expect(readFileSync(globalConfig(w), 'utf8')).toMatch(/^# treecontext global configuration\n[^]*^capture = true$/m)
+  })
 }

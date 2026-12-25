@@ -464,8 +464,10 @@ reading the account's own profile folder); where the two differ, set
 overwritten — your other MCP servers and hooks are left alone, and a
 corrupt config file is kept beside itself as `<file>.bak` (a dated
 `<file>.bak-<UTC timestamp>` where that name is taken, never over an
-earlier backup) before a fresh one is written; a dry run moves nothing,
-and a backup that cannot be made refuses the write.
+earlier backup) before a fresh one is written (treecontext's own
+`~/.treecontext/config.toml` as `config.toml.corrupt`, in the same way);
+install names the copy, a dry run moves nothing, and a backup that cannot
+be made refuses the write.
 
 **A relocated config directory.** Where `CLAUDE_CONFIG_DIR` is set
 (multi-profile launchers set it per profile), Claude Code reads its

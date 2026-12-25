@@ -1046,3 +1046,12 @@ Feature: Journal install — setup is auditable, reversible, and honest
     # exits 0: the event was lost with no gap mark. On Windows the old file
     # goes a moment before the new one takes its name, since a rename onto a
     # file that is there can fail.
+
+  @D1859 @D51
+  Scenario: a second global config that does not parse takes nothing from the first, and install says where it is kept
+    Given a global config that did not parse and was set aside by an install, and another that does not parse in its place
+    When install is run on it
+    Then the bytes of both are beside the config, each under a name of its own, and the run names the second one's
+    And the config in place is a fresh one with capture on
+    # The second used to take the first one's name, and the run said only
+    # that a config was created.

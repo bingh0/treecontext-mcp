@@ -502,5 +502,50 @@
   "test": "tests/journal/shards/journal-install.test.ts",
   "filter": "an install over an earlier build's replaces each script",
   "note": "u30-install-fixes, 2026-12-25; audit subject 3, W2, and subject 1, finding 4; the scenario's own binding"
+ },
+ {
+  "name": "u30 D1859 [1]: a second broken config takes the first one's copy, as before",
+  "file": "src/server/installer.ts",
+  "find": "      try {\n        detail = `it did not parse as TOML,",
+  "replace": "      try { unlinkSync(`${configPath}.corrupt`) } catch { /* not present */ }\n      try {\n        detail = `it did not parse as TOML,",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "three broken files over three installs",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W5"
+ },
+ {
+  "name": "u30 D1859 [2]: the run says only that a config was created, as before",
+  "file": "src/server/installer.ts",
+  "find": "status: 'created', ...(detail ? { detail } : {}) }",
+  "replace": "status: 'created', ...(detail === '' ? { detail } : {}) }",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "three broken files over three installs",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W5"
+ },
+ {
+  "name": "u30 D1859 [3]: one that cannot be kept is passed over in silence",
+  "file": "src/server/installer.ts",
+  "find": "  const configKept = configResult.status === 'skipped' && configResult.detail !== CAPTURE_ALREADY_SET",
+  "replace": "  const configKept = configResult.status === 'skipped' && configResult.detail === ''",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "one that cannot be kept aside is left as it is",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W5"
+ },
+ {
+  "name": "u30 D1859 [4]: the first copy is named like any other file's",
+  "file": "src/server/installer.ts",
+  "find": "the file as it was is at ${backupCorrupt(configPath, '.corrupt')}`",
+  "replace": "the file as it was is at ${backupCorrupt(configPath)}`",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "three broken files over three installs",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W5, the design feature's name"
+ },
+ {
+  "name": "u30 D1859 [5]: the charter's first copy is lost",
+  "file": "src/server/installer.ts",
+  "find": "      try {\n        detail = `it did not parse as TOML,",
+  "replace": "      try { unlinkSync(`${configPath}.corrupt`) } catch { /* not present */ }\n      try {\n        detail = `it did not parse as TOML,",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "a second global config that does not parse takes nothing from the first",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W5; the scenario's own binding"
  }
 ]
