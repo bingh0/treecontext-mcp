@@ -722,8 +722,12 @@ expect.
 - **Say "checkpoint", then `/clear`.** The word asks the agent to write a
   chapter summary of where you are. It will then suggest a `/clear`; after
   it, the agent's first reply shows you the re-orientation packet it was
-  handed: the chapter, the latest bookmark, your recent turns. Bookmarks
-  are written for you when the stop hook asks. Status and that first line
+  handed: the chapter, the latest bookmark, your recent turns. If another
+  session of the same checkout replaced your chapter or bookmark, the
+  packet still gives you yours, and the line after it names the entry that
+  replaced it, for the agent to read before it resumes; status and a fresh
+  start still show the checkout's live plans alone. Bookmarks are written
+  for you when the stop hook asks. Status and that first line
   name a resume pointer by its kind: "chapter summary" for kind "chapter"
   or none, "bookmark", and otherwise "resume pointer (decision)" with the
   writer's own word, so a ruling or a constraint is worth a kind of its own.

@@ -189,6 +189,20 @@ ratification. [ruled: D253] The constraints the build must not cross:
   the once-a-day nudge of D198 carries the reminder on the first clear of
   the local day, and later clears that day close with no reminder line
   (`src/checkpoints.ts`, the packet's closing branch). [ruled: D252]
+  Amended 2026-12-24: sessions of one checkout share a lane, so one may
+  retire another's chapter or bookmark; the packet still gives a session
+  its own, followed by one line naming the entry that replaced it in the
+  lane's list (id, writer, age, first line) and asking the agent to read
+  it before it resumes. What the session's own chain retired stays
+  retired. Status and a fresh start show the lane's live pointers.
+  [ruled: D1830] The retiring entry's session is read as the store holds
+  it when the packet is built, a guessed one included, and the line names
+  an entry and a writer, never a session id. [ruled: D1831] A pointer the
+  chain itself retired, before or after another session did, stays
+  retired, as does one whose retiring entry the store no longer holds.
+  [ruled: D1832] The two lines stand among the opening lines and give way
+  to the entry's id and the ask where the packet would pass its limit.
+  [ruled: D1833]
 - **Scenarios bind on the packet and on the instructions, never on the
   model's reply.** [ruled: D188]
 - **The novice is carried by the instructions.** The handshake text
@@ -1373,3 +1387,4 @@ newest lines had been prepended out of order.*
   what the ruling left to the build; D1793 and D1794, defects the recordings of the day found): the line on the index says
   they follow D269's rule and how the tool is read, the fence says how
   the server's word is read on agy, and one line is added on the class of a failed agy call; no other constraint changed.
+- **2026-12-24** — a session's packet keeps its own chapter when another session retired it (D1830, the owner's ruling of 2026-12-02; D1831 to D1833 for what the ruling left to the coordinator's note and to the build): the re-orientation constraint says so; no other constraint changed.

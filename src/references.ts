@@ -374,6 +374,68 @@ export function referencedBy(db: ReadHandle, nodeId: string, nowSec: number = Da
   }
 }
 
+/** The writer an entry is named by where a session id must never stand
+ *  for one (D1830: the line of the packet that names the entry which
+ *  replaced a session's pointer): `writerOf` without its last resort, the
+ *  session the row is keyed to. */
+export function writerNamedOf(meta: Record<string, unknown> | null | undefined): string {
+  const imported = meta?.['_handoff_file']
+  if (imported !== undefined && imported !== null) return `imported from ${String(imported)}`
+  if (isUnknownWriter(meta)) return UNKNOWN_WRITER_LABEL
+  return named(meta?.['_writer']) ?? named(meta?.['agent_type']) ?? 'unknown writer'
+}
+
+/** Whether a row carries the flags of a live resume pointer. */
+const isLivePointer = (m: Record<string, unknown>): boolean => m['next_session'] === true || m['status'] === 'active'
+
+/** The retirements a row carries since it was last a live pointer, newest
+ *  first, and whether it was one at all: `superseded_by`, then the earlier
+ *  ones `retireMeta` (writer-heal.ts) keeps under `_superseded_prior`, one
+ *  level each, back to the record that holds a live pointer's flags. A
+ *  retirement before that record is not the row's any more: a write armed
+ *  the pointer again after it (flat-store.ts mergePointerFlags). A row
+ *  with no such record was no pointer as far as the store can tell. */
+export function retirementsOf(meta: Record<string, unknown>): { by: string[]; wasPointer: boolean } {
+  const by: string[] = []
+  let at: unknown = { superseded_by: meta['superseded_by'], prior: meta['_superseded_prior'] }
+  while (at !== null && typeof at === 'object') {
+    const r = at as Record<string, unknown>
+    if (by.length > 0 && isLivePointer(r)) return { by, wasPointer: true }
+    if (typeof r['superseded_by'] !== 'string') break
+    by.push(r['superseded_by'])
+    at = r['prior']
+  }
+  return { by, wasPointer: false }
+}
+
+/** An entry named on a line of the packet: a referrer's fields, and its
+ *  label where it is a pointer or was one. */
+export interface EntryNamed extends Referrer {
+  /** `pointerLabel` of a pointer, live or since retired; null for a note
+   *  that never was one, and for a fenced entry. */
+  label: string | null
+}
+
+/** One entry named as a referrer is (D1830): its id, writer, age and first
+ *  line, clipped the same way, a fenced entry (D1615) never quoted; the
+ *  writer by `writerNamedOf`, never a session id; and a pointer's label
+ *  (D1788). Null for an id the store does not hold. */
+export function entryNamed(db: ReadHandle, nodeId: string, nowSec: number = Date.now() / 1000): EntryNamed | null {
+  const row = db.prepare('SELECT created_at, metadata_json, content FROM nodes WHERE node_id = ?').get(nodeId) as
+    | { created_at: number; metadata_json: string | null; content: unknown }
+    | undefined
+  if (!row) return null
+  const meta = parseMetaSafe(row.metadata_json) ?? {}
+  const fenced = isFencedKind(meta['kind'])
+  return {
+    nodeId,
+    writer: writerNamedOf(meta),
+    age: ageText(row.created_at, nowSec),
+    label: !fenced && (isLivePointer(meta) || retirementsOf(meta).wasPointer) ? pointerLabel(meta) : null,
+    firstLine: fenced ? FENCED_REFERRER_LINE : clipText(firstLineOf(decodeContent(row.content as string | Buffer | null)), REFERRER_LINE_CHARS),
+  }
+}
+
 function parseMetaSafe(json: string | null): Record<string, unknown> | null {
   try { return JSON.parse(json ?? 'null') as Record<string, unknown> | null } catch { return null }
 }

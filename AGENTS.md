@@ -199,11 +199,17 @@ hand-written models, never the client's word.
   an entry is shown with, and "referenced by" one hop deep; a live
   pointer's label (`pointerLabel`, D1788: the writer's own kind word in
   status and the packet's opening line; what is selected still reads the
-  two checkpoint kinds)
+  two checkpoint kinds); the retirements a pointer carries since it was
+  last live (`retirementsOf`) and one entry named on a packet's line, never
+  by a session id (`entryNamed`)
 - `src/checkpoints.ts` — chapter summaries and bookmarks, the bookmark
   interval, the /clear session chain, the re-orientation packet, a fresh
   start's self lines for a worktree and the main checkout alike, and its
-  other-lanes line (counted, at most three named, never their text)
+  other-lanes line (counted, at most three named, never their text). The
+  packet after a /clear alone reads `newestOwn` (D1830): the chain's own
+  pointer though only entries outside the chain retired it, with the line
+  naming what replaced it; a fresh start, status and the search read live
+  pointers. Never use `newestOwn` for those, nor `newestLive` for the packet
 - `src/persistence/session-registry.ts` — the session registry (self and
   live subagents) and the writer stamp a tool-written row gets at insert
 - `src/persistence/leg-registry.ts` — legs and workers on the registry
