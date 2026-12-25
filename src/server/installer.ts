@@ -1534,13 +1534,29 @@ export const SESSION_REMINDER_TEXT = `CRITICAL - Treecontext Session Orientation
 Only THEN respond to the user. Skipping this re-litigates prior decisions and loses session continuity.
 When you later write a plan/close-out that replaces one of these pointers, pass supersedes: [old_node_ids] to treecontext_insert.`
 
-function sessionReminderContent(): string {
-  if (process.platform === 'win32') {
-    return `@echo off\r\nREM treecontext: session-start orientation reminder\r\nREM Installed by: treecontext install\r\necho ${SESSION_REMINDER_TEXT.replace(/\n/g, '\r\necho ')}\r\n`
+/** D1882: how the reminder script tells a subagent's compaction from its
+ *  session's start, by the event on its stdin: Claude Code (from 2.1.323)
+ *  names the subagent there (`"agent_id":"<id>"`), beside the session's own
+ *  id. The key's own quotes are part of each pattern, so JSON quoted inside
+ *  another field (its quotes escaped) is no match, nor is an id that is
+ *  empty or null. `agent_type` alone is no sign (D1881).
+ *  POSIX: a `grep` pattern. A terminal on stdin is a hand run, never read.
+ *  Windows: a `findstr` pattern with no quote in it, since a quote inside
+ *  the string would change how cmd reads the rest of its line; the two
+ *  characters that are no letter, digit or underscore stand for it. */
+const REMINDER_SUBAGENT_GREP = '"agent_id"[[:space:]]*:[[:space:]]*"[^"]'
+const REMINDER_SUBAGENT_FINDSTR = '[^a-z_]agent_id[^a-z_] *: *[^ a-z0-9][0-9a-zA-Z]'
+
+export function sessionReminderContent(platform: NodeJS.Platform = process.platform): string {
+  if (platform === 'win32') {
+    const unlessSubagent = `REM Not said to a subagent whose conversation was compacted: its event names it.\r\nfindstr /R /C:"${REMINDER_SUBAGENT_FINDSTR}" >nul && exit /b 0\r\n`
+    return `@echo off\r\nREM treecontext: session-start orientation reminder\r\nREM Installed by: treecontext install\r\n${unlessSubagent}echo ${SESSION_REMINDER_TEXT.replace(/\n/g, '\r\necho ')}\r\n`
   }
   return `#!/bin/bash
 # treecontext: session-start orientation reminder
 # Installed by: treecontext install
+# Not said to a subagent whose conversation was compacted: its event names it.
+if [ ! -t 0 ] && grep -q '${REMINDER_SUBAGENT_GREP}'; then exit 0; fi
 cat << 'REMINDER'
 ${SESSION_REMINDER_TEXT}
 REMINDER

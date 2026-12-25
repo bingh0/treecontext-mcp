@@ -524,6 +524,21 @@ Feature: Orchestration inside one store — lanes that stay their own
     # once. A default workflow subagent's own line (D593) went with the text
     # that was compacted, so it is said again, for this start alone.
 
+  @D1882
+  Scenario Outline: the orientation reminder is not said to a subagent that was compacted
+    Given a session of the main checkout as Claude Code sent it, in which a <subagent> was compacted
+    When the reminder script install writes receives each start of that session
+    Then it says the orientation routine at the session's own start
+    And it says nothing at the start that follows the subagent's compaction
+
+    Examples:
+      | subagent                                   |
+      | subagent working in a worktree of its own  |
+      | subagent working in the main checkout      |
+      | workflow subagent in a worktree of its own |
+    # The reminder's first words are "do this BEFORE responding or calling
+    # any other tool"; a subagent halfway through its task did.
+
   @D410
   Scenario: a Codex CLI main registers itself at its start and the server stamps its rows from it
     Given a Codex CLI 0.167.0 session starting in a worktree of its checkout, as recorded, with the hooks install wrote trusted

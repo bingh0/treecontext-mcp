@@ -61,5 +61,50 @@
   "test": "tests/hooks/subagent-compaction.test.ts",
   "filter": "held beside the store by an earlier build",
   "note": "u36-compaction-lane, 2026-12-25"
+ },
+ {
+  "name": "u36 D1882 [1]: the reminder script reads no event",
+  "file": "src/server/installer.ts",
+  "find": "if [ ! -t 0 ] && grep -q '${REMINDER_SUBAGENT_GREP}'; then exit 0; fi\n",
+  "replace": "if false; then exit 0; fi\n",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "the orientation reminder is not said to a subagent that was compacted",
+  "note": "u36-compaction-lane, 2026-12-25"
+ },
+ {
+  "name": "u36 D1882 [2]: a space after the colon hides the subagent's id",
+  "file": "src/server/installer.ts",
+  "find": "const REMINDER_SUBAGENT_GREP = '\"agent_id\"[[:space:]]*:[[:space:]]*\"[^\"]'",
+  "replace": "const REMINDER_SUBAGENT_GREP = '\"agent_id\":\"[^\"]'",
+  "test": "tests/hooks/subagent-compaction.test.ts",
+  "filter": "as install writes it on this system",
+  "note": "u36-compaction-lane, 2026-12-25"
+ },
+ {
+  "name": "u36 D1882 [3]: an agent type alone silences the reminder",
+  "file": "src/server/installer.ts",
+  "find": "const REMINDER_SUBAGENT_GREP = '\"agent_id\"",
+  "replace": "const REMINDER_SUBAGENT_GREP = '\"agent_[a-z]*\"",
+  "test": "tests/hooks/subagent-compaction.test.ts",
+  "filter": "as install writes it on this system",
+  "note": "u36-compaction-lane, 2026-12-25"
+ },
+ {
+  "name": "u36 D1882 [4]: the Windows script says the reminder to a subagent",
+  "file": "src/server/installer.ts",
+  "find": "${unlessSubagent}echo ${SESSION_REMINDER_TEXT",
+  "replace": "echo ${SESSION_REMINDER_TEXT",
+  "test": "tests/hooks/subagent-compaction.test.ts",
+  "filter": "in its Windows form",
+  "note": "u36-compaction-lane, 2026-12-25"
+ },
+ {
+  "name": "u36 D1882 [5]: the Windows script knows no space after the colon",
+  "file": "src/server/installer.ts",
+  "find": "'[^a-z_]agent_id[^a-z_] *: *[^ a-z0-9][0-9a-zA-Z]'",
+  "replace": "'[^a-z_]agent_id[^a-z_]:[^ a-z0-9][0-9a-zA-Z]'",
+  "test": "tests/hooks/subagent-compaction.test.ts",
+  "filter": "in its Windows form",
+  "note": "u36-compaction-lane, 2026-12-25"
  }
 ]

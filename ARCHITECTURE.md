@@ -50,7 +50,8 @@ library consumers ─ FlatStore.open()  (no server, no hooks, same store)
   installer graph.
 - **The agent surface** install also writes: an eighth script,
   `tc-session-reminder` — a static orientation heredoc on
-  SessionStart, not a dispatcher event (the other seven are) — plus the
+  SessionStart, silent for a compacted subagent (D1882), not a
+  dispatcher event (the other seven are) — plus the
   reference skill and
   the AGENTS.md instruction block. Together they are why a
   cold-starting agent calls `status`/`query` before doing anything

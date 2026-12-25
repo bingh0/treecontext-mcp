@@ -11,14 +11,16 @@
  * Nothing here is a registration written by the test.
  */
 import { mkdirSync } from 'node:fs'
-import { execFileSync } from 'node:child_process'
-import { dirname } from 'node:path'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { dirname, join } from 'node:path'
 import { expect } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { drainStaging, hookJson } from '../capture-harness.js'
 import { recordedSession, replayRecordedSession, replayedCwd } from '../standins.js'
 import { mcpOver, parseTool, rawAll } from '../world.js'
 import { mcpNote } from './journal-reorientation.steps.js'
+import { installClaudeHookScripts, SESSION_REMINDER_TEXT } from '../../../src/server/installer.js'
+import { redirectHome } from '../../helpers/home.js'
 import { openGitWorld, type OrchestrationWorld } from './journal-orchestration.steps.js'
 
 const VERSION = '2.1.358'
@@ -35,6 +37,8 @@ interface Compaction {
   /** The registration the session's own start left. */
   atStart?: Record<string, unknown>
   plan?: { id: string; text: string }
+  /** What the reminder script printed, by the recorded line of its start. */
+  reminded?: Map<number, string>
 }
 export type CompactionWorld = OrchestrationWorld & { u36?: Compaction }
 type W = CompactionWorld
@@ -82,6 +86,25 @@ export async function openRecorded(w: W, events: Ev[]): Promise<Compaction> {
   makeWorktrees(w, events)
   return w.u36
 }
+
+/** The reminder script install writes, written by it under the world's home. */
+export function reminderScriptIn(home: string): string {
+  const restore = redirectHome(home)
+  try { installClaudeHookScripts(false) } finally { restore() }
+  return join(home, '.claude', 'hooks', `tc-session-reminder${process.platform === 'win32' ? '.cmd' : ''}`)
+}
+/** What the script prints with the event on its stdin, as the client runs
+ *  a hook. */
+export function remind(script: string, stdin: string): string {
+  const r = process.platform === 'win32'
+    ? spawnSync(process.env['COMSPEC'] ?? 'cmd.exe', ['/d', '/c', script, '--client', 'claude-code'], { input: stdin, encoding: 'utf8', timeout: 30_000 })
+    : spawnSync(script, ['--client', 'claude-code'], { input: stdin, encoding: 'utf8', timeout: 30_000 })
+  expect(r.status, `${r.error?.message ?? ''}${r.stderr ?? ''}`).toBe(0)
+  return r.stdout
+}
+/** Its words to compare by: each run of characters outside ASCII (the
+ *  dashes) one mark, since cmd prints them in its own code page. */
+export const plainly = (text: string): string => text.replace(/\r\n/g, '\n').trimEnd().replace(/[^\x20-\x7e\n]+/g, '~')
 
 export function subagentCompactionSteps(reg: Registry<W>): void {
   // ── D1881: a subagent's compaction is not its session's start ──
@@ -151,5 +174,23 @@ export function subagentCompactionSteps(reg: Registry<W>): void {
     expect(out.additionalContext).toContain('You need not run the Session Start routine')
     expect(out.additionalContext).toMatch(/go on from the summary above\.$/)
     expect(out.additionalContext, 'nothing of the session\'s packet').not.toContain(w.u36!.plan!.text)
+  })
+
+  // ── D1882: the reminder script ──
+  reg.define(/^the reminder script install writes receives each start of that session$/, (w: W) => {
+    const u = w.u36!
+    const script = reminderScriptIn(w.home!)
+    u.reminded = new Map()
+    u.events.forEach((e, line) => {
+      if (e['hook_event_name'] === 'SessionStart') u.reminded!.set(line, remind(script, JSON.stringify(e)))
+    })
+    expect([...u.reminded.keys()]).toEqual([0, u.compactStart])
+  })
+  reg.define(/^it says the orientation routine at the session's own start$/, (w: W) => {
+    expect(w.u36!.reminded!.get(0)!, 'the whole reminder').toBeTruthy()
+    expect(plainly(w.u36!.reminded!.get(0)!)).toBe(plainly(SESSION_REMINDER_TEXT))
+  })
+  reg.define(/^it says nothing at the start that follows the subagent's compaction$/, (w: W) => {
+    expect(w.u36!.reminded!.get(w.u36!.compactStart)).toBe('')
   })
 }

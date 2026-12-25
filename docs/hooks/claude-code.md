@@ -225,7 +225,8 @@ its role. See ARCHITECTURE.md §8.
   (`TREECONTEXT_TICKET`) is a worker, never a self: no beacon, no self
   row, no packet (D295). The static
   orientation reminder (`tc-session-reminder`) runs before it on all
-  five matchers.
+  five matchers, and says nothing where the event on its stdin names a
+  subagent (D1882).
 
 ## Source-based rehydration
 

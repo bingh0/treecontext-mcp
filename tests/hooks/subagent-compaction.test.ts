@@ -8,11 +8,15 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { randomBytes } from 'node:crypto'
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { hookJson, runHook } from '../journal/capture-harness.js'
-import { recordedSession } from '../journal/standins.js'
+import { recordedSession, RECORDED_HOOK_EVENTS, RECORDED_CODEX_EVENTS } from '../journal/standins.js'
 import { rawAll } from '../journal/world.js'
-import { deliver, openRecorded, placeOf, type CompactionWorld } from '../journal/steps/journal-orchestration-u36-compaction.steps.js'
+import { deliver, openRecorded, placeOf, plainly, remind, reminderScriptIn, type CompactionWorld } from '../journal/steps/journal-orchestration-u36-compaction.steps.js'
+import { sessionReminderContent, SESSION_REMINDER_TEXT } from '../../src/server/installer.js'
 import { mintTicket, TICKET_ENV } from '../../src/ticket.js'
 import { readSessionBeacon } from '../../src/session-beacon.js'
 import { DoorReplayer } from '../../src/hooks/door-replay.js'
@@ -137,4 +141,65 @@ it('the recordings hold what these tests rest on: a compaction names its subagen
     expect(ids.size, file).toBe(1)
     expect(ids.has(undefined), file).toBe(!file.includes('subagent'))
   }
+})
+
+describe('the reminder script and the event on its stdin (D1882)', () => {
+  /** Every SessionStart the recordings hold, of Claude Code and of Codex CLI. */
+  const starts = ((): Array<{ from: string; event: Record<string, unknown> }> => [['claude-code', RECORDED_HOOK_EVENTS], ['codex', RECORDED_CODEX_EVENTS]].flatMap(([client, root]) =>
+    readdirSync(root!).filter((v) => /^\d/.test(v)).flatMap((version) => readdirSync(join(root!, version)).filter((f) => f.endsWith('.ndjson')).flatMap((file) =>
+      readFileSync(join(root!, version, file), 'utf8').split('\n').filter((l) => l.trim() !== '').map((l) => JSON.parse(l) as Record<string, unknown>)
+        .filter((e) => e['hook_event_name'] === 'SessionStart').map((event) => ({ from: `${client!} ${version}/${file}`, event }))))))()
+  const isSubagents = (e: Record<string, unknown>): boolean => e['agent_id'] !== undefined
+  /** The event as text: as the client writes it, and with a space after
+   *  each colon, on one line and on lines of their own. */
+  const spellings = (e: Record<string, unknown>): string[] => [
+    JSON.stringify(e), `{${Object.entries(e).map(([k, v]) => `${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(', ')}}`, `${JSON.stringify(e, null, 2)}\n`,
+  ]
+  /** Starts with a subagent's id in every way that is not one: another
+   *  field's words, an id with nothing in it, a type alone. */
+  const own = starts.find((s) => !isSubagents(s.event))!.event
+  const notOne: Array<Record<string, unknown>> = [
+    { ...own, agent_type: 'reviewer' }, { ...own, agent_id: '' }, { ...own, agent_id: null },
+    { ...own, session_title: 'why does "agent_id": "a1" show here' }, { ...own, cwd: '/w/agent_id' }, { ...own, my_agent_id: 'a1' },
+  ]
+
+  it('the recordings hold both kinds', () => {
+    expect(starts.filter((s) => isSubagents(s.event)).map((s) => s.event['source'])).toEqual(['compact', 'compact', 'compact'])
+    expect(starts.filter((s) => !isSubagents(s.event)).length).toBeGreaterThan(150)
+  })
+
+  it('as install writes it on this system, says nothing for a start that names a subagent, and all of its text for every other', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'tc-reminder-'))
+    defers.push(() => rmSync(home, { recursive: true, force: true }))
+    const script = reminderScriptIn(home)
+    const says = (text: string): boolean => {
+      const out = plainly(remind(script, text))
+      expect(['', plainly(SESSION_REMINDER_TEXT)]).toContain(out)
+      return out !== ''
+    }
+    // One start of each shape the client writes: its fields and its source.
+    const shapes = new Map(starts.map((s) => [`${Object.keys(s.event).sort().join()} ${String(s.event['source'])}`, s]))
+    for (const { from, event } of shapes.values()) for (const text of spellings(event)) expect(says(text), `${from}: ${text}`).toBe(!isSubagents(event))
+    for (const event of notOne) for (const text of spellings(event)) expect(says(text), text).toBe(true)
+    // Nothing on stdin at all: the reminder, as before.
+    expect(says('')).toBe(true)
+  }, LONG)
+
+  it('in its Windows form, reads the same from the same text (the findstr pattern, run here as a pattern)', () => {
+    const body = sessionReminderContent('win32')
+    const lines = body.split('\r\n')
+    const test = lines.findIndex((l) => l.startsWith('findstr '))
+    // Before a word is echoed, and outside every quote: cmd reads the rest of the line as a redirection and a condition.
+    expect(test).toBeGreaterThan(0)
+    expect(lines.findIndex((l) => l.startsWith('echo '))).toBeGreaterThan(test)
+    const m = /^findstr \/R \/C:"([^"]+)" >nul && exit \/b 0$/.exec(lines[test]!)
+    expect(m, lines[test]).not.toBeNull()
+    expect(m![1], 'a percent sign or an exclamation mark is cmd\'s').not.toMatch(/[%!]/)
+    const pattern = new RegExp(m![1]!)
+    const says = (text: string): boolean => !text.split('\n').some((l) => pattern.test(l))
+    for (const { from, event } of starts) for (const text of spellings(event)) expect(says(text), `${from}: ${text}`).toBe(!isSubagents(event))
+    for (const event of notOne) for (const text of spellings(event)) expect(says(text), text).toBe(true)
+    // The rest of the script is the reminder, line for line.
+    expect(lines.slice(test + 1).filter((l) => l !== '').map((l) => l.replace(/^echo /, '')).join('\n')).toBe(SESSION_REMINDER_TEXT)
+  })
 })
