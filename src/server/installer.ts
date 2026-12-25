@@ -60,7 +60,7 @@ import {
 } from './agents.js'
 import {
   TC_HOOK_PREFIX, CLAUDE_HOOK_SCRIPTS, HOOK_SCRIPTS_DIR_NAME, AGENT_HOOK_WRAPPER_STEMS,
-  escapeRegex, runsOwnHookScript, CLAUDE_SCRIPT_NAMES, isOwnHookCommand as copyOwnedCommand, hookOwnership, withHomeSpelledOut, CODEX_HOOK_MODE,
+  escapeRegex, runsOwnHookScript, CLAUDE_SCRIPT_NAMES, isOwnHookCommand as copyOwnedCommand, hookOwnership, namesHookScript, withHomeSpelledOut, CODEX_HOOK_MODE,
 } from './hook-command-owner.js'
 export { AGENT_HOOK_WRAPPER_STEMS } from './hook-command-owner.js'
 import {
@@ -2285,7 +2285,7 @@ export function unrunnableHookCommands(
 
   for (const { entry } of hookEntries(settingsData(settingsPath)['hooks'])) {
     const command = entry.command
-    if (typeof command !== 'string' || !command.includes(TC_HOOK_PREFIX)) continue
+    if (typeof command !== 'string' || !namesHookScript(command)) continue
     const shell: HookShell = entry.shell === 'powershell' ? 'powershell'
       : entry.shell === 'bash' ? 'bash'
       : ambientShell
@@ -7900,9 +7900,7 @@ export async function doctor(): Promise<DiagnosticResult[]> {
 
       // Check if hooks are installed in CCS targets
       const hooksInstalled = targets.every(t => {
-        if (!existsSync(t)) return false
-        const content = readFileSync(t, 'utf8')
-        return content.includes(TC_HOOK_PREFIX)
+        return existsSync(t) && hookEntries(settingsData(t)['hooks']).some(({ entry }) => namesHookScript(entry.command))
       })
       // "Synced" only ever meant "the name appears in the file", which is
       // true of a command the shell cannot run. Grade runnability here too:

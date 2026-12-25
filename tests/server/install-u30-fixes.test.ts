@@ -415,3 +415,32 @@ describe('D1855: doctor says when no hook is wired', () => {
     expect(readJson(h.settings)).toEqual({ hooks: [] })
   }, 180_000)
 })
+
+describe('D1856: doctor blames no hook of the developer\'s for the letters tc-', () => {
+  const THEIRS = ['bash ~/opt/etc-tools/greet.sh', '~/bin/tc-notes --lint', 'rustc-wrapper --check x', '/usr/local/bin/tc-notes']
+  it('four commands of the developer\'s that hold tc-: the row is ok, and a script of treecontext\'s that is gone is still named', () => {
+    const h = mkHome()
+    ok(h.run(['install', '--yes']))
+    const data = readJson(h.settings) as { hooks: Record<string, Group[]> }
+    data.hooks['Stop']!.push(...THEIRS.map((command) => ({ hooks: [{ type: 'command', command }] })))
+    writeJson(h.settings, data)
+    const row = doctorRow(h.run(['doctor']).out, 'Claude Code: MCP ')
+    expect(row).toMatch(/^\[ok\] .*hooks installed/)
+    expect(row).not.toMatch(/will not run|capture records nothing/)
+    // The grade itself still stands: a command of treecontext's under a home that is gone.
+    data.hooks['Stop']!.push({ hooks: [{ type: 'command', command: 'exec "/nowhere/.claude/hooks/tc-stop" --client claude-code' }] })
+    writeJson(h.settings, data)
+    expect(doctorRow(h.run(['doctor']).out, 'Claude Code: MCP ')).toMatch(/^\[warn\] .*1 hook command will not run \(names a script that is not there\)/)
+  }, 180_000)
+
+  it('the same in a settings file of CCS: a hook of the developer\'s is no dead one, and does not pass for treecontext\'s', () => {
+    const h = mkHome()
+    const shared = join(h.home, '.ccs', 'shared', 'settings.json')
+    mkdirSync(join(h.home, '.ccs', 'shared'), { recursive: true })
+    writeJson(shared, { hooks: { Stop: THEIRS.map((command) => ({ hooks: [{ type: 'command', command }] })) } })
+    ok(h.run(['install', '--yes']))
+    expect(doctorRow(h.run(['doctor']).out, 'CCS: ')).toMatch(/^\[ok\] .*hooks synced$/)
+    writeJson(shared, { hooks: { Stop: THEIRS.map((command) => ({ hooks: [{ type: 'command', command }] })) } })
+    expect(doctorRow(h.run(['doctor']).out, 'CCS: ')).toMatch(/^\[warn\] .*hooks not synced\n\s+fix: treecontext install$/)
+  }, 180_000)
+})

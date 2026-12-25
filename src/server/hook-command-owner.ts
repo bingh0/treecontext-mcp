@@ -177,6 +177,21 @@ export function hookOwnership(cmd: unknown): 'own' | 'joined' | 'other' {
   return 'other'
 }
 
+const HOOK_SCRIPT_NAMED_RE = new RegExp(`(?:^|[\\\\/"'\\s])(?:${CLAUDE_SCRIPT_NAMES.join('|')})(?:\\.cmd)?(?![\\w.-])`)
+
+/**
+ * Whether a command is one doctor grades as treecontext's: it names a hook
+ * script install writes as a path's last part, under whatever home and with
+ * whatever separators an earlier install spelled it, since a spelling the
+ * shell cannot open is what doctor looks for (D1856). Never the letters `tc-`
+ * inside another word (`/opt/etc-tools/greet.sh`), another script's name
+ * (`tc-notes`), or a developer's line round one, which install does not
+ * rewrite.
+ */
+export function namesHookScript(cmd: unknown): boolean {
+  return typeof cmd === 'string' && HOOK_SCRIPT_NAMED_RE.test(cmd) && hookOwnership(cmd) !== 'joined'
+}
+
 /** Whether a hook command is treecontext's alone (hookOwnership `own`). */
 export function isOwnHookCommand(cmd: unknown): boolean {
   return hookOwnership(cmd) === 'own'

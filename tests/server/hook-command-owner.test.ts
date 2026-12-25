@@ -13,7 +13,7 @@
  *   the audit of 2026-12-24 (subject 3, finding B2), whole.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { hookOwnership, isOwnHookCommand } from '../../src/server/hook-command-owner.js'
+import { hookOwnership, isOwnHookCommand, namesHookScript } from '../../src/server/hook-command-owner.js'
 import { redirectHome } from '../helpers/home.js'
 
 const undo: Array<() => void> = []
@@ -156,5 +156,28 @@ describe('D1854: another program\'s command, and a developer\'s, is theirs', () 
     expect(hookOwnership('exec "/home/a&b; c/.claude/hooks/tc-stop" --client claude-code')).toBe('own')
     homeIs('/home/ada')
     expect(hookOwnership('exec "/home/ada/.claude/hooks/tc-stop" --client claude-code &>/dev/null &')).toBe('own')
+  })
+})
+
+describe('D1856: what doctor grades as a hook command of treecontext\'s', () => {
+  it('a script install writes, as a path\'s last part, in any home and spelling', () => {
+    homeIs('/home/ada')
+    for (const cmd of [
+      'exec "/home/ada/.claude/hooks/tc-stop" --client claude-code',
+      'exec "/home/earlier/.claude/hooks/tc-stop"',
+      'C:\\Users\\user\\.claude\\hooks\\tc-stop.cmd',
+      '"C:\\Users\\user\\.claude\\hooks\\tc-post-tool-use.cmd"',
+      '& "C:\\Users\\user\\.claude\\hooks\\tc-session-start.cmd" --client claude-code',
+      '/home/earlier/.claude/hooks/tc-interrupt',
+    ]) expect(namesHookScript(cmd), cmd).toBe(true)
+  })
+
+  it('never another word that holds tc-, another script\'s name, or a developer\'s line round one', () => {
+    homeIs('/home/ada')
+    for (const cmd of [
+      'bash ~/opt/etc-tools/greet.sh', '~/bin/tc-notes --lint', 'rustc-wrapper --check x', '/usr/local/bin/tc-notes',
+      '/home/ada/.claude/hooks/tc-stop-notify', '/home/ada/.claude/hooks/tc-stop.sh', '/home/ada/.claude/hooks/tc-stopper',
+      '/home/ada/bin/etc-stop', '"/home/ada/.claude/hooks/tc-stop"; ~/bin/mine.sh', '"$HOME/.claude/hooks/tc-stop"', undefined,
+    ]) expect(namesHookScript(cmd), String(cmd)).toBe(false)
   })
 })

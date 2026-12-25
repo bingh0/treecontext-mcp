@@ -247,4 +247,21 @@ export const installU30FixesDefiner = (reg: Registry<InstallWorld>): void => {
     expect(w.irun!.out).toMatch(/Install incomplete: Claude Code could not be wired/)
     expect(w.irun!.out).not.toMatch(/Install complete/)
   })
+
+  reg.define(/^treecontext installed, beside hooks of the developer's that run "([^"]+)" and a script of theirs called (tc-notes)$/, async (w: InstallWorld, greet: string, notes: string) => {
+    await openInstallWorld(w, ['.claude'])
+    setClaudeVersion(w, '2.1.358')
+    const run = tcCli(w, ['install', '--yes'])
+    expect(run.status, run.out).toBe(0)
+    const data = readJson(homeSettings(w)) as { hooks: Record<string, unknown[]> }
+    data.hooks['Stop']!.push(...[greet, `~/bin/${notes} --lint`].map((command) => ({ hooks: [{ type: 'command', command }] })))
+    writeJson(homeSettings(w), data)
+  })
+
+  reg.define(/^Claude Code's row says the hooks are installed, and of no hook that it will not run$/, (w: InstallWorld) => {
+    const row = doctorRow(w.irun!.out, 'Claude Code: MCP ')
+    expect(row).toMatch(/^\[ok\]/)
+    expect(row).toContain('hooks installed')
+    expect(w.irun!.out).not.toMatch(/will not run|capture records nothing/)
+  })
 }

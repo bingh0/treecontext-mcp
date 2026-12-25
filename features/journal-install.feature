@@ -1015,3 +1015,9 @@ Feature: Journal install — setup is auditable, reversible, and honest
     Given Claude Code without treecontext, and an event in its settings file that is an object where a list belongs
     When install is run on it
     Then the last word of the install is that it is incomplete, naming Claude Code
+
+  @D1856 @D1544
+  Scenario: doctor finds nothing wrong with a hook of the developer's whose command holds the letters treecontext's scripts begin with
+    Given treecontext installed, beside hooks of the developer's that run "bash ~/opt/etc-tools/greet.sh" and a script of theirs called tc-notes
+    When doctor runs
+    Then Claude Code's row says the hooks are installed, and of no hook that it will not run

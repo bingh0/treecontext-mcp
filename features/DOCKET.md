@@ -9682,3 +9682,11 @@ D1855 2026-12-25 [I]
   serves: N9
   touches: D51 D386 D1440 D1853
 # the audit of 2026-12-24, subject 3, finding B3, the same on `0.1.0-beta.5`; hooks wired in the managed settings or the project's count, since Claude Code runs them; `D1440`'s own row stands beside it where the hooks sit in the directory the client does not read; src/server/installer.ts `claudeHooksNotWired`; unit u30-install-fixes
+
+D1856 2026-12-25 [I]
+  resp:  `D1544`'s "never the bare substring `tc-`", for doctor too, which was left reading it: a hook command is graded as treecontext's where it names a script install writes as a path's last part, under whatever home and separators an earlier install spelled it, so an old install's dead command is still found; a developer's `/opt/etc-tools/greet.sh` or `tc-notes`, and a line of theirs round a script of treecontext's (`D1854`), are neither called dead nor counted as treecontext's, in Claude Code's settings and in those of CCS [I]
+  ->     structural
+  sib:   none -- a warning about a hook of the developer's that the command doctor names cannot clear is what this prevents, not a behaviour
+  serves: N9
+  touches: D1544 D1854 D1855 D51
+# the audit of 2026-12-24, subject 3, finding B4, with its second reader's fix (grading only what `isOwnHookCommand` owns turns five tests of old spellings red); a script of the developer's that has the very name of one of treecontext's, in a folder of their own, is still graded; src/server/hook-command-owner.ts `namesHookScript`; unit u30-install-fixes

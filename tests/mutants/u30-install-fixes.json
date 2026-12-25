@@ -331,5 +331,59 @@
   "test": "tests/journal/shards/journal-install.test.ts",
   "filter": "an install that could not wire an agent",
   "note": "u30-install-fixes, 2026-12-25; audit subject 3, B3; the scenario's own binding"
+ },
+ {
+  "name": "u30 D1856 [1]: doctor grades every command that holds tc-, as before",
+  "file": "src/server/installer.ts",
+  "find": "!namesHookScript(command)) continue\n    const shell",
+  "replace": "!command.includes(TC_HOOK_PREFIX)) continue\n    const shell",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "four commands of the developer's that hold tc-",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B4"
+ },
+ {
+  "name": "u30 D1856 [2]: the CCS row counts the letters tc-, as before",
+  "file": "src/server/installer.ts",
+  "find": "hookEntries(settingsData(t)['hooks']).some(({ entry }) => namesHookScript(entry.command))",
+  "replace": "readFileSync(t, 'utf8').includes(TC_HOOK_PREFIX)",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "the same in a settings file of CCS",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B4, the CCS copy"
+ },
+ {
+  "name": "u30 D1856 [3]: doctor grades only this home's commands, and an old dead one is not found",
+  "file": "src/server/installer.ts",
+  "find": "!namesHookScript(command)) continue\n    const shell",
+  "replace": "!copyOwnedCommand(command)) continue\n    const shell",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "four commands of the developer's that hold tc-",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B4: the first report's fix"
+ },
+ {
+  "name": "u30 D1856 [4]: a developer's line round a script is graded",
+  "file": "src/server/hook-command-owner.ts",
+  "find": "HOOK_SCRIPT_NAMED_RE.test(cmd) && hookOwnership(cmd) !== 'joined'",
+  "replace": "HOOK_SCRIPT_NAMED_RE.test(cmd)",
+  "test": "tests/server/hook-command-owner.test.ts",
+  "filter": "never another word that holds tc-",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B4"
+ },
+ {
+  "name": "u30 D1856 [5]: a longer name passes for a script of treecontext's",
+  "file": "src/server/hook-command-owner.ts",
+  "find": "const HOOK_SCRIPT_NAMED_RE = new RegExp(`(?:^|[\\\\\\\\/\"'\\\\s])(?:${CLAUDE_SCRIPT_NAMES.join('|')})(?:\\\\.cmd)?(?![\\\\w.-])`)",
+  "replace": "const HOOK_SCRIPT_NAMED_RE = new RegExp(`(?:^|[\\\\\\\\/\"'\\\\s])(?:${CLAUDE_SCRIPT_NAMES.join('|')})(?:\\\\.cmd)?`)",
+  "test": "tests/server/hook-command-owner.test.ts",
+  "filter": "never another word that holds tc-",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B4"
+ },
+ {
+  "name": "u30 D1856 [6]: the charter's greet.sh is called dead",
+  "file": "src/server/installer.ts",
+  "find": "!namesHookScript(command)) continue\n    const shell",
+  "replace": "!command.includes(TC_HOOK_PREFIX)) continue\n    const shell",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "doctor finds nothing wrong with a hook of the developer's",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B4; the scenario's own binding"
  }
 ]
