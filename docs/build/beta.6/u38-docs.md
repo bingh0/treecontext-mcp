@@ -95,3 +95,35 @@ the delete's scenario of `journal-storage`, D1830's, D1766's test. No failure to
    Recommendation: a doctor line in the project it runs in, after beta.6.
 3. **The instructions card still says "in order: chapter, bookmark, recent developer turns".** True but where a newer decision
    opens the packet. The card is near its 2 KB limit and its bytes are pinned, so it was left. Recommendation: leave it.
+
+## Fix round
+
+On `docs/build/beta.6/review-u38-docs.md`, round 1. No finding rejected; two parts of finding 5 are left for the owner. Everything
+below was run on this branch's build and the installed `0.1.0-beta.5`, in new throw-away homes.
+
+| Finding | Run, and seen | Done |
+| --- | --- | --- |
+| 1 (fix first) | beta.5 store at 54, beta.6 server, 30 notes, SIGKILL, beta.6's uninstall: a `-wal` of 1.9 MB stays. The copy put over `treecontext.db`: "malformed database schema ... orphan index". With `-wal` and `-shm` deleted first: 54, 6 rows, `integrity_check` ok | README, "Going back": step 3 |
+| 2 | the same road to its end: uninstall, a plain `treecontext install` of beta.5, the files deleted, the copy put in place, a session start: beta.5 hands over its chapter summary and answers status. The npm step itself was not run (`npm view` lists the version; `beta` is still beta.5 until this release) | README, "Going back": steps 1 and 2 |
+| 3 | `clear-then-stop.ndjson` through the installed hooks: the run's lines, then the turns | the skill's "After a /clear": runs ahead of the turns |
+| 4 | `tests/agy-echoes.test.ts` (7 passed) holds a new status call | README §7: "any status call, a new one too" |
+| 5, `~/.claude.json.treecontext-backup` | written by a first install over a file of mine; still there after uninstall; the next install that changed the file replaced it | a row in README §3 |
+| 5, the handoff | chapter, tagged decision, untagged decision, bookmark, a subagent's report: the file holds the chapter, the tagged decision and the report | README §5, and the skill's handoff step, which had the same words |
+| 5, the interrupt hook | doctor with the hook missing: 2.1.358 names it on "capture events", no other row; 2.1.334 and no version: the "Interrupted turns" row; wired on 2.1.358: neither | README §3 |
+| 5, `docs/security.md` | two broken `config.toml`: `config.toml.corrupt`, then one with the UTC moment; both there after uninstall. The `held-events-*` names are §3's own | two rows |
+| 6 | | the case pins 56. While the package says `0.1.0-beta.5` it also holds that 56 is the newest the code has, so a migration added before the release is still told; after it, a new one is not |
+
+Tests: the README case holds the steps of "Going back" and their order; the packet case of `tests/pointer-label.test.ts` holds the
+order of runs and turns in the packet and in the skill. Four mutant rows more (18 to 21). All 21 rows by name: 21 RED, 11 controls
+green. No test for finding 4, for the new rows of the tables or for the handoff's sentence.
+
+Run: `release-notes-words`, `pointer-label`, `instructions-drift`, `readme-commands`, `tool-words`, `mutation-table-guard`: 97 passed;
+`feature-guards` with the shards `journal-clients` and
+`journal-agent-surface`: 112 passed; shard `journal-install`: 138 passed. Nothing failed. Typecheck, lint, release-scan clean; docket lint with the corpus 206. Not run: the full
+suite, Windows, macOS, a live client.
+
+For the owner, added: **`treecontext_export`'s own description, and the `holds` line of a handoff file, still say "the chapter summaries
+and subagent summaries"**, though a tagged decision goes in too. Example: you commit a handoff, and a constraint you tagged for the
+next session is in it, unsaid by the file's head. Against changing the words: D177 (`[V]`) rules "summaries only, the chapter summaries
+and subagent summaries", so it may be the export that is to change, not its words. The README and the skill now say what the build
+does. Recommendation: keep the export, and say "and other notes tagged for the next session" in both, after beta.6.
