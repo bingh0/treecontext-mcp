@@ -246,3 +246,27 @@ Counts for the bindings after the round: hollow 0 / half-lit 0 / vacuous 0 / nar
 
 **What a reviewer should look at:** the wider step of F1 (a plan stays retired however many entries on the session closed
 its replacement), and the handoffs' step in `buildClearPacket`, the one place where another line of the packet changes.
+
+## After the review
+
+The second review passed the unit with notes (MERGEABLE WITH NOTES). A new agent fixed N1 to N4. No source file changed.
+
+- **N1.** Item 11 under "For the owner": what the rule of D1832 costs, with its example and the way back.
+- **N2.** The changelog says the search's last place goes to "your newest live one", no longer to the one the packet shows.
+  D1831 says that the search's place is unchanged and goes to a live pointer alone, and touches D1776 (a `[V]` row, not
+  changed).
+- **N3.** The test for a guessed session now makes the call through a server that is told no session and finds one live
+  marker, the other session's. The store stamps the row `beacon-unanimous`, `main`, `self`; nothing is set by hand. This
+  replaces what "Revert checks and mutants" says of the guessed session: of its two narrowed bindings one is left.
+- **N4.** Five tests and mutant rows 31 to 35: the handoffs of a packet with live pointers stay named at its limit; a live
+  pointer of the same moment stands; the messages from other sessions give way before the two lines; the briefs' one
+  line, and the lines that never give way, are counted beside a run.
+- **Left, exotic:** N5 (the walk reaches one entry twice, by the later moment first) and N6 (a bookmark written again word
+  for word). Both are in the review with their cases.
+
+Proof, one command at a time (load 20 to 44): `packet-own-chapter` 43, `release-notes-words` 15, `feature-guards` 20,
+`mutation-table-guard` 1, all passed. The unit's 30 rows aimed at `packet-own-chapter`: 30 RED, 28 controls green; the
+other five rows were not run again (nothing they read changed). Typecheck, lint and release-scan clean. Docket lint with
+the corpus: 147, as before. Not run: the charter shards and the full suite.
+
+Counts for the bindings: hollow 0 / half-lit 0 / vacuous 0 / narrowed 1 / unlit 0 / absent 1 (item 10) / mirror 0.
