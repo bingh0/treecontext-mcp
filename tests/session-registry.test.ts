@@ -251,7 +251,7 @@ describe('the reply fields of a stamp (F4)', () => {
     expect(contentsOf(q3)).toContain('note one')
     await amb.close()
     const all = parseToolResult(await c.callTool({ name: 'treecontext_query', arguments: { query: 'note', scope: 'all' } }))
-    expect(all['scope']).toBeUndefined()
+    expect(all['scope']).toEqual({ searched: 'the whole store, every lane' })
     await close()
     await s.close()
   })
@@ -366,19 +366,21 @@ describe('status lists the session\'s own lane (F5, D242, D372)', () => {
     expect((st['resume_pointers'] as Array<{ lane: string }>)[0]!.lane).toBe('worktree:feature-login')
     expect(st['scope']).toEqual({
       lane: 'worktree:feature-login', listed: "the resume pointers of this worktree's own lane (worktree:feature-login)",
-      // D242's other_lanes as shipped is the pointers left out (two of
+      // D1845's other_lane_pointers is the pointers left out (two of
       // main's); D372's count of the lanes holding them (one) is apart.
-      other_lanes: 2, other_lane_count: 1, lanes: [{ lane: 'main', kind: 'chapter summary', age: '0 minutes old', pointers: 2 }],
+      other_lane_pointers: 2, other_lane_count: 1, lanes: [{ lane: 'main', kind: 'chapter summary', age: '0 minutes old', pointers: 2 }],
       widen: 'pass scope "all" to list every lane\'s pointers; treecontext_export with writer reads one lane\'s trail',
     })
     const every = parseToolResult(await wt.c.callTool({ name: 'treecontext_status', arguments: { scope: 'all' } }))
     expect((every['resume_pointers'] as Array<{ lane: string }>).map((p) => p.lane).sort()).toEqual(['main', 'main', 'worktree:feature-login'])
-    expect(every['scope']).toBeUndefined()
+    expect(every['scope']).toEqual({
+      listed: "every lane's resume pointers: each lane's newest first, then the rest newest first, at most 20", lane_count: 2, pointers_left_out: 0,
+    })
     const ms = parseToolResult(await m.c.callTool({ name: 'treecontext_status', arguments: {} }))
     expect((ms['resume_pointers'] as Array<{ node_id: string }>).map((p) => p.node_id).sort()).toEqual([older, mainPtr].sort())
     expect(ms['scope']).toEqual({
       lane: 'main', listed: "the resume pointers of the main checkout's own lane (main)",
-      other_lanes: 1, other_lane_count: 1, lanes: [{ lane: 'worktree:feature-login', kind: 'chapter summary', age: '0 minutes old', pointers: 1 }],
+      other_lane_pointers: 1, other_lane_count: 1, lanes: [{ lane: 'worktree:feature-login', kind: 'chapter summary', age: '0 minutes old', pointers: 1 }],
       widen: 'pass scope "all" to list every lane\'s pointers; treecontext_export with writer reads one lane\'s trail',
     })
     expect(JSON.stringify(ms)).not.toContain(own)
@@ -397,7 +399,7 @@ describe('status lists the session\'s own lane (F5, D242, D372)', () => {
     const m = await client(s, 'm')
     const st = parseToolResult(await m.c.callTool({ name: 'treecontext_status', arguments: {} }))
     expect(st['scope']).toMatchObject({
-      lane: 'main', other_lanes: 2, other_lane_count: 1,
+      lane: 'main', other_lane_pointers: 2, other_lane_count: 1,
       lanes: [{ lane: 'worktree:feature-login', kind: 'bookmark', age: '5 minutes old', pointers: 2 }],
     })
     await m.close()
@@ -409,8 +411,8 @@ describe('status lists the session\'s own lane (F5, D242, D372)', () => {
     })
     // Whatever order the pointers come in, the newest names the kind and age.
     const lanes = summarizeLanes([
-      { laneKey: 'worktree:x', kind: 'chapter', createdAt: t - 7200 },
-      { laneKey: 'worktree:x', kind: 'bookmark', createdAt: t - 300 },
+      { laneKey: 'worktree:x', kind: 'chapter', label: 'chapter summary', createdAt: t - 7200 },
+      { laneKey: 'worktree:x', kind: 'bookmark', label: 'bookmark', createdAt: t - 300 },
     ])
     expect(lanes).toEqual([{ laneKey: 'worktree:x', lane: 'worktree:x', pointers: 2, newestKind: 'bookmark', newestLabel: 'bookmark', newestAt: t - 300 }])
   })

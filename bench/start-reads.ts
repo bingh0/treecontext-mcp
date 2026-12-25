@@ -72,8 +72,8 @@ import { readTaskNotificationOf } from '../src/workflow-runs.js'
 import { SUBAGENT_SUMMARY_KIND } from '../src/run-kinds.js'
 import { OUTCOME_LIVE, OUTCOME_NO_END } from '../src/subagent-endings.js'
 import { CLIENT_ENVELOPE_KIND } from '../src/persistence/capture-marks.js'
-import { PACKET_BUDGET_CHARS, buildClearPacket, localDateOf, selfLines, sessionChain } from '../src/checkpoints.js'
-import { PACKET_RECORD_LINE } from '../src/record-guidance.js'
+import { PACKET_BUDGET_CHARS, buildClearPacket, localDateOf, selfThread, sessionChain } from '../src/checkpoints.js'
+import { packetRecordLine } from '../src/record-guidance.js'
 import { openRunsOf, composeRunsSection } from '../src/packet-runs.js'
 import { hookTreeOf } from '../src/hooks/hook-store.js'
 import { buildRehydrationPayload } from '../src/hooks/shared.js'
@@ -344,9 +344,9 @@ async function measure(store: FlatStore, raw: DatabaseSync, file: string, nowSec
     if (allBytes === null) { try { allBytes = await open(self.session_id, (c) => statusBytes(c, 'all')) } catch { /* left unmeasured */ } }
     let packet: number | null = null
     try {
-      const own = selfLines(raw as never, self, nowSec)
+      const { lines: own, opensWith } = selfThread(raw as never, self, nowSec)
       const rest = buildRehydrationPayload(raw, self.session_id, 'startup', file, { selfLinesShown: own.length > 0, readOnly: true })
-      packet = [...own, PACKET_RECORD_LINE, ...(rest ? [rest] : [])].join('\n').length
+      packet = [...own, packetRecordLine(opensWith), ...(rest ? [rest] : [])].join('\n').length
     } catch { /* left unmeasured */ }
     lanes.push({
       lane: laneLabel(lane),

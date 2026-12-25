@@ -218,6 +218,10 @@ export function laneOfRow(meta: Record<string, unknown> | null | undefined, plac
  *  thousand worktrees costs the same line as one of four. */
 export const OTHER_LANES_NAMED = 3
 
+/** How many live pointers a status lists (D166): beyond it, the reply counts
+ *  the rest. */
+export const RESUME_POINTERS_LISTED = 20
+
 /** One lane holding live pointers, as status and the packet say it: its
  *  name, how many live pointers it holds, and the kind and moment of the
  *  newest. Never a pointer's text or id (D373). */
@@ -236,15 +240,14 @@ export interface LaneSummary {
 /** The lanes a set of live pointers belongs to, the most recently active
  *  first (by each lane's newest pointer). */
 export function summarizeLanes(
-  pointers: ReadonlyArray<{ laneKey: string; kind: 'chapter' | 'bookmark'; label?: string; createdAt: number }>,
+  pointers: ReadonlyArray<{ laneKey: string; kind: 'chapter' | 'bookmark'; label: string; createdAt: number }>,
 ): LaneSummary[] {
   const by = new Map<string, LaneSummary>()
   for (const p of pointers) {
-    const label = p.label ?? pointerKindWords(p.kind)
     const s = by.get(p.laneKey)
-    if (!s) { by.set(p.laneKey, { laneKey: p.laneKey, lane: laneLabelOf(p.laneKey), pointers: 1, newestKind: p.kind, newestLabel: label, newestAt: p.createdAt }); continue }
+    if (!s) { by.set(p.laneKey, { laneKey: p.laneKey, lane: laneLabelOf(p.laneKey), pointers: 1, newestKind: p.kind, newestLabel: p.label, newestAt: p.createdAt }); continue }
     s.pointers += 1
-    if (p.createdAt > s.newestAt) { s.newestAt = p.createdAt; s.newestKind = p.kind; s.newestLabel = label }
+    if (p.createdAt > s.newestAt) { s.newestAt = p.createdAt; s.newestKind = p.kind; s.newestLabel = p.label }
   }
   return [...by.values()].sort((a, b) => b.newestAt - a.newestAt || a.lane.localeCompare(b.lane))
 }
@@ -252,9 +255,9 @@ export function summarizeLanes(
 /** How many characters of the writer's own kind word a label carries. */
 export const POINTER_KIND_WORD_CHARS = 32
 
-/** A live pointer as its readers name it (D1788): status's `kind`, the kind
- *  words of status's block of other lanes, and the opening line of the packet
- *  after a /clear. "bookmark"; "chapter summary" for the kind "chapter" or no
+/** A live pointer as its readers name it (D1788, D1848): status's `kind`, the
+ *  kind words of status's block of other lanes, the opening line of the packet
+ *  after a /clear, and a fresh start's own lines and line of other lanes. "bookmark"; "chapter summary" for the kind "chapter" or no
  *  kind; else "resume pointer (<the writer's word>)". A label only: what is
  *  listed, seated or handed off reads the two-valued checkpoint kind. The word
  *  is the writer's, or an import's sender's, so its control, format and line
@@ -267,12 +270,6 @@ export function pointerLabel(meta: Record<string, unknown> | null | undefined): 
   const word = typeof kind === 'string' ? kind.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '').trim() : ''
   if (word === '' || word === 'chapter') return 'chapter summary'
   return `resume pointer (${[...word].slice(0, POINTER_KIND_WORD_CHARS).join('')})`
-}
-
-/** A kind of pointer in the two-valued words (D158): the fresh start's line
- *  of other lanes. */
-export function pointerKindWords(kind: 'chapter' | 'bookmark'): string {
-  return kind === 'bookmark' ? 'bookmark' : 'chapter summary'
 }
 
 /** One referrer as every read surface shows it. */

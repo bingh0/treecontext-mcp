@@ -8,7 +8,7 @@
 import { TICKET_ENV, WORKER_SESSION_ENV } from '../ticket.js'
 import { HOOK_CLIENT_FLAG, CLAUDE_CODE_CLIENT } from '../hooks/hook-client.js'
 import { CALL_RECORD_MATCHER, CALL_RECORD_TIMEOUT_S } from '../hooks/call-record.js'
-import { PACKET_RECORD_LINE } from '../record-guidance.js'
+import { BLOCK_RECORD_LINE } from '../record-guidance.js'
 import {
   existsSync, readFileSync, writeFileSync, renameSync, mkdirSync,
   unlinkSync, readdirSync, lstatSync, statSync, rmSync,  realpathSync, readlinkSync, chmodSync,
@@ -3323,7 +3323,7 @@ Status labels each pointer by its kind: give a ruling or a constraint its own
 
 After a /clear, open your first reply with the re-orientation packet you
 received at session start, shown to the developer as is, in order.
-${PACKET_RECORD_LINE}
+${BLOCK_RECORD_LINE}
 Handoff: export the chapter summaries to a file in the repository and
 commit it; the teammate pulls and imports it with \`treecontext_import\`
 and the file's path.

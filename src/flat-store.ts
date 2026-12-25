@@ -60,7 +60,7 @@ import { roleWeightVector } from './persistence/fts.js'
 import { isoMoment, onCalendar } from './packet-limit.js'
 import { BOOKMARK_KIND, checkpointKindOf, placeChaptersAboveBookmarks, searchCheckpointKindOf, sessionChainWith } from './checkpoints.js'
 import { metadataFilterSql, residueNecessarySql, mediaNecessarySql } from './persistence/metadata-filter.js'
-import { AMBIGUOUS_LANE, UNKNOWN_LANE, UNKNOWN_WRITER_LABEL, UNREGISTERED_SRC, RETIRED_ACROSS_KEY, SUPERSEDES_ACROSS_KEY, PRE_STAMP_HOW, MAIN_LANE, isSessionOwnRow, isUnknownWriter, laneLabelOf, laneOfRow, laneWriterOf, referencedBy, refIdsOf, summarizeLanes, writerOf, type LaneSummary, pointerLabel } from './references.js'
+import { RESUME_POINTERS_LISTED, AMBIGUOUS_LANE, UNKNOWN_LANE, UNKNOWN_WRITER_LABEL, UNREGISTERED_SRC, RETIRED_ACROSS_KEY, SUPERSEDES_ACROSS_KEY, PRE_STAMP_HOW, MAIN_LANE, isSessionOwnRow, isUnknownWriter, laneLabelOf, laneOfRow, laneWriterOf, referencedBy, refIdsOf, summarizeLanes, writerOf, type LaneSummary, pointerLabel } from './references.js'
 import { readFindings, noteSighting, noteWorking, type FieldFinding, type Sighting, type AssumptionId } from './field-check.js'
 import { runsForStatus } from './packet-runs.js'
 import { checkoutOfLane, isPlacedLane, laneRowsSql, laneTrailsSql, placedLaneOf, placementsOf, type PlacedLane } from './persistence/lane-scope.js'
@@ -4026,12 +4026,15 @@ export class FlatStore implements MemoryStore {
   /** Newest resume pointers returned by status() — the orientation panel is
    *  a summary, not a dump; beyond this, the count says "clean up your
    *  pointers" (supersession hygiene). */
-  static readonly MAX_RESUME_POINTERS = 20
+  static readonly MAX_RESUME_POINTERS = RESUME_POINTERS_LISTED
 
   /** D167 (F5, D242, D372): `lane` (`main` or `worktree:<name>`) confines
    *  the resume pointers to that placed lane, the other lanes summarized
-   *  in `otherLanes`; every pointer names its lane. */
-  status(opts?: { lane?: string }): TreeStatus {
+   *  in `otherLanes`; every pointer names its lane. D1846: `everyLane` lists
+   *  each lane's newest pointer first, the lane with the newest one leading,
+   *  then the rest newest first, and counts the lanes; with neither, the
+   *  pointers of all lanes newest first. */
+  status(opts?: { lane?: string; everyLane?: boolean }): TreeStatus {
     this.ensureOpen()
     // Aggregates SQL-side — status() must not decode (zstd) every row of a
     // possibly-256MiB store at every session start. totalContentChars is the
@@ -4076,7 +4079,23 @@ export class FlatStore implements MemoryStore {
       pointerRows.length = 0
       pointerRows.push(...kept)
     }
-    // Cap to the newest N — an uncapped pointer list once produced a 62KB
+    let laneCount = 0
+    if (opts?.everyLane === true && opts.lane === undefined) {
+      // The rows are newest first, so the first of each lane is its newest
+      // and the lanes come in the order of those.
+      const seen = new Set<string>()
+      const first: typeof pointerRows = []
+      const rest: typeof pointerRows = []
+      for (const r of pointerRows) {
+        const lane = laneKeys.get(r.node_id)!
+        ;(seen.has(lane) ? rest : first).push(r)
+        seen.add(lane)
+      }
+      laneCount = first.length
+      pointerRows.length = 0
+      for (const r of [...first, ...rest]) pointerRows.push(r)
+    }
+    // Cap to N — an uncapped pointer list once produced a 62KB
     // status response off 40+ stale "active" pointers. resumePointerTotal
     // carries the real count so the consumer can say "showing 20 of N".
     const shown = pointerRows.slice(0, FlatStore.MAX_RESUME_POINTERS)
@@ -4117,6 +4136,7 @@ export class FlatStore implements MemoryStore {
       staleNodeIds: [],
       resumePointers,
       resumePointerTotal: pointerRows.length,
+      ...(opts?.everyLane === true && opts.lane === undefined ? { resumePointerLanes: { count: laneCount, leftOut: Math.max(0, laneCount - FlatStore.MAX_RESUME_POINTERS) } } : {}),
       ...(opts?.lane !== undefined ? { resumePointerOtherLanes: allPointers - pointerRows.length, otherLanes: otherLanes ?? [] } : {}),
       ...(pendingSupersessions.length > 0 ? { pendingSupersessions } : {}),
       // Same stored-bytes gauge demoteOverBudget() steers by, so status

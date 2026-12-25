@@ -71,7 +71,7 @@ export function callIdOfRequest(ctx: unknown): string | null {
   const id = meta?.[CLIENT_CALL_ID_META]
   return typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id) ? id : null
 }
-import { ageText, pointerLabel, OTHER_LANES_NAMED } from '../references.js'
+import { ageText, pointerLabel, OTHER_LANES_NAMED, RESUME_POINTERS_LISTED } from '../references.js'
 import { isoMoment } from '../packet-limit.js'
 import { NOTICED_BY_STATUS, WORKER_AGENT_ID } from '../persistence/leg-registry.js'
 import {
@@ -1696,8 +1696,10 @@ export function createServer(
               }
             }
           }
-        } else if (!toldSubagent) {
-          aside = { lane: null }
+        } else {
+          // D1846: a search asked for every lane says what it covered.
+          scopeNote = { searched: 'the whole store, every lane' }
+          if (!toldSubagent) aside = { lane: null }
         }
         results = await liveCtx.query(query, queryOpts)
         if (time_range) {
@@ -1827,11 +1829,11 @@ export function createServer(
   server.registerTool(
     'treecontext_status',
     {
-      description: 'Cold-start orientation panel. Returns journal statistics plus resume_pointers — IDs, kinds (bookmark for metadata.kind="bookmark"; chapter summary for kind "chapter" or no kind; else resume pointer with the writer\'s kind word) and one-line previews of entries tagged metadata.next_session=true or metadata.status="active". Call this at session start; if resume_pointers is non-empty, fetch each via treecontext_export(node_id) BEFORE other work, even when the user has already given you specific pointers. Counts reflect the current namespace only.',
+      description: 'Cold-start orientation panel. Returns journal statistics plus resume_pointers — IDs, kinds (bookmark for metadata.kind="bookmark"; chapter summary for kind "chapter" or no kind; else resume pointer with the writer\'s kind word), lanes, ages, opening words and what each replaced, of entries tagged metadata.next_session=true or metadata.status="active"; an entry\'s metadata is in its export. Call this at session start; if resume_pointers is non-empty, fetch each via treecontext_export(node_id) BEFORE other work, even when the user has already given you specific pointers. Counts reflect the current namespace only.',
       inputSchema: z.object({
         scope: z.enum(['all']).optional().describe(
           'A session in the main checkout or a git worktree sees its own lane\'s resume pointers by default, '
-          + 'the other lanes counted and the most recent three named; "all" lists every lane\'s, each naming its lane.',
+          + 'the other lanes counted and the most recent three named; "all" lists every lane\'s, each lane\'s newest first, at most 20 in all.',
         ),
       }),
     },
@@ -1894,7 +1896,8 @@ export function createServer(
           }
         }
       }
-      const status = lane !== undefined ? (c as unknown as FlatStore).status({ lane }) : c.status()
+      const status = lane !== undefined ? (c as unknown as FlatStore).status({ lane })
+        : scope === 'all' ? (c as unknown as FlatStore).status({ everyLane: true }) : c.status()
       const response: Record<string, unknown> = {
         backend: status.backend ?? null,
         store_name: info.storeName ?? null,
@@ -1951,10 +1954,10 @@ export function createServer(
           listed: lane === MAIN_WRITER
             ? "the resume pointers of the main checkout's own lane (main)"
             : `the resume pointers of this worktree's own lane (${lane})`,
-          // D242's field as shipped: the count of other lanes' live
-          // pointers left out. D372's count of the lanes holding them is
-          // its own key beside it.
-          other_lanes: status.resumePointerOtherLanes ?? 0,
+          // D1845: the count of other lanes' live pointers left out (D242's
+          // `other_lanes`, renamed). D372's count of the lanes holding them
+          // is its own key beside it.
+          other_lane_pointers: status.resumePointerOtherLanes ?? 0,
           other_lane_count: others.length,
           ...(others.length > 0 ? {
             lanes: others.slice(0, OTHER_LANES_NAMED).map((l) => ({
@@ -1965,8 +1968,20 @@ export function createServer(
         }
       } else if (flatWhy !== undefined) {
         response.scope = { listed: "every lane's resume pointers, flat, each naming its lane", ...flatWhy }
+      } else if (status.resumePointerLanes !== undefined) {
+        // D1846: scope "all" says what it listed and what it left out.
+        const { count, leftOut } = status.resumePointerLanes
+        response.scope = {
+          listed: `every lane's resume pointers: each lane's newest first, then the rest newest first, at most ${RESUME_POINTERS_LISTED}`,
+          lane_count: count,
+          ...(leftOut > 0 ? { lanes_left_out: leftOut } : {}),
+          pointers_left_out: (status.resumePointerTotal ?? 0) - status.resumePointers.length,
+        }
       }
       if (status.resumePointers && status.resumePointers.length > 0) {
+        // D1844: what tells the pointers apart and no more; an export of one
+        // gives its metadata whole.
+        const readAt = Date.now() / 1000
         response.resume_pointers = status.resumePointers.map((p) => ({
           node_id: p.nodeId,
           // D158, D1788: each live pointer says which kind it is, in the
@@ -1974,15 +1989,15 @@ export function createServer(
           kind: pointerLabel(p.metadata),
           // D372: every pointer names its lane, scoped or flat.
           ...(p.lane !== undefined ? { lane: p.lane } : {}),
+          age: `${ageText(p.createdAt, readAt)} old`,
+          created_at: isoMoment(p.createdAt),
           ...(p.supersedes ? { supersedes: p.supersedes } : {}),
           preview: p.preview,
-          metadata: p.metadata,
-          created_at: isoMoment(p.createdAt),
         }))
         const total = status.resumePointerTotal ?? status.resumePointers.length
         const countText =
           total > status.resumePointers.length
-            ? `Showing the newest ${status.resumePointers.length} of ${total} resume pointers — ` +
+            ? `Showing ${status.resumePointerLanes !== undefined ? `${status.resumePointers.length} of ${total} resume pointers, each lane's newest first` : `the newest ${status.resumePointers.length} of ${total} resume pointers`} — ` +
               'the rest are hidden; supersede stale pointers to clean up the orientation panel.'
             : `${status.resumePointers.length} resume pointer(s) tagged for cold-start orientation.`
         response.resume_message = (response.resume_message ? response.resume_message + ' ' : '') +
@@ -2112,7 +2127,9 @@ export function createServer(
       }
 
       // D1623: status's previews go through the fence and name no kind.
-      return { content: [{ type: 'text' as const, text: withReplyFence(JSON.stringify(response, null, 2), 'closed') }] }
+      // D1844: no indentation, the key order kept (echo-correlation.ts reads
+      // the first `namespace`, which stands before the pointers' previews).
+      return { content: [{ type: 'text' as const, text: withReplyFence(JSON.stringify(response), 'closed') }] }
     },
   )
 

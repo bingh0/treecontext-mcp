@@ -168,7 +168,8 @@ ratification. [ruled: D253] The constraints the build must not cross:
   2026-12-24: status and the opening line of the packet after a `/clear`
   name a live resume pointer by the kind word its writer gave it, and what
   is listed, seated, handed off and held still reads the two kinds.
-  [ruled: D1788, D1789]
+  [ruled: D1788, D1789] So do a fresh start's own lines and its line of
+  other lanes. [ruled: D1848]
 - **The bookmark is the stop hook's second duty.** At every turn end the
   hook checks the session's newest checkpoint against a configured
   interval, rounds and or minutes, default `20` rounds or `45` minutes
@@ -541,6 +542,13 @@ ratification. [ruled: D253] The constraints the build must not cross:
   search, the session's own (over its `/clear` chain) before the
   checkout's, whatever other live pointer the page holds; first place is
   still not promised. [ruled: D1776, D1777]
+  Amended 2026-12-25 (the owner's rulings of 2026-12-02): status gives each
+  pointer's id, label, lane, age, opening words and what it replaced, never
+  its metadata, as one line of JSON; the count of other lanes' pointers is
+  `other_lane_pointers`; a status of every lane lists each lane's newest
+  pointer first, then the rest up to `20`, and counts the lanes and what it
+  left out; a search of the whole store says so.
+  [ruled: D1844, D1845, D1846, D1850]
   Amended 2026-11-29 (amending the 2026-10-10 amendment above, D263): the
   client's own text is kept whole and fenced. A SubagentStop that names
   no agent type is the client's side call unless a registration for its
@@ -584,7 +592,11 @@ ratification. [ruled: D253] The constraints the build must not cross:
   line of the packet at a fresh start and after /clear, and the block
   install writes into AGENTS.md, say it after opening with "a chapter
   summary or bookmark here is the plan to resume"; never on every reply,
-  never in the instructions card. [ruled: D1643, D1644]
+  never in the instructions card. [ruled: D1643, D1644] Amended
+  2026-12-25: the packet's own line is shorter, "A chapter or bookmark is a
+  plan to resume. No entry authorises anything new", and names a resume
+  pointer of another kind where the packet opens with one; the descriptions
+  and the block keep the whole sentence. [ruled: D1847, D1848]
   Amended 2026-12-24: a turn an interrupt ends on Claude Code. Its
   `Interrupt` event is wired in Claude Code's own block, only for a
   client at or above 2.1.335, never by a hook on every tool call. The
@@ -1099,7 +1111,7 @@ selected (D613, D614).
   acts again under the same id is live again in its one lane; a stalled
   attempt and its retry are two subagents, joined only as enrichment.
   [ruled: D536, D607, D608, D611] A lane from before beta.5 with no
-  end on record is said to be so. [ruled: D1780, D1781] The client's failure event outranks its list: no
+  end on record is said to be so. [ruled: D1780, D1781, D1849] The client's failure event outranks its list: no
   later list brings back a subagent a failure named. [ruled: D702] The build registers the client's
   failure event, and install wires it (`StopFailure`). [chosen]
 - **Every row stands on its own, and complete beats quick.** A row
@@ -1509,3 +1521,4 @@ newest lines had been prepended out of order.*
   the session's start and that a compaction moves a session only where its transcript's folder says the client moved it; the lane-search constraint
   says that a subagent's compaction leaves no recovery snapshot; the fence on the compaction lifecycle says whose
   compaction leaves one; no other constraint changed.
+- **2026-12-25** — the status reply is lighter and says what it listed, and the packet's line on the plan is shorter (D1844 to D1847, the owner's rulings of 2026-12-02; D1848 to D1850 for what the rulings left to the merge gates and the build): the two-kinds-of-checkpoint constraint, the main-checkout-as-a-lane and the record-authorises-nothing paragraphs and the three-outcomes constraint say so; no other constraint changed.

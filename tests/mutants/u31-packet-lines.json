@@ -119,8 +119,8 @@
  {
   "name": "u31 D1860 [14]: a fresh start prints its chapter's id as it is",
   "file": "src/checkpoints.ts",
-  "find": "${whose} chapter summary, ${ageText(chapter.createdAt, nowSec)} old (id ${printedId(chapter.nodeId)})",
-  "replace": "${whose} chapter summary, ${ageText(chapter.createdAt, nowSec)} old (id ${chapter.nodeId})",
+  "find": "${whose} ${label}, ${ageText(chapter.createdAt, nowSec)} old (id ${printedId(chapter.nodeId)})",
+  "replace": "${whose} ${label}, ${ageText(chapter.createdAt, nowSec)} old (id ${chapter.nodeId})",
   "test": "tests/packet-printed-fields.test.ts",
   "filter": "a fresh start's own lines: the chapter",
   "note": "u31-packet-lines, 2026-12-25"
@@ -128,8 +128,8 @@
  {
   "name": "u31 D1860 [15]: a fresh start prints the id of a bookmark newer than its chapter as it is",
   "file": "src/checkpoints.ts",
-  "find": "newer than that chapter summary, ${ageText(bookmark.createdAt, nowSec)} old (id ${printedId(bookmark.nodeId)})",
-  "replace": "newer than that chapter summary, ${ageText(bookmark.createdAt, nowSec)} old (id ${bookmark.nodeId})",
+  "find": "newer than that ${label}, ${ageText(bookmark.createdAt, nowSec)} old (id ${printedId(bookmark.nodeId)})",
+  "replace": "newer than that ${label}, ${ageText(bookmark.createdAt, nowSec)} old (id ${bookmark.nodeId})",
   "test": "tests/packet-printed-fields.test.ts",
   "filter": "a fresh start's own lines: the chapter",
   "note": "u31-packet-lines, 2026-12-25"

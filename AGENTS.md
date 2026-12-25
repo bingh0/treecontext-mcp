@@ -213,9 +213,9 @@ hand-written models, never the client's word.
   session first; a row with no stamp is main's only where the registry
   never held its session, D379), the writer
   an entry is shown with, and "referenced by" one hop deep; a live
-  pointer's label (`pointerLabel`, D1788: the writer's own kind word in
-  status and the packet's opening line; what is selected still reads the
-  two checkpoint kinds); the retirements a pointer carries since it was
+  pointer's label (`pointerLabel`, D1788, D1848: the writer's own kind word in
+  status, the packet's opening line and a fresh start's own lines; what is
+  selected still reads the two checkpoint kinds); the retirements a pointer carries since it was
   last live (`retirementsOf`) and one entry named on a packet's line, never
   by a session id (`entryNamed`)
 - `src/checkpoints.ts` — chapter summaries and bookmarks, the bookmark
@@ -710,6 +710,17 @@ node dist/server/cli.js doctor      # after a build
   Open a connection through `openRaw` or `openNodeSqlite`, never
   `new DatabaseSync`: they read an integer past 2^53 rounded, where
   node:sqlite throws (`roundedRead`, D1887)
+- A pointer in the status reply carries its id, label, lane, age, moment,
+  opening words and what it replaced, never its metadata (D1844): a reader
+  that needs a metadata key exports the entry. The reply is one line of JSON
+  and `namespace` stands before `resume_pointers`, which the echo's namespace
+  reader needs (`echo-correlation.ts`). Scope "all" lists each lane's newest
+  pointer first and says what it left out (D1846); a caller the server cannot
+  place, or a ticket-door worker, gets the flat list, newest first
+- The packet's line that no entry authorises anything new is
+  `packetRecordLine` (record-guidance.ts), told what the packet opens with
+  (D1847, D1848); the AGENTS.md block install writes keeps the whole sentence
+  (`BLOCK_RECORD_LINE`), as the two tool descriptions do
 - A run's open or close row written through the tools while the writer
   stamp was not exact (provisional, concurrent, ambiguous) names nobody:
   `_by_src` is `pending` until the call's echo heal sets `opened_by` /

@@ -36,6 +36,7 @@ import { postCompactSteps } from './journal-orchestration-fx20.steps.js'
 import { newestPlanSeatSteps } from './journal-orchestration-seat.steps.js'
 import { closedReplySteps } from './journal-orchestration-u33-fence.steps.js'
 import { subagentCompactionSteps } from './journal-orchestration-u36-compaction.steps.js'
+import { statusShapeSteps } from './journal-orchestration-u29-status.steps.js'
 import { PACKET_RECORD_LINE } from '../../../src/record-guidance.js'
 
 // ── journal-orchestration ───────────────────────────────────────────────
@@ -218,7 +219,7 @@ async function sessionClient(w: OrchestrationWorld): Promise<void> {
   w.clientSession = w.sessionId!
 }
 
-async function insert(w: OrchestrationWorld, text: string, metadata: Record<string, unknown>, supersedes?: string[]): Promise<Record<string, unknown>> {
+export async function insert(w: OrchestrationWorld, text: string, metadata: Record<string, unknown>, supersedes?: string[]): Promise<Record<string, unknown>> {
   return parseTool(await w.client!.callTool({
     name: 'treecontext_insert',
     arguments: { content: text, metadata, ...(supersedes ? { supersedes } : {}) },
@@ -394,6 +395,7 @@ export const orchestrationDefiner = (reg: Registry<OrchestrationWorld>): void =>
   closedReplySteps(reg as never)
   // D1881 to D1884: a subagent's compaction, and where a compaction leaves its session.
   subagentCompactionSteps(reg as never)
+  statusShapeSteps(reg)
   // ── D186: one hop deep, the rest on request ──
   reg.define(/^an entry A, an entry B that names A, and an entry C that names B$/, async (w) => {
     await openWorld(w)
@@ -575,7 +577,7 @@ export const orchestrationDefiner = (reg: Registry<OrchestrationWorld>): void =>
     // Nor named in the scope block, nor listed when every lane is asked for.
     expect(JSON.stringify(panel['scope'] ?? {})).not.toContain(w.noteId!)
     const every = parseTool(await w.client!.callTool({ name: 'treecontext_status', arguments: { scope: 'all' } }))
-    expect(every['scope']).toBeUndefined()
+    expect(every['scope']).toMatchObject({ listed: expect.stringMatching(/^every lane's resume pointers: /), lane_count: expect.any(Number) })
     expect(JSON.stringify(every)).not.toContain(w.noteId!)
   })
 
@@ -784,7 +786,7 @@ export const orchestrationDefiner = (reg: Registry<OrchestrationWorld>): void =>
     for (const id of w.ownIds!) expect(scoped).not.toContain(id)
     // Widened by the explicit ask, the same search reaches them.
     const all = parseTool(await w.client!.callTool({ name: 'treecontext_query', arguments: { query: 'login', top_k: 10, scope: 'all' } }))
-    expect(all['scope']).toBeUndefined()
+    expect(all['scope']).toEqual({ searched: 'the whole store, every lane' })
     const wide = (all['results'] as Array<{ nodeId: string }>).map((h) => h.nodeId)
     expect(wide.filter((id) => w.ownIds!.includes(id)).length).toBeGreaterThan(0)
   })
@@ -1526,7 +1528,7 @@ export const orchestrationDefiner = (reg: Registry<OrchestrationWorld>): void =>
       const lane = `worktree:wt-${i}`
       // The first worktree holds two live chapters, so that the lanes the
       // status counts (D372's other_lane_count) and the pointers it left
-      // out (D242's other_lanes) are two different numbers in this world.
+      // out (D1845's other_lane_pointers) are two different numbers in this world.
       if (i === 1) w.entries[`${lane}#earlier`] = await laneChapter(w, lane, 'plan: the wt-1 worktree\'s earlier chapter, still live')
       w.entries[lane] = await laneChapter(w, lane, `plan: the wt-${i} worktree's own chapter, number ${i}`)
     }
@@ -1559,10 +1561,10 @@ export const orchestrationDefiner = (reg: Registry<OrchestrationWorld>): void =>
     const block = blockOf(w.statusReply!)
     expect(block.lane).toBe(own)
     expect(block.listed).toContain(`(${own})`)
-    // D242's other_lanes: the other lanes' live pointers left out, as
+    // D1845's other_lane_pointers: the other lanes' live pointers left out, as
     // SQLite holds them; D372's count of the lanes holding them, apart.
-    expect(block.other_lanes).toBe(Number(n$))
-    expect(block.other_lanes).toBe(leftOutOf(w, w.statusReply!))
+    expect(block.other_lane_pointers).toBe(Number(n$))
+    expect(block.other_lane_pointers).toBe(leftOutOf(w, w.statusReply!))
     expect(block.other_lane_count).toBe(1)
     expect(block.lanes).toEqual([lanePanelEntry(w, other)])
     expect(block.widen).toContain('scope "all"')
@@ -1580,16 +1582,6 @@ export const orchestrationDefiner = (reg: Registry<OrchestrationWorld>): void =>
     expectNoneOf(JSON.stringify(w.statusReply), [wt])
   })
 
-  reg.define(/^the developer sees both chapters in one list, newest first, each naming its lane$/, (w) => {
-    const lane = Object.keys(w.entries!).find((k) => k.startsWith('worktree:'))!
-    expect(pointersOf(w.statusReply!).map((p) => [p.node_id, p.lane])).toEqual([[w.entries![lane]!.id, lane], [w.entries!['main']!.id, 'main']])
-  })
-  reg.define(/^no lane is set apart and no count of lanes left out is given$/, (w) => {
-    expect(w.statusReply!['scope']).toBeUndefined()
-    const text = JSON.stringify(w.statusReply)
-    for (const k of ['"other_lanes"', '"other_lane_count"', '"left_out"', '"lanes"', '"listed"']) expect(text).not.toContain(k)
-  })
-
   reg.define(/^the status and the packet each count (\d+) other lanes and name the (\d+) whose newest pointer is most recent, newest first$/, (w, n$, named$) => {
     const n = Number(n$)
     const named = Number(named$)
@@ -1603,9 +1595,9 @@ export const orchestrationDefiner = (reg: Registry<OrchestrationWorld>): void =>
     const block = blockOf(w.statusReply!)
     expect(block.lane).toBe('main')
     expect(block.other_lane_count).toBe(n)
-    expect(block.other_lanes).toBe(leftOutOf(w, w.statusReply!))
+    expect(block.other_lane_pointers).toBe(leftOutOf(w, w.statusReply!))
     // One lane holds two pointers: the lanes and the pointers are apart.
-    if (n > 0) expect(block.other_lanes).toBe(n + 1)
+    if (n > 0) expect(block.other_lane_pointers).toBe(n + 1)
     expect((block.lanes ?? []).map((l) => l.lane)).toEqual(others.slice(0, named))
     for (const l of block.lanes ?? []) expect(l).toEqual(lanePanelEntry(w, l.lane))
     const packet = w.startPackets!['main']!
@@ -1828,7 +1820,7 @@ export const orchestrationDefiner = (reg: Registry<OrchestrationWorld>): void =>
   reg.define(/^both count the unplaced chapter under a lane named "writer unknown"$/, (w) => {
     const block = blockOf(w.statusReply!)
     expect(block.other_lane_count).toBe(2)
-    expect(block.other_lanes).toBe(leftOutOf(w, w.statusReply!))
+    expect(block.other_lane_pointers).toBe(leftOutOf(w, w.statusReply!))
     expect(block.lanes).toContainEqual(lanePanelEntry(w, UNKNOWN_WRITER_LABEL))
     expect(namedInLine(otherLanesLineOf(w.startPackets!['main']!) ?? '')).toContainEqual(packetEntry(w, UNKNOWN_WRITER_LABEL))
   })
@@ -1846,14 +1838,15 @@ export const orchestrationDefiner = (reg: Registry<OrchestrationWorld>): void =>
     expect(namedInLine(otherLanesLineOf(packet) ?? '')).toContainEqual(packetEntry(w, UNKNOWN_WRITER_LABEL))
     expectNoneOf(packet, [unknown!])
   })
-  reg.define(/^asking for every lane lists it labeled "writer unknown", its other metadata readable$/, async (w) => {
+  reg.define(/^asking for every lane lists it labeled "writer unknown", and fetching it gives its metadata$/, async (w) => {
     const { unknown } = w.entries!
     const reply = await statusOf(w, w.laneSessions!['main']!, { scope: 'all' })
-    expect(reply['scope']).toBeUndefined()
+    expect(reply['scope']).toMatchObject({ lane_count: 3, pointers_left_out: 0 })
     const p = pointersOf(reply).find((x) => x.node_id === unknown!.id)
     expect(p).toBeTruthy()
     expect(p!.lane).toBe(UNKNOWN_WRITER_LABEL)
-    expect(p!.metadata).toMatchObject({ _writer_src: 'unregistered', _cc_session_id: w.laneSessions!['unplaced'], next_session: true })
+    const fetched = parseTool(await w.client!.callTool({ name: 'treecontext_export', arguments: { node_id: unknown!.id } }))
+    expect((fetched['nodes'] as Array<{ metadata: Record<string, unknown> }>)[0]!.metadata).toMatchObject({ _writer_src: 'unregistered', _cc_session_id: w.laneSessions!['unplaced'], next_session: true })
     expect(new Set(pointersOf(reply).map((x) => x.lane))).toEqual(new Set(['main', 'worktree:subproject', UNKNOWN_WRITER_LABEL]))
   })
   reg.define(/^the developer sees the newer chapter as the one live pointer labeled "writer unknown", the first superseded$/, (w) => {
@@ -1876,7 +1869,7 @@ export const orchestrationDefiner = (reg: Registry<OrchestrationWorld>): void =>
     expect(pointersOf(reply)).toEqual([])
     const block = blockOf(reply)
     expect(block.lane).toBe(lane)
-    expect(block).toMatchObject({ other_lanes: 1, other_lane_count: 1 })
+    expect(block).toMatchObject({ other_lane_pointers: 1, other_lane_count: 1 })
     expect(block.left_out).toBeUndefined()
     expect(block.lanes).toEqual([lanePanelEntry(w, 'main')])
     expectNoneOf(JSON.stringify(reply), [older!])
@@ -1930,7 +1923,7 @@ export const orchestrationDefiner = (reg: Registry<OrchestrationWorld>): void =>
   reg.define(/^either session asking for the whole store gets both$/, async (w) => {
     for (const lane of Object.keys(w.laneTurns!)) {
       const reply = await searchAs(w, w.laneSessions![lane]!, w.laneWords!, { scope: 'all', top_k: 10 })
-      expect(reply['scope']).toBeUndefined()
+      expect(reply['scope']).toEqual({ searched: 'the whole store, every lane' })
       const hits = hitIdsOf(reply)
       const shown = shownIdsOf(reply)
       for (const each of Object.keys(w.laneTurns!)) {
@@ -1976,7 +1969,7 @@ export const orchestrationDefiner = (reg: Registry<OrchestrationWorld>): void =>
     expect(main['scope']).toMatchObject({ lane: 'main' })
     for (const id of w.turnIds!) expect(shownIdsOf(main)).not.toContain(id)
     const all = await searchAs(w, w.laneSessions!['main']!, w.laneWords!, { top_k: 10, scope: 'all' })
-    expect(all['scope']).toBeUndefined()
+    expect(all['scope']).toEqual({ searched: 'the whole store, every lane' })
     for (const id of w.turnIds!) expect(hitIdsOf(all)).toContain(id)
   })
 
@@ -2082,7 +2075,7 @@ export const orchestrationDefiner = (reg: Registry<OrchestrationWorld>): void =>
       expect(trail.length).toBeGreaterThan(0)
       expect(shownIdsOf(w.searches![name]!).filter((id) => trail.includes(id)), name).toEqual([])
       const all = await searchAs(w, w.laneSessions!['main']!, HELPER_WORDS[name]!, { top_k: 20, scope: 'all' })
-      expect(all['scope']).toBeUndefined()
+      expect(all['scope']).toEqual({ searched: 'the whole store, every lane' })
       expect(hitIdsOf(all).filter((id) => trail.includes(id)).length, `${name}'s tool calls under scope "all"`).toBeGreaterThan(0)
     }
   })
@@ -2142,7 +2135,7 @@ export const orchestrationDefiner = (reg: Registry<OrchestrationWorld>): void =>
     const reply = await statusOf(w, w.laneSessions!['main:restart']!)
     expect(pointersOf(reply).map((p) => [p.node_id, p.lane])).toEqual([[w.entries!['main']!.id, 'main']])
     const block = blockOf(reply)
-    expect(block).toMatchObject({ lane: 'main', other_lanes: 0, other_lane_count: 0 })
+    expect(block).toMatchObject({ lane: 'main', other_lane_pointers: 0, other_lane_count: 0 })
     expect(block.lanes).toBeUndefined()
   })
   reg.define(/^the packet carries the chapter as the main checkout's own and no report$/, (w) => {
@@ -2415,7 +2408,7 @@ export const orchestrationDefiner = (reg: Registry<OrchestrationWorld>): void =>
  *  keeps for `lane` (`main`, or `worktree:<name>`, a new session started
  *  in that worktree by the real SessionStart hook), stamped from the
  *  registry with that lane's writer. */
-async function laneChapter(w: OrchestrationWorld, lane: string, text: string): Promise<{ id: string; text: string }> {
+export async function laneChapter(w: OrchestrationWorld, lane: string, text: string): Promise<{ id: string; text: string }> {
   await mcpOver(w, { ccSessionId: laneSession(w, lane) })
   const reply = await insert(w, text, { next_session: true })
   expect(reply).toMatchObject({ writer: lane, writer_src: 'self' })
@@ -2500,7 +2493,7 @@ async function conversationIn(w: OrchestrationWorld, lane: string, prompt: strin
 
 /** A search as the session `session` makes it: a client opened under that
  *  session id, never one a Given left behind; `args` beside the query. */
-async function searchAs(w: OrchestrationWorld, session: string, q: string, args: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
+export async function searchAs(w: OrchestrationWorld, session: string, q: string, args: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
   await mcpOver(w, { ccSessionId: session, projectDir: w.repo ?? w.proj! })
   w.clientSession = session
   return parseTool(await w.client!.callTool({ name: 'treecontext_query', arguments: { query: q, ...args } }))
@@ -2593,7 +2586,7 @@ async function expectOnlyWhole(w: OrchestrationWorld, name: string): Promise<voi
   expect(shownIdsOf(w.searches![name]!), name).not.toContain(report)
   expect(w.searches![name]!['scope']).toMatchObject({ lane: 'main' })
   const all = await searchAs(w, w.laneSessions!['main']!, HELPER_WORDS[name]!, { top_k: 10, scope: 'all' })
-  expect(all['scope']).toBeUndefined()
+  expect(all['scope']).toEqual({ searched: 'the whole store, every lane' })
   expect(hitIdsOf(all), name).toContain(report)
 }
 
@@ -2638,11 +2631,11 @@ const MAIN_SELF_LINE = 'This session runs in the main checkout on the branch "ma
 
 type PanelPointer = { node_id: string; kind: string; lane?: string; supersedes?: string[]; metadata?: Record<string, unknown> }
 type LaneEntry = { lane: string; kind: string; age: string; pointers: number }
-type ScopeBlock = { lane?: string; listed?: string; left_out?: number; other_lanes?: number; other_lane_count?: number; lanes?: LaneEntry[]; widen?: string; worker?: string; unplaced?: string }
+type ScopeBlock = { lane?: string; listed?: string; left_out?: number; other_lane_pointers?: number; other_lane_count?: number; lanes?: LaneEntry[]; widen?: string; worker?: string; unplaced?: string }
 
 /** The other lanes' live pointers a scoped status left out, from SQLite:
  *  every live pointer of the store but the ones it listed (under the cap). */
-function leftOutOf(w: OrchestrationWorld, reply: Record<string, unknown>): number {
+export function leftOutOf(w: OrchestrationWorld, reply: Record<string, unknown>): number {
   const live = rawAll<{ n: number }>(w,
     "SELECT count(*) AS n FROM nodes WHERE json_extract(metadata_json, '$.next_session') = 1 OR json_extract(metadata_json, '$.status') = 'active'")[0]!.n
   return live - pointersOf(reply).length
@@ -2650,7 +2643,7 @@ function leftOutOf(w: OrchestrationWorld, reply: Record<string, unknown>): numbe
 
 /** Status as the session `session` reads it: a client opened under that
  *  session id, never one a Given left behind. */
-async function statusOf(w: OrchestrationWorld, session: string, args: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
+export async function statusOf(w: OrchestrationWorld, session: string, args: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
   await mcpOver(w, { ccSessionId: session })
   w.clientSession = session
   return parseTool(await w.client!.callTool({ name: 'treecontext_status', arguments: args }))
@@ -2659,20 +2652,20 @@ async function statusOf(w: OrchestrationWorld, session: string, args: Record<str
 /** A new Claude Code session in the checkout `lane` names (`main` or
  *  `worktree:<name>`): a new id, the real SessionStart hook in that
  *  directory; returns the packet the hook handed the agent. */
-function startIn(w: OrchestrationWorld, lane: string, source = 'startup'): string {
+export function startIn(w: OrchestrationWorld, lane: string, source = 'startup'): string {
   const cwd = lane === 'main' ? w.repo! : w.worktrees![lane.slice('worktree:'.length)]!
   w.sessionId = `cc-${randomBytes(6).toString('hex')}`
   return sessionStart(w, cwd, source)
 }
 
-const pointersOf = (reply: Record<string, unknown>): PanelPointer[] => (reply['resume_pointers'] as PanelPointer[] | undefined) ?? []
-function blockOf(reply: Record<string, unknown>): ScopeBlock {
+export const pointersOf = (reply: Record<string, unknown>): PanelPointer[] => (reply['resume_pointers'] as PanelPointer[] | undefined) ?? []
+export function blockOf(reply: Record<string, unknown>): ScopeBlock {
   const block = reply['scope'] as ScopeBlock | undefined
   expect(block, JSON.stringify(reply)).toBeTruthy()
   return block!
 }
 
-function createdAtOf(w: OrchestrationWorld, id: string): number {
+export function createdAtOf(w: OrchestrationWorld, id: string): number {
   return rawAll<{ t: number }>(w, 'SELECT created_at AS t FROM nodes WHERE node_id = ?', id)[0]!.t
 }
 
@@ -2703,16 +2696,16 @@ const lanePanelEntry = laneEntry
 const packetEntry = laneEntry
 
 /** The packet's one line about the other lanes, if it has one. */
-function otherLanesLineOf(packet: string): string | undefined {
+export function otherLanesLineOf(packet: string): string | undefined {
   return packet.split('\n').find((l) => /^\d+ other lanes? holds? (a )?live pointers?, /.test(l))
 }
 
 /** The lanes that line names, in its order, each as status gives it. */
-function namedInLine(line: string): LaneEntry[] {
+export function namedInLine(line: string): LaneEntry[] {
   const m = /the most recent: (.*?)(?:; and \d+ more)?\. To look: /.exec(line)
   expect(m, line).toBeTruthy()
   return m![1]!.split('; ').map((part) => {
-    const p = /^(.+) \((chapter summary|bookmark), (\d+ \w+ old), (\d+) live pointers?\)$/.exec(part)
+    const p = /^(.+) \((chapter summary|bookmark|resume pointer \([^)]*\)), (\d+ \w+ old), (\d+) live pointers?\)$/.exec(part)
     expect(p, part).toBeTruthy()
     return { lane: p![1]!, kind: p![2]!, age: p![3]!, pointers: Number(p![4]) }
   })
@@ -3242,8 +3235,8 @@ function oneLaneSteps(reg: Registry<OrchestrationWorld>): void {
     expect(pointersOf(w.statusReply!)).toEqual([])
     const block = blockOf(w.statusReply!)
     expect(block.lane).toBe('main')
-    expect(block).toMatchObject({ other_lanes: 1, other_lane_count: 1 })
-    expect(block.other_lanes).toBe(leftOutOf(w, w.statusReply!))
+    expect(block).toMatchObject({ other_lane_pointers: 1, other_lane_count: 1 })
+    expect(block.other_lane_pointers).toBe(leftOutOf(w, w.statusReply!))
     expect(block.lanes).toEqual([entry])
     expectNoneOf(JSON.stringify(w.statusReply), [lib])
     // The packet: main's own line, no chapter of its own, the worktree
@@ -3266,7 +3259,7 @@ function oneLaneSteps(reg: Registry<OrchestrationWorld>): void {
     expect(pointersOf(reply).map((p) => [p.node_id, p.lane])).toEqual([[lib.id, lane]])
     const block = blockOf(reply)
     expect(block.lane).toBe(lane)
-    expect(block).toMatchObject({ other_lanes: 0, other_lane_count: 0 })
+    expect(block).toMatchObject({ other_lane_pointers: 0, other_lane_count: 0 })
     const packet = startIn(w, lane)
     const lines = packet.split('\n')
     expect(lines[0]).toBe(`This session runs in the worktree "${name}" on the branch "${name}-branch"; it re-orients on that worktree's own thread.`)
@@ -3282,7 +3275,7 @@ function oneLaneSteps(reg: Registry<OrchestrationWorld>): void {
     expect(shownIdsOf(main)).not.toContain(lib.id)
     // Hidden from main's own lane, not absent: the whole store has it.
     const all = await searchAs(w, w.laneSessions!['main']!, LIBRARY_CHAPTER_WORDS, { scope: 'all' })
-    expect(all['scope']).toBeUndefined()
+    expect(all['scope']).toEqual({ searched: 'the whole store, every lane' })
     expect(hitIdsOf(all)).toContain(lib.id)
     const wt = await searchAs(w, w.laneSessions![lane]!, LIBRARY_CHAPTER_WORDS)
     expect(wt['scope']).toMatchObject({ lane })
@@ -3356,7 +3349,7 @@ function helperChapterSteps(reg: Registry<OrchestrationWorld>): void {
     expect(pointersOf(w.statusReply!).map((p) => p.node_id)).not.toContain(tester.id)
     const block = blockOf(w.statusReply!)
     expect(block.lane).toBe(lane)
-    expect(block).toMatchObject({ other_lanes: 1, other_lane_count: 1 })
+    expect(block).toMatchObject({ other_lane_pointers: 1, other_lane_count: 1 })
     expect(block.lanes).toEqual([entry])
     expectNoneOf(JSON.stringify(w.statusReply), [tester])
     const packet = w.startPackets![lane]!

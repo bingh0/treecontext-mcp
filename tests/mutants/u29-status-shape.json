@@ -1,0 +1,164 @@
+[
+ {
+  "name": "u29 D1844 [1]: a pointer carries its metadata again",
+  "file": "src/server/server.ts",
+  "find": "          preview: p.preview,\n        }))",
+  "replace": "          preview: p.preview,\n          metadata: p.metadata,\n        }))",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "without its whole metadata",
+  "note": "u29-status-shape, 2026-12-25"
+ },
+ {
+  "name": "u29 D1844 [2]: the same, by the weight of the reply",
+  "file": "src/server/server.ts",
+  "find": "          preview: p.preview,\n        }))",
+  "replace": "          preview: p.preview,\n          metadata: p.metadata,\n        }))",
+  "test": "tests/status-shape.test.ts",
+  "filter": "twenty pointers with large metadata",
+  "note": "u29-status-shape, 2026-12-25"
+ },
+ {
+  "name": "u29 D1844 [3]: the reply is indented again",
+  "file": "src/server/server.ts",
+  "find": "withReplyFence(JSON.stringify(response), 'closed')",
+  "replace": "withReplyFence(JSON.stringify(response, null, 2), 'closed')",
+  "test": "tests/status-shape.test.ts",
+  "filter": "twenty pointers with large metadata",
+  "note": "u29-status-shape, 2026-12-25"
+ },
+ {
+  "name": "u29 D1844 [4]: what a pointer replaced is left out",
+  "file": "src/server/server.ts",
+  "find": "          ...(p.supersedes ? { supersedes: p.supersedes } : {}),\n",
+  "replace": "",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "without its whole metadata",
+  "note": "u29-status-shape, 2026-12-25"
+ },
+ {
+  "name": "u29 D1845 [5]: the old key name kept beside the new",
+  "file": "src/server/server.ts",
+  "find": "          other_lane_pointers: status.resumePointerOtherLanes ?? 0,",
+  "replace": "          other_lane_pointers: status.resumePointerOtherLanes ?? 0, other_lanes: status.resumePointerOtherLanes ?? 0,",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "without its whole metadata",
+  "note": "u29-status-shape, 2026-12-25"
+ },
+ {
+  "name": "u29 D1846 [6]: every lane, listed newest first with no lane rule",
+  "file": "src/flat-store.ts",
+  "find": ";(seen.has(lane) ? rest : first).push(r)\n        seen.add(lane)",
+  "replace": ";(seen.has(lane) ? rest : first).push(r)\n        seen.add(lane)\n        if (rest.length + first.length === pointerRows.length) { first.push(...rest.splice(0)); first.sort((a, b) => b.created_at - a.created_at) }",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "a quiet lane is not crowded out",
+  "note": "u29-status-shape, 2026-12-25"
+ },
+ {
+  "name": "u29 D1846 [7]: the count of lanes wrong by one",
+  "file": "src/server/server.ts",
+  "find": "          lane_count: count,",
+  "replace": "          lane_count: count + 1,",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "a quiet lane is not crowded out",
+  "note": "u29-status-shape, 2026-12-25"
+ },
+ {
+  "name": "u29 D1846 [8]: the count of pointers left out wrong by one",
+  "file": "src/server/server.ts",
+  "find": "(status.resumePointerTotal ?? 0) - status.resumePointers.length,\n        }",
+  "replace": "(status.resumePointerTotal ?? 0) - status.resumePointers.length + 1,\n        }",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "a quiet lane is not crowded out",
+  "note": "u29-status-shape, 2026-12-25"
+ },
+ {
+  "name": "u29 D1846 [9]: the count of lanes left out wrong by one",
+  "file": "src/flat-store.ts",
+  "find": "laneCount - FlatStore.MAX_RESUME_POINTERS)",
+  "replace": "laneCount - FlatStore.MAX_RESUME_POINTERS + 1)",
+  "test": "tests/status-shape.test.ts",
+  "filter": "with more lanes than the list holds",
+  "note": "u29-status-shape, 2026-12-25"
+ },
+ {
+  "name": "u29 D1846 [10]: a search of every lane does not say what it covered",
+  "file": "src/server/server.ts",
+  "find": "          scopeNote = { searched: 'the whole store, every lane' }\n",
+  "replace": "",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "a search of the whole store says so",
+  "note": "u29-status-shape, 2026-12-25"
+ },
+ {
+  "name": "u29 D1850 [11]: a session that cannot be placed gets the list by lane",
+  "file": "src/server/server.ts",
+  "find": "scope === 'all' ? (c as unknown as FlatStore).status({ everyLane: true })",
+  "replace": "scope === 'all' || flatWhy !== undefined ? (c as unknown as FlatStore).status({ everyLane: true })",
+  "test": "tests/status-shape.test.ts",
+  "filter": "keeps the flat list",
+  "note": "u29-status-shape, 2026-12-25"
+ },
+ {
+  "name": "u29 D1848 [12]: the packet's line does not follow what the packet opens with",
+  "file": "src/record-guidance.ts",
+  "find": "opensWith?.startsWith('resume pointer') === true",
+  "replace": "opensWith === ''",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "name the plan by one name",
+  "note": "u29-status-shape, 2026-12-25"
+ },
+ {
+  "name": "u29 D1848 [13]: the /clear packet does not say what it opens with",
+  "file": "src/checkpoints.ts",
+  "find": "opts.recordLine(chapter ? pointerLabel(chapter.metadata) :",
+  "replace": "opts.recordLine(chapter ? 'chapter summary' :",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "name the plan by one name",
+  "note": "u29-status-shape, 2026-12-25"
+ },
+ {
+  "name": "u29 D1848 [14]: a fresh start does not say what it opens with",
+  "file": "src/hooks/session-start.ts",
+  "find": "[packetRecordLine(opensWith)]",
+  "replace": "[packetRecordLine(null)]",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "name the plan by one name",
+  "note": "u29-status-shape, 2026-12-25"
+ },
+ {
+  "name": "u29 D1848 [15]: a fresh start calls its lane's own pointer a chapter summary",
+  "file": "src/checkpoints.ts",
+  "find": "  const label = chapter ? pointerLabel(chapter.metadata) : null",
+  "replace": "  const label = chapter ? 'chapter summary' : null",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "name the plan by one name",
+  "note": "u29-status-shape, 2026-12-25"
+ },
+ {
+  "name": "u29 D1848 [16]: the line of other lanes keeps the two-valued words",
+  "file": "src/checkpoints.ts",
+  "find": "label: pointerLabel(p.metadata), createdAt: p.createdAt",
+  "replace": "label: p.kind === 'bookmark' ? 'bookmark' : 'chapter summary', createdAt: p.createdAt",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "name the plan by one name",
+  "note": "u29-status-shape, 2026-12-25"
+ },
+ {
+  "name": "u29 D1849 [17]: status counts a lane from before beta.5 as not yet ended",
+  "file": "src/packet-runs.ts",
+  "find": "    const r = packetShown(all)\n",
+  "replace": "    const r = all\n",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "an open run's lanes from before beta.5 apart",
+  "note": "u29-status-shape, 2026-12-25"
+ },
+ {
+  "name": "u29 D1849 [18]: status counts a lane from before beta.5 as ended",
+  "file": "src/packet-runs.ts",
+  "find": "ended: r.total - r.notYetEnded.length - old,",
+  "replace": "ended: r.total - r.notYetEnded.length,",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "an open run's lanes from before beta.5 apart",
+  "note": "u29-status-shape, 2026-12-25"
+ }
+]

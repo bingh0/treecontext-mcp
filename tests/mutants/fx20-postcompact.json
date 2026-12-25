@@ -146,7 +146,7 @@
  {
   "name": "D1644: the /clear packet carries the line",
   "file": "src/hooks/session-start.ts",
-  "find": "recordLine: PACKET_RECORD_LINE",
+  "find": "recordLine: packetRecordLine",
   "replace": "recordLine: undefined",
   "test": "tests/journal/shards/journal-orchestration.test.ts",
   "filter": "a record authorises nothing new",
@@ -155,8 +155,8 @@
  {
   "name": "D1644: the clear packet places the caller's line",
   "file": "src/checkpoints.ts",
-  "find": "  if (opts.recordLine !== undefined) lines.push(opts.recordLine)\n",
-  "replace": "  if (opts.recordLine === 'never') lines.push(opts.recordLine)\n",
+  "find": "  if (opts.recordLine !== undefined) lines.push(opts.recordLine(chapter ? pointerLabel(chapter.metadata) : bookmark ? pointerLabel(bookmark.metadata) : null))\n",
+  "replace": "  if (opts.recordLine !== undefined && nowSec < 0) lines.push(opts.recordLine(chapter ? pointerLabel(chapter.metadata) : bookmark ? pointerLabel(bookmark.metadata) : null))\n",
   "test": "tests/journal/shards/journal-orchestration.test.ts",
   "filter": "a record authorises nothing new",
   "note": "fx20-postcompact, 2026-11-29"
@@ -164,7 +164,7 @@
  {
   "name": "D1644: a fresh start's packet carries the line",
   "file": "src/hooks/session-start.ts",
-  "find": "const record = source === 'startup' && !restart ? [PACKET_RECORD_LINE] : []",
+  "find": "const record = source === 'startup' && !restart ? [packetRecordLine(opensWith)] : []",
   "replace": "const record: string[] = []",
   "test": "tests/journal/shards/journal-orchestration.test.ts",
   "filter": "a record authorises nothing new",
@@ -173,7 +173,7 @@
  {
   "name": "D1644: the AGENTS.md block carries the line",
   "file": "src/server/installer.ts",
-  "find": "${PACKET_RECORD_LINE}\nHandoff:",
+  "find": "${BLOCK_RECORD_LINE}\nHandoff:",
   "replace": "Handoff:",
   "test": "tests/journal/shards/journal-orchestration.test.ts",
   "filter": "a record authorises nothing new",

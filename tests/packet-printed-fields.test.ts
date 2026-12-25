@@ -42,7 +42,7 @@ import { copyChapterPointerLine, forkStartLine } from '../src/forks.js'
 import { workflowResultLine, unseenLaunchLine } from '../src/workflow-result-line.js'
 import { PEER_MESSAGE_KIND } from '../src/persistence/capture-marks.js'
 import { printedName } from '../src/packet-limit.js'
-import { PACKET_RECORD_LINE } from '../src/record-guidance.js'
+import { PACKET_RECORD_LINE, packetRecordLine } from '../src/record-guidance.js'
 import { parseToolResult } from './helpers/mcp-result.js'
 
 const MAIN: GitSelf = { worktree: null, branch: 'main', cwd: '/repo', toplevel: '/repo', commonDir: '/repo/.git' }
@@ -140,7 +140,7 @@ describe('D1860: a printed name or id adds no line and removes none', () => {
       await store.insert('wire the login form', { metadata: { source: 'auto-capture', role: 'user', session_id: 'a' }, createdAt: now - 300 })
       await store.insert(`<cross-session-message from="uds:/tmp/1.sock" from-name="${v['peer-name']}" from-mode="prompting">\nhello\n</cross-session-message>`,
         { metadata: { source: 'auto-capture', role: 'user', session_id: 'a', kind: PEER_MESSAGE_KIND }, createdAt: now - 200 })
-      const { text } = buildClearPacket(raw as never, ['a2', 'a'], now, localDateOf(new Date()), [], undefined, { recordLine: PACKET_RECORD_LINE })
+      const { text } = buildClearPacket(raw as never, ['a2', 'a'], now, localDateOf(new Date()), [], undefined, { recordLine: packetRecordLine })
       // Whole: what gives way at the packet's limit is not under test here.
       expect(text.length).toBeLessThan(PACKET_BUDGET_CHARS)
       // The developer's turns are the one he typed, whatever a value holds.
@@ -165,7 +165,7 @@ describe('D1860: a printed name or id adds no line and removes none', () => {
       await store.importJson(JSON.stringify({ version: 1, nodes }))
       for (let i = 0; i < 5; i++) await store.insert(`turn ${i} ${'z'.repeat(200)}`, { metadata: { source: 'auto-capture', role: 'user', session_id: 'a' }, createdAt: now - 300 + i })
       for (const h of ['1', '2']) await store.importJson(JSON.stringify({ exported_by: 's'.repeat(40), nodes: [{ nodeId: `h${h}`, content: h.repeat(80), createdAt: now - 600, metadata: { next_session: true } }] }), { handoff: { file: `${h}${'f'.repeat(39)}`, importer: 'main' } })
-      const { text } = buildClearPacket(raw as never, ['a2', 'a'], now, localDateOf(new Date()), [], undefined, { recordLine: PACKET_RECORD_LINE })
+      const { text } = buildClearPacket(raw as never, ['a2', 'a'], now, localDateOf(new Date()), [], undefined, { recordLine: packetRecordLine })
       expect(text.length).toBeLessThan(PACKET_BUDGET_CHARS)
       return text
     })
@@ -340,7 +340,7 @@ describe('D1861: an entry\'s own text gives a line its first line, wherever that
     await store.insert(`<cross-session-message from="uds:/tmp/1.sock" from-name="bo" from-mode="prompting">\n${text('hello')}\n</cross-session-message>`,
       { metadata: { source: 'auto-capture', role: 'user', session_id: 'a', kind: PEER_MESSAGE_KIND }, createdAt: now - 200 })
     return {
-      packet: buildClearPacket(raw as never, ['a2', 'a'], now, localDateOf(new Date()), [], undefined, { recordLine: PACKET_RECORD_LINE }).text,
+      packet: buildClearPacket(raw as never, ['a2', 'a'], now, localDateOf(new Date()), [], undefined, { recordLine: packetRecordLine }).text,
       fresh: selfLines(raw as never, { worktree: null, branch: 'main', toplevel: '/repo' }, now).join('\n'),
     }
   }
@@ -398,7 +398,7 @@ describe('D1862: the packet\'s cut never takes the line that a record authorises
       await store.insert(`<cross-session-message from="uds:/tmp/1.sock" from-name="${'n'.repeat(60)}" from-mode="prompting">\n${long(`message ${i}`)}\n</cross-session-message>`,
         { metadata: { source: 'auto-capture', role: 'user', session_id: 'a', kind: PEER_MESSAGE_KIND }, createdAt: now - 300 + i })
     }
-    return buildClearPacket(raw as never, ['a2', 'a'], now, localDateOf(new Date()), o.oneLiners ?? [], undefined, { recordLine: PACKET_RECORD_LINE })
+    return buildClearPacket(raw as never, ['a2', 'a'], now, localDateOf(new Date()), o.oneLiners ?? [], undefined, { recordLine: packetRecordLine })
   }
 
   it.each<[string, { chapter: boolean; replaced: boolean; oneLiners?: string[] }]>([
@@ -410,7 +410,9 @@ describe('D1862: the packet\'s cut never takes the line that a record authorises
     const { text, nudged } = await worst(o)
     const lines = text.split('\n')
     const closing = o.chapter ? CHAPTER_HOWTO : CHAPTER_NUDGE
-    expect(lines.slice(-2), text).toEqual([PACKET_RECORD_LINE, closing])
+    // D1848: the line names the pointer the packet opens with, here one of another kind.
+    const line = o.chapter ? PACKET_RECORD_LINE.replace('A chapter or', 'A resume pointer or') : PACKET_RECORD_LINE
+    expect(lines.slice(-2), text).toEqual([line, closing])
     expect(nudged).toBe(!o.chapter)
     const turns = lines.filter((l) => /^ {2}- "/.test(l))
     expect(turns).toHaveLength(5)
@@ -438,7 +440,7 @@ describe('D1863: a date no calendar holds costs the packet nothing but the date'
     // The rows hold the date as the file gave it (D151, D184).
     expect(raw.prepare('SELECT COUNT(*) AS n FROM nodes WHERE CAST(created_at AS REAL) = ?').get(createdAt)).toEqual({ n: 3 })
 
-    const packet = buildClearPacket(raw as never, ['a2', 'a'], now, localDateOf(new Date()), [], undefined, { recordLine: PACKET_RECORD_LINE }).text.split('\n')
+    const packet = buildClearPacket(raw as never, ['a2', 'a'], now, localDateOf(new Date()), [], undefined, { recordLine: packetRecordLine }).text.split('\n')
     expect(packet).toHaveLength(7)
     expect(packet[0]).toBe(`Chapter summary, 2 hours old (id ${mine.nodeId}): rework the importer`)
     expect(packet[1]).toMatch(/^ {2}referenced by: referrer, imported from plan\.json, \d\S* \w+ old: "about the importer"$/)
