@@ -439,7 +439,8 @@ who is speaking. The store stamps the writer instead
 (`persistence/session-registry.ts`, `session_registry`, migration 027):
 
 - The session-start hook registers the session's **self** on every
-  start — worktree (a linked worktree's directory name, none for the main
+  start of its own (a subagent's compaction, which Claude Code announces
+  under the session's id, is not one, D1881) — worktree (a linked worktree's directory name, none for the main
   checkout), branch, directory, git top level and common dir, read by
   `hooks/git-self.ts` — and on every source but `compact` retires any
   subagent still live under the session. SubagentStart registers a

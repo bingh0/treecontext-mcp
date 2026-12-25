@@ -216,7 +216,12 @@ its role. See ARCHITECTURE.md §8.
   `systemMessage` naming the store it journals into (or that the session
   is not being journaled, and why) and a source-appropriate payload as
   `additionalContext` (`src/hooks/session-start.ts`). A leg left live is
-  retired as `cut` (D328). A `claude -p` child holding a worker's ticket
+  retired as `cut` (D328). A subagent's compaction is not its session's
+  start (D1881): Claude Code (from 2.1.323) fires this event for it too,
+  `source` `compact`, with the session's id, the subagent's `agent_id` and
+  its directory. Nothing of the session's is touched and nothing is
+  printed, save one line to a workflow's default subagent: it need not run
+  the orientation routine and goes on from its summary. A `claude -p` child holding a worker's ticket
   (`TREECONTEXT_TICKET`) is a worker, never a self: no beacon, no self
   row, no packet (D295). The static
   orientation reminder (`tc-session-reminder`) runs before it on all

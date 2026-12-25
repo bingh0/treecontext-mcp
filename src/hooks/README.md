@@ -192,7 +192,11 @@ never a dependency of the other two hooks on that signal.
   `session_registry` and, on every source but `compact`, retires
   subagents left live: a leg as `cut` (`ended`, `noticed_at`, `noticed_by`
   `session-start hook`, no `stopped_at`, D328), a plain subagent as
-  before (`stopped_at` at the start). A session holding a worker's ticket
+  before (`stopped_at` at the start). A start that names an `agent_id` is a
+  subagent's, sent when the client compacted that subagent's conversation,
+  and leaves the session as it is (D1881, `isSubagentsStart`; the same in the
+  held start's replay): no worker's start, marker, registration or packet;
+  only a workflow's default subagent is told one line. A session holding a worker's ticket
   (`TREECONTEXT_TICKET`, D295) is a worker, never a self: no beacon, no
   self row, no packet; its Claude Code session id is linked
   (`client_sessions`) to the lane the ticket door registered when the

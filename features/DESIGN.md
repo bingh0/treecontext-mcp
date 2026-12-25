@@ -220,7 +220,10 @@ ratification. [ruled: D253] The constraints the build must not cross:
   under the session id; the server stamps tool-written rows by looking
   up that session. A restarted worktree resumes its own thread; a new
   worktree is a new subagent process; a group member orients on self and
-  group (deferred, D209: group orientation is not built). Namespaces stay
+  group (deferred, D209: group orientation is not built). A subagent's
+  compaction, which the client announces as a start under the session's id,
+  is not the session's start and changes nothing of it. [ruled: D1881]
+  Namespaces stay
   the process-level boundary; lanes are metadata
   inside them. [ruled: D167, D190, D168, D196] Writer identity on
   captured rows comes from the payload's agent id, agent type and cwd,

@@ -1,0 +1,140 @@
+/**
+ * Unit u36-compaction-lane: what the scenarios tagged @D1881 to @D1885
+ * (features/journal-orchestration.feature) do not reach.
+ *
+ * Every event is a recorded one (Claude Code 2.1.358, the fixtures' README),
+ * run through the commands install writes, or replayed from the held events'
+ * ledger as the drain replays it, in a real git repository.
+ */
+import { afterEach, describe, expect, it } from 'vitest'
+import { randomBytes } from 'node:crypto'
+import { DatabaseSync } from 'node:sqlite'
+import { hookJson, runHook } from '../journal/capture-harness.js'
+import { recordedSession } from '../journal/standins.js'
+import { rawAll } from '../journal/world.js'
+import { deliver, openRecorded, placeOf, type CompactionWorld } from '../journal/steps/journal-orchestration-u36-compaction.steps.js'
+import { mintTicket, TICKET_ENV } from '../../src/ticket.js'
+import { readSessionBeacon } from '../../src/session-beacon.js'
+import { DoorReplayer } from '../../src/hooks/door-replay.js'
+import { DOOR_EVENT_KIND, DOOR_REPLAY_REPORT_KEY, addToReplayReport } from '../../src/persistence/held-events.js'
+
+const defers: Array<() => unknown> = []
+afterEach(async () => { for (const f of defers.splice(0).reverse()) await f() })
+const world = (): CompactionWorld => ({ defer: (f) => { defers.push(f) } })
+const LONG = 120_000
+
+const IN_WORKTREE = 'subagent-in-worktree-compacts.ndjson'
+const OF_WORKFLOW = 'workflow-subagent-in-worktree-compacts.ndjson'
+
+/** The world with the recorded session started and its subagent running. */
+async function running(file: string): Promise<{ w: CompactionWorld; session: string; start: Record<string, unknown> }> {
+  const w = world()
+  const u = await openRecorded(w, recordedSession('2.1.358', file))
+  const subagent = u.events.findIndex((e) => e['hook_event_name'] === 'SubagentStart')
+  deliver(w, (l) => l === 0 || l === subagent)
+  // The start as the replay hands it: the recorded payload in the world.
+  return { w, session: u.session, start: u.events[u.compactStart]! }
+}
+const context = (stdout: string): string =>
+  String((hookJson(stdout)?.['hookSpecificOutput'] as Record<string, unknown> | undefined)?.['additionalContext'] ?? '')
+const configOf = (w: CompactionWorld, key: string): unknown[] => rawAll(w, 'SELECT value FROM store_config WHERE key = ?', key)
+const registered = (w: CompactionWorld, session: string): unknown[] =>
+  rawAll(w, 'SELECT * FROM session_registry WHERE session_id = ? ORDER BY agent_id', session)
+
+/** A held start replayed as the drain replays it. */
+async function replayHeld(w: CompactionWorld, payload: Record<string, unknown>, shape: 'whole' | 'door', extra: Record<string, unknown>): Promise<void> {
+  const raw = new DatabaseSync(w.dbPath!)
+  const replayer = new DoorReplayer(raw, w.dbPath!)
+  try {
+    expect(await replayer.replay({
+      kind: DOOR_EVENT_KIND, sessionId: String(payload['session_id']), agentId: String(payload['agent_id'] ?? '') || null, agentType: null,
+      payload: JSON.stringify(payload), receivedAt: Date.now() / 1000, ledgerId: randomBytes(8).toString('hex'),
+      door: { hook: 'session-start', shape, namespace: null, client: 'claude-code', schema: null, extra },
+    })).toBe(true)
+  } finally { await replayer.close(); raw.close() }
+}
+
+describe('a subagent\'s compaction is not its session\'s start (D1881)', () => {
+  it('leaves the session\'s marker, its registrations and the line told once as they are', async () => {
+    const { w, session } = await running(IN_WORKTREE)
+    // The upgrade's report, which the next session's start tells once.
+    const raw = new DatabaseSync(w.dbPath!)
+    try { addToReplayReport(raw, { replayed: 3 }) } finally { raw.close() }
+    const marker = readSessionBeacon(w.dbPath!, process.pid)
+    expect(marker).toMatchObject({ cc_session_id: session, cwd: w.repo! })
+    const before = registered(w, session)
+    expect(before, 'the session and its subagent').toHaveLength(2)
+    const report = configOf(w, DOOR_REPLAY_REPORT_KEY)
+    expect(report).toHaveLength(1)
+    const [start] = deliver(w, (l) => l === w.u36!.compactStart)
+    expect(start!.stdout.join('')).toBe('')
+    expect(readSessionBeacon(w.dbPath!, process.pid)).toEqual(marker)
+    expect(registered(w, session)).toEqual(before)
+    expect(configOf(w, DOOR_REPLAY_REPORT_KEY)).toEqual(report)
+  }, LONG)
+
+  it('of a session holding a worker\'s ticket starts no worker, and its workflow subagent is told its line, never the worker\'s first moment', async () => {
+    const { w, start } = await running(OF_WORKFLOW)
+    const session = `worker-of-${randomBytes(4).toString('hex')}`
+    const ticket = mintTicket({ run: 'r1', key: 'k1', role: 'builder', parent: { id: w.u36!.session } })
+    const legs = (): unknown[] => rawAll(w, "SELECT session_id FROM session_registry WHERE kind = 'worker'")
+    const run = runHook(w, 'session-start', { ...start, session_id: session, cwd: w.repo! }, { [TICKET_ENV]: ticket })
+    expect(legs()).toEqual([])
+    expect(registered(w, session)).toEqual([])
+    expect(context(run.stdout)).toMatch(/^treecontext: you are a workflow subagent whose conversation was just compacted\./)
+    // The control: the same ticket, the session's own start.
+    const own = runHook(w, 'session-start', { hook_event_name: 'SessionStart', source: 'startup', session_id: session, cwd: w.repo! }, { [TICKET_ENV]: ticket })
+    expect(legs()).toEqual([{ session_id: session }])
+    expect(context(own.stdout)).not.toBe('')
+  }, LONG)
+
+  it('says the workflow subagent\'s line after a compaction alone: a start with a subagent\'s id and another source says and writes nothing', async () => {
+    const { w, session, start } = await running(OF_WORKFLOW)
+    const before = registered(w, session)
+    for (const source of ['startup', 'resume', 'clear']) {
+      expect(runHook(w, 'session-start', { ...start, source, cwd: w.repo! }).stdout, source).toBe('')
+      expect(registered(w, session), source).toEqual(before)
+    }
+  }, LONG)
+
+  it('is told by the subagent\'s id, never by an agent type: a session started with --agent compacts as itself', async () => {
+    const { w, session, start } = await running(IN_WORKTREE)
+    const own = { ...start, cwd: w.repo!, agent_type: 'reviewer' } as Record<string, unknown>
+    delete own['agent_id']
+    const run = runHook(w, 'session-start', own)
+    expect(hookJson(run.stdout)!['systemMessage']).toContain('this session journals into store')
+    expect(context(run.stdout)).not.toBe('')
+    expect(placeOf(w, session)).toMatchObject({ worktree: null, cwd: w.repo! })
+    // An id with nothing in it names no subagent.
+    for (const agent_id of ['', '  ', null]) expect(context(runHook(w, 'session-start', { ...own, agent_id }).stdout), JSON.stringify(agent_id)).not.toBe('')
+  }, LONG)
+
+  it('held beside the store by an earlier build as the session\'s, its replay registers nothing and starts nothing again', async () => {
+    const { w, session, start } = await running(IN_WORKTREE)
+    const self = { worktree: 'agent-x', branch: 'b', cwd: `${w.repo!}/x`, toplevel: `${w.repo!}/x`, commonDir: `${w.repo!}/.git` }
+    const unknown = `never-registered-${randomBytes(4).toString('hex')}`
+    await replayHeld(w, { ...start, session_id: unknown, agent_id: 'a0000000000000001', cwd: w.repo! }, 'whole', { source: 'compact', predecessor: null, self })
+    expect(registered(w, unknown)).toEqual([])
+    // At the door: a start would mark the session started again and settle its live subagent.
+    const before = registered(w, session)
+    await replayHeld(w, { ...start, source: 'resume', cwd: w.repo! }, 'door', { source: 'resume', predecessor: null })
+    expect(registered(w, session)).toEqual(before)
+    // The control: the same two without the subagent's id are the session's.
+    const own = { ...start, cwd: w.repo! } as Record<string, unknown>
+    delete own['agent_id']
+    await replayHeld(w, { ...own, session_id: unknown }, 'whole', { source: 'compact', predecessor: null, self })
+    expect(registered(w, unknown)).toHaveLength(1)
+    await replayHeld(w, { ...own, source: 'resume' }, 'door', { source: 'resume', predecessor: null })
+    expect(registered(w, session)).not.toEqual(before)
+  }, LONG)
+})
+
+it('the recordings hold what these tests rest on: a compaction names its subagent, and a session\'s own names none', () => {
+  for (const file of [IN_WORKTREE, OF_WORKFLOW, 'subagent-in-main-compacts.ndjson', 'enter-worktree-then-compact.ndjson', 'cd-into-worktree-then-compact.ndjson']) {
+    const three = recordedSession('2.1.358', file).filter((e) => ['PreCompact', 'PostCompact'].includes(String(e['hook_event_name'])) || e['source'] === 'compact')
+    expect(three.map((e) => e['hook_event_name']), file).toEqual(['PreCompact', 'SessionStart', 'PostCompact'])
+    const ids = new Set(three.map((e) => e['agent_id']))
+    expect(ids.size, file).toBe(1)
+    expect(ids.has(undefined), file).toBe(!file.includes('subagent'))
+  }
+})

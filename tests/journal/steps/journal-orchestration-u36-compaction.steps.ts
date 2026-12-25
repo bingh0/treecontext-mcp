@@ -1,0 +1,155 @@
+/**
+ * Unit u36-compaction-lane (D1881 to D1885): a subagent's compaction never
+ * moves its session, and is not told it is the session.
+ *
+ * The sessions are recordings of Claude Code 2.1.358 (the fixtures' README):
+ * each is replayed through the commands install writes, every event at its
+ * own recorded directory and under the folder the client names for the
+ * session's transcripts, in a real git repository. A worktree the client had
+ * made is made with git before the replay, as no hook carries it. The notes
+ * and the searches go through the real server under the session's own id.
+ * Nothing here is a registration written by the test.
+ */
+import { mkdirSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { dirname } from 'node:path'
+import { expect } from 'vitest'
+import { type Registry } from 'gherkin-node-test/vitest'
+import { drainStaging, hookJson } from '../capture-harness.js'
+import { recordedSession, replayRecordedSession, replayedCwd } from '../standins.js'
+import { mcpOver, parseTool, rawAll } from '../world.js'
+import { mcpNote } from './journal-reorientation.steps.js'
+import { openGitWorld, type OrchestrationWorld } from './journal-orchestration.steps.js'
+
+const VERSION = '2.1.358'
+const ROOT = '/probe/work'
+
+type Ev = Record<string, unknown>
+interface Compaction {
+  events: Ev[]
+  /** The recorded session, and its line that starts after the compaction. */
+  session: string
+  compactStart: number
+  /** The subagent that was compacted, and its recorded directory. */
+  agent?: string
+  /** The registration the session's own start left. */
+  atStart?: Record<string, unknown>
+  plan?: { id: string; text: string }
+}
+export type CompactionWorld = OrchestrationWorld & { u36?: Compaction }
+type W = CompactionWorld
+
+/** The three events of one compaction, in the client's order. */
+const COMPACTION_EVENTS = ['PreCompact', 'SessionStart', 'PostCompact']
+export const ofCompaction = (e: Ev): boolean =>
+  COMPACTION_EVENTS.includes(String(e['hook_event_name'])) && (e['hook_event_name'] !== 'SessionStart' || e['source'] === 'compact')
+
+/** The recordings the scenarios' tables name. */
+const SUBAGENTS: Record<string, { file: string; type: string; cwd: RegExp }> = {
+  'subagent working in a worktree of its own': { file: 'subagent-in-worktree-compacts.ndjson', type: 'general-purpose', cwd: /^\/probe\/work\/\.claude\/worktrees\/agent-[0-9a-f]+$/ },
+  'subagent working in the main checkout': { file: 'subagent-in-main-compacts.ndjson', type: 'general-purpose', cwd: /^\/probe\/work$/ },
+  'workflow subagent in a worktree of its own': { file: 'workflow-subagent-in-worktree-compacts.ndjson', type: 'workflow-subagent', cwd: /^\/probe\/work\/\.claude\/worktrees\/wf_[0-9a-f-]+$/ },
+}
+
+/** Each worktree the recording's events ran in, made with git in the
+ *  world's repository before the replay (the client's own act). */
+function makeWorktrees(w: W, events: readonly Ev[]): void {
+  for (const dir of new Set(events.map((e) => String(e['cwd'])).filter((d) => d !== ROOT))) {
+    const path = replayedCwd(w, dir, ROOT)
+    mkdirSync(dirname(path), { recursive: true })
+    execFileSync('git', ['worktree', 'add', '-q', '-b', `of-${path.split(/[\\/]/).pop()!}`, path], { cwd: w.repo!, stdio: 'ignore' })
+  }
+}
+
+/** The recorded session's events, delivered as the client delivers them. */
+export function deliver(w: W, lines: (line: number, e: Ev) => boolean): ReturnType<typeof replayRecordedSession> {
+  return replayRecordedSession(w, w.u36!.events, { recordedCwd: { root: ROOT }, transcriptFolders: true, lines })
+}
+
+/** Where the store holds the session (its own registration, no agent's). */
+export const placeOf = (w: W, session: string): Record<string, unknown> => {
+  const rows = rawAll<Record<string, unknown>>(w, "SELECT worktree, branch, cwd, toplevel, common_dir FROM session_registry WHERE session_id = ? AND agent_id = ''", session)
+  expect(rows, `the registration of ${session}`).toHaveLength(1)
+  return rows[0]!
+}
+
+export async function openRecorded(w: W, events: Ev[]): Promise<Compaction> {
+  await openGitWorld(w)
+  const compactStart = events.findIndex((e) => e['hook_event_name'] === 'SessionStart' && e['source'] === 'compact')
+  expect(events[0], 'the session starts in the main checkout').toMatchObject({ hook_event_name: 'SessionStart', source: 'startup', cwd: ROOT })
+  expect(compactStart).toBeGreaterThan(0)
+  w.u36 = { events, session: String(events[0]!['session_id']), compactStart }
+  makeWorktrees(w, events)
+  return w.u36
+}
+
+export function subagentCompactionSteps(reg: Registry<W>): void {
+  // ── D1881: a subagent's compaction is not its session's start ──
+  reg.define(/^a session of the main checkout as Claude Code sent it, in which a (.+) was compacted$/, async (w: W, which: unknown) => {
+    const rec = SUBAGENTS[String(which)]
+    expect(rec, `the table's row "${String(which)}" names no recording`).toBeDefined()
+    const u = await openRecorded(w, recordedSession(VERSION, rec!.file))
+    // The recording is what the scenario says: one compaction, its three
+    // events under the session's id with the subagent's id, kind and place.
+    const three = u.events.filter(ofCompaction)
+    expect(three.map((e) => e['hook_event_name'])).toEqual(COMPACTION_EVENTS)
+    u.agent = String(three[0]!['agent_id'])
+    expect(u.agent).toMatch(/^[0-9a-f]+$/)
+    for (const e of three) expect(e).toMatchObject({ session_id: u.session, agent_id: u.agent, agent_type: rec!.type, cwd: expect.stringMatching(rec!.cwd) as unknown })
+    expect(u.events.filter((e) => e['agent_id'] === undefined).every((e) => e['cwd'] === ROOT), 'the main agent never leaves the main checkout').toBe(true)
+  })
+  reg.define(/^the main lane's live chapter summary "(plan: wire the login form; next: write its tests)"$/, async (w: W, text$: unknown) => {
+    const text = String(text$)
+    // Written by the main checkout's session before the recorded one.
+    const r = await mcpNote(w, text, { next_session: true })
+    expect(r).toMatchObject({ writer: 'main', writer_src: 'self' })
+    w.u36!.plan = { id: String(r['node_id']), text }
+  })
+  reg.define(/^the hooks install writes receive every event of that session, and ingestion runs$/, async (w: W) => {
+    const u = w.u36!
+    deliver(w, (l) => l === 0)
+    u.atStart = placeOf(w, u.session)
+    expect(u.atStart).toMatchObject({ worktree: null, branch: 'main', cwd: w.repo! })
+    const fired = deliver(w, (l) => l > 0)
+    // The hooks were run for the compaction, each of its events.
+    expect(fired.filter((f) => ofCompaction(u.events[f.line]!)).map((f) => f.hooks)).toEqual([['pre-compact'], ['session-start'], ['post-compact']])
+    await drainStaging(w)
+  })
+  reg.define(/^the store holds the session registered in the main checkout, exactly as its start registered it$/, (w: W) => {
+    expect(placeOf(w, w.u36!.session)).toEqual(w.u36!.atStart)
+  })
+  reg.define(/^a note the main agent then writes through the tools is stamped as the main checkout's$/, async (w: W) => {
+    w.sessionId = w.u36!.session
+    const r = await mcpNote(w, 'the login form posts to /session', { kind: 'finding' })
+    expect(r).toMatchObject({ writer: 'main', writer_src: 'self' })
+    const m = JSON.parse(rawAll<{ m: string }>(w, 'SELECT metadata_json AS m FROM nodes WHERE node_id = ?', String(r['node_id']))[0]!.m) as Record<string, unknown>
+    expect([m['_writer'], m['_worktree'] ?? null, m['_branch']]).toEqual(['main', null, 'main'])
+  })
+  reg.define(/^the main agent's search for "([^"]+)" reads the main lane and finds that chapter summary$/, async (w: W, q: unknown) => {
+    await mcpOver(w, { ccSessionId: w.u36!.session, projectDir: w.repo! })
+    const reply = parseTool(await w.client!.callTool({ name: 'treecontext_query', arguments: { query: String(q) } }))
+    expect(reply['scope'], JSON.stringify(reply).slice(0, 800)).toMatchObject({ lane: 'main' })
+    expect((reply['results'] as Array<{ nodeId: string }>).map((h) => h.nodeId)).toContain(w.u36!.plan!.id)
+  })
+
+  reg.define(/^the session-start hook receives the start that follows the subagent's compaction$/, (w: W) => {
+    const u = w.u36!
+    deliver(w, (l) => l < u.compactStart)
+    const [start] = deliver(w, (l) => l === u.compactStart)
+    expect(start!.hooks).toEqual(['session-start'])
+    w.hookStdout = start!.stdout.join('')
+  })
+  reg.define(/^the subagent is told (nothing|one line: it need not run the orientation routine, and goes on from its summary)$/, (w: W, told: unknown) => {
+    const said = hookJson(w.hookStdout!)
+    if (told === 'nothing') { expect(said).toBeNull(); return }
+    // One line, to the subagent alone: nothing shown to the developer.
+    expect(Object.keys(said!)).toEqual(['hookSpecificOutput'])
+    const out = said!['hookSpecificOutput'] as { hookEventName: string; additionalContext: string }
+    expect(out.hookEventName).toBe('SessionStart')
+    expect(out.additionalContext.split('\n')).toHaveLength(1)
+    expect(out.additionalContext).toMatch(/^treecontext: you are a workflow subagent /)
+    expect(out.additionalContext).toContain('You need not run the Session Start routine')
+    expect(out.additionalContext).toMatch(/go on from the summary above\.$/)
+    expect(out.additionalContext, 'nothing of the session\'s packet').not.toContain(w.u36!.plan!.text)
+  })
+}

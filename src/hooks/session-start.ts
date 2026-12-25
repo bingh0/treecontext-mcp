@@ -1,7 +1,7 @@
 import { basename, dirname } from 'node:path'
 import type { DatabaseSync as DatabaseType } from 'node:sqlite'
 import { isBusyError } from '../persistence/node-sqlite.js'
-import { parseHookInput, resolveDbPath, normalizeSource, buildRehydrationPayload, SOURCE_BUDGETS, openHookDb, isDirectInvocation, HOOK_STARTED_AT, hookDeadlineLeft } from './shared.js'
+import { parseHookInput, resolveDbPath, normalizeSource, buildRehydrationPayload, SOURCE_BUDGETS, openHookDb, isDirectInvocation, HOOK_STARTED_AT, hookDeadlineLeft, payloadWriter } from './shared.js'
 import { PACKET_RECORD_LINE } from '../record-guidance.js'
 import { dbg } from '../debug.js'
 import { writeSessionBeacon } from '../session-beacon.js'
@@ -35,7 +35,7 @@ import { takeNewFindings, findingPacketLine } from '../field-check.js'
 import { placedLaneOf } from '../persistence/lane-scope.js'
 import { packetRoom } from '../packet-limit.js'
 import { openRunsOf, composeRunsSection, takeStoppedRunLines, lateRunLines } from '../packet-runs.js'
-import { placeAtPacket } from '../workflow-runs.js'
+import { placeAtPacket, WORKFLOW_SUBAGENT_TYPE } from '../workflow-runs.js'
 import { lateRunTold } from '../persistence/outage.js'
 import { nameRunRowsOfSession, savepointHandle, takeRunByPassReport, takeRunByPassReportOf, keepRunByPassReportFor, runByPassLine } from '../persistence/run-by-names.js'
 
@@ -45,6 +45,25 @@ export const UNKNOWN_PREDECESSOR =
   + 'so this packet cannot show your chapter summary, bookmark or recent turns. Search the journal for them '
   + '(treecontext_query "chapter summary" or status for the live pointers) rather than assuming none exist.\n'
   + CHAPTER_HOWTO
+
+/** D1881: what a default workflow subagent is told once its conversation was
+ *  compacted: the line of its start (D593, subagent-start.ts) went with the
+ *  text the client summarized, and its instructions may still ask it for the
+ *  orientation routine. */
+export const WORKFLOW_SUBAGENT_COMPACTED_LINE =
+  'treecontext: you are a workflow subagent whose conversation was just compacted. You need not run the Session Start routine '
+  + '(treecontext_status, an export of each resume pointer, a query); go on from the summary above.'
+
+/** D1881: whether a SessionStart is a subagent's, not its session's. Claude
+ *  Code (from 2.1.323) fires one when it has compacted a subagent's
+ *  conversation: `source` compact, the session's own id, and the subagent's
+ *  `agent_id` and directory. The session did not start and has not moved, so
+ *  the hook, and a replay of such an event, leaves everything of the session
+ *  as it is. `agent_type` alone is no sign: a session started with `--agent`
+ *  carries it too. */
+export function isSubagentsStart(input: Record<string, unknown>): boolean {
+  return payloadWriter(input).agentId !== undefined
+}
 
 /** The budget for the /clear packet's reads, by the clock from the open,
  *  for the open and every read and write on that connection after it (the
@@ -311,10 +330,11 @@ function recordableOrNot(pid: number): boolean {
  *  linked to the session it continues, the subagents its (re)start retires
  *  retired, and the upgrade pass's notice kept for it, as a start that
  *  waited at the door keeps it (sessionStartDoor). Nothing is printed: the
- *  moment has passed. */
+ *  moment has passed. A subagent's (D1881; an earlier build held it as the
+ *  session's) writes nothing. */
 export function sessionStartWhole(input: Record<string, unknown>, extra: Record<string, unknown> | undefined, at: number): void {
   const sessionId = input['session_id']
-  if (typeof sessionId !== 'string' || sessionId === '') return
+  if (typeof sessionId !== 'string' || sessionId === '' || isSubagentsStart(input)) return
   const cwd = typeof input['cwd'] === 'string' ? input['cwd'] : undefined
   const db = openHookDb(resolveDbPath(cwd))
   if (!hasRegistry(db)) return
@@ -419,10 +439,10 @@ function linkHeldForkStart(db: DatabaseType, input: Record<string, unknown>, at:
 }
 
 /** What a start that waited (door-wait.ts) settles, replayed by this
- *  build's drain at the start's own moment. */
+ *  build's drain at the start's own moment; nothing of a subagent's (D1881). */
 export function sessionStartDoor(input: Record<string, unknown>, extra: Record<string, unknown> | undefined, at: number): void {
   const sessionId = input['session_id']
-  if (typeof sessionId !== 'string' || sessionId === '') return
+  if (typeof sessionId !== 'string' || sessionId === '' || isSubagentsStart(input)) return
   const db = openHookDb(resolveDbPath(typeof input['cwd'] === 'string' ? input['cwd'] : undefined))
   if (!hasRegistry(db)) return
   const predecessor = typeof extra?.['predecessor'] === 'string' ? extra['predecessor'] : null
@@ -497,6 +517,15 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     }
 
     const source = normalizeSource(input.source)
+    // D1881: a subagent's compaction, not the session's start: no worker's
+    // start (a ticket in the environment is its session's), no marker, no
+    // registration, no packet and none of the lines told once.
+    if (isSubagentsStart(input)) {
+      if (source === 'compact' && payloadWriter(input).agentType === WORKFLOW_SUBAGENT_TYPE) emit({ additionalContext: WORKFLOW_SUBAGENT_COMPACTED_LINE })
+      dbg('hook:session-start', 'a subagent\'s, not the session\'s start — the session is left as it is', { source })
+      process.exit(0)
+      return
+    }
     const dbPath = resolveDbPath(cwd)
 
     // D295: the ticket wins. A session holding a worker's ticket writes no

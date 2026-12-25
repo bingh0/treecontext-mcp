@@ -1,0 +1,65 @@
+[
+ {
+  "name": "u36 D1881 [1]: a subagent's compaction is the session's start again",
+  "file": "src/hooks/session-start.ts",
+  "find": "    if (isSubagentsStart(input)) {\n",
+  "replace": "    if (isSubagentsStart(input) && source !== 'compact') {\n",
+  "test": "tests/hooks/subagent-compaction.test.ts",
+  "filter": "leaves the session's marker, its registrations and the line told once as they are",
+  "note": "u36-compaction-lane, 2026-12-25"
+ },
+ {
+  "name": "u36 D1881 [2]: an agent type alone names a subagent",
+  "file": "src/hooks/session-start.ts",
+  "find": "  return payloadWriter(input).agentId !== undefined\n",
+  "replace": "  return payloadWriter(input).agentId !== undefined || payloadWriter(input).agentType !== undefined\n",
+  "test": "tests/hooks/subagent-compaction.test.ts",
+  "filter": "is told by the subagent's id, never by an agent type",
+  "note": "u36-compaction-lane, 2026-12-25"
+ },
+ {
+  "name": "u36 D1881 [3]: every compacted subagent is told the workflow subagent's line",
+  "file": "src/hooks/session-start.ts",
+  "find": "      if (source === 'compact' && payloadWriter(input).agentType === WORKFLOW_SUBAGENT_TYPE) emit(",
+  "replace": "      if (source === 'compact') emit(",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "a compacted subagent is handed nothing of its session's",
+  "note": "u36-compaction-lane, 2026-12-25"
+ },
+ {
+  "name": "u36 D1881 [4]: the workflow subagent's line is said at any start with a subagent's id",
+  "file": "src/hooks/session-start.ts",
+  "find": "      if (source === 'compact' && payloadWriter(input).agentType === WORKFLOW_SUBAGENT_TYPE) emit(",
+  "replace": "      if (payloadWriter(input).agentType === WORKFLOW_SUBAGENT_TYPE) emit(",
+  "test": "tests/hooks/subagent-compaction.test.ts",
+  "filter": "says the workflow subagent's line after a compaction alone",
+  "note": "u36-compaction-lane, 2026-12-25"
+ },
+ {
+  "name": "u36 D1881 [5]: a ticket in the environment comes before the subagent's id",
+  "file": "src/hooks/session-start.ts",
+  "find": "    if (isSubagentsStart(input)) {\n",
+  "replace": "    if (isSubagentsStart(input) && ticketTextIn(process.env) === null) {\n",
+  "test": "tests/hooks/subagent-compaction.test.ts",
+  "filter": "of a session holding a worker's ticket starts no worker",
+  "note": "u36-compaction-lane, 2026-12-25"
+ },
+ {
+  "name": "u36 D1881 [6]: a held start's replay registers the session from a subagent's event",
+  "file": "src/hooks/session-start.ts",
+  "find": "  if (typeof sessionId !== 'string' || sessionId === '' || isSubagentsStart(input)) return\n  const cwd =",
+  "replace": "  if (typeof sessionId !== 'string' || sessionId === '') return\n  const cwd =",
+  "test": "tests/hooks/subagent-compaction.test.ts",
+  "filter": "held beside the store by an earlier build",
+  "note": "u36-compaction-lane, 2026-12-25"
+ },
+ {
+  "name": "u36 D1881 [7]: a start replayed at the door starts the session again from a subagent's event",
+  "file": "src/hooks/session-start.ts",
+  "find": "  if (typeof sessionId !== 'string' || sessionId === '' || isSubagentsStart(input)) return\n  const db = openHookDb(",
+  "replace": "  if (typeof sessionId !== 'string' || sessionId === '') return\n  const db = openHookDb(",
+  "test": "tests/hooks/subagent-compaction.test.ts",
+  "filter": "held beside the store by an earlier build",
+  "note": "u36-compaction-lane, 2026-12-25"
+ }
+]
