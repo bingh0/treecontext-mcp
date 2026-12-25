@@ -159,8 +159,9 @@ keeps session identity where `/bin/sh` is dash), and `doctor` reports
 "hooks incomplete" or "degraded session identity" until you do (a plain
 re-run repairs both; doctor's fix line names the forced form,
 `treecontext install --force --agent claude`). The re-run is idempotent — it merges rather than overwrites,
-skips anything already correct, and refreshes the hook wrapper scripts
-and any stale interpreter paths. In each agent's treecontext entry it
+writes nothing that is already correct (such a file is marked
+`[unchanged]` or `[skipped]`), and replaces the hook wrapper scripts
+and any stale interpreter paths that are not. In each agent's treecontext entry it
 rewrites only what install owns (the command, its own flags, Codex's
 worker variables) and keeps what you added — a pinned `--store`,
 `--instructions none`, approvals, an `env` block — and `--force` keeps
@@ -463,8 +464,10 @@ reading the account's own profile folder); where the two differ, set
 overwritten — your other MCP servers and hooks are left alone, and a
 corrupt config file is kept beside itself as `<file>.bak` (a dated
 `<file>.bak-<UTC timestamp>` where that name is taken, never over an
-earlier backup) before a fresh one is written; a dry run moves nothing,
-and a backup that cannot be made refuses the write.
+earlier backup) before a fresh one is written (treecontext's own
+`~/.treecontext/config.toml` as `config.toml.corrupt`, in the same way);
+install names the copy, a dry run moves nothing, and a backup that cannot
+be made refuses the write.
 
 **A relocated config directory.** Where `CLAUDE_CONFIG_DIR` is set
 (multi-profile launchers set it per profile), Claude Code reads its
@@ -2131,6 +2134,11 @@ treecontext uninstall --agent vscode --hooks-only # drop its hooks, keep the MCP
 `--hooks-only` is what `doctor` offers for hooks left behind on a platform
 `install` does not manage: the stale hooks go, the working MCP registration
 stays.
+
+Run `uninstall` before you delete `~/.treecontext`: install's record in
+there is what tells its tool approvals and its `"idleCompaction": false`
+from yours. Without it `uninstall` leaves them, names each file that holds
+them for you to clean by hand, and says that it is incomplete.
 
 **Neither command touches your journals.** They stay at
 `~/.treecontext/stores/`. To remove those too:

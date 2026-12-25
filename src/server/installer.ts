@@ -44,13 +44,13 @@ import {
 import {
   CODEX_APPROVALS_FLOOR, codexApprovalSupport, codexOriginFile, readCodexConfig, readCodexVersion, runCodexSandboxCheck, sandboxRow, readCodexHooksTrust,
 } from './codex-client.js'
-import { readAgyVersion, agyCaptureOf, agyToolsOnlyLine, installAgyHooks, takeBackAgyHooks, agyHooksPresent, agyHookReport, type AgyHooksOutcome } from './agy-hooks.js'
+import { readAgyVersion, agyCaptureOf, agyToolsOnlyLine, installAgyHooks, takeBackAgyHooks, agyHooksPresent, agyHookCommands, readAgyHooksFile, agyHookReport, AGY_HOOK_NAME, type AgyHooksOutcome } from './agy-hooks.js'
 import {
   codexCaptureOf, installCodexHooks, takeBackCodexHooksFile, readCodexHooksFile,
   codexToolsOnlyLine, codexHooksPath, codexHookReport, codexHooksPresent, writeTarget, unwritableFile, otherWiredCodexLine, CODEX_INSTALL_PROBE_TIMEOUT_MS, type CodexHooksOutcome,
 } from './codex-hooks.js'
 import { codexHome, codexHomeNote } from './codex-home.js'
-import { forgetCreatedFile, forgetWritten, installCreated, installStateLocked, installStateMarkPath, installStateUnreadable, readWritten, recordCreatedFile, recordWritten, repairInstallState, type WrittenFile, type WrittenWhat } from './install-state.js'
+import { forgetCreatedFile, forgetWritten, installCreated, installStateAbsent, installStateLocked, installStateMarkPath, installStateUnreadable, readWritten, recordCreatedFile, recordWritten, repairInstallState, type WrittenFile, type WrittenWhat } from './install-state.js'
 import {
   type AgentDefinition, type Platform,
   AGENTS, claudeCodePresent, detectAgents, geminiSettingsPath, getAgent, getConfigPath,
@@ -60,7 +60,7 @@ import {
 } from './agents.js'
 import {
   TC_HOOK_PREFIX, CLAUDE_HOOK_SCRIPTS, HOOK_SCRIPTS_DIR_NAME, AGENT_HOOK_WRAPPER_STEMS,
-  escapeRegex, runsOwnHookScript, CLAUDE_SCRIPT_NAMES, isOwnHookCommand as copyOwnedCommand, CODEX_HOOK_MODE,
+  escapeRegex, runsOwnHookScript, CLAUDE_SCRIPT_NAMES, isOwnHookCommand as copyOwnedCommand, hookOwnership, namesHookScript, namesScript, withHomeSpelledOut, CODEX_HOOK_MODE,
 } from './hook-command-owner.js'
 export { AGENT_HOOK_WRAPPER_STEMS } from './hook-command-owner.js'
 import {
@@ -94,7 +94,8 @@ export interface InstallOptions {
 export interface ActionResult {
   type: 'mcp-config' | 'hook-script' | 'hook-settings' | 'instructions' | 'global-config' | 'skill'
   path: string
-  status: 'created' | 'updated' | 'skipped' | 'dry-run' | 'error'
+  /** `unchanged`: the file was already as this build writes it, and was not written (D1858). */
+  status: 'created' | 'updated' | 'unchanged' | 'skipped' | 'dry-run' | 'error'
   detail?: string
 }
 
@@ -651,7 +652,25 @@ function ownerOnlyWhenNew(filePath: string): boolean {
   return p === resolve(agyMcpConfigPath()) || p === resolve(agySettingsPath())
 }
 
-function atomicWrite(filePath: string, content: string, mode?: number): void {
+/** Whether a file holds exactly these bytes, and, where a mode is asked for, is no more open than it and as usable by its owner. */
+function holdsAlready(filePath: string, content: string, mode?: number): boolean {
+  try {
+    if (!readFileSync(filePath).equals(Buffer.from(content))) return false
+    if (mode === undefined || process.platform === 'win32') return true
+    const have = statSync(filePath).mode & 0o777
+    return (have & 0o700) === (mode & 0o700) && (have & ~mode) === 0
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Write a file whole, or not at all where it already holds these bytes
+ * (D1858): a hook may start, or a client read its settings, at any moment of
+ * an install. Returns whether it wrote.
+ */
+function atomicWrite(filePath: string, content: string, mode?: number): boolean {
+  if (holdsAlready(filePath, content, mode)) return false
   // A file that is a symlink is written where it points, and the link stays:
   // a Claude Code profile CLAUDE_CONFIG_DIR names can hold its settings.json
   // as a link to a file several profiles share (D1440), and a rename over the
@@ -663,9 +682,9 @@ function atomicWrite(filePath: string, content: string, mode?: number): void {
   let isLink = false
   try { isLink = lstatSync(filePath).isSymbolicLink() } catch { /* absent */ }
   if (isLink) {
-    try { target = realpathSync(filePath) } catch { writeThroughDanglingLink(filePath, content, mode); return }
+    try { target = realpathSync(filePath) } catch { writeThroughDanglingLink(filePath, content, mode); return true }
   }
-  if (target === null) { writeReplacing(filePath, content, mode); return }
+  if (target === null) { writeReplacing(filePath, content, mode); return true }
   try {
     // Asked first: a rename in a directory that can be written would replace
     // a read-only file there without a word, and before D1440 that file was
@@ -683,6 +702,7 @@ function atomicWrite(filePath: string, content: string, mode?: number): void {
     writeReplacing(filePath, content, mode)
     console.error(`[warn] ${filePath} was a link to ${target}, which cannot be written there (${code}): the link is replaced by a plain file holding the merged content, and ${target} is left as it was`)
   }
+  return true
 }
 
 /**
@@ -742,9 +762,10 @@ function writeReplacing(filePath: string, content: string, mode?: number): void 
   writeFileSync(tmp, content, { mode: mode ?? keep ?? 0o644 })
   try {
     if (mode === undefined && keep !== undefined && process.platform !== 'win32') chmodSync(tmp, keep)
-    // On Windows, renameSync fails if the destination exists. Remove it
-    // first for cross-platform atomic-ish write semantics.
-    try { unlinkSync(filePath) } catch { /* may not exist yet */ }
+    // On Windows a rename onto an existing file can fail, so there the old
+    // file goes first. Anywhere else the rename replaces it in one step, and
+    // no reader ever finds the file gone (D1858).
+    if (process.platform === 'win32') try { unlinkSync(filePath) } catch { /* may not exist yet */ }
     renameSync(tmp, filePath)
   } catch (err) {
     try { unlinkSync(tmp) } catch { /* already gone */ }
@@ -754,11 +775,12 @@ function writeReplacing(filePath: string, content: string, mode?: number): void 
 
 // ── JSON config merge ──────────────────────────────────────────────
 
-/** The name a file that does not parse is kept under: `<file>.bak` while
- *  that name is free, else a dated name beside it, numbered where even
- *  that is taken. Never a name something already holds. */
-function freeBackupPath(filePath: string): string {
-  const first = `${filePath}.bak`
+/** The name a file that does not parse is kept under: `<file>.bak` (for
+ *  treecontext's own config.toml `<file>.corrupt`) while that name is free,
+ *  else a dated name beside it, numbered where even that is taken. Never a
+ *  name something already holds. */
+function freeBackupPath(filePath: string, suffix: '.bak' | '.corrupt' = '.bak'): string {
+  const first = `${filePath}${suffix}`
   if (!pathHeld(first)) return first
   const stem = `${first}-${backupStamp()}`
   let bak = stem
@@ -781,11 +803,11 @@ function pathHeld(path: string): boolean {
  * it; a directory at the file's path is moved, since nothing can be written
  * there while it stays.
  */
-function backupCorrupt(filePath: string): string {
+function backupCorrupt(filePath: string, suffix: '.bak' | '.corrupt' = '.bak'): string {
   let isDir = false
   try { isDir = statSync(filePath).isDirectory() } catch { /* the copy below says why */ }
   for (let attempt = 0; ; attempt++) {
-    const bak = freeBackupPath(filePath)
+    const bak = freeBackupPath(filePath, suffix)
     try {
       if (isDir) renameSync(filePath, bak)
       else copyFileSync(filePath, bak, fsConstants.COPYFILE_EXCL)
@@ -1630,6 +1652,20 @@ exit 0
 }
 
 /**
+ * Write one of treecontext's own scripts (D1858): nothing where it already is
+ * as this build writes it, else whole, by a rename, so a hook that starts in
+ * that moment never reads it cut short. A script that is there keeps its mode;
+ * one its owner could not run gets the usual one back.
+ */
+function writeOwnScript(path: string, content: string): 'created' | 'updated' | 'unchanged' {
+  let mode: number | undefined = 0o755
+  const existed = existsSync(path)
+  if (existed && (statSync(path).mode & 0o100) !== 0) mode = undefined
+  if (!atomicWrite(path, content, mode)) return 'unchanged'
+  return existed ? 'updated' : 'created'
+}
+
+/**
  * Write the MCP launcher wrapper (mcpLauncherPath). Idempotent; overwrites so
  * a repo move or resolution-logic change propagates on `install`. Referenced
  * by every non-npx agent's MCP `command`, so it is installed once up front,
@@ -1641,10 +1677,9 @@ function installMcpLauncher(dryRun: boolean): ActionResult {
   const existed = existsSync(scriptPath)
   const content = mcpLauncherScriptContent()
   const copy = existed ? keepEditedCopy(scriptPath, content, readWritten()) : null
-  ensureDir(scriptPath)
-  writeFileSync(scriptPath, content, { mode: 0o755 })
+  const status = writeOwnScript(scriptPath, content)
   recordInstalled(false, [writtenEntry(scriptPath, 'shared', 'whole-file')])
-  return { type: 'hook-script', path: scriptPath, status: existed ? 'updated' : 'created', ...(copy ? { detail: editedCopyDetail(copy) } : {}) }
+  return { type: 'hook-script', path: scriptPath, status, ...(copy ? { detail: editedCopyDetail(copy) } : {}) }
 }
 
 // Exported so the loop-closing test can drive the real writer against a
@@ -1718,12 +1753,11 @@ export function installClaudeHookScripts(dryRun: boolean, debug = false): Action
     const existed = existsSync(scriptPath)
     // D1762: a script the developer edited since install wrote it is kept, as a copy, before it is replaced.
     const copy = existed ? keepEditedCopy(scriptPath, content, written) : null
-    ensureDir(scriptPath)
-    writeFileSync(scriptPath, content, { mode: 0o755 })
+    const status = writeOwnScript(scriptPath, content)
     entries.push(writtenEntry(scriptPath, 'claude', 'whole-file'))
     results.push({
       type: 'hook-script', path: scriptPath,
-      status: existed ? 'updated' : 'created',
+      status,
       ...(copy ? { detail: editedCopyDetail(copy) } : {}),
     })
   }
@@ -1746,12 +1780,17 @@ export function installClaudeHookScripts(dryRun: boolean, debug = false): Action
 // Exported for the same loop-closing reason as installClaudeHookScripts:
 // the sweep's sparing rules (MCP launcher under --hooks-only, other agents'
 // wrappers always) are claims about what uninstall actually leaves behind.
-export function removeClaudeHookScripts(dryRun: boolean, hooksOnly = false, spareClaudeScripts = false, spareLauncher = false): ActionResult[] {
+export function removeClaudeHookScripts(
+  dryRun: boolean, hooksOnly = false, spareClaudeScripts = false, spareLauncher = false,
+  /** Hook commands left in a settings file: the scripts they run stay (D1853). */
+  leftCommands: readonly string[] = [],
+): ActionResult[] {
   const results: ActionResult[] = []
   const hooksDir = join(homedir(), '.claude', HOOK_SCRIPTS_DIR_NAME)
   if (!existsSync(hooksDir)) return results
   // Scripts a Codex copy still runs (uninstall's refusal, D225).
-  const sparedScripts = new Set(spareClaudeScripts ? claudeHookScriptPaths().map(p => basename(p)) : [])
+  const sparedScripts = new Set(claudeHookScriptPaths().map(p => basename(p))
+    .filter(name => spareClaudeScripts || leftCommands.some(c => runsOwnHookScript(withHomeSpelledOut(c), [name.replace(/\.cmd$/, '')]))))
 
   // The MCP launcher shares this directory and prefix but is not a hook:
   // --hooks-only keeps the MCP registration, and the registration points
@@ -2077,6 +2116,37 @@ export function withoutClientArg(command: string): string {
   return command.replace(new RegExp(`\\s+${HOOK_CLIENT_FLAG}\\s+\\S+\\s*$`), '')
 }
 
+/**
+ * A Claude Code settings file's object as Claude Code reads it (comments and
+ * trailing commas are valid there), or `{}` where the file is absent or is no
+ * settings object: the one read of doctor's rows, uninstall and the block's
+ * state, so none of them calls a file with a comment in it empty (D1853).
+ */
+function settingsData(path: string): Record<string, unknown> {
+  const read = readSettingsObject(path)
+  return read.state === 'ok' ? read.data : {}
+}
+
+type HookEntry = { command?: unknown; shell?: unknown } & Record<string, unknown>
+/**
+ * Every hook entry of a settings object's hooks, event by event, whatever
+ * else the file holds (D1853): an event that is not a list, a group that is
+ * null or has no `hooks` list and an entry that is not an object are passed
+ * over, never read into.
+ */
+function hookEntries(hooks: unknown): Array<{ event: string; matcher: unknown; entry: HookEntry }> {
+  const out: Array<{ event: string; matcher: unknown; entry: HookEntry }> = []
+  if (!hooks || typeof hooks !== 'object' || Array.isArray(hooks)) return out
+  for (const [event, groups] of Object.entries(hooks as Record<string, unknown>)) {
+    if (!Array.isArray(groups)) continue
+    for (const g of groups as Array<LooseMatcher | null>) {
+      if (!g || typeof g !== 'object' || !Array.isArray(g.hooks)) continue
+      for (const h of g.hooks as unknown[]) if (h && typeof h === 'object') out.push({ event, matcher: g.matcher, entry: h as HookEntry })
+    }
+  }
+  return out
+}
+
 /** The treecontext hook commands of a Claude-format settings object that
  *  run without `exec` on a POSIX host — each one leaves an sh between
  *  claude and the hook, so session identity by pid is lost (D251). */
@@ -2084,19 +2154,13 @@ export function claudeHookCommandsWithoutExec(
   settings: Record<string, unknown>, platform: NodeJS.Platform = process.platform,
 ): string[] {
   if (platform === 'win32') return []
-  const hooks = (settings['hooks'] ?? {}) as Record<string, Array<{ hooks?: Array<{ command?: unknown; shell?: unknown }> }> | undefined>
   const out: string[] = []
-  for (const matchers of Object.values(hooks)) {
-    if (!Array.isArray(matchers)) continue
-    for (const m of matchers) {
-      for (const h of m?.hooks ?? []) {
-        const c = h?.command
-        // Ownership as uninstall reads it: the command runs one of our own
-        // scripts by its exact name, never a substring a foreign hook shares.
-        if (typeof c !== 'string' || !runsOwnHookScript(c, CLAUDE_SCRIPT_NAMES)) continue
-        if (!/^\s*exec\s/.test(c)) out.push(c)
-      }
-    }
+  for (const { entry: { command: c } } of hookEntries(settings['hooks'])) {
+    // Ownership as uninstall reads it: the command runs one of our own
+    // scripts by its exact name, never a substring a foreign hook shares, and
+    // never a developer's line round one, which install does not rewrite (D1854).
+    if (typeof c !== 'string' || !copyOwnedCommand(c) || !runsOwnHookScript(c, CLAUDE_SCRIPT_NAMES)) continue
+    if (!/^\s*exec\s/.test(c)) out.push(c)
   }
   return out
 }
@@ -2249,61 +2313,52 @@ export function unrunnableHookCommands(
   settingsPath: string,
 ): Array<{ command: string; reason: string }> {
   if (!existsSync(settingsPath)) return []
-  const data = readJsonSafe(settingsPath)
-  const hooks = (data.hooks ?? {}) as Record<
-    string, Array<{ hooks?: Array<{ command?: unknown; shell?: unknown }> }>
-  >
   const out: Array<{ command: string; reason: string }> = []
   // What will actually read these commands if the entry does not say.
   const ambientShell = hookShellFor()
 
-  for (const matchers of Object.values(hooks)) {
-    if (!Array.isArray(matchers)) continue
-    for (const matcher of matchers) {
-      for (const entry of matcher?.hooks ?? []) {
-        const command = entry?.command
-        if (typeof command !== 'string' || !command.includes(TC_HOOK_PREFIX)) continue
-        const shell: HookShell = entry?.shell === 'powershell' ? 'powershell'
-          : entry?.shell === 'bash' ? 'bash'
-          : ambientShell
+  for (const { entry } of hookEntries(settingsData(settingsPath)['hooks'])) {
+    const command = entry.command
+    if (typeof command !== 'string' || !namesHookScript(command)) continue
+    const shell: HookShell = entry.shell === 'powershell' ? 'powershell'
+      : entry.shell === 'bash' ? 'bash'
+      : ambientShell
 
-        // The pinned interpreter has to still exist. Installing with Git
-        // Bash present and removing it later leaves every command written
-        // for a shell that is gone — nothing about the command itself looks
-        // wrong, which is why it needs saying out loud.
-        if (entry?.shell === 'bash' && ambientShell !== 'bash') {
-          out.push({ command, reason: 'pinned to Git Bash, which is no longer installed' })
-          continue
-        }
+    // The pinned interpreter has to still exist. Installing with Git
+    // Bash present and removing it later leaves every command written
+    // for a shell that is gone — nothing about the command itself looks
+    // wrong, which is why it needs saying out loud.
+    if (entry.shell === 'bash' && ambientShell !== 'bash') {
+      out.push({ command, reason: 'pinned to Git Bash, which is no longer installed' })
+      continue
+    }
 
-        // Grading is per-shell, because the shells disagree about what a
-        // runnable command even looks like. "No backslashes" was never a
-        // universal rule — it is bash's rule, and applying it to a
-        // PowerShell command would condemn the only form that works there.
-        if (shell === 'powershell') {
-          if (!command.startsWith('& ')) {
-            out.push({ command, reason: 'PowerShell needs the call operator — a quoted path alone is just a string' })
-            continue
-          }
-        } else if (command.includes('\\')) {
-          // Bare: bash eats each backslash as an escape. Quoted: they
-          // survive, but leave a string with no `/`, which bash resolves as
-          // a command NAME against PATH rather than opening as a path.
-          out.push({ command, reason: 'backslash path — the shell running hooks eats it' })
-          continue
-        }
-
-        const body = withoutClientArg(shell === 'powershell' ? command.slice(2) : withoutExec(command))
-        const quoted = /^"(.*)"$/.exec(body)
-        const target = quoted?.[1] ?? body
-        if (!quoted && /\s/.test(body)) {
-          out.push({ command, reason: 'unquoted path containing a space — the shell splits it' })
-          continue
-        }
-        if (!existsSync(target)) {
-          out.push({ command, reason: 'names a script that is not there' })
-        }
+    // Grading is per-shell, because the shells disagree about what a
+    // runnable command even looks like. "No backslashes" was never a
+    // universal rule — it is bash's rule, and applying it to a
+    // PowerShell command would condemn the only form that works there.
+    if (shell === 'powershell') {
+      if (!command.startsWith('& ')) {
+        out.push({ command, reason: 'PowerShell needs the call operator — a quoted path alone is just a string' })
+        continue
       }
+    } else if (command.includes('\\')) {
+      // Bare: bash eats each backslash as an escape. Quoted: they
+      // survive, but leave a string with no `/`, which bash resolves as
+      // a command NAME against PATH rather than opening as a path.
+      out.push({ command, reason: 'backslash path — the shell running hooks eats it' })
+      continue
+    }
+
+    const body = withoutClientArg(shell === 'powershell' ? command.slice(2) : withoutExec(command))
+    const quoted = /^"(.*)"$/.exec(body)
+    const target = quoted?.[1] ?? body
+    if (!quoted && /\s/.test(body)) {
+      out.push({ command, reason: 'unquoted path containing a space — the shell splits it' })
+      continue
+    }
+    if (!existsSync(target)) {
+      out.push({ command, reason: 'names a script that is not there' })
     }
   }
   return out
@@ -2313,18 +2368,11 @@ export function unrunnableHookCommands(
  *  that do not name Claude Code as their client (a block an earlier build
  *  wrote): their hooks state nothing about how a call ended. */
 export function claudeHookCommandsNamingNoClient(settings: Record<string, unknown>): string[] {
-  const hooks = (settings['hooks'] ?? {}) as Record<string, Array<{ hooks?: Array<{ command?: unknown }> }> | undefined>
   const named = new RegExp(`\\s${HOOK_CLIENT_FLAG}\\s+${CLAUDE_CODE_CLIENT}(?:\\s|$)`)
   const out: string[] = []
-  for (const matchers of Object.values(hooks)) {
-    if (!Array.isArray(matchers)) continue
-    for (const m of matchers) {
-      for (const h of m?.hooks ?? []) {
-        const c = h?.command
-        if (typeof c !== 'string' || !runsOwnHookScript(c, CLAUDE_SCRIPT_NAMES)) continue
-        if (!named.test(c)) out.push(c)
-      }
-    }
+  for (const { entry: { command: c } } of hookEntries(settings['hooks'])) {
+    if (typeof c !== 'string' || !copyOwnedCommand(c) || !runsOwnHookScript(c, CLAUDE_SCRIPT_NAMES)) continue
+    if (!named.test(c)) out.push(c)
   }
   return out
 }
@@ -2332,17 +2380,22 @@ export function claudeHookCommandsNamingNoClient(settings: Record<string, unknow
 /** Whether these settings wire treecontext's session-start for a fork's
  *  start (D895): false on an install from before 0.1.0-beta.5. */
 export function claudeForkStartUnwired(settings: Record<string, unknown>): boolean {
-  const hooks = (settings['hooks'] ?? {}) as Record<string, ClaudeHookMatcher[] | undefined>
-  const matchers = Array.isArray(hooks['SessionStart']) ? hooks['SessionStart'] : []
+  const starts = sessionStartMatchers(settings)
   // Only an install that wires session-start at all is judged here (one
   // that wires none is the hooks' own row's).
-  const ours = (e: ClaudeHookMatcher): boolean => Array.isArray(e.hooks) && e.hooks.some((h) => typeof h.command === 'string' && h.command.includes(`${TC_HOOK_PREFIX}session-start`))
-  if (!matchers.some(ours)) return false
-  const matchesFork = (m: string | undefined): boolean => {
-    if (m === undefined || m === '' || m === '*') return true
+  if (starts.length === 0) return false
+  const matchesFork = (m: unknown): boolean => {
+    if (typeof m !== 'string' || m === '' || m === '*') return true
     try { return new RegExp(`^(?:${m})$`).test('fork') } catch { return m === 'fork' }
   }
-  return !matchers.some((e) => ours(e) && matchesFork(e.matcher))
+  return !starts.some(matchesFork)
+}
+
+/** The matcher of each SessionStart entry that runs treecontext's session-start. */
+function sessionStartMatchers(settings: Record<string, unknown>): unknown[] {
+  return hookEntries(settings['hooks'])
+    .filter(({ event, entry }) => event === 'SessionStart' && namesScript(entry.command, 'session-start'))
+    .map(({ matcher }) => matcher)
 }
 
 /** What the journal does not capture while a fork's start is not wired (D895). */
@@ -2351,19 +2404,20 @@ export const FORK_START_UNWIRED_LOST = "a fork's start, its link known at the st
 /** The SessionStart matchers among clear and resume whose hooks do not
  *  run treecontext's session-start (the pre-beta.1 wiring). */
 export function claudeSessionStartUnwired(settings: Record<string, unknown>): string[] {
-  const hooks = (settings['hooks'] ?? {}) as Record<string, ClaudeHookMatcher[] | undefined>
-  const matchers = Array.isArray(hooks['SessionStart']) ? hooks['SessionStart'] : []
-  return ['clear', 'resume'].filter((m) => !matchers.some((e) => e.matcher === m
-    && Array.isArray(e.hooks) && e.hooks.some((h) => typeof h.command === 'string' && h.command.includes(`${TC_HOOK_PREFIX}session-start`))))
+  const wired = sessionStartMatchers(settings)
+  return ['clear', 'resume'].filter((m) => !wired.includes(m))
 }
 
 /** The events of the block install writes today that hold none of
  *  treecontext's entries in these settings, where they hold some: an
  *  installation wired by a build from before an event was added (D402;
- *  PostToolUseFailure and PostToolBatch, D400 and D401). Empty when the
- *  settings hold no treecontext entry at all, which other rows report. */
+ *  PostToolUseFailure and PostToolBatch, D400 and D401). A line of the
+ *  developer's that names a hook of treecontext's (hookOwnership `joined`)
+ *  stands for its event and for no other. Empty when the settings hold
+ *  neither: doctor's own row says that (claudeHooksNotWired). */
 export function claudeCaptureEventsUnwired(settings: Record<string, unknown>, claudeVersion: string | null = null): string[] {
   const view = ownedHookView(settings['hooks'])
+  for (const { event, entry } of hookEntries(settings['hooks'])) if (hookOwnership(entry.command) === 'joined') view[event] ??= []
   if (Object.keys(view).length === 0) return []
   // D1821: the Interrupt event is missed only by a client known to have it;
   // for any other its own row speaks (claude-event-floors.ts interruptRow).
@@ -2390,7 +2444,7 @@ export function claudeCallRecordCoverage(settings: Record<string, unknown>): { m
   const matchers: Array<string | null> = []
   for (const m of arr as LooseMatcher[]) {
     if (!m || typeof m !== 'object' || !Array.isArray(m.hooks)) continue
-    if (!m.hooks.some((h) => typeof h?.command === 'string' && h.command.includes(`${TC_HOOK_PREFIX}call-record`))) continue
+    if (!m.hooks.some((h) => namesScript(h?.command, 'call-record'))) continue
     matchers.push(typeof m.matcher === 'string' ? m.matcher : null)
   }
   if (matchers.length === 0) return null
@@ -2476,14 +2530,16 @@ function applyClaudeHookBlock(
     // short of its own budget (SessionEnd's shared 1.5 s).
     timeout?: number,
   ): ClaudeHookMatcher[] {
-    let entry = matchers.find(m => m.matcher === matcherStr)
+    // A group of the developer's that is null or has no `hooks` list is not
+    // one ours can join: it stays as it is, and ours get a group beside it (D1853).
+    let entry = matchers.find(m => m && m.matcher === matcherStr && Array.isArray(m.hooks))
     if (!entry) {
       entry = matcherStr !== undefined
         ? { matcher: matcherStr, hooks: [] }
         : { hooks: [] } as ClaudeHookMatcher
       matchers.push(entry)
     }
-    entry.hooks = entry.hooks.filter(h => !isOwned(h.command))
+    entry.hooks = entry.hooks.filter(h => !isOwned(h?.command))
     for (const cmd of commands) {
       // The `shell` field is written on Windows only, and it is what keeps
       // the command form and its interpreter pinned together. Without it the
@@ -2500,20 +2556,13 @@ function applyClaudeHookBlock(
     return matchers
   }
 
-  // Strip legacy hooks from all event types (e.g. cbm-* in PreToolUse)
-  for (const [event, matchers] of Object.entries(hooks)) {
-    for (const matcher of matchers) {
-      matcher.hooks = matcher.hooks.filter(h => !(typeof h?.command === 'string' && LEGACY_HOOK_PREFIXES.some(p => h.command.includes(p))))
-    }
-    hooks[event] = matchers.filter(m => m.hooks.length > 0)
-    if (hooks[event]!.length === 0) delete hooks[event]
-  }
-
   // ensureHookEntries rewrites only the matcher it is handed, so our command
   // under any other matcher (a hand-merged `startup|clear`, one an earlier
   // build wrote) survived every re-run and fired beside the new one (D51:
-  // no entry registered twice). Take ours out of every matcher first.
-  stripOwnedHooks(hooks as Record<string, unknown>)
+  // no entry registered twice). Take ours out of every matcher first, the
+  // legacy ones (LEGACY_HOOK_PREFIXES) of every event with them, and nothing
+  // else: a group or an event the developer left empty stays (D1853).
+  stripOwnedHooks(hooks as Record<string, unknown>, isOwned)
 
   // SessionStart hooks: orientation reminder + session snapshot recovery
   const sessionStart = hooks.SessionStart ?? []
@@ -2727,8 +2776,12 @@ export function upsertClaudeSettingsHooks(path: string, dryRun: boolean, claudeV
   // rebuilt, as the MCP config is, never silently replaced.
   const read = readSettingsObject(path)
   let data: Record<string, unknown> = {}
+  let before: string | null = null
   if (read.state === 'ok') {
     data = read.data
+    before = canonicalJson(data)
+    const problem = hooksShapeProblem(data['hooks'])
+    if (problem !== null) throw new Error(`${path}: ${problem}`)
   } else if (read.state === 'unreadable' && !dryRun) {
     const bak = backupCorrupt(path)
     console.error(`[warn] ${path} is not a settings object — backed up to ${bak}`)
@@ -2736,29 +2789,179 @@ export function upsertClaudeSettingsHooks(path: string, dryRun: boolean, claudeV
   data.hooks = applyClaudeHookBlock((data.hooks ?? {}) as Record<string, ClaudeHookMatcher[]>, CLAUDE_CODE_CLIENT, wiresInterrupt(claudeVersion, holdsInterruptHook(data)))
 
   if (dryRun) return { type: 'hook-settings', path, status: 'dry-run' }
+  // Settings that say the same already are left as the developer has them,
+  // their comments, spacing and key order too (D1858).
+  if (canonicalJson(data) === before) return { type: 'hook-settings', path, status: 'unchanged' }
   atomicWrite(path, JSON.stringify(data, null, 2) + '\n')
   return { type: 'hook-settings', path, status: 'updated' }
 }
 
 export function removeClaudeSettingsHooks(path: string, dryRun: boolean): ActionResult | null {
-  if (!existsSync(path)) return null
-  const data = readJsonSafe(path)
-  const hooks = (data.hooks ?? {}) as Record<string, ClaudeHookMatcher[]>
-  let changed = false
-
-  for (const [event, matchers] of Object.entries(hooks)) {
-    for (const matcher of matchers) {
-      const before = matcher.hooks.length
-      matcher.hooks = matcher.hooks.filter(h => !ownsClaudeSettingsHook(h?.command))
-      if (matcher.hooks.length < before) changed = true
-    }
-    hooks[event] = matchers.filter(m => m.hooks.length > 0)
-    if (hooks[event]!.length === 0) delete hooks[event]
-  }
-  if (!changed) return null
-  data.hooks = hooks
+  // Read as install reads it (a comment in the file is no reason to leave
+  // treecontext's hooks there), and only what is treecontext's taken: the
+  // developer's groups and events stay as they are, an empty or a malformed
+  // one too (D1853).
+  const data = settingsData(path)
+  const hooks = data['hooks']
+  if (!hooks || typeof hooks !== 'object' || Array.isArray(hooks)) return null
+  if (!stripOwnedHooks(hooks as Record<string, unknown>, ownsClaudeSettingsHook)) return null
   if (!dryRun) atomicWrite(path, JSON.stringify(data, null, 2) + '\n')
   return { type: 'hook-settings', path, status: dryRun ? 'dry-run' : 'updated', detail: 'removed tc hooks' }
+}
+
+// ── Settings install and uninstall cannot work with (D1853) ──
+
+const jsonKind = (v: unknown): string =>
+  v === null ? 'null' : Array.isArray(v) ? 'a list' : typeof v === 'object' ? 'an object' : `a ${typeof v}`
+
+/**
+ * Why the `hooks` of a settings object cannot be worked with, naming the
+ * event, or null where it can. A map of events, each a list of groups, is
+ * what the client reads and what install writes into; a group or an entry
+ * of another shape inside such a list is passed over and kept.
+ */
+function hooksShapeProblem(hooks: unknown): string | null {
+  if (hooks === undefined || hooks === null) return null
+  if (typeof hooks !== 'object' || Array.isArray(hooks)) return `"hooks" is ${jsonKind(hooks)}, where Claude Code reads an object of events`
+  const odd = Object.entries(hooks as Record<string, unknown>).filter(([, v]) => !Array.isArray(v))
+  if (odd.length === 0) return null
+  return odd.map(([event, v]) => `the event "${event}" in "hooks" is ${jsonKind(v)}, where Claude Code reads a list`).join('; ')
+}
+
+/**
+ * Why Claude Code runs none of treecontext's hooks though their scripts are in
+ * place, naming the settings file install writes, or null where a settings file
+ * it reads for this directory runs one (D1855), under whatever home the
+ * command spells it: a home with two spellings (a link to it) runs them, and
+ * one that is gone is the row of the commands that will not run (D1856).
+ */
+function claudeHooksNotWired(platform: Platform): string | null {
+  const { sources, unreadable, userFile } = claudeSettingsSources(platform, process.cwd())
+  if (sources.some(s => hookEntries(s.data?.['hooks']).some(({ entry }) => hookOwnership(entry.command) !== 'other' || namesHookScript(entry.command)))) return null
+  const user = sources.find(s => s.file === userFile)
+  const why = unreadable.includes(userFile) ? 'does not parse' : !user ? 'is not there' : "holds none of treecontext's"
+  return `no hook wired (${userFile} ${why}): nothing of Claude Code's sessions is captured`
+}
+
+/** The commands that run treecontext's hooks in a value read from a settings
+ *  file, wherever they sit in it, a developer's line round one included
+ *  (hookOwnership `joined`), and never a legacy name (LEGACY_HOOK_PREFIXES),
+ *  which says nothing of an install here. */
+const ownCommandsIn = (value: unknown): string[] => collectCommandStrings(value).filter(c => hookOwnership(c) !== 'other')
+
+/** The commands that run treecontext's hooks written in the text of a file that does not parse. */
+function ownCommandsInText(text: string): string[] {
+  return [...text.matchAll(/"((?:[^"\\\n]|\\.)*)"/g)].flatMap(m => {
+    try { return ownCommandsIn({ command: JSON.parse(m[0]) as unknown }) } catch { return [] /* no JSON string */ }
+  })
+}
+
+/**
+ * Why uninstall cannot take treecontext's hooks out of a settings file, or
+ * null where it can or where none is in it (D1853): the file cannot be read or
+ * does not parse, or its `hooks` have a shape with no list to take them from.
+ * Asked before anything is removed, since the hooks it would leave run the
+ * scripts it deletes.
+ */
+function whyHooksStay(path: string): string | null {
+  let text: string
+  try { text = readFileSync(path, 'utf8') } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code
+    return code === 'ENOENT' ? null : `${path} cannot be read (${code ?? 'unknown error'})`
+  }
+  const read = readSettingsObject(path)
+  if (read.state !== 'ok') {
+    return ownCommandsInText(text).length > 0 ? `${path} does not parse as a settings file, and treecontext's hooks are written in it` : null
+  }
+  const problem = hooksShapeProblem(read.data['hooks'])
+  return problem !== null && ownCommandsIn(read.data['hooks']).length > 0 ? `${path}: ${problem}, and treecontext's hooks are in the file` : null
+}
+
+/**
+ * Every settings file of Claude Code's uninstall takes treecontext's hooks out
+ * of, each real file once: the one this shell's Claude Code reads,
+ * `~/.claude/settings.json` where CLAUDE_CONFIG_DIR names another (D1440),
+ * CCS's, and every one install's record names (D1542, D1758).
+ */
+function claudeSettingsFiles(platform: Platform): string[] {
+  const claude = getAgent('claude')
+  const candidates = [
+    claude ? getHookSettingsPath(claude, platform) : null,
+    claudeHomeSettings(platform)?.path ?? null,
+    ...getCcsHookTargets(),
+    ...Object.keys(writtenApprovals('claude')),
+    ...readWritten().filter(w => w.client === 'claude' && (w.what === 'hooks-block' || w.what === 'approvals')).map(w => existsSync(w.shown) ? w.shown : w.real),
+  ]
+  const seen = new Set<string>()
+  return candidates.filter((f): f is string => {
+    if (f === null || !existsSync(f) || seen.has(samePath(f))) return false
+    seen.add(samePath(f))
+    return true
+  })
+}
+
+/** A command that runs a hook of treecontext's and is left where it is. */
+interface LeftCommand { file: string; event: string; command: string }
+
+/** The commands that run treecontext's hooks in the hooks of a client's file
+ *  once treecontext's own entries are out of them (in a dry run: would be). */
+function commandsLeftIn(file: string, hooks: unknown): LeftCommand[] {
+  if (!hooks || typeof hooks !== 'object') return []
+  const rest = structuredClone(hooks)
+  if (Array.isArray(rest)) return ownCommandsIn(rest).map(command => ({ file, event: 'hooks', command }))
+  stripOwnedHooks(rest as Record<string, unknown>, ownsClaudeSettingsHook)
+  return Object.entries(rest).flatMap(([event, value]) => ownCommandsIn(value).map(command => ({ file, event, command })))
+}
+
+/**
+ * The same in Antigravity CLI's hooks file: every command that names one of
+ * treecontext's hooks, but for the named hook its own step takes back, also a
+ * copy of treecontext's command under another name (D1853). A file agy cannot
+ * read is left as it is by that step, and its hooks run again once it is
+ * corrected, so what its text holds counts too.
+ */
+function agyCommandsLeft(): LeftCommand[] {
+  const file = agyHooksPath()
+  const { state } = readAgyHooksFile(file)
+  if (state === 'unparsed' || state === 'unplaceable') {
+    let text = ''
+    try { text = readFileSync(file, 'utf8') } catch { /* the step's own line says it cannot be read */ }
+    return ownCommandsInText(text).map(command => ({ file, event: 'which agy cannot read now', command }))
+  }
+  const takenBack = agyHooksPresent(file) ? AGY_HOOK_NAME : null
+  return agyHookCommands(file).filter(({ name, command }) => name !== takenBack && hookOwnership(command) !== 'other')
+    .map(({ where, command }) => ({ file, event: where, command }))
+}
+
+/**
+ * Every command an uninstall leaves that still runs a script in treecontext's
+ * hooks folder, or its `hook` subcommand (D1853, D1854): in Claude Code's
+ * settings files, and in the hooks of Codex CLI and Antigravity CLI, whose own
+ * steps have taken treecontext's out by then. The scripts they name stay.
+ */
+function hookCommandsLeft(platform: Platform, inScope: (slug: string) => boolean): LeftCommand[] {
+  const out = inScope('claude') ? claudeSettingsFiles(platform).flatMap(file => commandsLeftIn(file, settingsData(file)['hooks'])) : []
+  const joined = (l: LeftCommand): boolean => hookOwnership(l.command) === 'joined'
+  const codex = getAgent('codex')
+  if (codex && inScope('codex')) out.push(...copiedHookSources(codex, platform).flatMap(({ where, hooks }) => commandsLeftIn(where, hooks)).filter(joined))
+  if (inScope('agy')) out.push(...agyCommandsLeft())
+  return out
+}
+
+/** What a run says of a command it leaves (hookCommandsLeft). */
+const leftCommandLine = (l: LeftCommand): string => hookOwnership(l.command) === 'joined'
+  ? `left as it is in ${l.file}, ${l.event}: ${l.command} — it names treecontext's hook, but install did not write that line, so uninstall does not take it out: take treecontext's part out of it by hand, then run uninstall again`
+  : `left as it is in ${l.file}, ${l.event}: ${l.command} — ${l.file === agyHooksPath() ? `uninstall takes out only the named hook "${AGY_HOOK_NAME}" that install wrote, and only from a file it can read` : 'uninstall takes nothing out of a group with no list of hooks'}: take it out by hand, then run uninstall again`
+
+/** What install says of a line of the developer's that names one of treecontext's hooks (D1854). Whether the line runs it is not read, so neither is said. */
+const keptCommandLine = (l: LeftCommand): string =>
+  `  hooks: kept as it is in ${l.file}, ${l.event}: ${l.command} — it names treecontext's hook, but install did not write that line; treecontext's own entry is beside it, so that hook may run twice until you take it out of your line`
+
+/** Install's lines for such commands in a client's hooks, where they begin at the events. */
+function joinedCommandLines(file: string, hooks: unknown): string[] {
+  return hookEntries(hooks).flatMap(({ event, entry }) => hookOwnership(entry.command) !== 'joined' ? [] : [
+    keptCommandLine({ file, event, command: String(entry.command) }),
+  ])
 }
 
 // ── Copies of the Claude Code block: Codex CLI verbatim ──
@@ -2777,12 +2980,13 @@ export function removeClaudeSettingsHooks(path: string, dryRun: boolean): Action
 type LooseMatcher = { matcher?: unknown; hooks?: Array<{ command?: unknown } & Record<string, unknown>> }
 
 /**
- * Take treecontext's entries out of a hooks map, in place. Only the matcher
+ * Take treecontext's entries out of a hooks map, in place; `owns` says which
+ * those are (Claude Code's settings also know the legacy ones). Only the matcher
  * entries THIS pass emptied are dropped — a foreign `{"matcher":"git",
  * "hooks":[]}`, or one carrying no hooks key at all, is the user's and
  * survives — and only the events this pass emptied are deleted.
  */
-function stripOwnedHooks(hooks: Record<string, unknown>): boolean {
+function stripOwnedHooks(hooks: Record<string, unknown>, owns: (command: unknown) => boolean = copyOwnedCommand): boolean {
   let changed = false
   for (const [event, arr] of Object.entries(hooks)) {
     if (!Array.isArray(arr)) continue
@@ -2790,7 +2994,7 @@ function stripOwnedHooks(hooks: Record<string, unknown>): boolean {
     for (const m of arr as LooseMatcher[]) {
       if (!m || typeof m !== 'object' || !Array.isArray(m.hooks)) continue
       const before = m.hooks.length
-      m.hooks = m.hooks.filter(h => !copyOwnedCommand(h?.command))
+      m.hooks = m.hooks.filter(h => !owns(h?.command))
       if (m.hooks.length < before) {
         changed = true
         if (m.hooks.length === 0) emptied.add(m)
@@ -3161,8 +3365,9 @@ export function upsertInstructions(path: string, force: boolean, dryRun: boolean
     : `${INSTRUCTIONS_CONTENT}\n`
 
   if (dryRun) return { type: 'instructions', path, status: 'dry-run' }
-  atomicWrite(path, content)
-  return { type: 'instructions', path, status: existing ? 'updated' : 'created' }
+  const existed = existsSync(path)
+  if (!atomicWrite(path, content)) return { type: 'instructions', path, status: 'unchanged' }
+  return { type: 'instructions', path, status: existed ? 'updated' : 'created' }
 }
 
 export function removeInstructions(path: string, dryRun: boolean): ActionResult | null {
@@ -3278,8 +3483,11 @@ export function removeClaudeSkill(dryRun: boolean, path: string = skillFilePath(
 
 // ── Global config (capture mode) ───────────────────────────────────
 
+const CAPTURE_ALREADY_SET = 'capture already set'
+
 export function installGlobalConfig(dryRun: boolean): ActionResult {
   const configPath = join(homedir(), '.treecontext', 'config.toml')
+  let detail: string | null = null
   if (existsSync(configPath)) {
     // The catch below covers ONLY read+parse: 'corrupt' is a verdict on
     // the bytes, and a failed UPDATE write (ENOSPC, EACCES) on a valid
@@ -3302,7 +3510,7 @@ export function installGlobalConfig(dryRun: boolean): ActionResult {
       // Skipping also preserves the file byte-for-byte: the update path
       // below re-serializes and loses comments.
       if (server.capture !== undefined) {
-        return { type: 'global-config', path: configPath, status: 'skipped', detail: 'capture already set' }
+        return { type: 'global-config', path: configPath, status: 'skipped', detail: CAPTURE_ALREADY_SET }
       }
       server.capture = true
       // Retired marker keys from the skip-condition hack; drop them when
@@ -3316,15 +3524,16 @@ export function installGlobalConfig(dryRun: boolean): ActionResult {
       return { type: 'global-config', path: configPath, status: 'updated', ...(note.length > 0 ? { detail: note.join('; ') } : {}) }
     }
     // Corrupt file: the fresh template below replaces it, but the bytes
-    // are the user's — side-file them first, same contract as
-    // bindings.json.corrupt. If the side-file rename fails (Windows
-    // lock, permissions), REFUSE the replacement rather than clobber
-    // the only copy (same policy as persistBindings).
-    if (!dryRun) {
-      // unlink-first: Windows rename refuses an existing destination.
-      try { unlinkSync(`${configPath}.corrupt`) } catch { /* not present */ }
+    // are the user's — side-file them first, under a name nothing holds, so
+    // a second broken file never takes the first one's copy (D1859), and say
+    // where. If that copy cannot be made (Windows lock, permissions), REFUSE
+    // the replacement rather than clobber the only copy (same policy as
+    // persistBindings).
+    if (dryRun) {
+      detail = `it does not parse as TOML; install would keep it as it is at ${freeBackupPath(configPath, '.corrupt')} and write a fresh one`
+    } else {
       try {
-        renameSync(configPath, `${configPath}.corrupt`)
+        detail = `it did not parse as TOML, so a fresh one was written and what it set is back at the defaults; the file as it was is at ${backupCorrupt(configPath, '.corrupt')}`
       } catch {
         return {
           type: 'global-config', path: configPath, status: 'skipped',
@@ -3351,9 +3560,9 @@ capture = true
 # max_sessions = 100            # the default; the entry safety net is 200 per session
 `
 
-  if (dryRun) return { type: 'global-config', path: configPath, status: 'dry-run' }
+  if (dryRun) return { type: 'global-config', path: configPath, status: 'dry-run', ...(detail ? { detail } : {}) }
   atomicWrite(configPath, content, 0o600)
-  return { type: 'global-config', path: configPath, status: 'created' }
+  return { type: 'global-config', path: configPath, status: 'created', ...(detail ? { detail } : {}) }
 }
 
 // ── CCS (Claude Code Switch) compatibility ────────────────────────
@@ -4114,10 +4323,13 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
 
   // Global config
   const configResult = installGlobalConfig(opts.dryRun)
-  if (configResult.status !== 'skipped') {
+  // One that could not be set aside is said too: it stays, and still does not parse (D1859).
+  const configKept = configResult.status === 'skipped' && configResult.detail !== CAPTURE_ALREADY_SET
+  if (configResult.status !== 'skipped' || configKept) {
     console.log(`Global config:`)
-    console.log(`  ${configResult.path} [${configResult.status}]`)
-    console.log(`  capture = true (conversation indexer enabled)\n`)
+    console.log(`  ${configResult.path} [${configResult.status}${configResult.detail ? ` — ${configResult.detail}` : ''}]`)
+    if (!configKept) console.log(`  capture = true (conversation indexer enabled)`)
+    console.log()
   }
 
   // MCP launcher wrapper — resolves node at runtime so the MCP `command` in
@@ -4144,7 +4356,7 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
 
     const launcherResult = installMcpLauncher(opts.dryRun)
     console.log(`MCP launcher:`)
-    console.log(`  ${launcherResult.path} [${launcherResult.status}]\n`)
+    console.log(`  ${launcherResult.path} [${launcherResult.status}${launcherResult.detail ? ` — ${launcherResult.detail}` : ''}]\n`)
   }
 
   let ccsMcpSynced = false
@@ -4167,6 +4379,18 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
     const agentResult: AgentInstallResult = { agent: agent.name, slug: agent.slug, actions: [] }
     console.log(`${agent.name}:`)
     try {
+
+    // Claude Code's settings files whose hooks install cannot write into, an
+    // event that is not a list among them: said before anything of Claude
+    // Code's is written, so a refused file leaves no entry and no script
+    // behind that nothing runs (D53, D1853).
+    if (agent.hooks?.format === 'claude-settings' && CAPTURE_PLATFORMS.has(agent.slug)) {
+      for (const file of new Set([getHookSettingsPath(agent, platform), ...getCcsHookTargets()])) {
+        const read = file === null ? null : readSettingsObject(file)
+        const problem = read?.state === 'ok' ? hooksShapeProblem(read.data['hooks']) : null
+        if (problem !== null) throw new Error(`${file}: ${problem}; install changed nothing of ${agent.name}'s. Correct the file and run install again`)
+      }
+    }
 
     // Codex's refusals, before anything of Codex's is written (D53): a
     // CODEX_HOME Codex itself refuses to start with, or a config.toml
@@ -4248,7 +4472,10 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
       // recoverable rather than merely unlikely. (Taken pre-write on purpose:
       // a copy made afterwards preserves our own output, which is no backup
       // at all.)
-      if (agent.slug === 'claude' && !opts.dryRun && existsSync(configPath)) {
+      // Only before a write that changes it (D1858): a copy of a file install
+      // leaves alone would replace the one worth having.
+      if (agent.slug === 'claude' && !opts.dryRun && existsSync(configPath)
+        && upsertJsonMcp(configPath, configRootKey(agent), entry, opts.force, true).status !== 'skipped') {
         try {
           writeFileSync(`${configPath}.treecontext-backup`, readFileSync(configPath), { mode: 0o600 })
         } catch { /* best effort — never block the install on the backup */ }
@@ -4344,6 +4571,7 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
         for (const l of codexScriptLines) console.log(l)
         if (codexHooks.action) agentResult.actions.push(codexHooks.action)
         for (const l of codexHooks.lines) console.log(l)
+        if (codexHooks.present) for (const src of copiedHookSources(agent, platform)) for (const l of joinedCommandLines(src.where, src.hooks)) console.log(l)
         if (codexHooks.refused) {
           failed.push({ agent: agent.name, message: `Codex's hooks file: ${codexHooks.refused}; install changed nothing in it, and Codex CLI stays tools-only` })
           agentResult.actions.push({ type: 'hook-settings', path: codexHooksPath(), status: 'error', detail: codexHooks.refused })
@@ -4402,6 +4630,9 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
           console.log(`  hooks: ${s.path} [${s.status}${s.detail ? ` — ${s.detail}` : ''}]`)
         }
         console.log(`  hooks: ${settingsPath} [${settingsResult.status}${settingsResult.detail ? ` — ${settingsResult.detail}` : ''}]`)
+        // D1854: a line of the developer's that also runs a hook of ours.
+        const sayJoined = (file: string): void => { for (const l of joinedCommandLines(file, settingsData(file)['hooks'])) console.log(l) }
+        sayJoined(settingsPath)
         // Also sync to all CCS instance settings (shared + bare instances)
         for (const ccsPath of getCcsHookTargets()) {
           if (ccsPath === settingsPath) continue
@@ -4409,6 +4640,7 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
           agentResult.actions.push(ccsResult)
           wroteIn(ccsPath, 'claude', 'hooks-block', dirname(ccsPath), ccsResult.status)
           console.log(`  hooks: synced to CCS (${ccsPath}) [${ccsResult.status}]`)
+          sayJoined(ccsPath)
         }
         // D1440: ~/.claude/settings.json while CLAUDE_CONFIG_DIR has Claude
         // Code read another file. Where something reads it (a Claude Code
@@ -4433,6 +4665,7 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
               agentResult.actions.push(kept)
               wroteIn(home.path, 'claude', 'hooks-block', claudeHomeDir(), kept.status)
               console.log(`  hooks: ${home.hooks ? `treecontext's also in ${home.path}, kept and written as this build writes them` : `also ${home.path}`} [${kept.status}] — ${home.readers.length > 0 ? `${home.readers.join('; ')}; ` : ''}Claude Code reads ${settingsPath} while CLAUDE_CONFIG_DIR is set, and runs a hook that is in both files once`)
+              sayJoined(home.path)
             } catch (e) {
               const message = redactHome(e instanceof Error ? e.message : String(e))
               agentResult.actions.push({ type: 'hook-settings', path: home.path, status: 'error', detail: message })
@@ -4470,6 +4703,8 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
         console.log(`  hooks: none written — ${agyToolsOnlyLine(agyCapture)}`)
       } else {
         for (const l of agyStep?.lines ?? []) console.log(l)
+        // D1854: a line of the developer's in another named hook of theirs, beside treecontext's own.
+        if (agyStep?.present) for (const l of hookCommandsLeft(platform, slug => slug === 'agy')) console.log(keptCommandLine(l))
       }
     } else {
       console.log(`  hooks: not supported by ${agent.name}`)
@@ -4572,7 +4807,10 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
     for (const f of failed) console.error(`  ${f.agent}: ${f.message}`)
   }
 
-  console.log(`\nInstall complete.${opts.dryRun ? ' (dry-run — no files were modified)' : ' Restart your coding agent to start using treecontext.'}`)
+  // D1855: an install that failed for a client is not complete.
+  console.log(failed.length > 0
+    ? `\nInstall incomplete: ${andList([...new Set(failed.map(f => f.agent))])} could not be wired, see above.${opts.dryRun ? ' (dry-run — no files were modified)' : ''}`
+    : `\nInstall complete.${opts.dryRun ? ' (dry-run — no files were modified)' : ' Restart your coding agent to start using treecontext.'}`)
 
   if (!opts.dryRun && !isCommandAvailable('treecontext')) {
     const cliPath = resolveCliPath()
@@ -4657,6 +4895,38 @@ export function lostRecordLeftovers(platform: Platform, inScope: (slug: string) 
   return lines
 }
 
+/**
+ * What uninstall leaves where there is no install record at all (the whole
+ * `~/.treecontext` deleted first, say): the same shapes, but only those a
+ * settings file really holds, since a home install never wrote into has no
+ * record either. Nothing is removed (D1859).
+ */
+function noRecordLeftovers(platform: Platform, inScope: (slug: string) => boolean): string[] {
+  const lines: string[] = []
+  const rulesIn = (data: Record<string, unknown>, rule: (t: string) => string): string[] => {
+    const allow = (data['permissions'] as { allow?: unknown } | null | undefined)?.allow
+    return Array.isArray(allow) ? APPROVED_TOOLS.map(rule).filter(r => allow.includes(r)) : []
+  }
+  const rulesLine = (rules: string[]): string => `the permissions.allow ${rules.length === 1 ? 'rule' : 'rules'} ${andList(rules)}`
+  if (inScope('claude')) {
+    const main = getAgent('claude') ? getHookSettingsPath(getAgent('claude')!, platform) : null
+    for (const file of claudeApprovalFiles(platform)) {
+      const data = settingsData(file)
+      const rules = rulesIn(data, CLAUDE_DIALECT.rule)
+      // The key alone is as likely the developer's own: it is named beside another thing install writes there.
+      const installWasHere = rules.length > 0 || hookEntries(data['hooks']).some(h => typeof h.entry.command === 'string' && copyOwnedCommand(h.entry.command))
+      const idle = file === main && data[IDLE_COMPACTION_KEY] === false && installWasHere
+      const held = [...(rules.length > 0 ? [rulesLine(rules)] : []), ...(idle ? [`"${IDLE_COMPACTION_KEY}": false`] : [])]
+      if (held.length > 0) lines.push(`Claude Code: ${file} — ${held.join(', and ')}`)
+    }
+  }
+  if (inScope('agy')) {
+    const rules = rulesIn(settingsData(agySettingsPath()), AGY_DIALECT.rule)
+    if (rules.length > 0) lines.push(`Antigravity CLI: ${agySettingsPath()} — ${rulesLine(rules)}`)
+  }
+  return lines
+}
+
 export async function uninstall(opts: {
   yes: boolean
   dryRun: boolean
@@ -4708,6 +4978,12 @@ export async function uninstall(opts: {
     agents = AGENTS.filter(a => {
       const path = getConfigPath(a, platform)
       return (path && existsSync(path)) || (isApprovalClient(a.slug) && Object.keys(writtenApprovals(a.slug)).length > 0) || recordedClients.has(a.slug)
+        // D1853: or its settings still hold treecontext's hooks, though its
+        // entry and the record are gone: the scripts below go with them.
+        || (a.slug === 'claude' && claudeSettingsFiles(platform).some(f => ownCommandsIn(settingsData(f)['hooks']).length > 0))
+        // D1854: or its hooks file still holds a line an earlier uninstall left and named, or treecontext's named hook in a file corrected since.
+        || (a.slug === 'agy' && agyHooksPresent())
+        || (a.slug !== 'claude' && hookCommandsLeft(platform, slug => slug === a.slug).length > 0)
     })
   }
   // A run that names no agent is a FULL uninstall, and a full uninstall owns
@@ -4724,15 +5000,27 @@ export async function uninstall(opts: {
   // file and in the shapes install writes, for the developer to remove by
   // hand. It still exits 0, as install does over the same record.
   // A record that cannot be locked is not lost: the first write below says so (D976).
+  const inScope = (slug: string): boolean => fullScope || agents.some(a => a.slug === slug)
   const lostRecord = !opts.hooksOnly && installStateUnreadable() && !installStateLocked()
-    ? lostRecordLeftovers(platform, (slug) => fullScope || agents.some(a => a.slug === slug))
+    ? lostRecordLeftovers(platform, inScope)
     : null
+  // D1859: no record at all, over files that hold what only a record can
+  // give back. The same words; nothing to repair, and nothing to say where
+  // the files hold none of it.
+  const noRecord = !opts.hooksOnly && !lostRecord && installStateAbsent() ? noRecordLeftovers(platform, inScope) : []
+  const withoutRecordWarning = '[warn] Without install\'s record uninstall cannot tell what install wrote from what you wrote, so it removes none of the following; '
+    + 'remove them by hand where install wrote them:'
+  if (noRecord.length > 0) {
+    console.error(`[warn] treecontext's install record ${installStatePath()} is not there.`)
+    console.error(withoutRecordWarning)
+    for (const line of noRecord) console.error(`  ${line}`)
+    console.log()
+  }
   if (lostRecord) {
     // The repair says where the record went; a dry run moves nothing.
     if (opts.dryRun) console.error(`[warn] treecontext's install record ${installStatePath()} could not be read (a real run settles it, as install does).`)
     else repairInstallState()
-    console.error('[warn] Without install\'s record uninstall cannot tell what install wrote from what you wrote, so it removes none of the following; '
-      + 'remove them by hand where install wrote them:')
+    console.error(withoutRecordWarning)
     for (const line of lostRecord) console.error(`  ${line}`)
     if (lostRecord.length === 0) console.error('  (none of the files install writes these into is here)')
     console.log()
@@ -4764,12 +5052,24 @@ export async function uninstall(opts: {
   // remains (a file that refuses the write), agy's entry stays draining.
   const agyOut = agents.some(a => a.slug === 'agy') ? takeBackAgyHooks(opts.dryRun) : null
   const agyKept = agyOut?.present === true
+  // D1853: a settings file uninstall cannot take treecontext's hooks out of
+  // (it does not parse, or an event in it is not a list) refuses Claude Code's
+  // part before anything of it is removed: the hooks left there run the
+  // scripts, so neither goes without the other.
+  const claudeStays = agents.some(a => a.slug === 'claude')
+    ? claudeSettingsFiles(platform).map(whyHooksStay).filter((why): why is string => why !== null) : []
   // The agents whose hooks this run takes away: Codex not, where its hooks remain.
-  const leaving = new Set(agents.filter(a => !(a.hooks?.format === 'codex-hooks' && codexKept) && !(a.slug === 'agy' && agyKept)).map(a => a.slug))
+  const leaving = new Set(agents.filter(a => !(a.hooks?.format === 'codex-hooks' && codexKept) && !(a.slug === 'agy' && agyKept)
+    && !(a.slug === 'claude' && claudeStays.length > 0)).map(a => a.slug))
 
   // D1758: what install's record says it wrote for Claude Code, in any profile:
   // uninstall visits these as well as the places it computes from this shell.
   const recordedClaude = readWritten().filter(w => w.client === 'claude')
+  // The commands a client's hooks keep (D1853, D1854), each named; its uninstall is then not complete.
+  const sayLeft = (agent: AgentDefinition, result: AgentInstallResult, left: LeftCommand[]): void => {
+    for (const l of left) console.log(`${agent.name}: ${leftCommandLine(l)}`)
+    if (left.length > 0) result.refused ??= `treecontext's hooks are still named in ${andList([...new Set(left.map(l => l.file))])}`
+  }
   // The skills visited so far, by real path, so a skill folder two profiles share is one file.
   const skillsVisited = new Set<string>()
 
@@ -4784,10 +5084,18 @@ export async function uninstall(opts: {
       continue
     }
 
+    if (agent.slug === 'claude' && claudeStays.length > 0) {
+      agentResult.refused = `${claudeStays.join('; ')}; uninstall changed nothing of Claude Code's: correct ${claudeStays.length === 1 ? 'the file' : 'the files'} and run uninstall again`
+      console.log(`${agent.name}: refused — ${agentResult.refused}`)
+      results.push(agentResult)
+      continue
+    }
+
     if (agent.slug === 'agy' && agyOut) {
       if (agyOut.action) agentResult.actions.push(agyOut.action)
       for (const l of agyOut.lines) console.log(`${agent.name}:${l.replace(/^ {2}hooks:/, ' hooks:')}`)
       if (agyOut.refused) agentResult.refused = agyOut.refused
+      sayLeft(agent, agentResult, hookCommandsLeft(platform, slug => slug === 'agy'))
     }
     if (configPath && !opts.hooksOnly && agent.slug === 'agy' && agyKept) {
       const mode = setEntryCapture(agent, configPath, true, opts.dryRun)
@@ -4822,24 +5130,6 @@ export async function uninstall(opts: {
 
     // Remove hooks
     if (agent.hooks?.format === 'claude-settings') {
-      // A Codex copy runs these same scripts. Removing them under
-      // it would leave every entry of the copy aimed at nothing, so the
-      // scripts stay and the command that removes the copy first is named.
-      const copies = copiesRunningClaudeScripts(platform, leaving)
-      const removing = leaving
-      const launcherUsers = AGENTS.filter(a => !removing.has(a.slug) && hasTreecontextEntry(a, platform))
-      const scriptResults = removeClaudeHookScripts(opts.dryRun, opts.hooksOnly, copies.length > 0, launcherUsers.length > 0)
-      if (launcherUsers.length > 0 && !opts.hooksOnly) {
-        console.log(`${agent.name}: kept the MCP launcher ${mcpLauncherPath()}: ${launcherUsers.map(a => a.name).join(', ')} still start${launcherUsers.length === 1 ? 's' : ''} treecontext through it`)
-      }
-      agentResult.actions.push(...scriptResults)
-      if (copies.length > 0) {
-        const cmds = copies.map(a => `treecontext uninstall --agent ${a.slug}`).join(' and ')
-        agentResult.refused = `kept the Claude Code hook scripts in ${join(homedir(), '.claude', HOOK_SCRIPTS_DIR_NAME)}: `
-          + `${copies.map(a => a.name).join(' and ')} still run${copies.length === 1 ? 's' : ''} them through ${copies.length === 1 ? 'its' : 'their'} own hooks; `
-          + `remove those hooks first: ${cmds}, then uninstall Claude Code again`
-        console.log(`${agent.name}: refused — ${agentResult.refused}`)
-      }
       const settingsPath = getHookSettingsPath(agent, platform)
       let blockGone = false
       if (settingsPath) {
@@ -4921,6 +5211,34 @@ export async function uninstall(opts: {
         const ccsResult = removeClaudeSettingsHooks(ccsPath, opts.dryRun)
         if (ccsResult) agentResult.actions.push(ccsResult)
       }
+      // The scripts last, once no settings file names them: a write above that
+      // fails ends the run with every script still there (D1853).
+      // A Codex copy runs these same scripts. Removing them under
+      // it would leave every entry of the copy aimed at nothing, so the
+      // scripts stay and the command that removes the copy first is named.
+      const copies = copiesRunningClaudeScripts(platform, leaving)
+      const removing = leaving
+      const launcherUsers = AGENTS.filter(a => !removing.has(a.slug) && hasTreecontextEntry(a, platform))
+      // A command uninstall takes nothing out of (a line of the developer's
+      // that runs a hook of treecontext's, a group with no list of hooks)
+      // stays, and so does the script it runs (D1853, D1854).
+      // One in another client's file is said by that client's own step, or here
+      // where this run has none for it and leaves it no hook of treecontext's.
+      const saidElsewhere = new Set([...agents, ...copies].map(a => a.slug))
+      const stillNamed = hookCommandsLeft(platform, slug => slug === 'claude' || !saidElsewhere.has(slug))
+      const scriptResults = removeClaudeHookScripts(opts.dryRun, opts.hooksOnly, copies.length > 0, launcherUsers.length > 0, hookCommandsLeft(platform, () => true).map(l => l.command))
+      sayLeft(agent, agentResult, stillNamed)
+      if (launcherUsers.length > 0 && !opts.hooksOnly) {
+        console.log(`${agent.name}: kept the MCP launcher ${mcpLauncherPath()}: ${launcherUsers.map(a => a.name).join(', ')} still start${launcherUsers.length === 1 ? 's' : ''} treecontext through it`)
+      }
+      agentResult.actions.push(...scriptResults)
+      if (copies.length > 0) {
+        const cmds = copies.map(a => `treecontext uninstall --agent ${a.slug}`).join(' and ')
+        agentResult.refused = `kept the Claude Code hook scripts in ${join(homedir(), '.claude', HOOK_SCRIPTS_DIR_NAME)}: `
+          + `${copies.map(a => a.name).join(' and ')} still run${copies.length === 1 ? 's' : ''} them through ${copies.length === 1 ? 'its' : 'their'} own hooks; `
+          + `remove those hooks first: ${cmds}, then uninstall Claude Code again`
+        console.log(`${agent.name}: refused — ${agentResult.refused}`)
+      }
       if (scriptResults.some(r => r.status !== 'skipped')) console.log(`${agent.name}: hooks removed`)
     } else if (agent.hooks?.format === 'vscode-hooks') {
       // Wrapper removal sits outside the settingsPath gate: the wrappers
@@ -4952,6 +5270,9 @@ export async function uninstall(opts: {
         agentResult.refused = `treecontext's hooks are still written in ${codexHooksPath()}, which does not parse now, and will run when it does; repair the file and run uninstall again (Codex CLI's entry is kept draining until then)`
         console.log(`${agent.name}: incomplete — ${agentResult.refused}`)
       }
+      // D1854: a line of the developer's that runs treecontext's hook stays, is
+      // said, and keeps the uninstall from calling itself complete.
+      sayLeft(agent, agentResult, hookCommandsLeft(platform, slug => slug === 'codex'))
       // A take-back the file refused is not a finished uninstall: the hooks
       // remain and still run, so the run says so and exits non-zero, as
       // install does for the same refusal (D53).
@@ -5079,8 +5400,8 @@ export async function uninstall(opts: {
 
   // The idle-compaction key install wrote (D361): out again only while the
   // file still holds the value install wrote, by install's own record.
-  if (!opts.hooksOnly && (fullScope || agents.some(a => a.slug === 'claude'))) {
-    for (const r of removeIdleCompactionWritten(opts.dryRun)) {
+  if (!opts.hooksOnly && claudeStays.length === 0 && (fullScope || agents.some(a => a.slug === 'claude'))) {
+    for (const r of removeIdleCompactionWritten(opts.dryRun, atomicWrite)) {
       if (r.removed) {
         results.push({ agent: 'Claude Code (idle compaction)', slug: 'claude', actions: [{ type: 'hook-settings', path: r.file, status: opts.dryRun ? 'dry-run' : 'updated', detail: `${IDLE_COMPACTION_KEY} removed` }] })
         console.log(`Claude Code: idle compaction setting that install wrote removed from ${r.file}`)
@@ -5110,7 +5431,7 @@ export async function uninstall(opts: {
       const removing = leaving
       const launcherUsers = AGENTS.filter(a => !removing.has(a.slug) && hasTreecontextEntry(a, platform))
       const copies = copiesRunningClaudeScripts(platform, removing)
-      const orphaned = removeClaudeHookScripts(opts.dryRun, false, copies.length > 0, launcherUsers.length > 0)
+      const orphaned = removeClaudeHookScripts(opts.dryRun, false, copies.length > 0, launcherUsers.length > 0, hookCommandsLeft(platform, () => true).map(l => l.command))
       if (orphaned.some(r => r.status !== 'skipped')) {
         results.push({ agent: 'Claude Code (hook scripts)', slug: 'claude', actions: orphaned })
         console.log(`Claude Code: orphaned hook scripts removed from ${join(homedir(), '.claude', HOOK_SCRIPTS_DIR_NAME)}`)
@@ -5194,7 +5515,8 @@ export async function uninstall(opts: {
   // named by it. A dry run changes nothing.
   if (!opts.dryRun) forgetWritten(w => !entryStillWritten(w))
 
-  const lostNote = lostRecord && lostRecord.length > 0 ? ' install\'s record could not be read, so what it would have named was left: see the warning above.' : ''
+  const lostNote = lostRecord && lostRecord.length > 0 ? ' install\'s record could not be read, so what it would have named was left: see the warning above.'
+    : noRecord.length > 0 ? ' install\'s record is not there, so what it would have named was left: see the warning above.' : ''
   if (results.length === 0) {
     console.log(`Nothing to uninstall.${lostNote}`)
   } else {
@@ -5871,7 +6193,7 @@ export function claudeHooksBlockState(platform: Platform, file?: string | null):
   const claude = getAgent('claude')
   const path = file !== undefined ? file : claude ? getHookSettingsPath(claude, platform) : null
   if (!path || !existsSync(path)) return 'absent'
-  const view = ownedHookView(readJsonSafe(path)['hooks'])
+  const view = ownedHookView(settingsData(path)['hooks'])
   if (Object.keys(view).length === 0) return 'absent'
   if (hookViewDifferences(view, ownedHookView(claudeHooksBlock())).length === 0) return 'installed'
   // F11: the fork's start alone missing is the fork row's (D895), never a
@@ -5901,7 +6223,7 @@ export function claudeHooksBlockState(platform: Platform, file?: string | null):
 export function claudeHomeSettings(platform: Platform): { path: string; hooks: boolean; readers: string[]; clients: string[] } | null {
   if (!claudeConfigRelocated()) return null
   const path = join(claudeHomeDir(), 'settings.json')
-  const hooks = existsSync(path) && Object.keys(ownedHookView(readJsonSafe(path)['hooks'])).length > 0
+  const hooks = existsSync(path) && Object.keys(ownedHookView(settingsData(path)['hooks'])).length > 0
   const readers = claudeCodeArtifactsIn(claudeHomeDir()).map(a => `Claude Code run without CLAUDE_CONFIG_DIR reads it (${a} is there)`)
   const clients = detectAgents(platform).filter(x => AS_IS_CLIENTS.has(x.slug)).map(a => a.name)
   for (const name of clients) readers.push(`${name} reads it as it is`)
@@ -6772,7 +7094,8 @@ export async function doctor(): Promise<DiagnosticResult[]> {
       results.push({
         check: 'Store schema', status: 'error',
         detail: `${ahead.join('; ')} — newer than this build (max v${maxSupportedVersion})`,
-        fix: 'Upgrade treecontext: npm install -g treecontext@latest',
+        // D1857: the package this build is, on the tag its betas ship under.
+        fix: `Upgrade treecontext: npm install -g ${packageName()}@beta`,
       })
     }
     if (unreadable.length > 0) {
@@ -7710,9 +8033,7 @@ export async function doctor(): Promise<DiagnosticResult[]> {
 
       // Check if hooks are installed in CCS targets
       const hooksInstalled = targets.every(t => {
-        if (!existsSync(t)) return false
-        const content = readFileSync(t, 'utf8')
-        return content.includes(TC_HOOK_PREFIX)
+        return existsSync(t) && hookEntries(settingsData(t)['hooks']).some(({ entry }) => namesHookScript(entry.command))
       })
       // "Synced" only ever meant "the name appears in the file", which is
       // true of a command the shell cannot run. Grade runnability here too:
@@ -7782,6 +8103,8 @@ export async function doctor(): Promise<DiagnosticResult[]> {
   const agentRows: DiagnosticResult[] = []
   let agentsCapture = 0
   let agentsModeWrong = 0
+  // The clients whose server serves in capture mode while no hook of theirs runs (D1855).
+  const agentsUnhooked: Array<{ name: string; fix: string }> = []
   // Codex's own directory, where CODEX_HOME names one (codex-home.ts): the
   // directory every Codex row reads, or one Codex itself refuses to start
   // with, which no agent row would show (nothing of Codex's is found there).
@@ -7931,6 +8254,11 @@ export async function doctor(): Promise<DiagnosticResult[]> {
     // row (unmanagedHookRow) carrying a command that works.
     let unmanagedRow: DiagnosticResult | null = null
     let unmanagedHooksPresent = false
+    // D1855: no hook wired, which install puts right; and a settings shape
+    // install refuses, which only the developer can.
+    let unhooked = false
+    let hooksNeedInstall = false
+    let handFix: string | null = null
     const hooksUnmanaged = agent.hooks != null && !CAPTURE_PLATFORMS.has(agent.slug)
     // The client clause (computed above) is appended last, after the MCP
     // and instruction parts, so it reads as one unit.
@@ -7953,8 +8281,22 @@ export async function doctor(): Promise<DiagnosticResult[]> {
         // Same names install writes, .cmd and all — see claudeHookScriptPaths.
         const requiredScripts = claudeHookScriptPaths(platform)
         const missing = requiredScripts.filter(p => !existsSync(p))
+        // D1855: the scripts in place capture nothing until a settings file
+        // Claude Code reads runs them.
+        const notWired = claudeHooksNotWired(platform)
+        const userSettings = getHookSettingsPath(agent, platform)
+        const odd = userSettings ? hooksShapeProblem(settingsData(userSettings)['hooks']) : null
+        unhooked = notWired !== null || missing.length === requiredScripts.length
+        if (notWired !== null && missing.length < requiredScripts.length) {
+          parts.push(notWired)
+          hooksNeedInstall = true
+        }
+        if (odd !== null && userSettings) {
+          parts.push(`${userSettings}: ${odd}, so install writes nothing there`)
+          handFix = `correct "hooks" in ${userSettings} by hand, then run treecontext install --agent ${agent.slug}`
+        }
         if (missing.length === 0) {
-          parts.push('hooks installed')
+          if (notWired === null) parts.push('hooks installed')
         } else if (missing.length === requiredScripts.length) {
           parts.push('hooks missing')
         } else {
@@ -7982,8 +8324,8 @@ export async function doctor(): Promise<DiagnosticResult[]> {
           // /clear gets no packet and a resumed session no capture sign.
           // Installs from before 0.1.0-beta.1 wired it on startup and
           // compact only; re-running install rewrites the matchers.
-          const unwired = claudeSessionStartUnwired(readJsonSafe(settingsPath))
-          if (unwired.length > 0) {
+          const unwired = claudeSessionStartUnwired(settingsData(settingsPath))
+          if (unwired.length > 0 && notWired === null) {
             results.push({
               check: `${agent.name}: re-orientation hooks`, status: 'warn',
               detail: `session-start is not wired on ${unwired.join(' and ')} — a /clear gets no re-orientation packet and the session no capture sign`,
@@ -7991,7 +8333,7 @@ export async function doctor(): Promise<DiagnosticResult[]> {
             })
           }
         }
-        if (settingsPath && existsSync(settingsPath) && claudeForkStartUnwired(readJsonSafe(settingsPath))) {
+        if (settingsPath && existsSync(settingsPath) && claudeForkStartUnwired(settingsData(settingsPath))) {
           // D871 as D895: an install from before 0.1.0-beta.5 never hears a
           // fork's start; a branch's carried work is still followed from the
           // first event that links it (D888).
@@ -8006,7 +8348,7 @@ export async function doctor(): Promise<DiagnosticResult[]> {
           // event was added (PostToolUseFailure and PostToolBatch, D400 and
           // D401) keeps the events it had and never hears the new one, so
           // the calls only that event carries are never journaled.
-          const missing = claudeCaptureEventsUnwired(readJsonSafe(settingsPath), await claudeVersionOnce())
+          const missing = claudeCaptureEventsUnwired(settingsData(settingsPath), await claudeVersionOnce())
           if (missing.length > 0) {
             results.push({
               check: `${agent.name}: capture events`, status: 'warn',
@@ -8019,7 +8361,7 @@ export async function doctor(): Promise<DiagnosticResult[]> {
           // D1240 (the attack on its design, break 3): the call record's
           // entry is present but its matcher, hand-edited or narrowed, no
           // longer covers a search, which every other row passes.
-          const cover = claudeCallRecordCoverage(readJsonSafe(settingsPath))
+          const cover = claudeCallRecordCoverage(settingsData(settingsPath))
           if (cover !== null && !cover.coversQuery) {
             results.push({
               check: `${agent.name}: call record`, status: 'warn',
@@ -8032,7 +8374,7 @@ export async function doctor(): Promise<DiagnosticResult[]> {
           // D404: a block an earlier build wrote names no client in its
           // commands, so its hooks state nothing about how a call ended and
           // a call Claude Code said succeeded is classed by its text.
-          const unnamed = claudeHookCommandsNamingNoClient(readJsonSafe(settingsPath))
+          const unnamed = claudeHookCommandsNamingNoClient(settingsData(settingsPath))
           if (unnamed.length > 0) {
             results.push({
               check: `${agent.name}: exit classes`, status: 'warn',
@@ -8045,7 +8387,7 @@ export async function doctor(): Promise<DiagnosticResult[]> {
           // D251: a hook command without `exec` leaves /bin/sh between
           // claude and the hook, so the pid-keyed session joins miss —
           // capture still runs, identity falls back to the echo.
-          const noExec = claudeHookCommandsWithoutExec(readJsonSafe(settingsPath))
+          const noExec = claudeHookCommandsWithoutExec(settingsData(settingsPath))
           if (noExec.length > 0) {
             results.push({
               check: `${agent.name}: session identity`, status: 'warn',
@@ -8199,7 +8541,7 @@ export async function doctor(): Promise<DiagnosticResult[]> {
       }
     }
 
-    const installNeeded = interpreterProblem || channelProblem || !parts.every(p =>
+    const installNeeded = interpreterProblem || channelProblem || hooksNeedInstall || handFix !== null || !parts.every(p =>
       !p.includes('not configured') && !p.includes('missing') && !p.includes('error')
       && !p.includes('outdated'),
     )
@@ -8285,6 +8627,8 @@ export async function doctor(): Promise<DiagnosticResult[]> {
       && parts.filter(p => /not configured|missing|error|outdated/.test(p) && !p.startsWith('headless workers:')).every(p => p === 'MCP not configured')
     const fix = agyEntryOnly
       ? approval?.fix
+      : handFix !== null
+      ? handFix
       : installNeeded
       ? `treecontext install --force --agent ${agent.slug}${flag}`
       : hasModeProblem
@@ -8300,6 +8644,7 @@ export async function doctor(): Promise<DiagnosticResult[]> {
     agentRows.push(agentRow)
     if (approval) approvalRemedies.set(agentRow, approval.remedy)
     if (hasModeProblem && fix) modeFixes.push(fix)
+    if (unhooked && mcpArgs && serveCaptures(mcpArgs, globalConfigCapture())) agentsUnhooked.push({ name: agent.name, fix: fix ?? INSTALL_COMMAND })
     if (agent.slug === 'claude') {
       const settingsPath = getHookSettingsPath(agent, platform)
       if (settingsPath) {
@@ -8307,7 +8652,7 @@ export async function doctor(): Promise<DiagnosticResult[]> {
         results.push({ check: 'Idle compaction', ...row })
         // D1821: the Interrupt event has a floor of its own; what the client
         // found makes of it is said where the capture-events row cannot.
-        const settings = readJsonSafe(settingsPath)
+        const settings = settingsData(settingsPath)
         const interrupt = Object.keys(ownedHookView(settings['hooks'])).length > 0
           ? interruptRow(await claudeVersionOnce(), holdsInterruptHook(settings), `treecontext install --force --agent ${agent.slug}`) : null
         if (interrupt !== null) results.push({ check: 'Interrupted turns', ...interrupt })
@@ -8361,7 +8706,14 @@ export async function doctor(): Promise<DiagnosticResult[]> {
   // hooks runs its server without capture, and that is correct.
   if (agentsTotal > 0) {
     const plural = (n: number): string => `${n} agent${n !== 1 ? 's' : ''}`
-    if (agentsModeWrong === 0) {
+    if (agentsModeWrong === 0 && agentsUnhooked.length > 0) {
+      // D1855: capture mode is the server's half; with no hook that runs there is nothing to index.
+      results.push({
+        check: 'Conversation indexer', status: 'warn',
+        detail: `${agentsCapture} of ${plural(agentsTotal)} in capture mode, but no capture hook of ${andList(agentsUnhooked.map(a => a.name))} is wired, so nothing of its sessions is captured`,
+        fix: agentsUnhooked[0]!.fix,
+      })
+    } else if (agentsModeWrong === 0) {
       results.push({
         check: 'Conversation indexer', status: 'ok',
         detail: `${agentsCapture} of ${plural(agentsTotal)} in capture mode, each as its capture hooks call for`,
@@ -8548,13 +8900,14 @@ export async function dumpDebugLogs(): Promise<void> {
 
 // ── Helpers ─────────────────────────────────────────────────────────
 
-function getVersion(): string {
+function ownPackageJson(): { name?: string; version?: string } {
   try {
-    const pkg = JSON.parse(
-      readFileSync(join(import.meta.dirname ?? '.', '../../package.json'), 'utf8'),
-    ) as { version: string }
-    return pkg.version
+    return JSON.parse(readFileSync(join(import.meta.dirname ?? '.', '../../package.json'), 'utf8')) as { name?: string; version?: string }
   } catch {
-    return 'unknown'
+    return {}
   }
 }
+
+const getVersion = (): string => ownPackageJson().version ?? 'unknown'
+/** The name this package is installed by. */
+const packageName = (): string => ownPackageJson().name ?? 'treecontext-mcp'

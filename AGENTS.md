@@ -114,6 +114,13 @@ hand-written models, never the client's word.
   Codex's own block (src/server/codex-hooks.ts); Gemini CLI is an archived platform (D399):
   install never wires it, uninstall's archived sweep removes what an
   earlier build wrote for it, and doctor names the leftovers
+- `src/server/hook-command-owner.ts` — whose a hook command is
+  (`hookOwnership`, D1544, D1854), the one reading install, uninstall, doctor
+  and the Codex and agy removers share: `own` by the program it runs (never by
+  words its text holds), `joined` a developer's line that runs or names a hook
+  of treecontext's (kept whole and said, its script kept, in every client's
+  file: `hookCommandsLeft`), `other` theirs. Say "names", never "runs", of a
+  joined line: which it does is not read
 - `src/server/idle-compaction.ts` — Claude Code's idle-compaction key
   (D290, D304, D338): the version parse and the 2.1.290 / 2.1.302 floors,
   what install does about the key, and doctor's row for it
@@ -1075,4 +1082,17 @@ node dist/server/cli.js doctor      # after a build
   Codex's app server. A reinstall that changes nothing must leave
   `~/.codex/hooks.json` byte for byte, since any change to a hook's place
   or text makes Codex distrust it
-
+- Install writes a file only where its bytes change (`atomicWrite` compares,
+  `writeOwnScript` for the launcher and the hook scripts, D1858) and replaces
+  it by one rename: a hook may be starting while install runs, so never write
+  one of these in place, and never unlink first except on Windows. A new
+  write of install's goes through them and reports `unchanged` where they say
+  nothing was written
+- Every read of a settings file's hooks goes through `hookEntries`, and every
+  removal through `stripOwnedHooks` (D1853): a developer's file holds null
+  groups, groups with no `hooks` list and entries with no command. Whose a
+  command is is `hookOwnership`'s answer alone (D1854); which script a command
+  is for, whatever home it was written under, is `namesHookScript`'s and
+  `namesScript`'s, for doctor's rows (D1856): never `includes('tc-...')`.
+  Antigravity CLI's hooks file is keyed by hook name, one level above the
+  events: read it with `agyHookCommands`, never `hookEntries`

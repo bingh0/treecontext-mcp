@@ -9774,6 +9774,70 @@ D1843 2026-12-24 [I]
   touches: D1842 D1725 D1629 D1628
 # the builder's reading of beta.6 batch 8, unit u28-macos-probe, for the owner's read: the shape of the probe `D1842` rules, and the three outcomes it is read by, of which the ruling names the first two and the third (a lane whose volume keeps letter case apart) is the builder's; the line ends in `answer=problem-shown`, `answer=no-problem` or `answer=not-answered`, and on the macOS job of a GitHub Actions run it is printed as a notice, so the run's page lists it; a control on every system, the import by the file's own name given the word (`D1629`), shows that the probe reads the word where it is given; built in tests/server/import-letter-case-probe.test.ts and tests/helpers/import-case-probe.ts, the door that of tests/server/handoff-path.test.ts (`D1725`), the echo composed as the PostToolUse hook composes it and judged by the store's own rule (`importEchoHolds`); proven on Linux, and on a case-folding file system on Linux by hand (hand-over: docs/build/beta.6/u28-macos-probe.md); rows of tests/mutants/u28-macos-probe.json
 
+D1852 2026-12-25 [I]
+  resp:  uninstall takes the idle-compaction key back by the writer install put it there with: a `settings.json` that is a link is written where it points and stays a link, so the key leaves the file the profiles share, and the file keeps the mode it had [I]
+  ->     structural
+  sib:   none -- a profile cut off from its shared settings by an uninstall, the key left in the shared file for good under a line that says it was removed, and a settings file only its owner could read opened to every user, is what this prevents, not a behaviour
+  serves: N9
+  touches: D1440 D361 D1740
+# carries out `D1440` (a settings file that is a link "is written where it points and stays a link") and `D361` where they were not: the audit of 2026-12-24, subject 3, findings B1 and W1, both confirmed by its second reader and the same on `0.1.0-beta.5`; the take-back wrote through the record's own writer, which replaces a link and sets mode 0644, and no list of the settings writers (`D1440`, `D1740`) named it; src/server/idle-compaction.ts `removeIdleCompactionWritten` now takes the writer from its caller, with no default; unit u30-install-fixes
+
+D1853 2026-12-25 [I]
+  resp:  `D1540` as it stands, for a settings file whose `hooks` have a shape of their own: a group that is null or has no list of hooks, and a null in such a list, are the developer's: install and uninstall finish and leave them as they were; `hooks` that are not an object, or an event that is not a list, fail install before anything of Claude Code's is written, naming the file and the event; uninstall refuses Claude Code's part, before anything of it is removed, where a settings file holds treecontext's hooks in such a shape, or does not parse and has them written in it, and does not say it is complete; the hook scripts go last, only once no settings file names them, and a script a file still names stays and is said, Antigravity CLI's hooks file too, where a copy of treecontext's command stands under another name, or where the file cannot be read as one and has the hook written in it: neither uninstall is then complete [I]
+  ->     structural
+  sib:   none -- an uninstall that deletes the scripts, stops at the settings file and leaves every event of every session running a script that is gone, a second uninstall stopping at the same place, is what this prevents, not a behaviour
+  serves: N9
+  touches: D1540 D51 D53 D1440 D1758
+# the audit of 2026-12-24, subject 3, finding W3 as its second reader widened it, the same on `0.1.0-beta.5`; an event that is not a list fails even where install does not wire that event, as the reader asks: Claude Code reads the file whole, and a run that says it is done over a file the client may refuse says too much; the settings are read as Claude Code reads them (a comment is no reason to find them empty) by uninstall and doctor too, where only install did; the client's own `~/.claude.json` and install's record both gone no longer leave the hooks behind their scripts; Antigravity CLI's two cases were added by the review's round 2 (docs/build/beta.6/review-u30-install-fixes-2.md, notes 3 and 4), its MCP entry going as before; src/server/installer.ts `hooksShapeProblem`, `whyHooksStay`, `claudeSettingsFiles`, `agyCommandsLeft`; unit u30-install-fixes
+
+D1854 2026-12-25 [I]
+  resp:  `D1544`'s "only": install, uninstall and doctor take a command as treecontext's when all it runs is treecontext's: a script or an earlier build's wrapper by its exact name in treecontext's own folder, which is every command a published build wrote, or, as builds before `0.1.0-beta.1` had them, `treecontext hook <event>`, the package's own `cli.js hook <event>`, or an adapter in the package's own folder; another program's `cli.js`, `my-treecontext`, an `echo` or a comment that says the words, an empty group and an empty event stay; a line that runs treecontext's hook and something else, or names its hook or its script in words install does not write, is the developer's: install keeps it whole, names it and says that the hook may run twice, uninstall keeps it and the script it names, says so and does not say it is complete, at every run until the line is changed; the same in the hooks files of Codex CLI and Antigravity CLI [I]
+  ->     structural
+  sib:   none -- a developer's hook deleted unsaid because its text reads like treecontext's is what this prevents, not a behaviour
+  serves: N9
+  touches: D1544 D1601 D1853 D406 D399
+# the audit of 2026-12-24, subject 3, finding B2 without its `cbm-` part: whether a command that holds `cbm-` is treecontext's is the owner's question and stands as it was (`D1544`, `D1601`); a joined line is kept rather than cut, since cutting a part out of a shell line can change what the rest does; the forms were read from the seven tags; whether a line that names a hook in its arguments runs it (`timeout 10` does, `cat` does not) is not read, so what is said is that it names it; an uninstall of Claude Code alone names a line in another client's file that keeps one of the scripts; the review's round 1 (docs/build/beta.6/review-u30-install-fixes.md, findings 2 and 3) added Antigravity CLI's file, the second run, `echo` and the comment; src/server/hook-command-owner.ts `hookOwnership`, src/server/installer.ts `hookCommandsLeft`; unit u30-install-fixes
+
+D1855 2026-12-25 [I]
+  resp:  `D51`'s honest diagnosis, for the hooks of Claude Code: doctor says "hooks installed" only where a settings file Claude Code reads for the directory runs one of them; where none does, though the scripts are there, its row says that no hook is wired, names the settings file and why, and that nothing of Claude Code's sessions is captured, with the command that wires them; a line of the developer's that names one (`D1854`) counts for the event it stands on and for no other, so where such lines are all there is, the other events are said not to be wired, each with what is lost; the conversation indexer's row is not ok while a server serves in capture mode and no capture hook of its client is wired; a `hooks` shape install refuses is said with what to correct by hand; and an install that could not wire an agent says it is incomplete, never "Install complete" [I]
+  ->     structural
+  sib:   none -- a row that says the hooks are installed over a settings file that runs none is what this prevents, not a behaviour
+  serves: N9
+  touches: D51 D386 D1440 D1853
+# the audit of 2026-12-24, subject 3, finding B3, the same on `0.1.0-beta.5`; hooks wired in the managed settings or the project's count, since Claude Code runs them; `D1440`'s own row stands beside it where the hooks sit in the directory the client does not read; a hook counts under whatever home its command spells (`D1856`), since a home reached through a link has two spellings (the review's round 2, note 1); the lines of the developer's were added by the review's round 1 (docs/build/beta.6/review-u30-install-fixes.md, finding 1): the first build named no event where they were all there is, which the releases did; src/server/installer.ts `claudeHooksNotWired`, `claudeCaptureEventsUnwired`; unit u30-install-fixes
+
+D1856 2026-12-25 [I]
+  resp:  `D1544`'s "never the bare substring `tc-`", for doctor too, which was left reading it: a hook command is graded as treecontext's where it names a script install writes as a path's last part, under whatever home and separators an earlier install spelled it, so an old install's dead command is still found; a developer's `/opt/etc-tools/greet.sh` or `tc-notes`, and a line of theirs round a script of treecontext's (`D1854`), are neither called dead nor counted as treecontext's, in Claude Code's settings and in those of CCS [I]
+  ->     structural
+  sib:   none -- a warning about a hook of the developer's that the command doctor names cannot clear is what this prevents, not a behaviour
+  serves: N9
+  touches: D1544 D1854 D1855 D51
+# the audit of 2026-12-24, subject 3, finding B4, with its second reader's fix (grading only what `isOwnHookCommand` owns turns five tests of old spellings red); a script of the developer's that has the very name of one of treecontext's, in a folder of their own, is still graded; the rows of the session start and of the call record read the script the same way since the review's round 1 (finding 6), where a script whose name only held theirs passed for it; src/server/hook-command-owner.ts `namesHookScript`, `namesScript`; unit u30-install-fixes
+
+D1857 2026-12-25 [I]
+  resp:  `D51`'s fix commands, for a store a newer treecontext has opened: doctor's row gives `npm install -g treecontext-mcp@beta`, the name read from the package's own `package.json` and the tag its betas ship under, as the README and install have it [I]
+  ->     structural
+  sib:   none -- a command that names a package that is not treecontext's is what this prevents, not a behaviour
+  serves: N9
+  touches: D51
+# the audit of 2026-12-24, subject 1, finding 2, in every release up to `0.1.0-beta.5`; its test held the first words of the command, which the wrong name has too; src/server/installer.ts `packageName`; unit u30-install-fixes
+
+D1858 2026-12-25 [I]
+  resp:  an install over an earlier one compares before it writes: a file that already is as this build writes it is not written and is said to be `unchanged` (settings that say the same in the developer's own order, spacing and comments too, and install's own record), a script its owner could not run is put right, and `.claude.json.treecontext-backup` is taken only before a write that changes that file; what does change is replaced whole, by a rename, so a hook that starts during an install, or a client that reads its settings then, never finds the file cut short or gone; on Windows the old file still goes a moment before, since a rename onto a file that is there can fail [I]
+  ->     structural
+  sib:   none -- an event lost with no gap mark because its hook script was empty for that moment is what this prevents, not a behaviour
+  serves: N9
+  touches: D51 D1758 D1762 D1440
+# the audit of 2026-12-24, subject 3, finding W2, and subject 1, finding 4, whose one fix serves both; every release up to `0.1.0-beta.5` said `updated` of 15 files that were the same; the launcher's line now carries its detail (an edited copy that was kept) as the scripts' lines do; src/server/installer.ts `atomicWrite`, `writeOwnScript`, src/server/install-state.ts `recordWritten`; unit u30-install-fixes
+
+D1859 2026-12-25 [I]
+  resp:  what a run sets aside or leaves is kept, and said: a global `config.toml` that does not parse is kept as `config.toml.corrupt` while that name is free and under a dated name after it, never over an earlier copy, and the run names the copy and says that what the file set is back at the defaults; one that cannot be kept is left as it is, and said; an uninstall that finds no install record of any kind removes no more than before, names each settings file that holds treecontext's approvals or, beside them or its hooks, the idle-compaction key, with what each holds, and ends as incomplete, in the words of a record that cannot be read [I]
+  ->     structural
+  sib:   none -- the developer's settings lost with the first copy of a file broken twice is what this prevents, not a behaviour
+  serves: N9
+  touches: D51 D53 D120 D361 D390 D976
+# the audit of 2026-12-24, subject 3, findings W5, in every release up to `0.1.0-beta.5`, and W4; the name `config.toml.corrupt` is the design feature's ("install side-files a corrupt config before replacing it"), which stands as it was; a `config.toml` that is a link stays one, as `D1440` has it for the settings: the copy is made beside the link and the fresh file written where the link points, where earlier releases moved the link away and left the broken file at its target; src/server/installer.ts `installGlobalConfig`, `freeBackupPath`, `noRecordLeftovers`, src/server/install-state.ts `installStateAbsent`; the last of the unit's range, so it holds both; unit u30-install-fixes
+
 D1869 2026-12-25 [I]
   trig:  an agent deletes an entry that a treecontext call the hooks journaled wrote [I]
   resp:  the entry goes and the journal's record of that call stays whole, as `D261` and `D269` have it; the delete tool's description says that this record, and that of any call whose reply showed the entry, keeps the text, and that listing those records with `treecontext_export` writes the text into one more, since that call is journaled too; `docs/security.md` says the same under "Data at rest", with the staged copy that is purged once the call is a day old [I]

@@ -121,9 +121,9 @@
   "file": "src/server/installer.ts",
   "find": "|| recordedClients.has(a.slug)",
   "replace": "|| false",
-  "test": "tests/server/install-beside-developer-hooks.test.ts",
-  "filter": "an install made with --no-tool-approvals is taken back from any shell too",
-  "note": "u9-install-record, 2026-12-03; the record, not the approvals, names the profile"
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a profile whose hooks the developer took out by hand",
+  "note": "u9-install-record, 2026-12-03; the record, not the approvals, names the profile; re-aimed by u30 (D1853 finds a profile by its hooks too, so the case is one with none)"
  },
  {
   "name": "u9-install-record D1758 [5]: uninstall leaves what it took back in the record",
@@ -137,8 +137,8 @@
  {
   "name": "u9-install-record D1758 [6]: a record entry replaces nothing, so a second record of one file doubles it",
   "file": "src/server/install-state.ts",
-  "find": "(Array.isArray(state.written) ? state.written : []).filter((w) => !entries.some((e) => sameWritten(e, w)))",
-  "replace": "(Array.isArray(state.written) ? state.written : [])",
+  "find": "const at = next.findIndex((w) => sameWritten(e, w))\n      if (at < 0)",
+  "replace": "const at = next.findIndex((w) => sameWritten(e, w))\n      if (at < Infinity)",
   "test": "tests/server/install-state.test.ts",
   "filter": "one entry for a real path, what and client",
   "note": "u9-install-record, 2026-12-03; one fingerprint per real file"

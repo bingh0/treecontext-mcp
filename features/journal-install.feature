@@ -945,3 +945,130 @@ Feature: Journal install — setup is auditable, reversible, and honest
     And install has run
     When uninstall runs
     Then neither settings file holds any hook of treecontext's
+
+  @D1852 @D1440 @D361
+  Scenario: uninstall takes the idle-compaction key out of a settings file two profiles share by a link, and the link stays
+    Given two Claude Code profiles whose settings.json links to one shared file that only its owner may read, and install has run for one of them
+    When uninstall runs
+    Then the shared file no longer holds the idle-compaction key install wrote, and may be read by its owner alone
+    And both profiles' settings.json still link to the shared file
+    # Until 0.1.0-beta.6 the take-back of this one key replaced the link with
+    # a plain file and left the key in the shared one, where no later
+    # uninstall found it.
+
+  @D1853 @D1540 @D51
+  Scenario Outline: install and uninstall finish beside a hook group of the developer's that is <shape>, and leave it as it was
+    Given a Claude Code settings file whose Stop event holds a group that is <shape>
+    When install is run on it, and then uninstall
+    Then install wired every event beside that group and uninstall took all of it back
+    And the group is in the settings file as it was
+
+    Examples:
+      | shape                           |
+      | null                            |
+      | without a list of hooks         |
+      | a list of hooks holding a null  |
+
+  @D1853 @D53
+  Scenario Outline: <command> changes nothing of Claude Code's where an event in its settings file is not a list, and says which
+    Given Claude Code <state>, and an event in its settings file that is an object where a list belongs
+    When <command> is run on it
+    Then it fails, naming the settings file and the event
+    And Claude Code's files are byte for byte what they were, and no hook command names a script that is not there
+
+    Examples:
+      | command   | state                    |
+      | install   | without treecontext      |
+      | uninstall | with treecontext in it   |
+    # An uninstall used to delete the scripts first and stop at the file: every
+    # event of every session then ran a script that was gone, and a second
+    # uninstall stopped at the same place.
+
+  @D1854 @D1544
+  Scenario: another program's hook stays through install and uninstall, whatever its command shares with treecontext's
+    Given a Claude Code settings file holding other programs' hooks whose commands read like treecontext's, an empty group and an event with no group
+    When install is run on it, and then uninstall
+    Then install wrote its own hooks beside them, and after uninstall they are all as they were
+    # "cli.js hook stop" of any program, "my-treecontext hook stop" and an
+    # echo that says "treecontext hook stop" were all deleted, by install and
+    # by uninstall, without a word.
+
+  @D1854 @D1544
+  Scenario: a line of the developer's that runs treecontext's hook and then a script of their own is kept whole, and said
+    Given treecontext installed, and a Stop hook of the developer's that runs treecontext's stop script and then a script of their own
+    When uninstall is run on it
+    Then uninstall names that line, leaves it as it was, and says it is not complete
+    And the script that line runs is still there, and treecontext's other scripts are gone
+
+  @D1854 @D413
+  Scenario: a line of the developer's in Antigravity CLI's hooks file that runs treecontext's hook is named by install and by uninstall
+    Given Claude Code and Antigravity CLI 1.5.3 without treecontext, and a hook of the developer's in Antigravity CLI's hooks file that runs treecontext's script for it and then a script of their own
+    When install is run on it, and then uninstall
+    Then install names that line and says that the hook may run twice
+    And uninstall names that line, leaves it as it was, and says it is not complete
+    And the script that line runs is still there, and treecontext's other scripts are gone
+
+  @D1855 @D51
+  Scenario: doctor says that no hook is wired where Claude Code's settings hold none of treecontext's
+    Given treecontext installed, and its hooks then taken out of Claude Code's settings file, their scripts still there
+    When doctor runs
+    Then Claude Code's row says no hook is wired, naming the settings file, and that nothing of its sessions is captured
+    And the conversation indexer's row says the same, and both name the command that wires them
+    And after that command doctor says neither
+    # Doctor read the scripts alone and said "hooks installed", the one row a
+    # developer is sent to when capture looks dead.
+
+  @D1855 @D53
+  Scenario: an install that could not wire an agent does not say it is complete
+    Given Claude Code without treecontext, and an event in its settings file that is an object where a list belongs
+    When install is run on it
+    Then the last word of the install is that it is incomplete, naming Claude Code
+
+  @D1856 @D1544
+  Scenario: doctor finds nothing wrong with a hook of the developer's whose command holds the letters treecontext's scripts begin with
+    Given treecontext installed, beside hooks of the developer's that run "bash ~/opt/etc-tools/greet.sh" and a script of theirs called tc-notes
+    When doctor runs
+    Then Claude Code's row says the hooks are installed, and of no hook that it will not run
+
+  @D1857 @D51
+  Scenario: doctor names this package where a newer treecontext has opened a store
+    Given a store a newer treecontext than this one has opened
+    When doctor runs
+    Then the store's row gives the whole command that installs the newest beta of this package, by the name the package carries
+    # It named a package that is not treecontext's, so the one way out doctor
+    # offers failed for everyone.
+
+  @D1858 @D51
+  Scenario: an install over one that is already right writes no file, and says each is unchanged
+    Given Claude Code with treecontext installed by this build
+    When install is run on it
+    Then it says of every hook script, the launcher and the settings file that it is unchanged, and of nothing that it was updated
+    And no file install wrote was written again
+
+  @D1858
+  Scenario: an install over an earlier build's replaces each script and the settings file whole, so a hook that starts meanwhile finds them whole
+    Given Claude Code with treecontext installed by an earlier build, whose scripts and settings read otherwise
+    When install is run on it, and every change of a file is watched
+    Then each hook script, the launcher and the settings file changed once, by another file taking its name, never opened and rewritten where it stood
+    # A script cut short is an empty one for a moment, and an empty script
+    # exits 0: the event was lost with no gap mark. On Windows the old file
+    # goes a moment before the new one takes its name, since a rename onto a
+    # file that is there can fail.
+
+  @D1859 @D51
+  Scenario: a second global config that does not parse takes nothing from the first, and install says where it is kept
+    Given a global config that did not parse and was set aside by an install, and another that does not parse in its place
+    When install is run on it
+    Then the bytes of both are beside the config, each under a name of its own, and the run names the second one's
+    And the config in place is a fresh one with capture on
+    # The second used to take the first one's name, and the run said only
+    # that a config was created.
+
+  @D1859 @D390
+  Scenario: with no install record at all, uninstall names the approvals and the key it leaves
+    Given an install for Claude Code and Antigravity CLI, and treecontext's whole folder in the home deleted since
+    When uninstall runs
+    Then each client's settings file still holds the four approvals, and Claude Code's the idle-compaction key
+    And the run names both files with what each holds, for the developer to remove by hand, and does not say it is complete
+    # Only the record tells install's rules from the developer's, so they stay
+    # (D390). The run used to say "Uninstall complete." and name nothing.
