@@ -70,5 +70,14 @@
   "test": "tests/server/import-letter-case-probe.test.ts",
   "filter": "on this system",
   "note": "u28-macos-probe, 2026-12-24"
+ },
+ {
+  "name": "u28 D1843 [9]: the run prints nothing, so the macOS job would be green and say nothing",
+  "file": "tests/helpers/import-case-probe.ts",
+  "find": "  console.log(importCaseProbeOutput(importCaseProbeLine(seen), platform, env))\n",
+  "replace": "  void importCaseProbeOutput(importCaseProbeLine(seen), platform, env)\n",
+  "test": "tests/server/import-letter-case-probe.test.ts",
+  "filter": "on this system",
+  "note": "u28-macos-probe, fix round, 2026-12-25"
  }
 ]

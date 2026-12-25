@@ -11,10 +11,11 @@
  *
  * Linux is held to "no such file" (its file systems keep letter case
  * apart) and Windows to D1725's word. macOS is held to NOTHING about the
- * outcome: the test passes there whatever the import does, and the line in
- * the macOS job's log is the result. Nothing under src/ depends on it.
+ * outcome: whatever the import by the other spelling does, the test passes
+ * there, and the line in the macOS job's log is the result. What can fail
+ * there is the probe itself: its setup, its line not printed, its control. Nothing under src/ depends on it.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { closeSync, mkdirSync, mkdtempSync, openSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -28,6 +29,7 @@ import { composeToolEntry } from '../../src/hooks/post-tool-use.js'
 import { REPLY_FROM_FILE_KEY, importEchoHolds } from '../../src/persistence/echo-index.js'
 import {
   IMPORT_CASE_PROBE_MARKER, type ImportCaseSeen, importCaseAnswer, importCaseBreaches, importCaseProbeLine, importCaseProbeOutput,
+  sayImportCase,
 } from '../helpers/import-case-probe.js'
 
 /** The file as it is written, and the spelling the import names it by. */
@@ -126,10 +128,19 @@ async function probe(): Promise<ImportCaseSeen> {
 }
 
 describe("a probe: an import whose path differs from the file's name only in letter case (D1842, D1843)", () => {
-  it('on this system: Linux finds no such file, Windows gives the word (D1725), macOS is held to nothing and the line says what happened', async () => {
+  it('on this system: Linux finds no such file, Windows gives the word (D1725), macOS is held to no outcome, and the run prints the line that says what happened', async () => {
     const seen = await probe()
     // The one line, in every system's log; the macOS job's is the result.
-    console.log(importCaseProbeOutput(importCaseProbeLine(seen), process.platform, process.env))
+    // The spy passes the call on, so the line is still printed; without it a
+    // job that says nothing would be green.
+    const log = vi.spyOn(console, 'log')
+    let said: string[]
+    try {
+      sayImportCase(seen, process.platform, process.env)
+      said = log.mock.calls.map((call) => call.join(' '))
+    } finally { log.mockRestore() }
+    expect(said, 'the run prints one line').toHaveLength(1)
+    expect(said[0]).toContain(`${IMPORT_CASE_PROBE_MARKER} platform=${process.platform} `)
     // The control, on every system: the instrument reads the word where
     // D1629 gives it, so "not-given" and "held" above mean what they say.
     expect(seen.controlFromFile, 'the control: an import by the file\'s own name is given the word and its echo is shown').toBe(true)

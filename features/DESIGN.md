@@ -610,7 +610,9 @@ ratification. [ruled: D253] The constraints the build must not cross:
   count as the same name there, as on Windows, and never through a
   linked folder. [ruled: D1842] The probe is a test that runs on every
   system and prints one line saying what it saw; it holds Linux to "no
-  such file", Windows to its word, and macOS to nothing. [ruled: D1843]
+  such file", Windows to its word, and macOS to no outcome of that
+  import; only the probe itself (its setup, its line, its control) can
+  fail there. [ruled: D1843]
   Amended 2026-12-24: on Antigravity CLI the server's word is read after
   the two lines agy writes ahead of every reply, those two alone, whole
   and in order, and in agy's own rows only. [ruled: D1793]

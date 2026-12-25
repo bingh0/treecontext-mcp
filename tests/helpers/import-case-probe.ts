@@ -1,11 +1,11 @@
 /**
- * The pure parts of the probe of letter case in an import's path (D1842,
+ * The parts of the probe of letter case in an import's path (D1842,
  * D1843): what one run saw, the one line that says it, and what each system
  * is held to. The run itself is tests/server/import-letter-case-probe.test.ts.
  *
  * macOS cannot be run where this is built, so the probe reports and the
  * decision is read from the macOS job's log of the release matrix: nothing
- * here, and nothing in the test, holds macOS to an outcome.
+ * here, and nothing in the test, holds macOS to an outcome of the import.
  */
 
 /** The fixed text the probe's line starts with, in every system's log. */
@@ -96,6 +96,12 @@ export function importCaseProbeLine(seen: ImportCaseSeen): string {
 export function importCaseProbeOutput(line: string, platform: string, env: Record<string, string | undefined>): string {
   if (platform !== 'darwin' || env['GITHUB_ACTIONS'] !== 'true') return line
   return `::notice title=treecontext probe u28 (letter case in an import's path)::${line.replace(/%/g, '%25')}`
+}
+
+/** Prints a run's one line: the probe's whole product, held by the run's own
+ *  test. */
+export function sayImportCase(seen: ImportCaseSeen, platform: string, env: Record<string, string | undefined>): void {
+  console.log(importCaseProbeOutput(importCaseProbeLine(seen), platform, env))
 }
 
 /**
