@@ -25,5 +25,95 @@
   "test": "tests/journal/shards/journal-install.test.ts",
   "filter": "uninstall takes the idle-compaction key out of a settings file two profiles share by a link",
   "note": "u30-install-fixes, 2026-12-25; audit subject 3, B1; the scenario's own binding"
+ },
+ {
+  "name": "u30 D1853 [1]: install joins a group that has no list of hooks",
+  "file": "src/server/installer.ts",
+  "find": "    let entry = matchers.find(m => m && m.matcher === matcherStr && Array.isArray(m.hooks))",
+  "replace": "    let entry = matchers.find(m => m.matcher === matcherStr)",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "on an event install wires",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W3; the install crash as it was"
+ },
+ {
+  "name": "u30 D1853 [2]: install reads the settings' shape only once the entry and the scripts are written",
+  "file": "src/server/installer.ts",
+  "find": "        if (problem !== null) throw new Error(`${file}: ${problem}; install changed",
+  "replace": "        if (problem !== null && (false as boolean)) throw new Error(`${file}: ${problem}; install changed",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "an event that is null and not a list",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W3; before anything is written"
+ },
+ {
+  "name": "u30 D1853 [3]: uninstall does not ask whether it can take its hooks out before it starts",
+  "file": "src/server/installer.ts",
+  "find": "claudeSettingsFiles(platform).map(whyHooksStay)",
+  "replace": "claudeSettingsFiles(platform).slice(0, 0).map(whyHooksStay)",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "an event that is no longer a list: uninstall",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W3; before anything is removed"
+ },
+ {
+  "name": "u30 D1853 [4]: a settings file that does not parse reads as one with no hook of treecontext's",
+  "file": "src/server/installer.ts",
+  "find": "    return ownCommandInText(text) ? ",
+  "replace": "    return ownCommandInText(text) && (false as boolean) ? ",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "no longer parses and names treecontext",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W3; the scripts a broken file names"
+ },
+ {
+  "name": "u30 D1853 [5]: uninstall deletes the scripts before it touches the settings, as it did",
+  "file": "src/server/installer.ts",
+  "find": "      const settingsPath = getHookSettingsPath(agent, platform)\n      let blockGone = false",
+  "replace": "      removeClaudeHookScripts(opts.dryRun, opts.hooksOnly)\n      const settingsPath = getHookSettingsPath(agent, platform)\n      let blockGone = false",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a settings file that refuses the write",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W3; the order"
+ },
+ {
+  "name": "u30 D1853 [6]: uninstall reads a settings file with a comment as empty",
+  "file": "src/server/installer.ts",
+  "find": "  const data = settingsData(path)\n  const hooks = data['hooks']",
+  "replace": "  const data = readJsonSafe(path)\n  const hooks = data['hooks']",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a comment in the settings file",
+  "note": "u30-install-fixes, 2026-12-25; found while building W3: install read comments, uninstall did not"
+ },
+ {
+  "name": "u30 D1853 [7]: with the client's own file gone, uninstall sweeps the scripts and leaves the hooks",
+  "file": "src/server/installer.ts",
+  "find": "        || (a.slug === 'claude' && claudeSettingsFiles(platform)",
+  "replace": "        || (a.slug === 'claude' && (false as boolean) && claudeSettingsFiles(platform)",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "own file and install",
+  "note": "u30-install-fixes, 2026-12-25; found while building W3: the sweep of orphaned scripts"
+ },
+ {
+  "name": "u30 D1853 [8]: a script a settings file still names is deleted",
+  "file": "src/server/installer.ts",
+  "find": "spareClaudeScripts || leftCommands.some(",
+  "replace": "spareClaudeScripts || leftCommands.slice(0, 0).some(",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "in a group with no list of hooks: its script stays",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W3; never a script the settings still name"
+ },
+ {
+  "name": "u30 D1853 [9]: doctor reads into a group that is null",
+  "file": "src/server/installer.ts",
+  "find": "      if (!g || typeof g !== 'object' || !Array.isArray(g.hooks)) continue\n      for (const h of g.hooks as unknown[])",
+  "replace": "      for (const h of g!.hooks as unknown[])",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a group that is null",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W3; the readers"
+ },
+ {
+  "name": "u30 D1853 [10]: the charter's uninstall changes something before it refuses",
+  "file": "src/server/installer.ts",
+  "find": "claudeSettingsFiles(platform).map(whyHooksStay)",
+  "replace": "claudeSettingsFiles(platform).slice(0, 0).map(whyHooksStay)",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "uninstall changes nothing of Claude Code's where an event in its settings file is not a list",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W3; the scenario's own binding"
  }
 ]

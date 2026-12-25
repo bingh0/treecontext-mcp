@@ -955,3 +955,31 @@ Feature: Journal install — setup is auditable, reversible, and honest
     # Until 0.1.0-beta.6 the take-back of this one key replaced the link with
     # a plain file and left the key in the shared one, where no later
     # uninstall found it.
+
+  @D1853 @D1540 @D51
+  Scenario Outline: install and uninstall finish beside a hook group of the developer's that is <shape>, and leave it as it was
+    Given a Claude Code settings file whose Stop event holds a group that is <shape>
+    When install is run on it, and then uninstall
+    Then install wired every event beside that group and uninstall took all of it back
+    And the group is in the settings file as it was
+
+    Examples:
+      | shape                           |
+      | null                            |
+      | without a list of hooks         |
+      | a list of hooks holding a null  |
+
+  @D1853 @D53
+  Scenario Outline: <command> changes nothing of Claude Code's where an event in its settings file is not a list, and says which
+    Given Claude Code <state>, and an event in its settings file that is an object where a list belongs
+    When <command> is run on it
+    Then it fails, naming the settings file and the event
+    And Claude Code's files are byte for byte what they were, and no hook command names a script that is not there
+
+    Examples:
+      | command   | state                    |
+      | install   | without treecontext      |
+      | uninstall | with treecontext in it   |
+    # An uninstall used to delete the scripts first and stop at the file: every
+    # event of every session then ran a script that was gone, and a second
+    # uninstall stopped at the same place.

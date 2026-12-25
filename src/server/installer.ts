@@ -1746,12 +1746,17 @@ export function installClaudeHookScripts(dryRun: boolean, debug = false): Action
 // Exported for the same loop-closing reason as installClaudeHookScripts:
 // the sweep's sparing rules (MCP launcher under --hooks-only, other agents'
 // wrappers always) are claims about what uninstall actually leaves behind.
-export function removeClaudeHookScripts(dryRun: boolean, hooksOnly = false, spareClaudeScripts = false, spareLauncher = false): ActionResult[] {
+export function removeClaudeHookScripts(
+  dryRun: boolean, hooksOnly = false, spareClaudeScripts = false, spareLauncher = false,
+  /** Hook commands left in a settings file: the scripts they run stay (D1853). */
+  leftCommands: readonly string[] = [],
+): ActionResult[] {
   const results: ActionResult[] = []
   const hooksDir = join(homedir(), '.claude', HOOK_SCRIPTS_DIR_NAME)
   if (!existsSync(hooksDir)) return results
   // Scripts a Codex copy still runs (uninstall's refusal, D225).
-  const sparedScripts = new Set(spareClaudeScripts ? claudeHookScriptPaths().map(p => basename(p)) : [])
+  const sparedScripts = new Set(claudeHookScriptPaths().map(p => basename(p))
+    .filter(name => spareClaudeScripts || leftCommands.some(c => runsOwnHookScript(c, [name.replace(/\.cmd$/, '')]))))
 
   // The MCP launcher shares this directory and prefix but is not a hook:
   // --hooks-only keeps the MCP registration, and the registration points
@@ -2077,6 +2082,37 @@ export function withoutClientArg(command: string): string {
   return command.replace(new RegExp(`\\s+${HOOK_CLIENT_FLAG}\\s+\\S+\\s*$`), '')
 }
 
+/**
+ * A Claude Code settings file's object as Claude Code reads it (comments and
+ * trailing commas are valid there), or `{}` where the file is absent or is no
+ * settings object: the one read of doctor's rows, uninstall and the block's
+ * state, so none of them calls a file with a comment in it empty (D1853).
+ */
+function settingsData(path: string): Record<string, unknown> {
+  const read = readSettingsObject(path)
+  return read.state === 'ok' ? read.data : {}
+}
+
+type HookEntry = { command?: unknown; shell?: unknown } & Record<string, unknown>
+/**
+ * Every hook entry of a settings object's hooks, event by event, whatever
+ * else the file holds (D1853): an event that is not a list, a group that is
+ * null or has no `hooks` list and an entry that is not an object are passed
+ * over, never read into.
+ */
+function hookEntries(hooks: unknown): Array<{ event: string; matcher: unknown; entry: HookEntry }> {
+  const out: Array<{ event: string; matcher: unknown; entry: HookEntry }> = []
+  if (!hooks || typeof hooks !== 'object' || Array.isArray(hooks)) return out
+  for (const [event, groups] of Object.entries(hooks as Record<string, unknown>)) {
+    if (!Array.isArray(groups)) continue
+    for (const g of groups as Array<LooseMatcher | null>) {
+      if (!g || typeof g !== 'object' || !Array.isArray(g.hooks)) continue
+      for (const h of g.hooks as unknown[]) if (h && typeof h === 'object') out.push({ event, matcher: g.matcher, entry: h as HookEntry })
+    }
+  }
+  return out
+}
+
 /** The treecontext hook commands of a Claude-format settings object that
  *  run without `exec` on a POSIX host — each one leaves an sh between
  *  claude and the hook, so session identity by pid is lost (D251). */
@@ -2084,19 +2120,12 @@ export function claudeHookCommandsWithoutExec(
   settings: Record<string, unknown>, platform: NodeJS.Platform = process.platform,
 ): string[] {
   if (platform === 'win32') return []
-  const hooks = (settings['hooks'] ?? {}) as Record<string, Array<{ hooks?: Array<{ command?: unknown; shell?: unknown }> }> | undefined>
   const out: string[] = []
-  for (const matchers of Object.values(hooks)) {
-    if (!Array.isArray(matchers)) continue
-    for (const m of matchers) {
-      for (const h of m?.hooks ?? []) {
-        const c = h?.command
-        // Ownership as uninstall reads it: the command runs one of our own
-        // scripts by its exact name, never a substring a foreign hook shares.
-        if (typeof c !== 'string' || !runsOwnHookScript(c, CLAUDE_SCRIPT_NAMES)) continue
-        if (!/^\s*exec\s/.test(c)) out.push(c)
-      }
-    }
+  for (const { entry: { command: c } } of hookEntries(settings['hooks'])) {
+    // Ownership as uninstall reads it: the command runs one of our own
+    // scripts by its exact name, never a substring a foreign hook shares.
+    if (typeof c !== 'string' || !runsOwnHookScript(c, CLAUDE_SCRIPT_NAMES)) continue
+    if (!/^\s*exec\s/.test(c)) out.push(c)
   }
   return out
 }
@@ -2249,61 +2278,52 @@ export function unrunnableHookCommands(
   settingsPath: string,
 ): Array<{ command: string; reason: string }> {
   if (!existsSync(settingsPath)) return []
-  const data = readJsonSafe(settingsPath)
-  const hooks = (data.hooks ?? {}) as Record<
-    string, Array<{ hooks?: Array<{ command?: unknown; shell?: unknown }> }>
-  >
   const out: Array<{ command: string; reason: string }> = []
   // What will actually read these commands if the entry does not say.
   const ambientShell = hookShellFor()
 
-  for (const matchers of Object.values(hooks)) {
-    if (!Array.isArray(matchers)) continue
-    for (const matcher of matchers) {
-      for (const entry of matcher?.hooks ?? []) {
-        const command = entry?.command
-        if (typeof command !== 'string' || !command.includes(TC_HOOK_PREFIX)) continue
-        const shell: HookShell = entry?.shell === 'powershell' ? 'powershell'
-          : entry?.shell === 'bash' ? 'bash'
-          : ambientShell
+  for (const { entry } of hookEntries(settingsData(settingsPath)['hooks'])) {
+    const command = entry.command
+    if (typeof command !== 'string' || !command.includes(TC_HOOK_PREFIX)) continue
+    const shell: HookShell = entry.shell === 'powershell' ? 'powershell'
+      : entry.shell === 'bash' ? 'bash'
+      : ambientShell
 
-        // The pinned interpreter has to still exist. Installing with Git
-        // Bash present and removing it later leaves every command written
-        // for a shell that is gone — nothing about the command itself looks
-        // wrong, which is why it needs saying out loud.
-        if (entry?.shell === 'bash' && ambientShell !== 'bash') {
-          out.push({ command, reason: 'pinned to Git Bash, which is no longer installed' })
-          continue
-        }
+    // The pinned interpreter has to still exist. Installing with Git
+    // Bash present and removing it later leaves every command written
+    // for a shell that is gone — nothing about the command itself looks
+    // wrong, which is why it needs saying out loud.
+    if (entry.shell === 'bash' && ambientShell !== 'bash') {
+      out.push({ command, reason: 'pinned to Git Bash, which is no longer installed' })
+      continue
+    }
 
-        // Grading is per-shell, because the shells disagree about what a
-        // runnable command even looks like. "No backslashes" was never a
-        // universal rule — it is bash's rule, and applying it to a
-        // PowerShell command would condemn the only form that works there.
-        if (shell === 'powershell') {
-          if (!command.startsWith('& ')) {
-            out.push({ command, reason: 'PowerShell needs the call operator — a quoted path alone is just a string' })
-            continue
-          }
-        } else if (command.includes('\\')) {
-          // Bare: bash eats each backslash as an escape. Quoted: they
-          // survive, but leave a string with no `/`, which bash resolves as
-          // a command NAME against PATH rather than opening as a path.
-          out.push({ command, reason: 'backslash path — the shell running hooks eats it' })
-          continue
-        }
-
-        const body = withoutClientArg(shell === 'powershell' ? command.slice(2) : withoutExec(command))
-        const quoted = /^"(.*)"$/.exec(body)
-        const target = quoted?.[1] ?? body
-        if (!quoted && /\s/.test(body)) {
-          out.push({ command, reason: 'unquoted path containing a space — the shell splits it' })
-          continue
-        }
-        if (!existsSync(target)) {
-          out.push({ command, reason: 'names a script that is not there' })
-        }
+    // Grading is per-shell, because the shells disagree about what a
+    // runnable command even looks like. "No backslashes" was never a
+    // universal rule — it is bash's rule, and applying it to a
+    // PowerShell command would condemn the only form that works there.
+    if (shell === 'powershell') {
+      if (!command.startsWith('& ')) {
+        out.push({ command, reason: 'PowerShell needs the call operator — a quoted path alone is just a string' })
+        continue
       }
+    } else if (command.includes('\\')) {
+      // Bare: bash eats each backslash as an escape. Quoted: they
+      // survive, but leave a string with no `/`, which bash resolves as
+      // a command NAME against PATH rather than opening as a path.
+      out.push({ command, reason: 'backslash path — the shell running hooks eats it' })
+      continue
+    }
+
+    const body = withoutClientArg(shell === 'powershell' ? command.slice(2) : withoutExec(command))
+    const quoted = /^"(.*)"$/.exec(body)
+    const target = quoted?.[1] ?? body
+    if (!quoted && /\s/.test(body)) {
+      out.push({ command, reason: 'unquoted path containing a space — the shell splits it' })
+      continue
+    }
+    if (!existsSync(target)) {
+      out.push({ command, reason: 'names a script that is not there' })
     }
   }
   return out
@@ -2313,18 +2333,11 @@ export function unrunnableHookCommands(
  *  that do not name Claude Code as their client (a block an earlier build
  *  wrote): their hooks state nothing about how a call ended. */
 export function claudeHookCommandsNamingNoClient(settings: Record<string, unknown>): string[] {
-  const hooks = (settings['hooks'] ?? {}) as Record<string, Array<{ hooks?: Array<{ command?: unknown }> }> | undefined>
   const named = new RegExp(`\\s${HOOK_CLIENT_FLAG}\\s+${CLAUDE_CODE_CLIENT}(?:\\s|$)`)
   const out: string[] = []
-  for (const matchers of Object.values(hooks)) {
-    if (!Array.isArray(matchers)) continue
-    for (const m of matchers) {
-      for (const h of m?.hooks ?? []) {
-        const c = h?.command
-        if (typeof c !== 'string' || !runsOwnHookScript(c, CLAUDE_SCRIPT_NAMES)) continue
-        if (!named.test(c)) out.push(c)
-      }
-    }
+  for (const { entry: { command: c } } of hookEntries(settings['hooks'])) {
+    if (typeof c !== 'string' || !runsOwnHookScript(c, CLAUDE_SCRIPT_NAMES)) continue
+    if (!named.test(c)) out.push(c)
   }
   return out
 }
@@ -2332,17 +2345,22 @@ export function claudeHookCommandsNamingNoClient(settings: Record<string, unknow
 /** Whether these settings wire treecontext's session-start for a fork's
  *  start (D895): false on an install from before 0.1.0-beta.5. */
 export function claudeForkStartUnwired(settings: Record<string, unknown>): boolean {
-  const hooks = (settings['hooks'] ?? {}) as Record<string, ClaudeHookMatcher[] | undefined>
-  const matchers = Array.isArray(hooks['SessionStart']) ? hooks['SessionStart'] : []
+  const starts = sessionStartMatchers(settings)
   // Only an install that wires session-start at all is judged here (one
   // that wires none is the hooks' own row's).
-  const ours = (e: ClaudeHookMatcher): boolean => Array.isArray(e.hooks) && e.hooks.some((h) => typeof h.command === 'string' && h.command.includes(`${TC_HOOK_PREFIX}session-start`))
-  if (!matchers.some(ours)) return false
-  const matchesFork = (m: string | undefined): boolean => {
-    if (m === undefined || m === '' || m === '*') return true
+  if (starts.length === 0) return false
+  const matchesFork = (m: unknown): boolean => {
+    if (typeof m !== 'string' || m === '' || m === '*') return true
     try { return new RegExp(`^(?:${m})$`).test('fork') } catch { return m === 'fork' }
   }
-  return !matchers.some((e) => ours(e) && matchesFork(e.matcher))
+  return !starts.some(matchesFork)
+}
+
+/** The matcher of each SessionStart entry that runs treecontext's session-start. */
+function sessionStartMatchers(settings: Record<string, unknown>): unknown[] {
+  return hookEntries(settings['hooks'])
+    .filter(({ event, entry }) => event === 'SessionStart' && typeof entry.command === 'string' && entry.command.includes(`${TC_HOOK_PREFIX}session-start`))
+    .map(({ matcher }) => matcher)
 }
 
 /** What the journal does not capture while a fork's start is not wired (D895). */
@@ -2351,10 +2369,8 @@ export const FORK_START_UNWIRED_LOST = "a fork's start, its link known at the st
 /** The SessionStart matchers among clear and resume whose hooks do not
  *  run treecontext's session-start (the pre-beta.1 wiring). */
 export function claudeSessionStartUnwired(settings: Record<string, unknown>): string[] {
-  const hooks = (settings['hooks'] ?? {}) as Record<string, ClaudeHookMatcher[] | undefined>
-  const matchers = Array.isArray(hooks['SessionStart']) ? hooks['SessionStart'] : []
-  return ['clear', 'resume'].filter((m) => !matchers.some((e) => e.matcher === m
-    && Array.isArray(e.hooks) && e.hooks.some((h) => typeof h.command === 'string' && h.command.includes(`${TC_HOOK_PREFIX}session-start`))))
+  const wired = sessionStartMatchers(settings)
+  return ['clear', 'resume'].filter((m) => !wired.includes(m))
 }
 
 /** The events of the block install writes today that hold none of
@@ -2476,14 +2492,16 @@ function applyClaudeHookBlock(
     // short of its own budget (SessionEnd's shared 1.5 s).
     timeout?: number,
   ): ClaudeHookMatcher[] {
-    let entry = matchers.find(m => m.matcher === matcherStr)
+    // A group of the developer's that is null or has no `hooks` list is not
+    // one ours can join: it stays as it is, and ours get a group beside it (D1853).
+    let entry = matchers.find(m => m && m.matcher === matcherStr && Array.isArray(m.hooks))
     if (!entry) {
       entry = matcherStr !== undefined
         ? { matcher: matcherStr, hooks: [] }
         : { hooks: [] } as ClaudeHookMatcher
       matchers.push(entry)
     }
-    entry.hooks = entry.hooks.filter(h => !isOwned(h.command))
+    entry.hooks = entry.hooks.filter(h => !isOwned(h?.command))
     for (const cmd of commands) {
       // The `shell` field is written on Windows only, and it is what keeps
       // the command form and its interpreter pinned together. Without it the
@@ -2500,20 +2518,13 @@ function applyClaudeHookBlock(
     return matchers
   }
 
-  // Strip legacy hooks from all event types (e.g. cbm-* in PreToolUse)
-  for (const [event, matchers] of Object.entries(hooks)) {
-    for (const matcher of matchers) {
-      matcher.hooks = matcher.hooks.filter(h => !(typeof h?.command === 'string' && LEGACY_HOOK_PREFIXES.some(p => h.command.includes(p))))
-    }
-    hooks[event] = matchers.filter(m => m.hooks.length > 0)
-    if (hooks[event]!.length === 0) delete hooks[event]
-  }
-
   // ensureHookEntries rewrites only the matcher it is handed, so our command
   // under any other matcher (a hand-merged `startup|clear`, one an earlier
   // build wrote) survived every re-run and fired beside the new one (D51:
-  // no entry registered twice). Take ours out of every matcher first.
-  stripOwnedHooks(hooks as Record<string, unknown>)
+  // no entry registered twice). Take ours out of every matcher first, the
+  // legacy ones (LEGACY_HOOK_PREFIXES) of every event with them, and nothing
+  // else: a group or an event the developer left empty stays (D1853).
+  stripOwnedHooks(hooks as Record<string, unknown>, isOwned)
 
   // SessionStart hooks: orientation reminder + session snapshot recovery
   const sessionStart = hooks.SessionStart ?? []
@@ -2729,6 +2740,8 @@ export function upsertClaudeSettingsHooks(path: string, dryRun: boolean, claudeV
   let data: Record<string, unknown> = {}
   if (read.state === 'ok') {
     data = read.data
+    const problem = hooksShapeProblem(data['hooks'])
+    if (problem !== null) throw new Error(`${path}: ${problem}`)
   } else if (read.state === 'unreadable' && !dryRun) {
     const bak = backupCorrupt(path)
     console.error(`[warn] ${path} is not a settings object — backed up to ${bak}`)
@@ -2741,24 +2754,103 @@ export function upsertClaudeSettingsHooks(path: string, dryRun: boolean, claudeV
 }
 
 export function removeClaudeSettingsHooks(path: string, dryRun: boolean): ActionResult | null {
-  if (!existsSync(path)) return null
-  const data = readJsonSafe(path)
-  const hooks = (data.hooks ?? {}) as Record<string, ClaudeHookMatcher[]>
-  let changed = false
-
-  for (const [event, matchers] of Object.entries(hooks)) {
-    for (const matcher of matchers) {
-      const before = matcher.hooks.length
-      matcher.hooks = matcher.hooks.filter(h => !ownsClaudeSettingsHook(h?.command))
-      if (matcher.hooks.length < before) changed = true
-    }
-    hooks[event] = matchers.filter(m => m.hooks.length > 0)
-    if (hooks[event]!.length === 0) delete hooks[event]
-  }
-  if (!changed) return null
-  data.hooks = hooks
+  // Read as install reads it (a comment in the file is no reason to leave
+  // treecontext's hooks there), and only what is treecontext's taken: the
+  // developer's groups and events stay as they are, an empty or a malformed
+  // one too (D1853).
+  const data = settingsData(path)
+  const hooks = data['hooks']
+  if (!hooks || typeof hooks !== 'object' || Array.isArray(hooks)) return null
+  if (!stripOwnedHooks(hooks as Record<string, unknown>, ownsClaudeSettingsHook)) return null
   if (!dryRun) atomicWrite(path, JSON.stringify(data, null, 2) + '\n')
   return { type: 'hook-settings', path, status: dryRun ? 'dry-run' : 'updated', detail: 'removed tc hooks' }
+}
+
+// ── Settings install and uninstall cannot work with (D1853) ──
+
+const jsonKind = (v: unknown): string =>
+  v === null ? 'null' : Array.isArray(v) ? 'a list' : typeof v === 'object' ? 'an object' : `a ${typeof v}`
+
+/**
+ * Why the `hooks` of a settings object cannot be worked with, naming the
+ * event, or null where it can. A map of events, each a list of groups, is
+ * what the client reads and what install writes into; a group or an entry
+ * of another shape inside such a list is passed over and kept.
+ */
+function hooksShapeProblem(hooks: unknown): string | null {
+  if (hooks === undefined || hooks === null) return null
+  if (typeof hooks !== 'object' || Array.isArray(hooks)) return `"hooks" is ${jsonKind(hooks)}, where Claude Code reads an object of events`
+  const odd = Object.entries(hooks as Record<string, unknown>).filter(([, v]) => !Array.isArray(v))
+  if (odd.length === 0) return null
+  return odd.map(([event, v]) => `the event "${event}" in "hooks" is ${jsonKind(v)}, where Claude Code reads a list`).join('; ')
+}
+
+/** The hook commands of treecontext's in a value read from a settings file,
+ *  wherever they sit in it: what a published build wrote, never a legacy
+ *  name (LEGACY_HOOK_PREFIXES), which says nothing of an install here. */
+const ownCommandsIn = (value: unknown): string[] => collectCommandStrings(value).filter(c => copyOwnedCommand(c))
+
+/** Whether a settings file that does not parse has one of treecontext's hook commands written in it. */
+function ownCommandInText(text: string): boolean {
+  for (const m of text.matchAll(/"((?:[^"\\\n]|\\.)*)"/g)) {
+    try { if (copyOwnedCommand(JSON.parse(m[0]))) return true } catch { /* no JSON string */ }
+  }
+  return false
+}
+
+/**
+ * Why uninstall cannot take treecontext's hooks out of a settings file, or
+ * null where it can or where none is in it (D1853): the file cannot be read or
+ * does not parse, or its `hooks` have a shape with no list to take them from.
+ * Asked before anything is removed, since the hooks it would leave run the
+ * scripts it deletes.
+ */
+function whyHooksStay(path: string): string | null {
+  let text: string
+  try { text = readFileSync(path, 'utf8') } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code
+    return code === 'ENOENT' ? null : `${path} cannot be read (${code ?? 'unknown error'})`
+  }
+  const read = readSettingsObject(path)
+  if (read.state !== 'ok') {
+    return ownCommandInText(text) ? `${path} does not parse as a settings file, and treecontext's hooks are written in it` : null
+  }
+  const problem = hooksShapeProblem(read.data['hooks'])
+  return problem !== null && ownCommandsIn(read.data['hooks']).length > 0 ? `${path}: ${problem}, and treecontext's hooks are in the file` : null
+}
+
+/**
+ * Every settings file of Claude Code's uninstall takes treecontext's hooks out
+ * of, each real file once: the one this shell's Claude Code reads,
+ * `~/.claude/settings.json` where CLAUDE_CONFIG_DIR names another (D1440),
+ * CCS's, and every one install's record names (D1542, D1758).
+ */
+function claudeSettingsFiles(platform: Platform): string[] {
+  const claude = getAgent('claude')
+  const candidates = [
+    claude ? getHookSettingsPath(claude, platform) : null,
+    claudeHomeSettings(platform)?.path ?? null,
+    ...getCcsHookTargets(),
+    ...Object.keys(writtenApprovals('claude')),
+    ...readWritten().filter(w => w.client === 'claude' && (w.what === 'hooks-block' || w.what === 'approvals')).map(w => existsSync(w.shown) ? w.shown : w.real),
+  ]
+  const seen = new Set<string>()
+  return candidates.filter((f): f is string => {
+    if (f === null || !existsSync(f) || seen.has(samePath(f))) return false
+    seen.add(samePath(f))
+    return true
+  })
+}
+
+/** The commands of treecontext's a settings file still holds once uninstall has
+ *  taken out what it can (in a dry run: would still hold): each runs a script
+ *  uninstall must then leave. */
+function hooksUninstallLeaves(path: string): string[] {
+  const hooks = settingsData(path)['hooks']
+  if (!hooks || typeof hooks !== 'object') return []
+  const rest = structuredClone(hooks)
+  if (!Array.isArray(rest)) stripOwnedHooks(rest as Record<string, unknown>, ownsClaudeSettingsHook)
+  return ownCommandsIn(rest)
 }
 
 // ── Copies of the Claude Code block: Codex CLI verbatim ──
@@ -2777,12 +2869,13 @@ export function removeClaudeSettingsHooks(path: string, dryRun: boolean): Action
 type LooseMatcher = { matcher?: unknown; hooks?: Array<{ command?: unknown } & Record<string, unknown>> }
 
 /**
- * Take treecontext's entries out of a hooks map, in place. Only the matcher
+ * Take treecontext's entries out of a hooks map, in place; `owns` says which
+ * those are (Claude Code's settings also know the legacy ones). Only the matcher
  * entries THIS pass emptied are dropped — a foreign `{"matcher":"git",
  * "hooks":[]}`, or one carrying no hooks key at all, is the user's and
  * survives — and only the events this pass emptied are deleted.
  */
-function stripOwnedHooks(hooks: Record<string, unknown>): boolean {
+function stripOwnedHooks(hooks: Record<string, unknown>, owns: (command: unknown) => boolean = copyOwnedCommand): boolean {
   let changed = false
   for (const [event, arr] of Object.entries(hooks)) {
     if (!Array.isArray(arr)) continue
@@ -2790,7 +2883,7 @@ function stripOwnedHooks(hooks: Record<string, unknown>): boolean {
     for (const m of arr as LooseMatcher[]) {
       if (!m || typeof m !== 'object' || !Array.isArray(m.hooks)) continue
       const before = m.hooks.length
-      m.hooks = m.hooks.filter(h => !copyOwnedCommand(h?.command))
+      m.hooks = m.hooks.filter(h => !owns(h?.command))
       if (m.hooks.length < before) {
         changed = true
         if (m.hooks.length === 0) emptied.add(m)
@@ -4168,6 +4261,18 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
     console.log(`${agent.name}:`)
     try {
 
+    // Claude Code's settings files whose hooks install cannot write into, an
+    // event that is not a list among them: said before anything of Claude
+    // Code's is written, so a refused file leaves no entry and no script
+    // behind that nothing runs (D53, D1853).
+    if (agent.hooks?.format === 'claude-settings' && CAPTURE_PLATFORMS.has(agent.slug)) {
+      for (const file of new Set([getHookSettingsPath(agent, platform), ...getCcsHookTargets()])) {
+        const read = file === null ? null : readSettingsObject(file)
+        const problem = read?.state === 'ok' ? hooksShapeProblem(read.data['hooks']) : null
+        if (problem !== null) throw new Error(`${file}: ${problem}; install changed nothing of ${agent.name}'s. Correct the file and run install again`)
+      }
+    }
+
     // Codex's refusals, before anything of Codex's is written (D53): a
     // CODEX_HOME Codex itself refuses to start with, or a config.toml
     // install may not write. Its entry and its hooks are one fact (D386,
@@ -4708,6 +4813,9 @@ export async function uninstall(opts: {
     agents = AGENTS.filter(a => {
       const path = getConfigPath(a, platform)
       return (path && existsSync(path)) || (isApprovalClient(a.slug) && Object.keys(writtenApprovals(a.slug)).length > 0) || recordedClients.has(a.slug)
+        // D1853: or its settings still hold treecontext's hooks, though its
+        // entry and the record are gone: the scripts below go with them.
+        || (a.slug === 'claude' && claudeSettingsFiles(platform).some(f => ownCommandsIn(settingsData(f)['hooks']).length > 0))
     })
   }
   // A run that names no agent is a FULL uninstall, and a full uninstall owns
@@ -4764,8 +4872,15 @@ export async function uninstall(opts: {
   // remains (a file that refuses the write), agy's entry stays draining.
   const agyOut = agents.some(a => a.slug === 'agy') ? takeBackAgyHooks(opts.dryRun) : null
   const agyKept = agyOut?.present === true
+  // D1853: a settings file uninstall cannot take treecontext's hooks out of
+  // (it does not parse, or an event in it is not a list) refuses Claude Code's
+  // part before anything of it is removed: the hooks left there run the
+  // scripts, so neither goes without the other.
+  const claudeStays = agents.some(a => a.slug === 'claude')
+    ? claudeSettingsFiles(platform).map(whyHooksStay).filter((why): why is string => why !== null) : []
   // The agents whose hooks this run takes away: Codex not, where its hooks remain.
-  const leaving = new Set(agents.filter(a => !(a.hooks?.format === 'codex-hooks' && codexKept) && !(a.slug === 'agy' && agyKept)).map(a => a.slug))
+  const leaving = new Set(agents.filter(a => !(a.hooks?.format === 'codex-hooks' && codexKept) && !(a.slug === 'agy' && agyKept)
+    && !(a.slug === 'claude' && claudeStays.length > 0)).map(a => a.slug))
 
   // D1758: what install's record says it wrote for Claude Code, in any profile:
   // uninstall visits these as well as the places it computes from this shell.
@@ -4779,6 +4894,13 @@ export async function uninstall(opts: {
 
     if (agent.hooks?.format === 'codex-hooks' && codexRefusal) {
       agentResult.refused = `${codexRefusal}; uninstall changed nothing of Codex's, its entry, hooks and instructions alike`
+      console.log(`${agent.name}: refused — ${agentResult.refused}`)
+      results.push(agentResult)
+      continue
+    }
+
+    if (agent.slug === 'claude' && claudeStays.length > 0) {
+      agentResult.refused = `${claudeStays.join('; ')}; uninstall changed nothing of Claude Code's: correct ${claudeStays.length === 1 ? 'the file' : 'the files'} and run uninstall again`
       console.log(`${agent.name}: refused — ${agentResult.refused}`)
       results.push(agentResult)
       continue
@@ -4822,24 +4944,6 @@ export async function uninstall(opts: {
 
     // Remove hooks
     if (agent.hooks?.format === 'claude-settings') {
-      // A Codex copy runs these same scripts. Removing them under
-      // it would leave every entry of the copy aimed at nothing, so the
-      // scripts stay and the command that removes the copy first is named.
-      const copies = copiesRunningClaudeScripts(platform, leaving)
-      const removing = leaving
-      const launcherUsers = AGENTS.filter(a => !removing.has(a.slug) && hasTreecontextEntry(a, platform))
-      const scriptResults = removeClaudeHookScripts(opts.dryRun, opts.hooksOnly, copies.length > 0, launcherUsers.length > 0)
-      if (launcherUsers.length > 0 && !opts.hooksOnly) {
-        console.log(`${agent.name}: kept the MCP launcher ${mcpLauncherPath()}: ${launcherUsers.map(a => a.name).join(', ')} still start${launcherUsers.length === 1 ? 's' : ''} treecontext through it`)
-      }
-      agentResult.actions.push(...scriptResults)
-      if (copies.length > 0) {
-        const cmds = copies.map(a => `treecontext uninstall --agent ${a.slug}`).join(' and ')
-        agentResult.refused = `kept the Claude Code hook scripts in ${join(homedir(), '.claude', HOOK_SCRIPTS_DIR_NAME)}: `
-          + `${copies.map(a => a.name).join(' and ')} still run${copies.length === 1 ? 's' : ''} them through ${copies.length === 1 ? 'its' : 'their'} own hooks; `
-          + `remove those hooks first: ${cmds}, then uninstall Claude Code again`
-        console.log(`${agent.name}: refused — ${agentResult.refused}`)
-      }
       const settingsPath = getHookSettingsPath(agent, platform)
       let blockGone = false
       if (settingsPath) {
@@ -4921,6 +5025,31 @@ export async function uninstall(opts: {
         const ccsResult = removeClaudeSettingsHooks(ccsPath, opts.dryRun)
         if (ccsResult) agentResult.actions.push(ccsResult)
       }
+      // The scripts last, once no settings file names them: a write above that
+      // fails ends the run with every script still there (D1853).
+      // A Codex copy runs these same scripts. Removing them under
+      // it would leave every entry of the copy aimed at nothing, so the
+      // scripts stay and the command that removes the copy first is named.
+      const copies = copiesRunningClaudeScripts(platform, leaving)
+      const removing = leaving
+      const launcherUsers = AGENTS.filter(a => !removing.has(a.slug) && hasTreecontextEntry(a, platform))
+      // A command of treecontext's in a place uninstall takes nothing from (a
+      // group with no list of hooks) stays, and so does the script it runs.
+      const stillNamed = claudeSettingsFiles(platform).flatMap(file => hooksUninstallLeaves(file).map(command => ({ file, command })))
+      const scriptResults = removeClaudeHookScripts(opts.dryRun, opts.hooksOnly, copies.length > 0, launcherUsers.length > 0, stillNamed.map(l => l.command))
+      for (const l of stillNamed) console.log(`${agent.name}: left in ${l.file}: ${l.command} — it sits where uninstall takes nothing out, so the script it runs stays too; take it out by hand and run uninstall again`)
+      if (launcherUsers.length > 0 && !opts.hooksOnly) {
+        console.log(`${agent.name}: kept the MCP launcher ${mcpLauncherPath()}: ${launcherUsers.map(a => a.name).join(', ')} still start${launcherUsers.length === 1 ? 's' : ''} treecontext through it`)
+      }
+      agentResult.actions.push(...scriptResults)
+      if (copies.length > 0) {
+        const cmds = copies.map(a => `treecontext uninstall --agent ${a.slug}`).join(' and ')
+        agentResult.refused = `kept the Claude Code hook scripts in ${join(homedir(), '.claude', HOOK_SCRIPTS_DIR_NAME)}: `
+          + `${copies.map(a => a.name).join(' and ')} still run${copies.length === 1 ? 's' : ''} them through ${copies.length === 1 ? 'its' : 'their'} own hooks; `
+          + `remove those hooks first: ${cmds}, then uninstall Claude Code again`
+        console.log(`${agent.name}: refused — ${agentResult.refused}`)
+      }
+      if (stillNamed.length > 0 && !agentResult.refused) agentResult.refused = `treecontext's hooks are still named in ${andList([...new Set(stillNamed.map(l => l.file))])}`
       if (scriptResults.some(r => r.status !== 'skipped')) console.log(`${agent.name}: hooks removed`)
     } else if (agent.hooks?.format === 'vscode-hooks') {
       // Wrapper removal sits outside the settingsPath gate: the wrappers
@@ -5079,7 +5208,7 @@ export async function uninstall(opts: {
 
   // The idle-compaction key install wrote (D361): out again only while the
   // file still holds the value install wrote, by install's own record.
-  if (!opts.hooksOnly && (fullScope || agents.some(a => a.slug === 'claude'))) {
+  if (!opts.hooksOnly && claudeStays.length === 0 && (fullScope || agents.some(a => a.slug === 'claude'))) {
     for (const r of removeIdleCompactionWritten(opts.dryRun, atomicWrite)) {
       if (r.removed) {
         results.push({ agent: 'Claude Code (idle compaction)', slug: 'claude', actions: [{ type: 'hook-settings', path: r.file, status: opts.dryRun ? 'dry-run' : 'updated', detail: `${IDLE_COMPACTION_KEY} removed` }] })
@@ -5871,7 +6000,7 @@ export function claudeHooksBlockState(platform: Platform, file?: string | null):
   const claude = getAgent('claude')
   const path = file !== undefined ? file : claude ? getHookSettingsPath(claude, platform) : null
   if (!path || !existsSync(path)) return 'absent'
-  const view = ownedHookView(readJsonSafe(path)['hooks'])
+  const view = ownedHookView(settingsData(path)['hooks'])
   if (Object.keys(view).length === 0) return 'absent'
   if (hookViewDifferences(view, ownedHookView(claudeHooksBlock())).length === 0) return 'installed'
   // F11: the fork's start alone missing is the fork row's (D895), never a
@@ -5901,7 +6030,7 @@ export function claudeHooksBlockState(platform: Platform, file?: string | null):
 export function claudeHomeSettings(platform: Platform): { path: string; hooks: boolean; readers: string[]; clients: string[] } | null {
   if (!claudeConfigRelocated()) return null
   const path = join(claudeHomeDir(), 'settings.json')
-  const hooks = existsSync(path) && Object.keys(ownedHookView(readJsonSafe(path)['hooks'])).length > 0
+  const hooks = existsSync(path) && Object.keys(ownedHookView(settingsData(path)['hooks'])).length > 0
   const readers = claudeCodeArtifactsIn(claudeHomeDir()).map(a => `Claude Code run without CLAUDE_CONFIG_DIR reads it (${a} is there)`)
   const clients = detectAgents(platform).filter(x => AS_IS_CLIENTS.has(x.slug)).map(a => a.name)
   for (const name of clients) readers.push(`${name} reads it as it is`)
@@ -7982,7 +8111,7 @@ export async function doctor(): Promise<DiagnosticResult[]> {
           // /clear gets no packet and a resumed session no capture sign.
           // Installs from before 0.1.0-beta.1 wired it on startup and
           // compact only; re-running install rewrites the matchers.
-          const unwired = claudeSessionStartUnwired(readJsonSafe(settingsPath))
+          const unwired = claudeSessionStartUnwired(settingsData(settingsPath))
           if (unwired.length > 0) {
             results.push({
               check: `${agent.name}: re-orientation hooks`, status: 'warn',
@@ -7991,7 +8120,7 @@ export async function doctor(): Promise<DiagnosticResult[]> {
             })
           }
         }
-        if (settingsPath && existsSync(settingsPath) && claudeForkStartUnwired(readJsonSafe(settingsPath))) {
+        if (settingsPath && existsSync(settingsPath) && claudeForkStartUnwired(settingsData(settingsPath))) {
           // D871 as D895: an install from before 0.1.0-beta.5 never hears a
           // fork's start; a branch's carried work is still followed from the
           // first event that links it (D888).
@@ -8006,7 +8135,7 @@ export async function doctor(): Promise<DiagnosticResult[]> {
           // event was added (PostToolUseFailure and PostToolBatch, D400 and
           // D401) keeps the events it had and never hears the new one, so
           // the calls only that event carries are never journaled.
-          const missing = claudeCaptureEventsUnwired(readJsonSafe(settingsPath), await claudeVersionOnce())
+          const missing = claudeCaptureEventsUnwired(settingsData(settingsPath), await claudeVersionOnce())
           if (missing.length > 0) {
             results.push({
               check: `${agent.name}: capture events`, status: 'warn',
@@ -8019,7 +8148,7 @@ export async function doctor(): Promise<DiagnosticResult[]> {
           // D1240 (the attack on its design, break 3): the call record's
           // entry is present but its matcher, hand-edited or narrowed, no
           // longer covers a search, which every other row passes.
-          const cover = claudeCallRecordCoverage(readJsonSafe(settingsPath))
+          const cover = claudeCallRecordCoverage(settingsData(settingsPath))
           if (cover !== null && !cover.coversQuery) {
             results.push({
               check: `${agent.name}: call record`, status: 'warn',
@@ -8032,7 +8161,7 @@ export async function doctor(): Promise<DiagnosticResult[]> {
           // D404: a block an earlier build wrote names no client in its
           // commands, so its hooks state nothing about how a call ended and
           // a call Claude Code said succeeded is classed by its text.
-          const unnamed = claudeHookCommandsNamingNoClient(readJsonSafe(settingsPath))
+          const unnamed = claudeHookCommandsNamingNoClient(settingsData(settingsPath))
           if (unnamed.length > 0) {
             results.push({
               check: `${agent.name}: exit classes`, status: 'warn',
@@ -8045,7 +8174,7 @@ export async function doctor(): Promise<DiagnosticResult[]> {
           // D251: a hook command without `exec` leaves /bin/sh between
           // claude and the hook, so the pid-keyed session joins miss —
           // capture still runs, identity falls back to the echo.
-          const noExec = claudeHookCommandsWithoutExec(readJsonSafe(settingsPath))
+          const noExec = claudeHookCommandsWithoutExec(settingsData(settingsPath))
           if (noExec.length > 0) {
             results.push({
               check: `${agent.name}: session identity`, status: 'warn',
@@ -8307,7 +8436,7 @@ export async function doctor(): Promise<DiagnosticResult[]> {
         results.push({ check: 'Idle compaction', ...row })
         // D1821: the Interrupt event has a floor of its own; what the client
         // found makes of it is said where the capture-events row cannot.
-        const settings = readJsonSafe(settingsPath)
+        const settings = settingsData(settingsPath)
         const interrupt = Object.keys(ownedHookView(settings['hooks'])).length > 0
           ? interruptRow(await claudeVersionOnce(), holdsInterruptHook(settings), `treecontext install --force --agent ${agent.slug}`) : null
         if (interrupt !== null) results.push({ check: 'Interrupted turns', ...interrupt })

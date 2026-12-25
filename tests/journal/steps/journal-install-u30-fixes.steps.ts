@@ -7,19 +7,34 @@
  * read the files; neither is run here. The Claude Code version install reads
  * is the stand-in `claude`'s (setClaudeVersion).
  */
-import { chmodSync, lstatSync, mkdirSync, readFileSync, readlinkSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { basename, join } from 'node:path'
 import { expect } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { type InstallWorld, openInstallWorld, setClaudeVersion, tcCli } from '../install-harness.js'
+import { claudeHooksBlock } from '../../../src/server/installer.js'
 
 const readJson = (p: string): Record<string, unknown> => JSON.parse(readFileSync(p, 'utf8')) as Record<string, unknown>
 const writeJson = (p: string, v: unknown): void => writeFileSync(p, JSON.stringify(v, null, 2) + '\n')
 
 /** What a scenario's Given laid down, for its Thens. */
-interface U30 { shared?: string; links?: string[]; mode?: number }
+interface U30 { shared?: string; links?: string[]; mode?: number; group?: unknown; afterInstall?: Record<string, unknown>; bytes?: Map<string, string> }
 const facts = new WeakMap<object, U30>()
 const factsOf = (w: InstallWorld): U30 => { const f = facts.get(w) ?? {}; facts.set(w, f); return f }
+
+const homeSettings = (w: InstallWorld): string => join(w.ihome!, '.claude', 'settings.json')
+const hooksDir = (w: InstallWorld): string => join(w.ihome!, '.claude', 'hooks')
+/** The scripts of treecontext's folder a settings text names, whatever its shape (either slash, as Windows writes both). */
+const scriptsNamed = (text: string): string[] =>
+  [...text.replaceAll('\\\\', '/').matchAll(/\/\.claude\/hooks\/(tc-[a-z-]+(?:\.cmd)?)/g)].map((m) => m[1]!)
+const scriptsNamedIn = (file: string): string[] => scriptsNamed(readFileSync(file, 'utf8'))
+/** Claude Code's files install writes, and their bytes, absent ones left out. */
+function claudeBytes(w: InstallWorld): Map<string, string> {
+  const files = [homeSettings(w), join(w.ihome!, '.claude.json'), join(w.ihome!, '.claude', 'skills', 'treecontext-reference', 'SKILL.md')]
+  if (existsSync(hooksDir(w))) files.push(...readdirSync(hooksDir(w)).map((n) => join(hooksDir(w), n)))
+  // The MCP launcher is every client's: install writes it before any client's part.
+  return new Map(files.filter((f) => existsSync(f) && !basename(f).startsWith('tc-mcp-serve')).map((f) => [f, readFileSync(f, 'utf8')]))
+}
 
 export const installU30FixesDefiner = (reg: Registry<InstallWorld>): void => {
   reg.define(/^two Claude Code profiles whose settings\.json links to one shared file that only its owner may read, and install has run for one of them$/, async (w: InstallWorld) => {
@@ -64,5 +79,70 @@ export const installU30FixesDefiner = (reg: Registry<InstallWorld>): void => {
       expect(lstatSync(link).isSymbolicLink(), `${link} is no longer a link`).toBe(true)
       expect(readlinkSync(link)).toBe(f.shared)
     }
+  })
+
+  reg.define(/^a Claude Code settings file whose Stop event holds a group that is (null|without a list of hooks|a list of hooks holding a null)$/, async (w: InstallWorld, shape: string) => {
+    await openInstallWorld(w, ['.claude'])
+    setClaudeVersion(w, '2.1.358')
+    const f = factsOf(w)
+    f.group = shape === 'null' ? null
+      : shape === 'without a list of hooks' ? { matcher: 'mine' }
+        : { matcher: 'mine', hooks: [null, { type: 'prompt', prompt: 'Is the work done?' }] }
+    mkdirSync(join(w.ihome!, '.claude'), { recursive: true })
+    writeJson(homeSettings(w), { hooks: { Stop: [f.group] } })
+  })
+
+  reg.define(/^install is run on it, and then uninstall$/, (w: InstallWorld) => {
+    w.iInstallRun = tcCli(w, ['install', '--yes'])
+    factsOf(w).afterInstall = readJson(homeSettings(w))
+    w.irun = tcCli(w, ['uninstall', '--yes'])
+  })
+
+  reg.define(/^install wired every event beside that group and uninstall took all of it back$/, (w: InstallWorld) => {
+    expect(w.iInstallRun!.status, w.iInstallRun!.out).toBe(0)
+    expect(w.iInstallRun!.out).toContain('hooks: Stop')
+    const block = claudeHooksBlock()
+    const wired = factsOf(w).afterInstall!['hooks'] as Record<string, unknown[]>
+    for (const event of Object.keys(block)) {
+      expect(scriptsNamed(JSON.stringify(wired[event])), event).toEqual(scriptsNamed(JSON.stringify(block[event])))
+    }
+    expect(w.irun!.status, w.irun!.out).toBe(0)
+    expect(scriptsNamedIn(homeSettings(w))).toEqual([])
+    expect(readdirSync(hooksDir(w)).filter((n) => n.startsWith('tc-'))).toEqual([])
+  })
+
+  reg.define(/^the group is in the settings file as it was$/, (w: InstallWorld) => {
+    expect((factsOf(w).afterInstall!['hooks'] as Record<string, unknown[]>)['Stop']).toContainEqual(factsOf(w).group)
+    expect(readJson(homeSettings(w))['hooks']).toEqual({ Stop: [factsOf(w).group] })
+  })
+
+  reg.define(/^Claude Code (without treecontext|with treecontext in it), and an event in its settings file that is an object where a list belongs$/, async (w: InstallWorld, state: string) => {
+    await openInstallWorld(w, ['.claude'])
+    setClaudeVersion(w, '2.1.358')
+    if (state === 'with treecontext in it') {
+      const run = tcCli(w, ['install', '--yes'])
+      expect(run.status, run.out).toBe(0)
+      expect(scriptsNamedIn(homeSettings(w)).length).toBeGreaterThan(10)
+    }
+    const data = existsSync(homeSettings(w)) ? readJson(homeSettings(w)) : {}
+    data['hooks'] = { ...(data['hooks'] as object | undefined), Notification: { matcher: 'x' } }
+    writeJson(homeSettings(w), data)
+    factsOf(w).bytes = claudeBytes(w)
+  })
+
+  reg.define(/^(install|uninstall) is run on it$/, (w: InstallWorld, command: string) => {
+    w.irun = tcCli(w, [command, '--yes'])
+  })
+
+  reg.define(/^it fails, naming the settings file and the event$/, (w: InstallWorld) => {
+    expect(w.irun!.status, w.irun!.out).not.toBe(0)
+    expect(w.irun!.out).toContain(`${join('.claude', 'settings.json')}: the event "Notification" in "hooks" is an object, where Claude Code reads a list`)
+  })
+
+  reg.define(/^Claude Code's files are byte for byte what they were, and no hook command names a script that is not there$/, (w: InstallWorld) => {
+    const before = factsOf(w).bytes!
+    expect([...claudeBytes(w)]).toEqual([...before])
+    expect(before.has(homeSettings(w))).toBe(true)
+    for (const script of scriptsNamedIn(homeSettings(w))) expect(existsSync(join(hooksDir(w), script)), `${script} is named and gone`).toBe(true)
   })
 }

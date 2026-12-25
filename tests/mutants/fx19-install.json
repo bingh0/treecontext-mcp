@@ -11,20 +11,20 @@
  {
   "name": "fx19-install D1540 [2]: install's legacy strip reads a hook with no command",
   "file": "src/server/installer.ts",
-  "find": "matcher.hooks = matcher.hooks.filter(h => !(typeof h?.command === 'string' && LEGACY_HOOK_PREFIXES.some(p => h.command.includes(p))))",
-  "replace": "matcher.hooks = matcher.hooks.filter(h => !LEGACY_HOOK_PREFIXES.some(p => h.command.includes(p)))",
+  "find": "      m.hooks = m.hooks.filter(h => !owns(h?.command))",
+  "replace": "      m.hooks = m.hooks.filter(h => !((h.command as string).length >= 0 && owns(h.command)))",
   "test": "tests/server/install-beside-developer-hooks.test.ts",
   "filter": "wires Claude Code beside a prompt hook of the developer",
-  "note": "fx19-install, 2026-11-29; C-2 install site (legacy strip)"
+  "note": "fx19-install, 2026-11-29; C-2 install site (legacy strip); re-aimed 2026-12-25 by u30-install-fixes (one strip for install and uninstall, stripOwnedHooks)"
  },
  {
   "name": "fx19-install D1540 [3]: uninstall reads a hook with no command",
   "file": "src/server/installer.ts",
-  "find": "matcher.hooks = matcher.hooks.filter(h => !ownsClaudeSettingsHook(h?.command))",
-  "replace": "matcher.hooks = matcher.hooks.filter(h => !((h.command as string).length >= 0 && ownsClaudeSettingsHook(h.command)))",
+  "find": "      m.hooks = m.hooks.filter(h => !owns(h?.command))",
+  "replace": "      m.hooks = m.hooks.filter(h => !((h.command as string).length >= 0 && owns(h.command)))",
   "test": "tests/server/install-beside-developer-hooks.test.ts",
   "filter": "uninstall takes treecontext's hooks out of a file that also holds a prompt hook",
-  "note": "fx19-install, 2026-11-29; C-2 uninstall site (removeClaudeSettingsHooks); fix round 1: re-aimed at the shared predicate's use (D1544)"
+  "note": "fx19-install, 2026-11-29; C-2 uninstall site (removeClaudeSettingsHooks); fix round 1: re-aimed at the shared predicate's use (D1544); re-aimed 2026-12-25 by u30-install-fixes (one strip for install and uninstall, stripOwnedHooks)"
  },
  {
   "name": "fx19-install D1540 [4]: the home file's copy reads a hook with no command",
