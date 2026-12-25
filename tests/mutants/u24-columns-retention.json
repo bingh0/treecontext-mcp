@@ -57,7 +57,7 @@
   "name": "u24 m056: a run's open and close are not moved",
   "file": "src/persistence/migrations/056_delivery_and_notice_columns.ts",
   "find": "json_extract(metadata_json, '$.kind') IN ('${RUN_OPEN_KIND}', '${RUN_CLOSE_KIND}') OR ",
-  "replace": "",
+  "replace": "0 OR ",
   "test": "tests/persistence/migration-056.test.ts",
   "filter": "what must stay, stays",
   "note": "D1825 (u24-columns-retention)"
@@ -87,7 +87,7 @@
   "replace": "\n",
   "test": "tests/persistence/migration-056.test.ts",
   "filter": "what must stay, stays",
-  "note": "the per-row check: a MATCH on the old column (u24-columns-retention)"
+  "note": "the totals the ranking averages over; the new posting hides the old one from a MATCH (u24-columns-retention)"
  },
  {
   "name": "u24 m056: the words are lost from the index",
@@ -255,7 +255,7 @@
   "name": "u24 retention: only a marked delivery is one",
   "file": "src/persistence/fts-columns.ts",
   "find": " || (isUnmarkedPrompt(meta, sourceLabel) && columnForIndex(indexCol) === 'tool_text')",
-  "replace": "",
+  "replace": " || false",
   "test": "tests/journal/shards/journal-storage.test.ts",
   "filter": "over its byte budget the store archives delivered reports",
   "note": "D1826: an old report the move left unmarked is read as the developer's (u24-columns-retention)"

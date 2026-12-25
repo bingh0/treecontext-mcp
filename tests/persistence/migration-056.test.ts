@@ -78,6 +78,24 @@ function matchIn(path: string, col: FtsColumn, word: string): number[] {
   } finally { db.close() }
 }
 
+/** What the index's own totals record says (FTS5's structure: `%_data` id 1
+ *  holds the number of rows, then the number of words of each column, as
+ *  varints) beside what the index holds. Ranking averages over it, and a
+ *  move that forgets to take the old words out shows here alone: the new
+ *  posting of the same row hides the old one from every MATCH. */
+function expectTotalsTrue(path: string): void {
+  const db = new DatabaseSync(path, { readOnly: true })
+  try {
+    const block = (db.prepare('SELECT block FROM nodes_fts_data WHERE id = 1').get() as { block: Uint8Array }).block
+    const said: number[] = []
+    for (let i = 0, v = 0; i < block.length; i++) { v = v * 128 + (block[i]! & 0x7f); if (block[i]! < 0x80) { said.push(v); v = 0 } }
+    db.exec("CREATE VIRTUAL TABLE temp.m056_totals USING fts5vocab(main, 'nodes_fts', 'instance')")
+    const held = new Map((db.prepare('SELECT col, COUNT(*) AS n FROM temp.m056_totals GROUP BY col').all() as Array<{ col: FtsColumn; n: number }>).map((r) => [r.col, r.n]))
+    const { rows } = db.prepare('SELECT COUNT(*) AS rows FROM nodes').get() as { rows: number }
+    expect(said, 'the rows and the words of each column, as the ranking averages over them').toEqual([rows, ...FTS_COLUMNS.map((c) => held.get(c) ?? 0)])
+  } finally { db.close() }
+}
+
 /** A word of the row's own text the index holds (its first of five letters or more). */
 const wordOf = (r: Raw): string => /[A-Za-z]{5,}/.exec(textOf(r))![0]
 
@@ -221,6 +239,7 @@ describe('migration 056: deliveries, summaries and the store\'s notices move col
     expect(before.get(ids['importedUnmarked']!)!.source_label).toBe('auto-capture')
     for (const k of ['sessionNotice', 'runNotice']) expect(metaOf(before.get(ids[k]!)!)['kind'], `${k}: no kind, as every earlier release wrote it`).toBeUndefined()
 
+    expectTotalsTrue(path)
     await (await open(path)).close()
     expect(versionOf(path)).toBe(maxSupportedVersion)
     const after = byId(rowsOf(path))
@@ -234,6 +253,7 @@ describe('migration 056: deliveries, summaries and the store\'s notices move col
     for (const k of ['importedMarked', 'importedUnmarked', 'mergeCopy']) expectMoved(path, ...at(k), 'user_text', 'tool_text', holding, k)
     expectMoved(path, ...at('ticketSummary'), 'note_text', 'assistant_text', holding, 'ticketSummary')
     for (const k of ['sessionNotice', 'runNotice', 'libraryOpen']) expectMoved(path, ...at(k), 'note_text', 'tool_text', holding, k)
+    expectTotalsTrue(path)
   })
 
   it('a store with nothing to move has no row and no posting rewritten', async () => {
