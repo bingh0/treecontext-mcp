@@ -10,9 +10,9 @@
  * target the wrong column and leave ghost index entries (FG-2).
  */
 
-import { JOURNAL_LINE_KINDS, SUBAGENT_SUMMARY_KIND, RUN_OPEN_KIND, RUN_CLOSE_KIND, runRowKindOf } from '../run-kinds.js'
+import { ARCHIVED_RUN_KEY, JOURNAL_LINE_KINDS, SUBAGENT_SUMMARY_KIND, RUN_OPEN_KIND, RUN_CLOSE_KIND, runRowKindOf } from '../run-kinds.js'
 import { RECOVERY_SNAPSHOT_SOURCE } from './recovery-snapshot.js'
-import { CLIENT_ENVELOPE_KIND, isToolsDoorRow } from './capture-marks.js'
+import { CLIENT_ENVELOPE_KIND, isToolsDoorRow, writtenThrough } from './capture-marks.js'
 
 export const FTS_COLUMNS = ['user_text', 'assistant_text', 'tool_text', 'note_text'] as const
 
@@ -20,14 +20,11 @@ export type FtsColumn = (typeof FTS_COLUMNS)[number]
 
 /** D1825: the kind of the store's own notice that it moved rows out to an
  *  archive (a session evicted, a workflow run's captured calls moved out to
- *  make room): FlatStore's two tombstone writers set it. A tombstone an
- *  earlier release wrote carries no kind; migration 056 finds those by the
- *  store's own mark and their fixed opening (EARLIER_ARCHIVE_NOTICE_OPENINGS). */
+ *  make room): FlatStore's two tombstone writers set it, so a reader can
+ *  filter by it. No rule below reads it: a notice an earlier release wrote
+ *  carries none, and every release's is known by the store's own mark
+ *  (isArchiveNotice). */
 export const ARCHIVE_NOTICE_KIND = 'archive-notice'
-
-/** The fixed openings of the two archive notices, as FlatStore writes them
- *  (insertTombstone, insertRunTombstone) and as every earlier release did. */
-export const ARCHIVE_NOTICE_OPENINGS: readonly string[] = ['[session archived] ', '[workflow run archived] ']
 
 /** Whether a row is a captured prompt (`source` `auto-capture`, `role`
  *  `user`) and not a row written through the insert tool, whose words are
@@ -68,38 +65,53 @@ export function isDeliveryRow(meta: Record<string, unknown> | null | undefined, 
  * workflow's lane, the ticket door's row of a worker's last output, and a
  * copy of one an import or a merge brought in. Never a row written through
  * the insert tool, which is its caller's own note whatever kind it names
- * (AGENTS.md).
+ * (AGENTS.md). So the kind alone is not enough (D1827): the row must be the
+ * drain's capture, or name a door that is not the tools'. The insert tool of
+ * 0.1.0-beta.1 and beta.2 stamped no door, and their summaries were all
+ * captures; every door since beta.3 stamps itself.
  */
 export function isSummaryRow(meta: Record<string, unknown> | null | undefined): boolean {
-  return meta?.['kind'] === SUBAGENT_SUMMARY_KIND && !isToolsDoorRow(meta)
+  if (meta?.['kind'] !== SUBAGENT_SUMMARY_KIND) return false
+  const door = writtenThrough(meta)
+  return door === null ? meta['source'] === 'auto-capture' : door !== 'tools'
+}
+
+/** The store's own notice that it archived a session's rows or a workflow
+ *  run's calls, by the mark every release's two writers have put on it
+ *  (`_tombstone`, with what was archived) and no source: read so at the
+ *  insert, by migration 056, and on a copy an import or a merge brings in. */
+function isArchiveNotice(meta: Record<string, unknown>): boolean {
+  return meta['_tombstone'] === true && (meta['_archived_session'] != null || meta[ARCHIVED_RUN_KEY] != null) && meta['source'] == null
 }
 
 /**
  * D1825: the store's own notices. The writers, listed from the source:
- *  - a session archived, a workflow run's calls archived
- *    (ARCHIVE_NOTICE_KIND; flat-store.ts insertTombstone, insertRunTombstone);
+ *  - a session archived, a workflow run's calls archived (isArchiveNotice;
+ *    flat-store.ts insertTombstone, insertRunTombstone);
  *  - a run opened at its first leg's registration (openRunOnRegistrationSync,
  *    the store on the registering door's behalf), at a workflow's launch
  *    (openWorkflowRun, the hooks door), or by the library's `openRun` (a
  *    harness's call, the line the store composes);
  *  - a run closed at its workflow's result (closeWorkflowRun, the store) or
  *    by the library's `closeRun`.
- * A run row names its run (run-kinds.ts runRowKindOf): a note that merely
- * says `kind: "run-open"` is a note. A run opened or closed through the
- * insert tool (`_door` `tools`) carries the agent's own words after the
- * line and is the agent's write: it is no notice and keeps the note column.
+ * A run row names its run (run-kinds.ts runRowKindOf) and the door that
+ * wrote it, as each of those writers has since runs exist (0.1.0-beta.3): a
+ * note that merely says `kind: "run-open"` is a note. A run opened or closed
+ * through the insert tool (`_door` `tools`) carries the agent's own words
+ * after the line and is the agent's write: it is no notice and keeps the
+ * note column.
  */
 export function isStoreNotice(meta: Record<string, unknown> | null | undefined): boolean {
   if (!meta || isToolsDoorRow(meta)) return false
-  if (meta['kind'] === ARCHIVE_NOTICE_KIND) return true
+  if (isArchiveNotice(meta)) return true
   const run = runRowKindOf(meta)
-  return run === RUN_OPEN_KIND || run === RUN_CLOSE_KIND
+  return (run === RUN_OPEN_KIND || run === RUN_CLOSE_KIND) && writtenThrough(meta) !== null
 }
 
 /**
  * First-match attribution rule (spec table):
  *   0. source === 'recovery-snapshot' (machine output)  -> tool_text
- *   0a. a subagent's summary, whatever its source       -> assistant_text
+ *   0a. a subagent's summary, whichever door wrote it   -> assistant_text
  *   0b. the store's own notice (archive, run open/close) -> tool_text
  *   1. source !== 'auto-capture' (agent-authored)      -> note_text
  *   1a. captured, kind 'client-envelope'               -> tool_text

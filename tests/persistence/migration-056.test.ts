@@ -191,7 +191,7 @@ describe('migration 056: deliveries, summaries and the store\'s notices move col
     expect(ftsVocab(path)).toEqual(vocab)
   }, 180_000)
 
-  it('what must stay, stays: a quoted report, another session\'s message, a tool caller\'s row, a door\'s row, a note, a gap warning; a copy of a delivery and an earlier release\'s archive notices move', async () => {
+  it('what must stay, stays: a quoted report, a report cut short, another session\'s message, a tool caller\'s row, a door\'s row, a note, a gap warning; a copy of a delivery and an earlier release\'s archive notices move, each by the words the index held', async () => {
     const prompt = (version: string, file: string, opens: string): string =>
       String(recordedSession(version, file).find((e) => e['hook_event_name'] === 'UserPromptSubmit' && String(e['prompt']).startsWith(opens))!['prompt'])
     const notification = prompt('2.1.332', 'headless-remark-reply.ndjson', '<task-notification>')
@@ -215,17 +215,34 @@ describe('migration 056: deliveries, summaries and the store\'s notices move col
     await put('importedMarked', notification, { ...captured, session_id: 'handoff:teammate', kind: 'client-envelope' })
     await put('importedUnmarked', report, { ...captured, session_id: 'handoff:teammate' })
     await put('mergeCopy', notification, { ...captured, session_id: 's-3', _merge_label: 'other-store' })
+    // ── (a): a delivery stored longer than it is indexed moves by the words
+    // the index held, never by all of it: by the default cap (no boundary on
+    // the row), by a boundary of its own, and by one only the row's column
+    // still says (index-text.ts applyLiftedBoundaries) ──
+    const longer = (word: string): string => report.replace(/\n<\/agent-message>$/, () => `\n${'the audit goes on. '.repeat(150)}${word}\n</agent-message>`)
+    await put('longReport', longer('pastthecapword'), { ...captured, session_id: 's-6' })
+    await put('boundedReport', longer('pasttheboundword'), { ...captured, session_id: 's-7', _index_len: 300 })
+    await put('liftedReport', longer('pasttheliftedword'), { ...captured, session_id: 's-8', _index_len: 400 })
+    // ── (a), D1827: a report cut short before the upgrade cannot be read
+    // whole: by the cap on one entry or by the size limit it keeps the
+    // developer's weight, unless the hook had marked it ──
+    const cut = longer('cutword').slice(0, 2_000)
+    await put('cutReport', cut, { ...captured, session_id: 's-9' })
+    await put('shrunkReport', cut, { ...captured, session_id: 's-10', _demoted: true, _full_len: 3_600, _index_len: 2_000, _archive_path: 'archive/demoted.json' })
+    await put('cutMarked', cut, { ...captured, session_id: 's-11', kind: 'client-envelope' })
     // ── (b) ──
     await put('ticketSummary', 'workersummaryword: the worker finished the audit', { kind: 'subagent-summary', _door: 'ticket', session_id: 'worker-1' })
     await put('toolSummary', 'toolsummaryword: a note an agent saved as a summary', { kind: 'subagent-summary', _door: 'tools' })
     await put('importedToolSummary', 'claimsummaryword: an imported note an agent saved as a summary', { kind: 'subagent-summary', _door: 'import', session_id: 'handoff:teammate', _handoff_claims: { _door: 'tools' } })
+    await put('beta2Summary', 'betasummaryword: a note saved as a summary through the insert tool of 0.1.0-beta.2, which stamped no door', { kind: 'subagent-summary' })
     // ── (c) ──
     await put('sessionNotice', '[session archived] s-old: 3 entries (2026-10-01T00:00:00.000Z — 2026-10-01T01:00:00.000Z) evicted by session-count retention → archive/s-old.json', { kind: 'archive-notice', _tombstone: true, _archived_session: 's-old', _archive_path: 'archive/s-old.json', _archive_entries: 3 })
     await put('runNotice', '[workflow run archived] wf_1: 2 captured tool calls of its subagents (2026-10-01T00:00:00.000Z — 2026-10-01T01:00:00.000Z) moved out to make room, because the store was over its byte budget; its summaries stay → archive/run.json', { kind: 'archive-notice', _tombstone: true, _archived_run: 'wf_1', _archive_path: 'archive/run.json', _archive_entries: 2 })
     await put('noteLikeNotice', '[session archived] is how the tombstone opens; noteword about it', { type: 'note' })
-    await put('toolTombstone', '[session archived] forgedword: a tool caller wrote this', { _tombstone: true, _door: 'tools' })
+    await put('toolTombstone', '[session archived] forgedword: a tool caller wrote this', { _tombstone: true, _archived_session: 's-old', _door: 'tools' })
     await put('toolRunClose', 'run r-1 closed by main: done. closenoteword', { kind: 'run-close', run: 'r-1', _door: 'tools' })
-    await put('runlessOpen', 'runlessword: a note that says it opens a run', { kind: 'run-open' })
+    await put('runlessOpen', 'runlessword: a note that says it opens a run', { kind: 'run-open', _door: 'library' })
+    await put('beta2Close', 'betacloseword: a note that says it closes a run, saved through the insert tool of 0.1.0-beta.2', { kind: 'run-close', run: 'r-9' })
     await put('libraryOpen', 'run r-2 opened by harness', { kind: 'run-open', run: 'r-2', _door: 'library' })
     await put('gap', '[capture gap] gapword: one event was dropped while the store was locked', { source: CAPTURE_GAP_SOURCE })
     await put('recovery', 'Recovery quote: recoveryword and its next step', { source: RECOVERY_SNAPSHOT_SOURCE, original_session_id: 's-old', recovered_at: 1 })
@@ -233,7 +250,14 @@ describe('migration 056: deliveries, summaries and the store\'s notices move col
     await s.close()
 
     indexedAsBeforeTheColumnMove(path, { unmarked: [ids['sessionNotice']!, ids['runNotice']!] })
+    // The metadata's copy of one row's boundary is lost; the column keeps it.
+    { const db = new DatabaseSync(path); try { db.prepare("UPDATE nodes SET metadata_json = json_remove(metadata_json, '$._index_len') WHERE node_id = ?").run(ids['liftedReport']!) } finally { db.close() } }
     const before = byId(rowsOf(path))
+    for (const [k, len, claimed] of [['longReport', null, undefined], ['boundedReport', 300, 300], ['liftedReport', 400, undefined]] as const) {
+      const r = before.get(ids[k]!)!
+      expect([r.index_len, metaOf(r)['_index_len']], `${k}: its boundary, in the column and in the metadata`).toEqual([len, claimed])
+      expect(textOf(r).length, `${k}: stored longer than it is indexed`).toBeGreaterThan(2_000)
+    }
     // The store's stamps are the test's inputs: read back, not assumed.
     expect(metaOf(before.get(ids['toolRow']!)!)['_door']).toBe('tools')
     expect(before.get(ids['importedUnmarked']!)!.source_label).toBe('auto-capture')
@@ -247,10 +271,11 @@ describe('migration 056: deliveries, summaries and the store\'s notices move col
     const holding = columnsHolding(path)
     const at = (k: string): [Raw, Raw] => [before.get(ids[k]!)!, after.get(ids[k]!)!]
 
-    for (const k of ['developer', 'quoted', 'peerUnmarked', 'peerMarked', 'toolRow', 'toolMarked', 'importedToolRow', 'doorRow']) expectLeft(path, ...at(k), 'user_text', holding, k)
-    for (const k of ['toolSummary', 'importedToolSummary', 'noteLikeNotice', 'toolTombstone', 'toolRunClose', 'runlessOpen', 'gap', 'note']) expectLeft(path, ...at(k), 'note_text', holding, k)
+    for (const k of ['developer', 'quoted', 'peerUnmarked', 'peerMarked', 'toolRow', 'toolMarked', 'importedToolRow', 'doorRow', 'cutReport', 'shrunkReport']) expectLeft(path, ...at(k), 'user_text', holding, k)
+    for (const k of ['toolSummary', 'importedToolSummary', 'beta2Summary', 'noteLikeNotice', 'toolTombstone', 'toolRunClose', 'runlessOpen', 'beta2Close', 'gap', 'note']) expectLeft(path, ...at(k), 'note_text', holding, k)
     expectLeft(path, ...at('recovery'), 'tool_text', holding, 'recovery')
-    for (const k of ['importedMarked', 'importedUnmarked', 'mergeCopy']) expectMoved(path, ...at(k), 'user_text', 'tool_text', holding, k)
+    for (const k of ['importedMarked', 'importedUnmarked', 'mergeCopy', 'longReport', 'boundedReport', 'liftedReport', 'cutMarked']) expectMoved(path, ...at(k), 'user_text', 'tool_text', holding, k)
+    for (const word of ['pastthecapword', 'pasttheboundword', 'pasttheliftedword']) for (const col of FTS_COLUMNS) expect(matchIn(path, col, word), `${word}: stored, and never indexed`).toEqual([])
     expectMoved(path, ...at('ticketSummary'), 'note_text', 'assistant_text', holding, 'ticketSummary')
     for (const k of ['sessionNotice', 'runNotice', 'libraryOpen']) expectMoved(path, ...at(k), 'note_text', 'tool_text', holding, k)
     expectTotalsTrue(path)

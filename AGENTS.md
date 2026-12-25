@@ -804,11 +804,15 @@ node dist/server/cli.js doctor      # after a build
 - Which column a row's words are indexed in is decided once, at its insert
   (`attributeColumn`), and stored in `nodes.index_col`; a shrink or an update
   keeps it. A new kind of row the store or a client writes needs its place
-  there. An old unmarked delivery is recognised only by reading its text
-  whole, which migration 056 alone does: never stamp a kind on it (D1570),
-  and never take the column for whose words they are outside
-  `isDeliveryRow`. Over the byte budget the classes are tool bulk,
-  deliveries, conversation (`demoteOverBudget`, D1826)
+  there. A kind alone makes no summary and no notice: read the door that
+  wrote the row (`writtenThrough`, through every import), since a note may
+  name any kind and the insert tool stamped no door before beta.3. An old
+  unmarked delivery is recognised only by reading its text whole, which
+  migration 056 alone does (an import or a merge files one as the
+  developer's again, D1827): never stamp a kind on it (D1570), and never
+  take the column for whose words they are outside `isDeliveryRow`. Over
+  the byte budget the classes are tool bulk, deliveries, conversation
+  (`demoteOverBudget`, D1826)
 - The curated unique index is partial: `dedup_class = 'curated'` outside
   handoff lanes (`CURATED_INDEX_WHERE`). Inside a handoff lane identity
   decides, not content; any rebuild must reuse the shared DDL. A

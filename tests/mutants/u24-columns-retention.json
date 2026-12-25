@@ -64,8 +64,8 @@
  },
  {
   "name": "u24 m056: an earlier release's archive notice is not moved",
-  "file": "src/persistence/migrations/056_delivery_and_notice_columns.ts",
-  "find": "    else if (isEarlierArchiveNotice(stored, r.source_label, content)) { to = 'tool_text'; count = 'archiveNotices' }\n",
+  "file": "src/persistence/fts-columns.ts",
+  "find": "  if (isArchiveNotice(meta)) return true\n",
   "replace": "\n",
   "test": "tests/persistence/migration-056.test.ts",
   "filter": "what must stay, stays",
@@ -73,9 +73,9 @@
  },
  {
   "name": "u24 m056: a tool caller's row with the tombstone mark moves",
-  "file": "src/persistence/migrations/056_delivery_and_notice_columns.ts",
-  "find": "if (meta['_tombstone'] !== true || isToolsDoorRow(meta)) return false",
-  "replace": "if (meta['_tombstone'] !== true) return false",
+  "file": "src/persistence/fts-columns.ts",
+  "find": "if (!meta || isToolsDoorRow(meta)) return false",
+  "replace": "if (!meta) return false",
   "test": "tests/persistence/migration-056.test.ts",
   "filter": "what must stay, stays",
   "note": "D1825: the _door exclusion (u24-columns-retention)"
@@ -164,8 +164,8 @@
  {
   "name": "u24 columns: a tool caller's note that says it is a summary ranks as one",
   "file": "src/persistence/fts-columns.ts",
-  "find": "return meta?.['kind'] === SUBAGENT_SUMMARY_KIND && !isToolsDoorRow(meta)",
-  "replace": "return meta?.['kind'] === SUBAGENT_SUMMARY_KIND",
+  "find": ": door !== 'tools'",
+  "replace": ": true",
   "test": "tests/row-columns-by-writer.test.ts",
   "filter": "must not move",
   "note": "D1824: the _door exclusion (u24-columns-retention)"
@@ -191,8 +191,8 @@
  {
   "name": "u24 columns: an imported row's sender's door is not read",
   "file": "src/persistence/capture-marks.ts",
-  "find": "  return typeof claims === 'object' && claims !== null && (claims as Record<string, unknown>)[DOOR_META_KEY] === 'tools'\n",
-  "replace": "  return claims === 0\n",
+  "find": "at !== null; at = (at as Record<string, unknown>)[HANDOFF_CLAIMS_KEY])",
+  "replace": "at !== null; at = null)",
   "test": "tests/row-columns-by-writer.test.ts",
   "filter": "must not move",
   "note": "D1824 (u24-columns-retention)"
@@ -200,8 +200,8 @@
  {
   "name": "u24 columns: a gap warning ranks as a notice",
   "file": "src/persistence/fts-columns.ts",
-  "find": "  if (meta['kind'] === ARCHIVE_NOTICE_KIND) return true\n",
-  "replace": "  if (meta['kind'] === ARCHIVE_NOTICE_KIND || meta['source'] === 'capture-gap') return true\n",
+  "find": "  if (isArchiveNotice(meta)) return true\n",
+  "replace": "  if (isArchiveNotice(meta) || meta['source'] === 'capture-gap') return true\n",
   "test": "tests/row-columns-by-writer.test.ts",
   "filter": "a gap warning the drain wrote",
   "note": "D1825: a gap warning keeps its weight (u24-columns-retention)"
@@ -268,5 +268,86 @@
   "test": "tests/row-columns-by-writer.test.ts",
   "filter": "how the byte budget reads",
   "note": "D1826: a marked one filed in the user column by an earlier release's library goes with the developer's words (u24-columns-retention)"
+ },
+ {
+  "name": "u24 m056: a delivery stored longer than it is indexed is indexed whole",
+  "file": "src/persistence/migrations/056_delivery_and_notice_columns.ts",
+  "find": "indexTextFor(content, applyLiftedBoundaries(stored, r.index_len, r.preview_len))",
+  "replace": "content",
+  "test": "tests/persistence/migration-056.test.ts",
+  "filter": "what must stay, stays",
+  "note": "D1823: the words taken out are not the ones the index held, and words no search found are put in (the first review's item 4) (u24-columns-retention, fix round)"
+ },
+ {
+  "name": "u24 m056: the boundary the row's column holds is not read",
+  "file": "src/persistence/migrations/056_delivery_and_notice_columns.ts",
+  "find": "indexTextFor(content, applyLiftedBoundaries(stored, r.index_len, r.preview_len))",
+  "replace": "indexTextFor(content, stored)",
+  "test": "tests/persistence/migration-056.test.ts",
+  "filter": "what must stay, stays",
+  "note": "the column is the boundary's truth (index-text.ts applyLiftedBoundaries; the first review's item 4) (u24-columns-retention, fix round)"
+ },
+ {
+  "name": "u24 m056: a report cut short before the upgrade moves by its opening",
+  "file": "src/persistence/migrations/056_delivery_and_notice_columns.ts",
+  "find": "isUnmarkedPrompt(stored, r.source_label) && isClientEnvelope(content, readTaskNotificationOf))",
+  "replace": "isUnmarkedPrompt(stored, r.source_label) && (isClientEnvelope(content, readTaskNotificationOf) || content.startsWith('<agent-message')))",
+  "test": "tests/persistence/migration-056.test.ts",
+  "filter": "what must stay, stays",
+  "note": "D1827: what is left of it cannot be told from a prompt that quotes one (u24-columns-retention, fix round)"
+ },
+ {
+  "name": "u24 m056: a summary-like note of beta.2's insert tool, which stamped no door, moves",
+  "file": "src/persistence/fts-columns.ts",
+  "find": "door === null ? meta['source'] === 'auto-capture' :",
+  "replace": "door === null ? true :",
+  "test": "tests/persistence/migration-056.test.ts",
+  "filter": "what must stay, stays",
+  "note": "D1827 (the first review's item 3) (u24-columns-retention, fix round)"
+ },
+ {
+  "name": "u24 columns: a note that says it closes a run and names no door ranks as a notice",
+  "file": "src/persistence/fts-columns.ts",
+  "find": " && writtenThrough(meta) !== null",
+  "replace": " ",
+  "test": "tests/row-columns-by-writer.test.ts",
+  "filter": "must not move",
+  "note": "D1827 (u24-columns-retention, fix round)"
+ },
+ {
+  "name": "u24 columns: an archive notice is known by its kind alone",
+  "file": "src/persistence/fts-columns.ts",
+  "find": "  if (isArchiveNotice(meta)) return true\n",
+  "replace": "  if (meta['kind'] === ARCHIVE_NOTICE_KIND) return true\n",
+  "test": "tests/row-columns-by-writer.test.ts",
+  "filter": "what comes into a journal after the upgrade",
+  "note": "D1825: an older notice a merge or an import brings in ranks as a decision again (the first review's item 1) (u24-columns-retention, fix round)"
+ },
+ {
+  "name": "u24 columns: the tombstone mark alone makes a notice",
+  "file": "src/persistence/fts-columns.ts",
+  "find": " && (meta['_archived_session'] != null || meta[ARCHIVED_RUN_KEY] != null)",
+  "replace": " ",
+  "test": "tests/row-columns-by-writer.test.ts",
+  "filter": "must not move",
+  "note": "D1825 (u24-columns-retention, fix round)"
+ },
+ {
+  "name": "u24 columns: a row with a source of its own is a notice",
+  "file": "src/persistence/fts-columns.ts",
+  "find": " && meta['source'] == null\n",
+  "replace": "\n",
+  "test": "tests/row-columns-by-writer.test.ts",
+  "filter": "must not move",
+  "note": "D1825 (u24-columns-retention, fix round)"
+ },
+ {
+  "name": "u24 columns: the sender's door is read one import deep",
+  "file": "src/persistence/capture-marks.ts",
+  "find": "at !== null; at = (at as Record<string, unknown>)[HANDOFF_CLAIMS_KEY])",
+  "replace": "at !== null && at !== (meta?.[HANDOFF_CLAIMS_KEY] as Record<string, unknown> | undefined)?.[HANDOFF_CLAIMS_KEY]; at = (at as Record<string, unknown>)[HANDOFF_CLAIMS_KEY])",
+  "test": "tests/row-columns-by-writer.test.ts",
+  "filter": "what comes into a journal after the upgrade",
+  "note": "D1825, D1827: a run an agent closed is a notice on its second import (the first review's note 2) (u24-columns-retention, fix round)"
  }
 ]

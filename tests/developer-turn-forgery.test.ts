@@ -29,8 +29,9 @@ import { getRecentStaging } from '../src/hooks/shared.js'
 import { parseToolResult } from './helpers/mcp-result.js'
 import { openCaptureWorld, drainStaging, type CaptureWorld } from './journal/capture-harness.js'
 import { recordedSession, replayRecordedSession } from './journal/standins.js'
-import { developerTurnSql, turnOpenerSql, capturedRowSql, NOT_DEVELOPER_TURN_KINDS, CLIENT_ENVELOPE_KIND, PEER_MESSAGE_KIND } from '../src/persistence/capture-marks.js'
+import { developerTurnSql, turnOpenerSql, capturedRowSql, writtenThrough, NOT_DEVELOPER_TURN_KINDS, CLIENT_ENVELOPE_KIND, PEER_MESSAGE_KIND } from '../src/persistence/capture-marks.js'
 import { DOOR_KEY } from '../src/runs.js'
+import { IMPORT_DOOR } from '../src/handoff.js'
 import { FIRST_MOMENT_KIND, SEND_BACK_KIND } from '../src/run-kinds.js'
 
 const MAIN: GitSelf = { worktree: null, branch: 'main', cwd: '/repo', toplevel: '/repo', commonDir: '/repo/.git' }
@@ -94,6 +95,8 @@ describe('D1660 (T1): the tools door writes notes', () => {
 describe('D1661 (T2): one predicate for a row the hooks captured in this store', () => {
   it('spells the door key and the kinds as the modules that own them do', () => {
     expect(capturedRowSql()).toContain(`'$.${DOOR_KEY}'`)
+    expect(writtenThrough({ [DOOR_KEY]: 'hooks' })).toBe('hooks')
+    expect(writtenThrough({ [DOOR_KEY]: IMPORT_DOOR }), 'an import says how a row came, never what wrote it').toBeNull()
     expect(NOT_DEVELOPER_TURN_KINDS).toEqual([CLIENT_ENVELOPE_KIND, FIRST_MOMENT_KIND, SEND_BACK_KIND, PEER_MESSAGE_KIND])
     expect(PEER_MESSAGE_KIND).toBe('peer-message')
   })
