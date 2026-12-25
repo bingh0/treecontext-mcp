@@ -45,7 +45,7 @@ const seed = (): void => {
   writeFileSync(copilotHooksFile, JSON.stringify({
     version: 1,
     hooks: {
-      SessionStart: [{ hooks: [{ type: 'command', command: 'node "/old/dist/hooks/vscode/session-start.js"' }] }],
+      SessionStart: [{ hooks: [{ type: 'command', command: 'node "/old/node_modules/treecontext/dist/hooks/vscode/session-start.js"' }] }],
     },
   }))
 }
