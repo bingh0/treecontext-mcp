@@ -174,6 +174,19 @@ describe('D1878: what an earlier build wrote into another client\'s hooks file i
     }
   }, 180_000)
 
+  it('a script of the developer\'s with the very name of one of those builds\' wrappers is kept, and named (D1761)', () => {
+    const h = mkHome()
+    const mine = h.at('.claude', 'hooks', 'tc-cursor-pre-compact')
+    const c = EARLIER_HOOKS_FILES[0]!
+    c.lay(h.home, [])
+    writeFileSync(mine, '#!/bin/bash\necho mine\n', { mode: 0o755 })
+    const r = h.run(['uninstall', '--yes'])
+    expect(r.status, r.out).toBe(0)
+    expect(readFileSync(mine, 'utf8')).toBe('#!/bin/bash\necho mine\n')
+    expect(r.out).toContain(`kept ${mine}: it has no "Installed by: treecontext install" line, so install did not write it`)
+    expect(readdirSync(h.at('.claude', 'hooks')).filter((n) => n.startsWith('tc-'))).toEqual(['tc-cursor-pre-compact'])
+  }, 180_000)
+
   it('a Copilot entry whose bash command is treecontext\'s and whose powershell command is the developer\'s keeps the developer\'s', () => {
     const h = mkHome()
     const file = h.at('.copilot', 'hooks', 'treecontext.json')

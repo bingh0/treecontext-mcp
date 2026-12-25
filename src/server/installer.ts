@@ -1915,10 +1915,11 @@ export function removeAgentHookWrappers(agent: AgentHookAgent, dryRun: boolean, 
       const scriptPath = join(hooksDir, `${TC_HOOK_PREFIX}${agent}-${stem}${ext}`)
       if (!existsSync(scriptPath)) continue
       if (leftCommands.some(c => runsOwnHookScript(withHomeSpelledOut(c), [`${TC_HOOK_PREFIX}${agent}-${stem}`]))) continue
-      // D1761: a wrapper install's record names and the developer edited is kept, and named.
-      if (wholeFileState(scriptPath, written) === 'edited') {
-        results.push({ type: 'hook-script', path: scriptPath, status: 'skipped', detail: 'kept: you edited it after install wrote it' })
-        console.log(`kept ${scriptPath}: you edited it after install wrote it`)
+      // D1761: one with no marker line of install's, or that its record names and the developer edited, is kept, and named.
+      const why = notInstallsToDelete(scriptPath, written)
+      if (why !== null) {
+        results.push({ type: 'hook-script', path: scriptPath, status: 'skipped', detail: `kept: ${why}` })
+        console.log(`kept ${scriptPath}: ${why}`)
         continue
       }
       if (!dryRun) unlinkSync(scriptPath)

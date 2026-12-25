@@ -142,5 +142,14 @@
   "test": "tests/server/installer.test.ts",
   "filter": "beside a cbm- hook in the same group, a re-install replaces",
   "note": "u35-other-hooks, 2026-12-25; D1877's \"reorder no hook\", at a reinstall"
+ },
+ {
+  "name": "u35 D1878 [10]: a script of the developer's with a wrapper's name is deleted, as before",
+  "file": "src/server/installer.ts",
+  "find": "is kept, and named.\n      const why = notInstallsToDelete(scriptPath, written)",
+  "replace": "is kept, and named.\n      const why = wholeFileState(scriptPath, written) === 'edited' ? 'you edited it after install wrote it' : null",
+  "test": "tests/server/install-other-tools-hooks.test.ts",
+  "filter": "with the very name of one of those builds",
+  "note": "u35-other-hooks, 2026-12-25; D1761's rule in the wrappers' own sweep"
  }
 ]
