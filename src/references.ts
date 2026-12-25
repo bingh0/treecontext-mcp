@@ -309,6 +309,11 @@ export function ageText(fromSec: number, nowSec: number): string {
   return plural(Math.floor(h / 24), 'day')
 }
 
+/** An entry's moment as a line of the packet reads it (D1863): a file may
+ *  date an entry past the largest integer SQLite can hand to JavaScript,
+ *  and the read then throws, which cost the whole packet. */
+export const CREATED_AT_READ = 'CAST(created_at AS REAL) AS created_at'
+
 /** An entry's first line as a line of the packet, or of any other reader,
  *  quotes it (D1861): up to the first line end Unicode names, so what is
  *  quoted stays on the one line. Nothing else in the text is changed: a
@@ -350,7 +355,7 @@ export function referencedBy(db: ReadHandle, nodeId: string, nowSec: number = Da
     | undefined
   if (!target) return null
   const rows = db.prepare(
-    `SELECT n.node_id, n.created_at, n.metadata_json, n.session_key FROM node_refs r JOIN nodes n ON n.node_id = r.node_id
+    `SELECT n.node_id, CAST(n.created_at AS REAL) AS created_at, n.metadata_json, n.session_key FROM node_refs r JOIN nodes n ON n.node_id = r.node_id
       WHERE r.ref_id = ? AND n.tree_id = ? ORDER BY n.created_at DESC, n.rowid DESC`,
   ).all(nodeId, target.tree_id) as Array<{ node_id: string; created_at: number; metadata_json: string | null; session_key: string | null }>
   if (rows.length === 0) return null
@@ -432,7 +437,7 @@ export interface EntryNamed extends Referrer {
  *  writer by `writerNamedOf`, never a session id; and a pointer's label
  *  (D1788). Null for an id the store does not hold. */
 export function entryNamed(db: ReadHandle, nodeId: string, nowSec: number = Date.now() / 1000): EntryNamed | null {
-  const row = db.prepare('SELECT created_at, metadata_json, content FROM nodes WHERE node_id = ?').get(nodeId) as
+  const row = db.prepare(`SELECT ${CREATED_AT_READ}, metadata_json, content FROM nodes WHERE node_id = ?`).get(nodeId) as
     | { created_at: number; metadata_json: string | null; content: unknown }
     | undefined
   if (!row) return null

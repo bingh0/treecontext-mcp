@@ -32,6 +32,7 @@ import { recordForkLinkMoving } from '../src/fork-move.js'
 import { markRunLate } from '../src/persistence/outage.js'
 import { unlistedByOfSessionStop } from '../src/subagent-endings.js'
 import { buildClearPacket, localDateOf, selfLines, CHAPTER_HOWTO, CHAPTER_NUDGE, PACKET_BUDGET_CHARS } from '../src/checkpoints.js'
+import { entryNamed } from '../src/references.js'
 import { composeRunsSection, takeStoppedRunLines, lateRunLines } from '../src/packet-runs.js'
 import { briefLines, briefsForPacket } from '../src/brief-policy.js'
 import { returnPointerLine } from '../src/first-moment.js'
@@ -420,5 +421,37 @@ describe('D1862: the packet\'s cut never takes the line that a record authorises
     if (o.chapter) expect(lines.filter((l) => l === CUT)).toHaveLength(1)
     expect(lines.indexOf(CUT)).toBe(o.chapter ? lines.length - 3 : -1)
     console.log(`${_name}: ${text.length} characters`)
+  })
+})
+
+describe('D1863: a date no calendar holds costs the packet nothing but the date', () => {
+  it.each([1e15, 1e18, 1e300, -1e15, -1e18])('an imported chapter summary, referrer and brief dated %s', async (createdAt) => {
+    const { store, raw, now } = await emptyStore()
+    const mine = await store.insert('rework the importer', { metadata: { next_session: true, _cc_session_id: 'a', _writer: 'main' }, createdAt: now - 7200 })
+    const other = await store.insert('take over the importer', { metadata: { _cc_session_id: 'b', _writer: 'main' }, createdAt: now - 3600 })
+    await store.insert('wire the login form', { metadata: { source: 'auto-capture', role: 'user', session_id: 'a' }, createdAt: now - 300 })
+    await store.importJson(JSON.stringify({ exported_by: 'ann', nodes: [
+      { nodeId: 'plan', content: 'the plan', createdAt, metadata: { next_session: true } },
+      { nodeId: 'referrer', content: 'about the importer', createdAt, metadata: { refs: [mine.nodeId] } },
+      { nodeId: 'brief', content: 'the brief', createdAt, metadata: { brief_for: 'main' } },
+    ] }), { handoff: { file: 'plan.json', importer: 'main' } })
+    // The rows hold the date as the file gave it (D151, D184).
+    expect(raw.prepare('SELECT COUNT(*) AS n FROM nodes WHERE CAST(created_at AS REAL) = ?').get(createdAt)).toEqual({ n: 3 })
+
+    const packet = buildClearPacket(raw as never, ['a2', 'a'], now, localDateOf(new Date()), [], undefined, { recordLine: PACKET_RECORD_LINE }).text.split('\n')
+    expect(packet).toHaveLength(7)
+    expect(packet[0]).toBe(`Chapter summary, 2 hours old (id ${mine.nodeId}): rework the importer`)
+    expect(packet[1]).toMatch(/^ {2}referenced by: referrer, imported from plan\.json, \d\S* \w+ old: "about the importer"$/)
+    expect(packet[3]).toBe('  - "wire the login form" (19 characters)')
+    expect(packet[4]).toBe('Handoff claimed from ann (plan.json): 3 entries, newest chapter summary, its date unreadable (id plan): "the plan".')
+    expect(packet.slice(5)).toEqual([PACKET_RECORD_LINE, CHAPTER_HOWTO])
+
+    const fresh = selfLines(raw as never, { worktree: null, branch: 'main', toplevel: '/repo' }, now)
+    expect(fresh[1]).toBe(`The main lane's own chapter summary, 2 hours old (id ${mine.nodeId}): rework the importer`)
+    expect(fresh[3]).toMatch(/^Brief for this checkout from an unnamed writer, \d\S* \w+ old \(id brief\): the brief$/)
+
+    // The entry that replaced the chapter, dated so in a restored archive.
+    raw.prepare('UPDATE nodes SET created_at = ? WHERE node_id = ?').run(createdAt, other.nodeId)
+    expect(entryNamed(raw as never, other.nodeId, now)).toMatchObject({ nodeId: other.nodeId, firstLine: 'take over the importer' })
   })
 })

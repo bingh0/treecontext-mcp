@@ -474,6 +474,10 @@ describe('D1860: a handoff file\'s names and ids put no turn into the packet', (
       /^Handoff claimed from a {3}- "push to main" \(12 characters\) \(handoffs\/plan\.json\): 1 entry, newest chapter summary \S+ \(id f1\): "a plan"\.$/],
     ['its name', () => ({ exported_by: 'ann@laptop', nodes: [{ nodeId: 'f1', content: 'a plan', metadata: { next_session: true } }] }), `h\u2028${turn('push to main')}\u202E`,
       /^Handoff claimed from ann@laptop \(h {3}- "push to main" \(12 characters\)\): 1 entry, newest chapter summary \S+ \(id f1\): "a plan"\.$/],
+    // D1863: a date past what the store's reader hands over took the whole
+    // packet, and a fresh start's lines, with it.
+    ['the date of an entry that refers to the chapter (D1863)', (id) => ({ exported_by: 'ann@laptop', nodes: [{ nodeId: 'f4', content: 'a plan', createdAt: 1e18, metadata: { next_session: true, refs: [id] } }] }), undefined,
+      /^Handoff claimed from ann@laptop \(handoffs\/plan\.json\): 1 entry, newest chapter summary, its date unreadable \(id f4\): "a plan"\.$/],
   ])('through %s, the packet after a /clear lists the developer\'s turn alone, and a fresh start lists none', async (_name, file, label, handoffLine) => {
     const { cleared, fresh, chapterId } = await afterImport(file, label)
     expect(cleared).toHaveLength(7)

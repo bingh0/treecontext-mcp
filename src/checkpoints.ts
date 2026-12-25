@@ -17,7 +17,7 @@
  */
 import type { SqlHandle as DatabaseType } from './persistence/node-sqlite.js'
 import { decodeContent } from './persistence/content-codec.js'
-import { referencedBy, entryNamed, retirementsOf, ageText, plural, firstLineOf as firstLine, laneOfRow, summarizeLanes, pointerKindWords, pointerLabel, MAIN_LANE, OTHER_LANES_NAMED, type LaneSummary, type Retirement } from './references.js'
+import { referencedBy, entryNamed, retirementsOf, ageText, plural, firstLineOf as firstLine, CREATED_AT_READ, laneOfRow, summarizeLanes, pointerKindWords, pointerLabel, MAIN_LANE, OTHER_LANES_NAMED, type LaneSummary, type Retirement } from './references.js'
 import { MAIN_WRITER, placeInWords, sessionChainWith, clientFenceSql, FENCED_KINDS } from './persistence/session-registry.js'
 import { packetRoom, printedId, printedName } from './packet-limit.js'
 import { peerMessageShownOf, PEER_MESSAGES_HEADING } from './door-tools.js'
@@ -765,20 +765,22 @@ function handoffLines(db: DatabaseType, nowSec: number, most: number = MAX_HANDO
   const lines: string[] = []
   for (const g of groups.slice(0, most)) {
     const chapter = db.prepare(
-      `SELECT node_id, created_at, content FROM nodes WHERE json_extract(metadata_json, '$._handoff_file') = ?
+      `SELECT node_id, ${CREATED_AT_READ}, content FROM nodes WHERE json_extract(metadata_json, '$._handoff_file') = ?
           AND json_extract(metadata_json, '$._handoff_claims.next_session') = 1
           AND COALESCE(json_extract(metadata_json, '$.kind'), '') != '${BOOKMARK_KIND}'
           AND ${clientFenceSql('metadata_json')}
-        ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+        ORDER BY nodes.created_at DESC, rowid DESC LIMIT 1`,
     ).get(g.file) as { node_id: string; created_at: number; content: unknown } | undefined
     let when = 'no chapter summary'
     if (chapter) {
-      const utc = `${new Date(chapter.created_at * 1000).toISOString().slice(0, 16)}Z`
+      // D1863: a date past what a calendar holds is not shown, and says so.
+      const at = new Date(chapter.created_at * 1000)
+      const utc = Number.isNaN(at.getTime()) ? null : `${at.toISOString().slice(0, 16)}Z`
       const text = clip(firstLine(decodeContent(chapter.content as string | Buffer | null)), HANDOFF_CHAPTER_CHARS)
-      const ahead = chapter.created_at - nowSec > FUTURE_SLACK_SECS
+      const ahead = utc !== null && chapter.created_at - nowSec > FUTURE_SLACK_SECS
         ? ` It is timestamped ${ageText(nowSec, chapter.created_at)} in the future by the sender's clock, shown as written, not corrected.`
         : ''
-      when = `newest chapter summary ${utc} (id ${printedId(chapter.node_id)}): "${text}".${ahead}`
+      when = `newest chapter summary${utc !== null ? ` ${utc}` : ', its date unreadable'} (id ${printedId(chapter.node_id)}): "${text}".${ahead}`
     }
     // The sender is the file's claim (D165), and the line says so.
     const sender = printedName(g.sender, HANDOFF_NAME_CHARS)
@@ -1064,11 +1066,11 @@ function livePointers(db: DatabaseType): Array<CheckpointRow & { laneKey: string
 
 function newestBrief(db: DatabaseType, addressee: string): CheckpointRow | null {
   const r = db.prepare(
-    `SELECT node_id, created_at, metadata_json, content FROM nodes
+    `SELECT node_id, ${CREATED_AT_READ}, metadata_json, content FROM nodes
       WHERE ${IN_TREES} AND COALESCE(source_label, '') != 'auto-capture'
         AND json_extract(metadata_json, '$.${BRIEF_FOR_KEY}') = ?
         AND ${clientFenceSql('metadata_json')}
-      ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+      ORDER BY nodes.created_at DESC, rowid DESC LIMIT 1`,
   ).get(addressee) as RawRow | undefined
   return r ? toCheckpoint(r) : null
 }

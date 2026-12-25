@@ -448,5 +448,41 @@
   "test": "tests/packet-printed-fields.test.ts",
   "filter": "D1862",
   "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1863 [51]: the packet's reads take a date as the integer it is",
+  "file": "src/references.ts",
+  "find": "'CAST(created_at AS REAL) AS created_at'",
+  "replace": "'created_at'",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "a date no calendar holds",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1863 [52]: the date of an entry that refers to a pointer is read as the integer it is",
+  "file": "src/references.ts",
+  "find": "CAST(n.created_at AS REAL) AS created_at",
+  "replace": "n.created_at",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "a date no calendar holds",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1863 [53]: a date the calendar does not hold is written as one",
+  "file": "src/checkpoints.ts",
+  "find": "Number.isNaN(at.getTime()) ? null : ",
+  "replace": "false ? null : ",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "a date no calendar holds",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1863 [54]: an unreadable date is still said to be ahead of this clock",
+  "file": "src/checkpoints.ts",
+  "find": "const ahead = utc !== null && ",
+  "replace": "const ahead = ",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "a date no calendar holds",
+  "note": "u31-packet-lines, 2026-12-25"
  }
 ]
