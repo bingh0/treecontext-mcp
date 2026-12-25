@@ -12,10 +12,11 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { hookJson, runHook } from '../journal/capture-harness.js'
+import { drainStaging, hookJson, runHook } from '../journal/capture-harness.js'
 import { recordedSession, RECORDED_HOOK_EVENTS, RECORDED_CODEX_EVENTS } from '../journal/standins.js'
-import { rawAll } from '../journal/world.js'
-import { deliver, openRecorded, placeOf, plainly, remind, reminderScriptIn, type CompactionWorld } from '../journal/steps/journal-orchestration-u36-compaction.steps.js'
+import { parseTool, rawAll } from '../journal/world.js'
+import { mcpNote } from '../journal/steps/journal-reorientation.steps.js'
+import { deliver, freshStart, openRecorded, placeOf, plainly, remind, reminderScriptIn, type CompactionWorld } from '../journal/steps/journal-orchestration-u36-compaction.steps.js'
 import { sessionReminderContent, SESSION_REMINDER_TEXT } from '../../src/server/installer.js'
 import { mintTicket, TICKET_ENV } from '../../src/ticket.js'
 import { readSessionBeacon } from '../../src/session-beacon.js'
@@ -202,4 +203,42 @@ describe('the reminder script and the event on its stdin (D1882)', () => {
     // The rest of the script is the reminder, line for line.
     expect(lines.slice(test + 1).filter((l) => l !== '').map((l) => l.replace(/^echo /, '')).join('\n')).toBe(SESSION_REMINDER_TEXT)
   })
+})
+
+describe('a session one of whose subagents was compacted, beside the same session with no compaction (D1881, D1883)', () => {
+  /** The recorded session whole, or without the start and the recovery note
+   *  its subagent's compaction would have made (the client's summary, which
+   *  the PostCompact hook keeps, is in both), then what a reader finds. */
+  async function after(compacted: boolean): Promise<Record<string, unknown>> {
+    const w = world()
+    const u = await openRecorded(w, recordedSession('2.1.358', IN_WORKTREE))
+    const plan = await mcpNote(w, 'plan: wire the login form; next: write its tests', { next_session: true })
+    const isPreOrStart = (e: Record<string, unknown>): boolean => e['hook_event_name'] === 'PreCompact' || e['source'] === 'compact'
+    expect(u.events.filter(isPreOrStart)).toHaveLength(2)
+    deliver(w, (_l, e) => compacted || !isPreOrStart(e))
+    await drainStaging(w)
+    w.sessionId = u.session
+    const note = await mcpNote(w, 'the login form posts to /session', { kind: 'finding' })
+    const reply = parseTool(await w.client!.callTool({ name: 'treecontext_query', arguments: { query: 'login form' } }))
+    const next = freshStart(w, 'main')
+    const named = new Map([[String(plan['node_id']), 'the-plan'], [String(note['node_id']), 'the-note'], [next.session, 'the-next-session']])
+    const plain = (text: string): string => [...named].reduce((t, [id, name]) => t.replaceAll(id, name), text).replace(/less than a minute old|\d+ (?:seconds?|minutes?) old/g, 'just written')
+    return {
+      place: Object.fromEntries(Object.entries(placeOf(w, u.session)).map(([k, v]) => [k, typeof v === 'string' ? v.replaceAll(w.repo!, '<repo>') : v])),
+      stamp: [note['writer'], note['writer_src']],
+      scope: reply['scope'],
+      hits: (reply['results'] as Array<{ nodeId: string }>).map((h) => named.get(h.nodeId) ?? 'another entry'),
+      packet: plain(next.packet),
+      // The registrations the store holds of the session, but for their ids.
+      agents: rawAll(w, 'SELECT agent_id, agent_type, worktree FROM session_registry WHERE session_id = ? ORDER BY agent_id', u.session),
+    }
+  }
+
+  it('the session\'s place, a note\'s stamp, a search and the next fresh start\'s packet are the same', async () => {
+    const [with_, without] = [await after(true), await after(false)]
+    expect(with_).toEqual(without)
+    expect(with_).toMatchObject({ place: { worktree: null, branch: 'main', cwd: '<repo>' }, stamp: ['main', 'self'], scope: { lane: 'main' } })
+    expect(with_['hits']).toContain('the-plan')
+    expect(with_['packet']).toContain('the-plan')
+  }, LONG)
 })

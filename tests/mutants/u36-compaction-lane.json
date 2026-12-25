@@ -106,5 +106,23 @@
   "test": "tests/hooks/subagent-compaction.test.ts",
   "filter": "in its Windows form",
   "note": "u36-compaction-lane, 2026-12-25"
+ },
+ {
+  "name": "u36 D1883 [1]: a subagent's compaction leaves a recovery note",
+  "file": "src/hooks/pre-compact.ts",
+  "find": "    if (payloadWriter(input).agentId !== undefined) {\n",
+  "replace": "    if (payloadWriter(input).agentId === 'nobody') {\n",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "a subagent's compaction leaves no recovery note",
+  "note": "u36-compaction-lane, 2026-12-25"
+ },
+ {
+  "name": "u36 D1883 [2]: no compaction leaves a recovery note",
+  "file": "src/hooks/pre-compact.ts",
+  "find": "    } else if (sessionId) {\n",
+  "replace": "    } else if (sessionId && input.source === 'manual') {\n",
+  "test": "tests/hooks/pre-compact.test.ts",
+  "filter": "writes a snapshot row to the database",
+  "note": "u36-compaction-lane, 2026-12-25; the control of [1]"
  }
 ]

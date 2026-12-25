@@ -486,7 +486,8 @@ ratification. [ruled: D253] The constraints the build must not cross:
   its harness feeds it. After a restart the lane's own chapter is found
   by the orientation search and never contradicted; first place is not
   promised. A recovery snapshot is claimed only from the own lane and its
-  row written in the claiming session. A row stamped `unregistered` is
+  row written in the claiming session; a subagent's compaction leaves none.
+  [ruled: D1883] A row stamped `unregistered` is
   "writer unknown", its own lane for supersession, never main's; a row
   with no stamp at all stays main's. Nothing new is stamped and nothing
   stored is rewritten. [ruled: D372, D373, D374, D375, D376, D377]

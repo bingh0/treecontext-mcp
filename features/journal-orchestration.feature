@@ -396,6 +396,22 @@ Feature: Orchestration inside one store — lanes that stay their own
     And the recovery row the drain writes for it is the main lane's own and quotes the main lane only
     And a session then starting in the worktree "subproject" is handed the worktree's snapshot, and the recovery row written for it is the worktree's own, never the main lane's
 
+  @D1883 @D375
+  Scenario Outline: a subagent's compaction leaves no recovery note for the next fresh start
+    Given a session of the main checkout as Claude Code sent it, in which a <subagent> was compacted
+    When the hooks install writes receive every event of that session, and ingestion runs
+    And a new session then starts in the main checkout, and ingestion runs again
+    Then the store holds no recovery note, and no recovery row
+    And the new session's packet names no earlier session's recovery note
+
+    Examples:
+      | subagent                                   |
+      | subagent working in a worktree of its own  |
+      | subagent working in the main checkout      |
+      | workflow subagent in a worktree of its own |
+    # The note asks what the session was working on, for a start that has
+    # lost the conversation. The session has not: its subagent was compacted.
+
   @D376
   Scenario: a chapter whose writer could not be identified is set apart as writer unknown in every lane
     Given a chapter summary written through the tools by a session the server could not place, after the store recorded writers

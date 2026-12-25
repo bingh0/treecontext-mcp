@@ -10,15 +10,17 @@
  * and the searches go through the real server under the session's own id.
  * Nothing here is a registration written by the test.
  */
+import { randomBytes } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { expect } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
-import { drainStaging, hookJson } from '../capture-harness.js'
+import { drainStaging, hookJson, runHook } from '../capture-harness.js'
 import { recordedSession, replayRecordedSession, replayedCwd } from '../standins.js'
 import { mcpOver, parseTool, rawAll } from '../world.js'
 import { mcpNote } from './journal-reorientation.steps.js'
+import { RECOVERY_SNAPSHOT_SOURCE } from '../../../src/persistence/recovery-snapshot.js'
 import { installClaudeHookScripts, SESSION_REMINDER_TEXT } from '../../../src/server/installer.js'
 import { redirectHome } from '../../helpers/home.js'
 import { openGitWorld, type OrchestrationWorld } from './journal-orchestration.steps.js'
@@ -106,6 +108,20 @@ export function remind(script: string, stdin: string): string {
  *  dashes) one mark, since cmd prints them in its own code page. */
 export const plainly = (text: string): string => text.replace(/\r\n/g, '\n').trimEnd().replace(/[^\x20-\x7e\n]+/g, '~')
 
+/** The sessions whose recovery notes a packet names, by the hook's own line. */
+export const notesNamedIn = (packet: string): string[] =>
+  [...packet.matchAll(/^\[Prior session snapshot #\d+ from session (\S+)\]\nRecovery queries: ./gm)].map((m) => m[1]!)
+
+/** A new session started in a lane's checkout by the real hook: its id and
+ *  the packet it is handed. */
+export function freshStart(w: W, lane: 'main' | string): { session: string; packet: string } {
+  const cwd = lane === 'main' ? w.repo! : lane
+  const session = `cc-${randomBytes(6).toString('hex')}`
+  const run = runHook(w, 'session-start', { hook_event_name: 'SessionStart', source: 'startup', session_id: session, cwd })
+  const packet = String((hookJson(run.stdout)!['hookSpecificOutput'] as Record<string, unknown>)['additionalContext'])
+  return { session, packet }
+}
+
 export function subagentCompactionSteps(reg: Registry<W>): void {
   // ── D1881: a subagent's compaction is not its session's start ──
   reg.define(/^a session of the main checkout as Claude Code sent it, in which a (.+) was compacted$/, async (w: W, which: unknown) => {
@@ -192,5 +208,22 @@ export function subagentCompactionSteps(reg: Registry<W>): void {
   })
   reg.define(/^it says nothing at the start that follows the subagent's compaction$/, (w: W) => {
     expect(w.u36!.reminded!.get(w.u36!.compactStart)).toBe('')
+  })
+
+  // ── D1883: no recovery note of a subagent's compaction ──
+  reg.define(/^a new session then starts in the main checkout, and ingestion runs again$/, async (w: W) => {
+    w.packet = freshStart(w, 'main').packet
+    await drainStaging(w)
+  })
+  reg.define(/^the store holds no recovery note, and no recovery row$/, (w: W) => {
+    expect(rawAll(w, 'SELECT session_id, claimed_by FROM snapshots')).toEqual([])
+    expect(rawAll(w, "SELECT node_id FROM nodes WHERE json_extract(metadata_json, '$.source') = ?", RECOVERY_SNAPSHOT_SOURCE)).toEqual([])
+  })
+  reg.define(/^the new session's packet names no earlier session's recovery note$/, (w: W) => {
+    expect(notesNamedIn(w.packet!)).toEqual([])
+    // The control: the session's own compaction leaves one, and the next
+    // fresh start's packet names it.
+    runHook(w, 'pre-compact', { hook_event_name: 'PreCompact', trigger: 'auto', session_id: w.u36!.session, cwd: w.repo! })
+    expect(notesNamedIn(freshStart(w, 'main').packet)).toEqual([w.u36!.session])
   })
 }

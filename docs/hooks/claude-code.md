@@ -198,7 +198,9 @@ its role. See ARCHITECTURE.md §8.
 - **`pre-compact`** — fires on context pressure (auto) or `/compact`
   (manual). Silently writes a snapshot of recovery queries to the store
   (`src/hooks/pre-compact.ts`). No stdout — compaction proceeds and
-  `SessionStart` handles recovery.
+  `SessionStart` handles recovery. A subagent's compaction (the event
+  names its `agent_id`) leaves none: the session still holds its
+  conversation (D1883).
 - **`session-start`** — fires on every start: `startup`, `resume`,
   `clear`, `compact` and `fork` (Claude Code 2.1.330: a `/branch`, a
   `/fork`, `--fork-session` or a move to the background). A fork's start

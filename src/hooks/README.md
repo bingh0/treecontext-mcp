@@ -165,7 +165,7 @@ never a dependency of the other two hooks on that signal.
 ## Layer 3 — Compaction lifecycle
 
 - `pre-compact.ts` — writes a recovery-query snapshot on context pressure
-  (no stdout)
+  (no stdout); none for a subagent's compaction (D1883)
 - `post-compact.ts` — Claude Code's `PostCompact` (D1640, D1641): stages
   the payload's `compact_summary` as one row, kind `compaction-summary`,
   role `assistant`, no agent id, at the event's moment; the drain stamps
