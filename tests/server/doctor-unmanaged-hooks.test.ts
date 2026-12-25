@@ -177,4 +177,17 @@ describe('doctor: hooks on unmanaged platforms', () => {
     expect((await doctor()).find(r => r.check === 'VS Code hooks (unmanaged)')).toBeUndefined()
     expect(JSON.parse(readFileSync(copilotHooksFile, 'utf8'))).toEqual({ version: 1, hooks: { agentStop: theirs } })
   }, 60_000)
+
+  it("reads no interpreter off another tool's hook beside treecontext's working ones (D1878)", async () => {
+    const wrappers = installAgentHookWrappers('vscode').map(r => r.path)
+    const config = buildVscodeHooksConfig() as { hooks: Record<string, unknown[]> }
+    const beside = (bash: string): string => JSON.stringify({ ...config, hooks: { ...config.hooks, notification: [{ type: 'command', bash }] } })
+    const row = async (): Promise<string | undefined> => (await doctor()).find(r => r.check === 'VS Code hooks (unmanaged)')?.detail
+    writeFileSync(copilotHooksFile, beside('node /opt/othertool/notify.js'))
+    expect(await row()).toBeUndefined()
+    // The same bare interpreter in a hook of an earlier build's is said.
+    writeFileSync(copilotHooksFile, beside(`node "${join(staleBuild, 'session-start.js')}"`))
+    expect(await row()).toContain("bare 'node' command")
+    for (const p of wrappers) rmSync(p)
+  }, 60_000)
 })

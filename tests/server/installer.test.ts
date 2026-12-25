@@ -1362,6 +1362,19 @@ describe('upsertClaudeSettingsHooks', () => {
     expect(startup!.hooks.slice(1).map(h => h.command)).toEqual(claudeHooksBlock().SessionStart![0]!.hooks.map(h => h.command))
   })
 
+  it('a re-install puts right treecontext\'s own hooks standing under another matcher than this build\'s (D1879)', () => {
+    const p = join(dir, 'settings.json')
+    writeFileSync(p, '{}')
+    upsertClaudeSettingsHooks(p, false)
+    const asWritten = readFileSync(p, 'utf8')
+    const renamed = asWritten.replace('"matcher": "startup"', '"matcher": "startup|clear"')
+    expect(renamed).not.toBe(asWritten)
+    writeFileSync(p, renamed)
+    expect(upsertClaudeSettingsHooks(p, false).status).toBe('updated')
+    expect(readFileSync(p, 'utf8')).toBe(asWritten)
+    expect(upsertClaudeSettingsHooks(p, false).status).toBe('unchanged')
+  })
+
   it('is idempotent — does not duplicate tc entries', () => {
     const p = join(dir, 'settings.json')
     writeFileSync(p, '{}')

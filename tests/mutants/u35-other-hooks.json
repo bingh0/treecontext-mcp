@@ -151,5 +151,41 @@
   "test": "tests/server/install-other-tools-hooks.test.ts",
   "filter": "with the very name of one of those builds",
   "note": "u35-other-hooks, 2026-12-25; D1761's rule in the wrappers' own sweep"
+ },
+ {
+  "name": "u35 D1879 [3]: treecontext's hooks under another matcher pass for this build's",
+  "file": "src/server/installer.ts",
+  "find": "keys.push(canonicalJson([matcher, owned]))",
+  "replace": "keys.push(canonicalJson([matcher && null, owned]))",
+  "test": "tests/server/installer.test.ts",
+  "filter": "standing under another matcher than this build's",
+  "note": "u35-other-hooks, 2026-12-25; the review's finding 4, a mutation that lived"
+ },
+ {
+  "name": "u35 D1878 [11]: a wrapper a line names by ~ or $HOME is deleted, the line kept",
+  "file": "src/server/installer.ts",
+  "find": "runsOwnHookScript(withHomeSpelledOut(c), [`${TC_HOOK_PREFIX}${agent}-${stem}`])",
+  "replace": "runsOwnHookScript(c, [`${TC_HOOK_PREFIX}${agent}-${stem}`])",
+  "test": "tests/server/install-other-tools-hooks.test.ts",
+  "filter": "Cursor: a line of the developer's that names a wrapper there",
+  "note": "u35-other-hooks, 2026-12-25; the review's finding 4, a mutation that lived"
+ },
+ {
+  "name": "u35 D1878 [12]: uninstall for Codex CLI deletes an old wrapper the developer's line names",
+  "file": "src/server/installer.ts",
+  "find": "removeAgentHookWrappers('codex', opts.dryRun, stillNamedAnywhere())",
+  "replace": "removeAgentHookWrappers('codex', opts.dryRun)",
+  "test": "tests/server/install-other-tools-hooks.test.ts",
+  "filter": "Codex CLI: a line of the developer's that names an old wrapper",
+  "note": "u35-other-hooks, 2026-12-25; the review's finding 4, a mutation that lived"
+ },
+ {
+  "name": "u35 D1878 [13]: doctor reads the interpreter of another tool's hook as treecontext's",
+  "file": "src/server/installer.ts",
+  "find": "  const issue = ours.map(interpreterIssue)",
+  "replace": "  const issue = hookCommandStrings(data).map(interpreterIssue)",
+  "test": "tests/server/doctor-unmanaged-hooks.test.ts",
+  "filter": "reads no interpreter off another tool's hook",
+  "note": "u35-other-hooks, 2026-12-25; the review's finding 4, a mutation that lived"
  }
 ]

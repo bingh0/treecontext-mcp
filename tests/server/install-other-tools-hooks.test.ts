@@ -17,7 +17,7 @@ import { delimiter, dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawnCli, type CliSpawnResult } from '../helpers/cli-spawn.js'
 import { redirectHome } from '../helpers/home.js'
-import { upsertVscodeHooks } from '../helpers/earlier-build-writers.js'
+import { installAgentHookWrappers, upsertVscodeHooks } from '../helpers/earlier-build-writers.js'
 import { CODEBASE_MEMORY_MCP, CODEBASE_MEMORY_MCP_CODEX_TOML, KEPT, TAKEN_WRONGLY } from '../helpers/other-tools-hooks.js'
 import { EARLIER_HOOKS_FILES } from '../journal/earlier-hooks-files.js'
 import { writeFakeAgy, writeFakeClaude } from '../journal/standins.js'
@@ -138,16 +138,27 @@ describe('D1878: what an earlier build wrote into another client\'s hooks file i
 
     it(`${c.client}: a line of the developer's that names a wrapper there is kept and said, its wrapper too, until it is gone`, () => {
       const h = mkHome()
-      const line = `"${h.home.replace(/\\/g, '/')}/.claude/hooks/${c.wrapper}"; ~/bin/mine.sh`
-      const theirs = c.lay(h.home, [line])
+      const laid = `"${h.home.replace(/\\/g, '/')}/.claude/hooks/${c.wrapper}"; ~/bin/mine.sh`
+      let theirs = c.lay(h.home, [laid])
+      const inJson = (s: string): string => JSON.stringify(s).slice(1, -1)
+      let now = laid
+      const respelled = (json: string, line: string): string => json.replaceAll(inJson(now), () => inJson(line))
       const wrappers = (): string[] => existsSync(h.at('.claude', 'hooks')) ? readdirSync(h.at('.claude', 'hooks')).map((n) => n.replace(/\.cmd$/, '')).filter((n) => n.startsWith('tc-')) : []
-      for (const args of [['uninstall', '--yes', '--agent', c.agent], ['uninstall', '--yes']]) {
-        const r = h.run(args)
+      // The wrapper named by its whole path, then by each name a shell knows the home by, and by no other line.
+      for (const [args, line] of [
+        [['--agent', c.agent], laid], [[], laid],
+        [['--agent', c.agent], `~/.claude/hooks/${c.wrapper}; ~/bin/mine.sh`],
+        [[], `"$HOME/.claude/hooks/${c.wrapper}"; ~/bin/mine.sh`],
+      ] as Array<[string[], string]>) {
+        writeFileSync(c.file(h.home), respelled(readFileSync(c.file(h.home), 'utf8'), line))
+        theirs = JSON.parse(respelled(JSON.stringify(theirs), line)) as typeof theirs
+        now = line
+        const r = h.run(['uninstall', '--yes', ...args])
         expect(r.status, r.out).toBe(1)
         expect(r.out).toContain(`${c.name}: left as it is in ${c.file(h.home)}, `)
         expect(r.out).toContain(`${line} — it names treecontext's hook, but install did not write that line`)
-        expect(hooksOf(c.file(h.home))).toEqual(theirs)
-        expect(wrappers()).toEqual([c.wrapper])
+        expect(hooksOf(c.file(h.home)), line).toEqual(theirs)
+        expect(wrappers(), line).toEqual([c.wrapper])
       }
       writeJson(c.file(h.home), {})
       const done = h.run(['uninstall', '--yes'])
@@ -172,6 +183,23 @@ describe('D1878: what an earlier build wrote into another client\'s hooks file i
       }
       expect(readdirSync(h.at('.claude', 'hooks')).map((n) => n.replace(/\.cmd$/, ''))).toEqual(expect.arrayContaining(EARLIER_HOOKS_FILES.map((c) => c.wrapper)))
     }
+  }, 180_000)
+
+  it('Codex CLI: a line of the developer\'s that names an old wrapper of its there keeps that wrapper, the others go', () => {
+    const h = mkHome()
+    const undo = redirectHome(h.home)
+    try { installAgentHookWrappers('codex') } finally { undo() }
+    const file = h.at('.codex', 'hooks.json')
+    const line = `"${h.home.replace(/\\/g, '/')}/.claude/hooks/tc-codex-session-start"; ~/bin/mine.sh`
+    const theirs = { SessionStart: grouped([line]) }
+    writeJson(file, { hooks: theirs })
+    const wrappers = (): string[] => readdirSync(h.at('.claude', 'hooks')).map((n) => n.replace(/\.cmd$/, '')).filter((n) => n.startsWith('tc-codex-'))
+    expect(wrappers()).toHaveLength(4)
+    const r = h.run(['uninstall', '--yes', '--agent', 'codex'])
+    expect(r.status, r.out).toBe(1)
+    expect(r.out).toContain(`${line} — it names treecontext's hook, but install did not write that line`)
+    expect(hooksOf(file)).toEqual(theirs)
+    expect(wrappers()).toEqual(['tc-codex-session-start'])
   }, 180_000)
 
   it('a script of the developer\'s with the very name of one of those builds\' wrappers is kept, and named (D1761)', () => {
