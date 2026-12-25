@@ -237,7 +237,7 @@
   "name": "u36 D1884 [12]: a session is held in a worktree that was removed",
   "file": "src/hooks/session-start.ts",
   "find": " && checkoutStands(known.toplevel)",
-  "replace": "",
+  "replace": " && true",
   "test": "tests/hooks/subagent-compaction.test.ts",
   "filter": "of a session whose worktree was removed",
   "note": "u36-compaction-lane, the second fix round, 2026-12-25"
