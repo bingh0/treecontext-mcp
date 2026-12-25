@@ -682,6 +682,11 @@ ratification. [ruled: D253] The constraints the build must not cross:
   Their second part (beta.6, tests only): a count of prepared statements
   does not depend on the wall clock, and a bound on a bounded wait takes
   a margin on a hosted runner. [ruled: D1775]
+  Their third part (beta.6, tests only): a test waits, bounded, for what
+  another process writes a moment after the sign the test looks for, and
+  a process that failed is quoted by its own error stream. [ruled: D1875]
+  A binding reads what its step says, and the scenarios of beta.6 each
+  have a row in the mutation table. [ruled: D1876]
   The capture census counts the calls of a workflow's subagents with the
   session's, and looks for a call the store no longer holds in the archives
   its tombstones name. [ruled: D1874]
