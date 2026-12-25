@@ -36,7 +36,9 @@ Data on disk, per store (`src/server/cli.ts`, `src/session-beacon.ts`,
 | `~/.treecontext/bindings.d/` | project-directory → store-name bindings, one file per project (`<fingerprint>.json`) |
 | `~/.treecontext/bindings.json` | the bindings an older build wrote, read for a project with no file yet and never written |
 | `~/.treecontext/config.toml` | configuration written by `treecontext install` |
-| `~/.treecontext/install-state.db` | install's own record (a small SQLite database; an older build's `install-state.json` is imported once and left as it was) of what it wrote: the Claude Code settings file it wrote `idleCompaction` into, the tool approvals it wrote for each client, and the hooks it wrote into Codex's and Antigravity CLI's hooks files, so uninstall takes back that and nothing else (`src/server/install-state.ts`) |
+| `~/.treecontext/install-state.db` | install's own record (a small SQLite database; an older build's `install-state.json` is imported once and left as it was) of what it wrote: the Claude Code settings file it wrote `idleCompaction` into, the tool approvals it wrote for each client, the hooks it wrote into Codex's and Antigravity CLI's hooks files, and every file install wrote, by its real path, with the SHA-256 of a file it wrote whole, so uninstall takes back that and nothing else (`src/server/install-state.ts`) |
+| `~/.treecontext/install-state.made` | a mark that the record has existed, so a lost record reads as unknown |
+| `~/.treecontext/replaced/<UTC moment>/` | your edited copy of a file a reinstall replaced (the reference skill, a hook script); treecontext never deletes it |
 | `~/.treecontext/shield/` | shielded oversize tool responses — **only if** shielding is enabled, see §3 |
 | `~/.treecontext/logs/` | debug logs (paths and event names, never message bodies), `0o700` |
 
@@ -91,7 +93,10 @@ journal:
 
 - `user-prompt-submit.ts` — every user prompt, in full (bounded only by
   a 256 KB per-row safety cap).
-- `post-tool-use.ts` — every tool call: tool name, input, output.
+- `post-tool-use.ts` — every tool call: tool name, input, output, that
+  Claude Code reports as ended. A call you stop with Esc sends no such
+  event: from Claude Code 2.1.335 its input is kept (`interrupt.ts`), before
+  that nothing is.
   Repo-reading tools (Read, Glob, Grep, LS, View, ListDir) keep a
   bounded preview of their output (it is re-derivable from the working
   tree); execution and external outputs (Bash, web, MCP tools) keep the
