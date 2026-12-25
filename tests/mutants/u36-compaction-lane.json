@@ -196,5 +196,41 @@
   "test": "tests/hooks/subagent-compaction.test.ts",
   "filter": "and none beside or above it",
   "note": "u36-compaction-lane, 2026-12-25"
+ },
+ {
+  "name": "u36 D1885 [1]: a claim leaves the lane's older notes for later starts",
+  "file": "src/hooks/shared.ts",
+  "find": "WHERE id IN (SELECT s.id ${ofLane})",
+  "replace": "WHERE id IN (SELECT s.id ${ofLane} ORDER BY s.created_at DESC, s.id DESC LIMIT 1)",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "a fresh start that is handed a recovery note leaves no older one of its lane",
+  "note": "u36-compaction-lane, 2026-12-25"
+ },
+ {
+  "name": "u36 D1885 [2]: a claim settles every lane's notes",
+  "file": "src/hooks/shared.ts",
+  "find": "  if (!row) return null\n  return {\n    id: row.id,\n    originalSessionId: row.session_id,",
+  "replace": "  if (!row) return null\n  db.prepare('UPDATE snapshots SET claimed_by = ?, claimed_at = 0 WHERE claimed_by IS NULL').run(sessionId)\n  return {\n    id: row.id,\n    originalSessionId: row.session_id,",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "a fresh start that is handed a recovery note leaves no older one of its lane",
+  "note": "u36-compaction-lane, 2026-12-25"
+ },
+ {
+  "name": "u36 D1885 [3]: the oldest note is told",
+  "file": "src/hooks/shared.ts",
+  "find": "claimed.sort((a, b) => b.created_at - a.created_at || b.id - a.id)[0]",
+  "replace": "claimed.sort((a, b) => a.created_at - b.created_at || a.id - b.id)[0]",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "a fresh start that is handed a recovery note leaves no older one of its lane",
+  "note": "u36-compaction-lane, 2026-12-25"
+ },
+ {
+  "name": "u36 D1885 [4]: the newest is told by its number, not its moment",
+  "file": "src/hooks/shared.ts",
+  "find": "b.created_at - a.created_at || b.id - a.id",
+  "replace": "b.id - a.id",
+  "test": "tests/persistence/snapshots.test.ts",
+  "filter": "the newest is told whatever order the notes were numbered in",
+  "note": "u36-compaction-lane, 2026-12-25"
  }
 ]

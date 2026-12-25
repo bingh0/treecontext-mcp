@@ -774,6 +774,12 @@ export function writeSnapshot(dbPath: string, sessionId: string, queries: string
  * checkout never adopts a worktree's recovery note, nor a worktree the main
  * checkout's or another worktree's.
  *
+ * The claim settles the lane's older unclaimed snapshots with it (D1885):
+ * they are claimed by the same session at the same moment, and the newest
+ * alone is told. Each would otherwise wait for a later fresh start and be
+ * told there as if it were recent, one start for each; what it holds is its
+ * recovery queries alone, and its row stays.
+ *
  * Nothing is claimed by a session the registry does not place (an
  * unregistered session, a store without the registry, a ticket-door worker,
  * which has no self): it has no lane to claim from. A snapshot whose
@@ -803,16 +809,16 @@ export function claimSnapshot(
   // One atomic UPDATE … RETURNING (G3): SessionStart hooks race each
   // other cross-process with no lock covering them, and a single
   // statement cannot lose the read-then-write race the old transaction
-  // shape carried. Whoever's UPDATE runs first claims the row; the
-  // loser's WHERE finds the next unclaimed snapshot of its lane or nothing.
-  const row = db.prepare(
+  // shape carried. Whoever's UPDATE runs first claims the lane's rows; the
+  // loser's WHERE finds nothing, or a snapshot written since.
+  const claimed = db.prepare(
     `UPDATE snapshots SET claimed_by = ?, claimed_at = ?
-      WHERE id = (SELECT s.id ${ofLane}
-                   ORDER BY s.created_at DESC, s.id DESC LIMIT 1)
-      RETURNING id, session_id, queries`
-  ).get(sessionId, Date.now() / 1000, sessionId, self.worktree) as
-    | { id: number; session_id: string; queries: string }
-    | undefined
+      WHERE id IN (SELECT s.id ${ofLane})
+      RETURNING id, session_id, queries, created_at`
+  ).all(sessionId, Date.now() / 1000, sessionId, self.worktree) as
+    Array<{ id: number; session_id: string; queries: string; created_at: number }>
+  // RETURNING promises no order: the newest is chosen here.
+  const row = claimed.sort((a, b) => b.created_at - a.created_at || b.id - a.id)[0]
   if (!row) return null
   return {
     id: row.id,

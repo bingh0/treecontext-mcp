@@ -782,7 +782,8 @@ expect.
   import or a read-only entry. Each retirement is recorded on the entry
   (who, what, when, how) and listed in the reply as `retired_across`. A
   headless worker started by `treecontext run` searches the whole store.
-  The recovery snapshot is claimed only in the lane it was written for. A
+  The recovery snapshot is claimed only in the lane it was written for, the
+  newest one, and older ones are settled with it. A
   client running the Claude Code hooks registers its sessions and claims
   in its own lane, and so does a Codex CLI main running the hooks install
   writes for Codex.

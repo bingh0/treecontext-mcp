@@ -489,8 +489,8 @@ ratification. [ruled: D253] The constraints the build must not cross:
   its harness feeds it. After a restart the lane's own chapter is found
   by the orientation search and never contradicted; first place is not
   promised. A recovery snapshot is claimed only from the own lane and its
-  row written in the claiming session; a subagent's compaction leaves none.
-  [ruled: D1883] A row stamped `unregistered` is
+  row written in the claiming session; a subagent's compaction leaves none,
+  and a claim settles the lane's older ones. [ruled: D1883, D1885] A row stamped `unregistered` is
   "writer unknown", its own lane for supersession, never main's; a row
   with no stamp at all stays main's. Nothing new is stamped and nothing
   stored is rewritten. [ruled: D372, D373, D374, D375, D376, D377]
@@ -1418,3 +1418,8 @@ newest lines had been prepended out of order.*
 - **2026-12-25** — what the tools say of themselves (D1869 to D1872, inferred, from the audit of beta.6): the tool
   surface says what a delete leaves (the record of the call, the entries still retired), and the fence says that a
   refusal is closed; no other constraint changed.
+- **2026-12-25** — a compaction and the session it is of (D1881 to D1885, inferred, from the design note of the day on
+  a subagent's compaction and its attack; D1885 amends D375): the constraint on recovering self says that a subagent's
+  compaction is not the session's start and that a compaction moves a session only where the client moved it; the
+  lane-search constraint says which compaction leaves a recovery snapshot and that a claim settles the older ones; the
+  fence on the compaction lifecycle says whose compaction leaves a snapshot; no other constraint changed.

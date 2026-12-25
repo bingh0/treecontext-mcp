@@ -499,7 +499,8 @@ who is speaking. The store stamps the writer instead
   (D374). A ticket-door worker, a caller that cannot be told apart and an
   unplaced caller search the whole store, the reply's `scope` saying
   which. The recovery snapshot is claimed only by a session of its own
-  lane, its row written in the claiming session (D375). `scope: "all"`
+  lane, its row written in the claiming session (D375), and the claim
+  settles the lane's older unclaimed ones (D1885). `scope: "all"`
   widens a search or the status. *Residual (D379)*: a session that runs
   outside any git checkout registers as the main lane, which shuts the
   D378 door and lets it claim main's recovery snapshots.

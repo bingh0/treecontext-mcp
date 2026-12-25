@@ -412,6 +412,17 @@ Feature: Orchestration inside one store — lanes that stay their own
     # The note asks what the session was working on, for a start that has
     # lost the conversation. The session has not: its subagent was compacted.
 
+  @D1885 @D375
+  Scenario: a fresh start that is handed a recovery note leaves no older one of its lane for a later start
+    Given three sessions in the main checkout that each compacted, leaving three recovery notes unclaimed
+    And a session in the worktree "subproject" that compacted after them, leaving its own unclaimed
+    When three new sessions start in the main checkout, one after another, and ingestion runs after each
+    Then the first is handed the newest of the main checkout's notes, and the other two are handed none
+    And the store holds one recovery row, the first session's, and all three notes, each claimed at that start
+    And a session then starting in the worktree "subproject" is handed the worktree's note
+    # Handed out one for each start, the older notes said "Prior session"
+    # of sessions long over, and each made ingestion search and write a row.
+
   @D376
   Scenario: a chapter whose writer could not be identified is set apart as writer unknown in every lane
     Given a chapter summary written through the tools by a session the server could not place, after the store recorded writers

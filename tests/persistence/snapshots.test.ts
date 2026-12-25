@@ -78,7 +78,29 @@ describe('Snapshots', () => {
       .get(snap!.id) as { claimed_by: string; claimed_at: number }
     expect(row.claimed_by).toBe('session-3')
     expect(row.claimed_at).toBeGreaterThan(0)
+    // D1885: the lane's older note is settled by the same claim, and kept.
+    expect(db.prepare('SELECT claimed_by, claimed_at, queries FROM snapshots WHERE session_id = ?').get('session-1')).toEqual({ ...row, queries: '["1"]' })
+    expect(unclaimedCount()).toBe(0)
+  })
+
+  it('the newest is told whatever order the notes were numbered in, and a note written after the claim waits for the next start (D1885)', () => {
+    for (const s of ['s1', 's2', 's3', 's4', 's5']) place(db, s)
+    for (const s of ['s1', 's2', 's3']) writeSnapshot(dbPath, s, [s])
+    // The clock moved back between them: the first one written is the newest.
+    db.prepare("UPDATE snapshots SET created_at = created_at + 60 WHERE session_id = 's1'").run()
+    expect(claimSnapshot(db, 's4')!.originalSessionId).toBe('s1')
+    writeSnapshot(dbPath, 's2', ['later'])
+    expect(claimSnapshot(db, 's5')).toMatchObject({ originalSessionId: 's2', queries: ['later'] })
+    expect(unclaimedCount()).toBe(0)
+  })
+
+  it('a session\'s own unclaimed note is not settled by its own claim (D1885)', () => {
+    for (const s of ['s1', 's2']) place(db, s)
+    writeSnapshot(dbPath, 's1', ['1'])
+    writeSnapshot(dbPath, 's2', ['2'])
+    expect(claimSnapshot(db, 's2')!.originalSessionId).toBe('s1')
     expect(unclaimedCount()).toBe(1)
+    expect(claimSnapshot(db, 's1')!.originalSessionId).toBe('s2')
   })
 
   it('claimSnapshot returns null when none available', () => {
