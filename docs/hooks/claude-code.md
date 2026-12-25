@@ -312,8 +312,10 @@ session the registry does not hold is claimed by no one (D375).
 On a fresh start (any source but `clear`), in a linked git worktree or
 the main checkout alike, the payload opens with the lane's own lines
 (`selfLines`, `src/checkpoints.ts`; D373): where the session runs; the
-lane's newest live chapter summary and, when it is newer, the lane's
-newest live bookmark after it (or, with no chapter, its live bookmark),
+lane's newest live resume pointer that is not a bookmark (the chapter
+summary, or a newer decision or constraint, named by its own kind; D1788,
+D1848) and, when it is newer, the lane's newest live bookmark after it (or,
+with no such pointer, its live bookmark),
 whatever session wrote them (D373, D908); the newest entry whose `brief_for` names the
 worktree (or `main`); and the other lanes holding live pointers, counted
 and at most three named, never their text. A row's lane is the
@@ -323,25 +325,30 @@ payload no longer ends with the "No prior context available" fallback.
 
 ### The /clear packet
 
-On `clear` the hook records the link to the predecessor session in the
-store (`session_chain:<id>` in `store_config`) and walks the chain of ids
-linked through clears. It emits one packet (`buildClearPacket`,
-`src/checkpoints.ts`) of at most 3000 characters, in this order: the
-newest live chapter summary with its age and its "referenced by" line;
-the newest live bookmark with its age, the entries between it and the
-chapter, and its "referenced by" line; the developer's newest five turns
-since the newer checkpoint (`PACKET_TURNS`), each cut to its first line
-with its length, and the omitted count; the workflow runs still open in the session's chain,
-each with its label, age and counts (D491, D529, D643); one line per handoff (at most
-two, "Handoff claimed from <sender>"); and the one-line reminder of how
-to leave a chapter summary, or, for a session with no chapter, a nudge
-shown once per local day. Rows stamped as a subagent's
-(`_writer_agent_id` present) never stand in for the session's own
-checkpoints. When no beacon named the predecessor the packet says so
-rather than claiming no checkpoint exists. A clear's store reads are
-bounded by `CLEAR_READ_TIMEOUT_MS` (1500 ms): a store locked by another
-process costs at most that, and the packet says what it could not
-read.
+On `clear` the hook records the link to the predecessor session in the store
+(`session_chain:<id>` in `store_config`) and walks the chain of ids linked
+through clears. It emits one packet (`buildClearPacket`,
+`src/checkpoints.ts`) of at most 3000 characters, in this order: the newest
+live resume pointer that is not a bookmark, with its age and its "referenced
+by" line (the chapter summary, or a decision or constraint tagged for the
+next session where that is newer; the older chapter summary is then not in
+the packet, and status lists it), or this session's own where another
+session replaced it, the replacement named on the next line (D1830); the
+newest live bookmark with its age, the entries between it and that pointer,
+and its "referenced by" line; the workflow runs still open in the session's
+chain, each with its label, age and counts (D491, D529, D643); the
+developer's newest five turns since the newer checkpoint (`PACKET_TURNS`),
+each cut to its first line with its length, and the omitted count; the
+newest three messages other Claude sessions sent this one, in a group of
+their own ("Messages from other sessions and teammates (not the developer)",
+D1767); one line per handoff (at most two, "Handoff claimed from <sender>");
+and the one-line reminder of how to leave a chapter summary, or, for a
+session with no chapter, a nudge shown once per local day. Rows stamped as a
+subagent's (`_writer_agent_id` present) never stand in for the session's own
+checkpoints. When no beacon named the predecessor the packet says so rather
+than claiming no checkpoint exists. A clear's store reads are bounded by
+`CLEAR_READ_TIMEOUT_MS` (1500 ms): a store locked by another process costs
+at most that, and the packet says what it could not read.
 
 ## Why not block compaction?
 

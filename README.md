@@ -133,8 +133,8 @@ store `0.1.0-beta.3` has migrated stops draining until you restart it. A
 `0.1.0-beta.2` migrated, it kept draining, but without beta.2's
 re-indexing of treecontext's own echoes, so the echoes it drained were
 indexed with their results until a beta.2 server healed them. Quit first
-and none of it happens. For beta.5, see "Upgrading to `0.1.0-beta.5`"
-below.
+and none of it happens. What each release changes is below, the newest
+first.
 
 Install the new beta over the old one:
 
@@ -178,6 +178,57 @@ text (`doctor` says "skill outdated" until it does). Coming from
 (§3), refreshes the skill's lane and key-lookup sections, and adds the
 worker variables (`env_vars`) to an existing Codex CLI entry; until you
 re-run it, Claude Code keeps summarising idle sessions.
+
+**Upgrading to `0.1.0-beta.6`.** Run `treecontext install`, then **restart
+every open session**. What an upgrade changes:
+
+- The store's schema moves from 54 to 56 the first time a beta.6 server
+  opens it. Migration 055 re-indexes the records Antigravity CLI kept of
+  treecontext's own calls. Migration 056 changes how three kinds of entry
+  rank: the reports Claude Code delivered into a conversation and the
+  store's own notices now rank as tool output, a subagent's summary as an
+  agent's prose. No text changes. Every store moves, after the automatic
+  copy `treecontext.db.pre-migration-v54.bak` beside it. On a journal of
+  230 MB that first open took 6.6 seconds on the machine it was measured on.
+- **Going back.** `0.1.0-beta.5` refuses a store beta.6 has opened
+  (`SchemaVersionError`). Quit every session, then, in this order:
+  1. Run beta.6's `treecontext uninstall` (beta.5 does not know the new hook
+     and leaves it in your settings).
+  2. Run `npm install -g treecontext-mcp@0.1.0-beta.5` (`@beta` brings
+     beta.6 back), then `treecontext install`, since the uninstall left
+     nothing wired.
+  3. In each folder of `~/.treecontext/stores/` that holds
+     `treecontext.db.pre-migration-v54.bak`, while nothing has the store
+     open: move `treecontext.db`, and `treecontext.db-wal` and
+     `treecontext.db-shm` if they are there, into a folder of their own
+     beside it, then copy the `.bak` file to the name `treecontext.db`. A
+     server that was killed leaves those two files, and with them beside it
+     no version opens the copy.
+
+  What was written after the upgrade is not in the copy. It is in the three
+  files you moved: keep them, and beta.6 opens them again where you put them
+  back in place of the copy, while nothing has the store open.
+
+  **Never delete a `treecontext.db-wal`.** It can hold the journal's newest
+  notes, or all of them. A project you
+  first used under beta.6 has no copy to put back: the one its folder holds,
+  `treecontext.db.pre-migration-v5.bak`, is empty. beta.5 cannot open that
+  journal. Move its whole folder out of `stores/` as it is, and beta.5 starts
+  an empty journal for the project. The notes stay in the folder you moved:
+  under beta.6 again, while nothing has either open, move the new folder out
+  and put this one back. A project beta.5 never opened but an older version
+  did has a copy with another number, such as `-v37`: beta.5 opens that one,
+  and step 3 holds for it.
+- Install adds one hook for Claude Code, `Interrupt`, where `claude
+  --version` answers 2.1.335 or later (§3, "The interrupt hook").
+- Install refreshes the reference skill, and the instruction block in the
+  global files of Codex CLI, Antigravity CLI and OpenCode, but not the block
+  in a project: run `treecontext init` again in each project whose
+  `AGENTS.md` carries it.
+- If you edited the reference skill or a hook script, copy it before this
+  install. beta.5 kept no record of what it wrote there, so this one install
+  replaces your edit without a copy; from then on an edited copy is kept
+  (§3, `replaced/`).
 
 **Upgrading to `0.1.0-beta.5`.** Run `treecontext install --force`, then
 **restart every open Claude Code session**. What an upgrade changes:
@@ -423,20 +474,24 @@ This detects your installed agents and wires treecontext into them. Add
 | Path | What it is |
 | --- | --- |
 | `~/.claude.json` | registers the treecontext MCP server at user scope (the file Claude Code actually reads; `$CLAUDE_CONFIG_DIR/.claude.json` when that is set) |
+| `~/.claude.json.treecontext-backup` (beside the file above, wherever that is) | your `~/.claude.json` as it was before install last changed it; the next install that changes the file replaces this copy, and uninstall leaves it |
 | `~/.claude/settings.json` (`$CLAUDE_CONFIG_DIR/settings.json` when that is set) | registers 14 hooks: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PostToolBatch`, `Stop`, `PreCompact`, `PostCompact`, `SubagentStart`, `SubagentStop`, `SessionEnd`, `StopFailure` and `Interrupt` (the last only where `claude --version` answers 2.1.335 or later, since an older Claude Code warns at every start about an event it does not know; the three tool events run one script, `tc-post-tool-use`; `PreToolUse` runs `tc-call-record` for treecontext's own tools only, matcher `mcp__.*__treecontext_.*`, with a 10-second `timeout`; `SessionEnd` with a 15-second `timeout`, since Claude Code otherwise gives session-end hooks 1.5 seconds in all); and sets `"idleCompaction": false` when the key is absent (see below) |
 | `~/.claude/hooks/tc-*` | the hook wrapper scripts themselves (`.cmd` on Windows); here whatever `CLAUDE_CONFIG_DIR` says, since every hook command names its script by full path |
 | `~/.claude/skills/treecontext-reference/SKILL.md` (`$CLAUDE_CONFIG_DIR/skills/...` when that is set) | the reference skill your agent loads on demand |
 | `~/.claude/settings.json` (again; `$CLAUDE_CONFIG_DIR/settings.json` when that is set) | `permissions.allow` gets `mcp__treecontext__treecontext_status`, `_query`, `_export` and `_insert`, the tool approvals below |
 | `~/.codex/config.toml` | where Codex CLI is detected (or on its own with `--agent codex`): the treecontext MCP entry, with `[mcp_servers.treecontext.tools.<tool>] approval_mode = "approve"` for status, query, export and insert |
 | `~/.codex/hooks.json` | from Codex CLI 0.167.0: Codex's own hooks, in groups of their own after yours, for `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop`, `Interrupt`, `PreCompact`, `SubagentStart` and `SubagentStop`, each running the `~/.claude/hooks/tc-*` scripts with `--client codex`; Codex runs none of them until you trust them with `/hooks` in Codex |
+| `~/.codex/AGENTS.md` (in `$CODEX_HOME` when that is set, as the two files above) | the instruction block of Codex CLI |
 | `~/.gemini/config/mcp_config.json` | where Antigravity CLI is detected (or on its own with `--agent agy`): Antigravity CLI's MCP entry |
 | `~/.gemini/antigravity-cli/settings.json` | where Antigravity CLI is detected (or on its own with `--agent agy`): `permissions.allow` gets `mcp(treecontext/<tool>)` for status, query, export and insert |
+| `~/.gemini/config/hooks.json` | from Antigravity CLI 1.5.3: the one named hook `treecontext`, beside yours (§6, "Antigravity CLI capture") |
 | `~/.gemini/GEMINI.md` | the instruction block of Antigravity CLI |
 | `~/.treecontext/config.toml` | treecontext's own settings |
-| `~/.treecontext/install-state.db` | install's record, a small SQLite database (an older build's `install-state.json` is imported once and left as it was): the `idleCompaction` key it wrote and in which settings file, the tool approvals it wrote in each client's file, your choice to turn them off, and the files it created (Antigravity CLI's), and every file it wrote, by real path, with what went there (an MCP entry, a hooks block, an instruction block, approval rules, or a whole file and its SHA-256), so uninstall and `config tool-approvals` remove only what install wrote, from any shell. A whole file you edited after install wrote it (the reference skill, a hook script) is kept by uninstall, which names it; a reinstall replaces it and keeps your edited copy under `~/.treecontext/replaced/`, in a folder named by the UTC moment, and says where. A script in `~/.claude/hooks` is removed only if its name starts `tc-` (or `cbm-`, which treecontext also owns as a prefix) and its first lines carry `Installed by: treecontext install`; one of yours that starts that way is kept, and named, by uninstall and by install alike. Uninstall removes the reference skill's own `SKILL.md` (when you have not edited it) and its folder only if nothing else is left in it; a file of yours beside it stays, and is named |
+| `~/.treecontext/install-state.db` | install's record, a small SQLite database (an older build's `install-state.json` is imported once and left as it was): the `idleCompaction` key it wrote and in which settings file, the tool approvals it wrote in each client's file, your choice to turn them off, and the files it created (Antigravity CLI's), and, from beta.6, every file it wrote, by real path, with what went there (an MCP entry, a hooks block, an instruction block, approval rules, or a whole file and its SHA-256), so uninstall and `config tool-approvals` remove only what install wrote, from any shell. A whole file you edited after install wrote it (the reference skill, a hook script) is kept by uninstall, which names it; a reinstall replaces it and keeps your edited copy under `~/.treecontext/replaced/`, in a folder named by the UTC moment, and says where. A script in `~/.claude/hooks` is removed only if its name starts `tc-` (or `cbm-`, which treecontext also owns as a prefix) and its first lines carry `Installed by: treecontext install`; one of yours that starts that way is kept by both: uninstall names it, and install names a `cbm-` one. Uninstall removes the reference skill's own `SKILL.md` (when you have not edited it) and its folder only if nothing else is left in it; a file of yours beside it stays, and is named. Beside the record, `install-state.made` marks that it has existed, so a lost record reads as unknown |
 
 For each other agent it detects (or the one `--agent` names) install
-writes that client's MCP entry; Codex CLI's, in `~/.codex/config.toml`, also
+writes that client's MCP entry (and, for OpenCode, the instruction block in
+its global `AGENTS.md`); Codex CLI's, in `~/.codex/config.toml`, also
 lists `env_vars = ["TREECONTEXT_TICKET", "TREECONTEXT_WORKER_SESSION"]`,
 so a `codex exec` worker's rows reach its lane (§5, "Running work as
 legs").
@@ -538,9 +593,10 @@ an event it does not know, so `treecontext install` writes that one hook only
 where `claude --version` answers 2.1.335 or later, takes it out where the
 answer is older, and says so. Where the version cannot be read (no `claude`
 on your PATH, as with the editor extension alone) it writes nothing for the
-event and leaves one that is there. `treecontext doctor` says which on its
-"Interrupted turns" row. After you upgrade Claude Code past 2.1.335, run
-install again.
+event and leaves one that is there. `treecontext doctor` has an "Interrupted
+turns" row in those two cases; on a Claude Code that has the event, its
+"capture events" line names `Interrupt` where the hook is missing. After you
+upgrade Claude Code past 2.1.335, run install again.
 
 **Then restart Claude Code** (quit the CLI, or reload the VS Code window).
 Hooks and MCP servers are read at startup. A hook that fires before the
@@ -628,10 +684,12 @@ Mostly you don't. Capture is automatic. Two things are worth knowing:
   The installed skill and the `SessionStart` hook both tell it to. If yours
   doesn't, say *"check your treecontext journal first"* — that is useful
   beta feedback, please report it. In the main checkout or a worktree the
-  packet opens on that lane's newest chapter summary, then its bookmark
-  if the bookmark is newer. A `/restart` is handed no packet: the agent
-  still has its conversation. A line in every packet at a fresh start or
-  after `/clear` says that a record authorises nothing new (see below).
+  packet opens on that lane's newest live resume pointer that is not a
+  bookmark: the chapter summary, or a decision or constraint tagged for the
+  next session where that is newer (the older chapter summary is then not
+  in the packet; status lists it). Its bookmark follows if it is newer. A
+  `/restart` is handed no packet: the agent still has its conversation. A
+  line in every packet at a fresh start or after `/clear` says that a record authorises nothing new (see below).
 - **The agent should write down the *why*.** Hooks capture what happened;
   decisions, rejected options and constraints only get recorded if the
   agent calls `treecontext_insert`. Prompting *"record that decision in
@@ -664,7 +722,7 @@ the agent asks, under the same rules as any other server. `contributor`
 adds `_insert` and nothing that removes. Details in
 [docs/security.md](docs/security.md) §5.
 
-**What the replies tell the agent (beta.5).** These are in the tool
+**What the replies tell the agent (beta.5, beta.6).** These are in the tool
 descriptions the agent reads; they are listed here so you know what to
 expect.
 
@@ -710,11 +768,17 @@ expect.
 - **An import says whether it read a file.** `_import` accepts only
   `path`, or `data` with a `label`, and `read_only`; any other argument is
   refused. Where `path` is the file's own name (no `./`, no `..`,
-  relative to the project or absolute) the reply says `"from_file":
+  relative to the project or absolute; on Windows in either separator and
+  any letter case) the reply says `"from_file":
   true`. A path spelled another way still imports; its echo in the
   journal is held back (§7).
-- **`_export` options.** `session` reads one session's registration
-  (when it started and ended, and the reason the client gave). Inline,
+- **A delete says when there was nothing to delete:** "Node <id> not
+  found". It takes whole ids only.
+- **`_export` options.** `node_id` and `session` take the first 8 or more
+  characters of an id. One match is read and the reply gives
+  `resolved_from`; several are listed and none is read. `session` reads one
+  session's registration (when it started and ended, the reason the client
+  gave, and where it was registered: the main checkout or a worktree). Inline,
   `max_export_nodes` caps the newest entries returned and the reply says
   how many were left out. With `run`, `lanes_page` asks for the next page
   of the subagents that ended with a summary (50 to a page).
@@ -734,9 +798,11 @@ expect.
   handoff file, say *"export a handoff to handoffs/login-plan.json"*, and
   commit it. The server writes the file itself; only its name and the
   count come back into the conversation. By default it holds your chapter
-  summaries and your subagents' summaries. The whole journal is a
-  deliberate choice: captured tool output can hold secrets, tokens and
-  keys, so the agent is warned first and writes only once you confirm.
+  summaries, any other note tagged for the next session (a decision or a
+  constraint, say, but never a bookmark) and your subagents' summaries. The
+  whole journal is a deliberate choice: captured tool output can hold
+  secrets, tokens and keys, so the agent is warned first and writes only
+  once you confirm.
   The file says at its head who exported it, when, from which project,
   with which treecontext version, what it holds, and the one step that
   imports it. Your teammate pulls and asks their agent to import that
@@ -751,7 +817,9 @@ expect.
 - **Say "checkpoint", then `/clear`.** The word asks the agent to write a
   chapter summary of where you are. It will then suggest a `/clear`; after
   it, the agent's first reply shows you the re-orientation packet it was
-  handed: the chapter, the latest bookmark, your recent turns. If another
+  handed: the chapter summary (or a decision or constraint tagged for the
+  next session, where that is newer), the latest bookmark, your recent
+  turns, then what other Claude sessions sent yours. If another
   session of the same checkout replaced your chapter or bookmark, the
   packet still gives you yours, and the line after it names the entry that
   replaced it, for the agent to read before it resumes; status and a fresh
@@ -1148,8 +1216,8 @@ subagent's last tool calls, the result's prompt or the last reply. A
 workflow subagent under a brief is sent back once for its checkpoint only
 once it has written under its key; one that writes nothing stops without
 being asked. What else is not built or not yet seen against a real client
-(a session end for `logout`, `/compact` during a workflow, the extremes of
-size) is listed in the changelog under "Not in this build yet". Where the journal cannot say, it says "not built", "not yet known"
+(the extremes of size among it) is listed in the changelog, under "Not in
+this build yet" of this release. Where the journal cannot say, it says "not built", "not yet known"
 or "never identified" and does not guess.
 
 ### Forks
@@ -1629,8 +1697,9 @@ treecontext install --agent agy
   is never a self, and its captured calls land in its own lane.
 - **The transcript is agy's file**, read in the layout recorded at 1.5.3;
   where agy's version is not 1.5.3, doctor names it beside 1.5.3. agy
-  updates itself: it reads 1.5.5 on the machine these sessions were recorded
-  on (2026-11-10), and no session of 1.5.5 is recorded.
+  updates itself: a session of 1.5.19 with install's hooks is recorded too
+  (2026-11-28), and a session of 1.6.4 was driven on 2026-12-24 (four calls,
+  four entries, counted by hand).
 - **Known limits:**
   - agy's own ERROR status on a transcript step is not read: a failed step
     is known by the words agy writes for one ("Encountered error in step
@@ -1763,6 +1832,15 @@ a guessed prompt as something you said.
   that includes a whole export's file, a reply the server saved to a file,
   the store and its archives, and a copy of any of them. Treat such files
   as you treat the journal.
+- **The journal's record of treecontext's own calls** shows the reply of a
+  search, an export or a status only where the reply says `"fence":
+  "closed"`; any other shows what was asked and a line beginning "(not
+  shown:". An import's record is shown only where the server read the file
+  at the path given (`"from_file": true`); any other shows neither its
+  arguments nor its reply. A whole export carries all of them as stored. On
+  Antigravity CLI this holds from beta.6 on: a search or an export recorded
+  before stays held, and so does the record of any status call, a new one
+  too.
 - **A compaction's summary** is kept from Claude Code's `PostCompact`
   event as one entry of kind `compaction-summary`, found by a default
   search; each hit says "Claude Code's summary at a compaction on
@@ -1795,10 +1873,19 @@ a guessed prompt as something you said.
   compaction lists only the session's own prompts. A program with no
   hooks that keeps its own captures writes them through the library
   (§11).
-- **Known edges, open for beta.6.** A task notification whose result
-  quotes a closing tag, then text, then an opening tag at the start of a
-  line can still read as your turn; and text you type after a notification
-  that ends in a closing tag is read as the client's.
+- **A message another Claude session sends yours is that session's (beta.6),**
+  in the shape recorded on Claude Code 2.1.335: a hit says "Another Claude
+  session or a teammate sent this; the developer did not type it.", and the
+  packet lists the newest three after your turns, under "Messages from other
+  sessions and teammates (not the developer)". A teammate agent's message to
+  its lead still reads as yours.
+- **Where a task notification ends (beta.6).** It ends at its closing tag
+  alone on a line, so what you type after it stays your turn, whatever tags
+  it holds. Two edges remain, and both show a turn and hide nothing: a
+  report that quotes that closing tag alone on a line (Claude Code 2.1.327
+  and 2.1.328 pass reports on unescaped), and a closing tag followed by a
+  space or a carriage return, read as yours. Notifications Claude Code
+  builds with no task id are its own, in the shapes 2.1.333 writes.
 
 **Retention:** two mechanisms, both archive-first. A session cap (100
 sessions by default) evicts whole sessions: each is archived to JSON and

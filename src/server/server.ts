@@ -1413,8 +1413,11 @@ export function createServer(
         + 'note: 1.0}.',
       ),
       scope: z.enum(['all']).optional().describe(
-        'While one subagent is the only live one and the session\'s own agent is '
-        + 'waiting on it, a search is read as that subagent\'s and covers its role\'s '
+        // D1240: the call's own record names the caller, whatever else runs.
+        'On Claude Code a subagent\'s search is read as its own from the call\'s own '
+        + 'record, whatever else is running. Where no record names the caller, only while '
+        + 'one subagent is the only live one and the session\'s own agent is waiting on it. '
+        + 'It covers its role\'s '
         + 'trail and the plan it was spawned under (a workflow\'s default subagent: its own lane, '
         + 'its run\'s launch and script, and the plan); a session\'s own agent in the main checkout or a '
         + 'git worktree searches its own lane (its sessions, its helpers\' reports, its imports, '
@@ -2141,7 +2144,7 @@ export function createServer(
       // D1869: the words say what a delete leaves (D261, D269 keep it), and
       // promise no way to be rid of it: the call that lists the records is
       // recorded with what it showed.
-      description: 'Delete an entry from the journal by its node_id. Where hooks capture your calls, '
+      description: 'Delete an entry from the journal by its whole node_id. Where hooks capture your calls, '
         + 'the record of the call that wrote it, and of any call whose reply showed it, keeps the text; '
         + 'listing those records with treecontext_export writes the text into one more.',
       inputSchema: z.object({

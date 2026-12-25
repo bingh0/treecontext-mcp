@@ -98,8 +98,10 @@ See [claude-code.md](claude-code.md) for the reference implementation.
 - Source-branched rehydration (startup/clear/compact/resume get different
   payloads; a fork, Claude Code's `fork` source, gets one line saying where
   it came from instead of a packet)
-- After a `/clear`, the re-orientation packet: the chapter summary, the
-  bookmark, the newest developer turns and any handoff, within 3000
+- After a `/clear`, the re-orientation packet: the newest live resume
+  pointer that is not a bookmark (the chapter summary, or a newer decision
+  or constraint tagged for the next session), the bookmark, the newest
+  developer turns, other sessions' messages and any handoff, within 3000
   characters, following the session's chain of ids across clears
 - Checkpoints: the Stop hook asks once for a bookmark when the store's
   interval has passed

@@ -1,9 +1,10 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, test } from 'vitest'
 import { parseRunArgs, RunUsageError } from '../../src/server/run-command.js'
-import { tomlBackupStem } from '../../src/server/installer.js'
+import { AGENTS } from '../../src/server/agents.js'
+import { INSTRUCTIONS_CONTENT, tomlBackupStem } from '../../src/server/installer.js'
 import { spawnCli } from '../helpers/cli-spawn.js'
 import { concreteForms, documentedCommands, isSynopsis, runLineRefusal, shellWords } from '../helpers/readme-commands.js'
 
@@ -133,5 +134,54 @@ describe('the README says what the code does (the final review of beta.4)', () =
     expect(trouble).toMatch(/names each file it wrote by its absolute path, so after your home directory moves/)
     expect(trouble).toMatch(/Where `CODEX_HOME` is set, install, uninstall and doctor use that directory/)
     expect(trouble).not.toMatch(/does not read `CODEX_HOME`/)
+  })
+})
+
+describe('the pages say what install writes and leaves (u38-docs, the audit of 2026-12-24)', () => {
+  const homes: string[] = []
+  afterAll(() => { for (const h of homes) rmSync(h, { recursive: true, force: true }) })
+  const home = (): string => {
+    const h = realpathSync.native(mkdtempSync(join(tmpdir(), 'tc-readme-writes-')))
+    homes.push(h)
+    mkdirSync(join(h, '.claude', 'projects'), { recursive: true })
+    return h
+  }
+  const flat = README.replace(/\s+/g, ' ')
+  const table = README.slice(README.indexOf('**Everything it writes**'), README.indexOf('**Tool approvals.**'))
+
+  test("docs/security.md has a row for each thing install and a reinstall over an edited skill leave in treecontext's folder", () => {
+    const h = home()
+    const install = (): void => { const r = spawnCli(['install', '--agent', 'claude'], { home: h }); expect(r.status, r.out).toBe(0) }
+    install()
+    appendFileSync(join(h, '.claude', 'skills', 'treecontext-reference', 'SKILL.md'), 'a line of mine\n')
+    install()
+    const left = readdirSync(join(h, '.treecontext'))
+    expect(left).toEqual(expect.arrayContaining(['install-state.db', 'install-state.made', 'replaced']))
+    const security = readFileSync(join(__dirname, '..', '..', 'docs', 'security.md'), 'utf8')
+    for (const name of left) expect(security, name).toMatch(new RegExp(`^\\| \`~/\\.treecontext/${name.replace(/\./g, '\\.')}[/\`]`, 'm'))
+  }, 60_000)
+
+  test("install leaves a project's block as an earlier build wrote it, and init replaces it, as the upgrade notes say", () => {
+    expect(flat).toContain('but not the block in a project: run `treecontext init` again in each project whose `AGENTS.md` carries it')
+    const h = home()
+    const project = join(h, 'project')
+    mkdirSync(project)
+    const file = join(project, 'AGENTS.md')
+    const old = `# Mine\n\n${INSTRUCTIONS_CONTENT.replace(/\nStatus labels each pointer[\s\S]*?"decision"\.\n/, '\n')}\n`
+    expect(old).not.toContain('Status labels each pointer')
+    writeFileSync(file, old)
+    expect(spawnCli(['install', '--force', '--agent', 'claude'], { home: h, cwd: project }).status).toBe(0)
+    expect(readFileSync(file, 'utf8')).toBe(old)
+    expect(spawnCli(['init'], { home: h, cwd: project }).status).toBe(0)
+    expect(readFileSync(file, 'utf8')).toContain('Status labels each pointer')
+  }, 60_000)
+
+  test('the README names the instruction file of each client install writes one for', () => {
+    const withBlock = AGENTS.filter((a) => a.instructions)
+    expect(withBlock.map((a) => a.slug).sort()).toEqual(['agy', 'codex', 'opencode'])
+    expect(table).toContain('| `~/.codex/AGENTS.md` (in `$CODEX_HOME` when that is set')
+    expect(table).toContain('| `~/.gemini/GEMINI.md` | the instruction block of Antigravity CLI |')
+    expect(table.replace(/\s+/g, ' ')).toContain('for OpenCode, the instruction block in its global `AGENTS.md`')
+    for (const a of withBlock) expect(flat).toMatch(new RegExp(`global files of[^.]*${a.name}`))
   })
 })

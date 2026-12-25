@@ -32,11 +32,15 @@ Data on disk, per store (`src/server/cli.ts`, `src/session-beacon.ts`,
 | `~/.treecontext/stores/<name>/archive/` | JSON session archives written by the retention valve before any deletion |
 | `~/.treecontext/stores/<name>/query-telemetry.jsonl` | **only if** you opt in — see §6 |
 | `~/.treecontext/stores/<name>/hook-gaps.jsonl` | the gap ledger: events a hook could not write while the store refused them (the hook, session, agent, moment, error and a bounded prefix of the payload's text; the drain turns each into a `[capture gap]` row and then removes the file). Falls back to the temp directory when the store's directory is unwritable (`src/hooks/gap-ledger.ts`) |
+| `~/.treecontext/stores/<name>/held-events-kept.d/` and the other `held-events-*` names beside it | whole events (the prompt, the tool call) waiting for a store that could not take them, with marks about them; every name, and where they are kept when this folder takes no file, is in §3, "Events waiting beside the store" |
 | `~/.treecontext/stores/<name>/sidecar.json`, `sidecar-threads.json`, `sidecar-trail.json` | the sidecar panes, rewritten on each drain unless `serve --no-sidecar` (`src/server/sidecar-blob.ts`, [ccr-pane.md](ccr-pane.md)) |
 | `~/.treecontext/bindings.d/` | project-directory → store-name bindings, one file per project (`<fingerprint>.json`) |
 | `~/.treecontext/bindings.json` | the bindings an older build wrote, read for a project with no file yet and never written |
 | `~/.treecontext/config.toml` | configuration written by `treecontext install` |
-| `~/.treecontext/install-state.db` | install's own record (a small SQLite database; an older build's `install-state.json` is imported once and left as it was) of what it wrote: the Claude Code settings file it wrote `idleCompaction` into, the tool approvals it wrote for each client, and the hooks it wrote into Codex's and Antigravity CLI's hooks files, so uninstall takes back that and nothing else (`src/server/install-state.ts`) |
+| `~/.treecontext/config.toml.corrupt` (a later one `config.toml.corrupt-<UTC timestamp>`) | your `config.toml` as it was, kept by an install that could not parse it and wrote a fresh one; treecontext never deletes it |
+| `~/.treecontext/install-state.db` | install's own record (a small SQLite database; an older build's `install-state.json` is imported once and left as it was) of what it wrote: the Claude Code settings file it wrote `idleCompaction` into, the tool approvals it wrote for each client, the hooks it wrote into Codex's and Antigravity CLI's hooks files, and every file install wrote, by its real path, with the SHA-256 of a file it wrote whole, so uninstall takes back that and nothing else (`src/server/install-state.ts`) |
+| `~/.treecontext/install-state.made` | a mark that the record has existed, so a lost record reads as unknown |
+| `~/.treecontext/replaced/<UTC moment>/` | your edited copy of a file a reinstall replaced (the reference skill, a hook script); treecontext never deletes it |
 | `~/.treecontext/shield/` | shielded oversize tool responses — **only if** shielding is enabled, see §3 |
 | `~/.treecontext/logs/` | debug logs (paths and event names, never message bodies), `0o700` |
 
@@ -91,7 +95,10 @@ journal:
 
 - `user-prompt-submit.ts` — every user prompt, in full (bounded only by
   a 256 KB per-row safety cap).
-- `post-tool-use.ts` — every tool call: tool name, input, output.
+- `post-tool-use.ts` — every tool call: tool name, input, output, that
+  Claude Code reports as ended. A call you stop with Esc sends no such
+  event: from Claude Code 2.1.335 its input is kept (`interrupt.ts`), before
+  that nothing is.
   Repo-reading tools (Read, Glob, Grep, LS, View, ListDir) keep a
   bounded preview of their output (it is re-derivable from the working
   tree); execution and external outputs (Bash, web, MCP tools) keep the
@@ -418,7 +425,8 @@ Recommendations for consuming agents:
 `treecontext uninstall` removes MCP registrations, hook scripts, the
 installed skill, and what install's record says it wrote into each
 client's files (hooks and tool approvals), but **never touches your
-journals**. Where a client's file refuses the take-back, uninstall says
+journals**. A hook script or the skill that you edited after install wrote
+it is kept, and uninstall names it. Where a client's file refuses the take-back, uninstall says
 what is left and fails rather than leave hooks running with nothing
 draining them. Deletion is
 always explicit and yours:
