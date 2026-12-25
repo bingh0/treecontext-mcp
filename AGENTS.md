@@ -689,6 +689,12 @@ node dist/server/cli.js doctor      # after a build
   completed call (`item_completed`), and a call with no such record by
   inference (session, tool, input text, a row whose id the transcript names
   nowhere), saying how many of each and why
+- The capture census (`npm run dogfood:census`) reads a workflow's subagents'
+  transcripts too, and looks for a call retention moved out in the archives
+  the store's own tombstones name (D1874): `archived` is observed,
+  `archive-gone` (an archive that cannot be read) is inferred. Never count a
+  call archived because its session has a tombstone: only the archive's own
+  entry with the id says so
 - The ticket door writes a worker's first moment and a re-run's message
   as the worker's capture (`source` auto-capture, in its own session), so
   the valve reaches them; what a run printed is not a row; its

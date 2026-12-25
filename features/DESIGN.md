@@ -682,6 +682,9 @@ ratification. [ruled: D253] The constraints the build must not cross:
   Their second part (beta.6, tests only): a count of prepared statements
   does not depend on the wall clock, and a bound on a bounded wait takes
   a margin on a hosted runner. [ruled: D1775]
+  The capture census counts the calls of a workflow's subagents with the
+  session's, and looks for a call the store no longer holds in the archives
+  its tombstones name. [ruled: D1874]
   And: a shorter copy of the record line in the packet, a compaction
   event delivered again late, the index of Antigravity CLI's read
   echoes, the import's strict arguments against real clients, and the

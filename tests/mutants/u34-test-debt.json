@@ -178,5 +178,68 @@
   "test": "tests/journal/shards/journal-install.test.ts",
   "filter": "an uninstall from a shell without the profile's folder set takes back everything install wrote for that profile",
   "note": "u34-test-debt, 2026-12-25: the audit's subject 6, note 9 (the files uninstall removed are read from the home before and after it)"
+ },
+ {
+  "name": "u34 D1874 [1]: the census reads no workflow subagent's transcript",
+  "file": "scripts/capture-census.ts",
+  "find": "  const runs = join(sub, 'workflows')",
+  "replace": "  const runs = join(sub, 'no-such-folder')",
+  "test": "tests/capture-census.test.ts",
+  "filter": "reads the session's transcript",
+  "note": "u34-test-debt, 2026-12-25: the audit's subject 2, finding 3; D1874"
+ },
+ {
+  "name": "u34 D1874 [2]: a run's results file is read as a transcript",
+  "file": "scripts/capture-census.ts",
+  "find": "/^agent-.*\\.jsonl$/.test(f)",
+  "replace": "/.*\\.jsonl$/.test(f)",
+  "test": "tests/capture-census.test.ts",
+  "filter": "reads the session's transcript",
+  "note": "u34-test-debt, 2026-12-25: the audit's subject 2, finding 3; D1874"
+ },
+ {
+  "name": "u34 D1874 [3]: a call an archive holds is not looked for there",
+  "file": "scripts/capture-census.ts",
+  "find": "    if (store.hasArchivedWithId(call.id, call.session, call.run)) { status.set(call, 'archived'); continue }\n",
+  "replace": "    // mutant\n",
+  "test": "tests/capture-census.test.ts",
+  "filter": "a session retention archived",
+  "note": "u34-test-debt, 2026-12-25: the audit's subject 2, finding 3; D1874"
+ },
+ {
+  "name": "u34 D1874 [4]: a tombstone vouches for a call its archive does not hold",
+  "file": "scripts/capture-census.ts",
+  "find": "    hasId: (id, session, run) => [...named(session, run), ...tombstones].some((t) => idsOf(t)?.has(id) === true),",
+  "replace": "    hasId: (id, session, run) => named(session, run).length > 0 || tombstones.some((t) => idsOf(t)?.has(id) === true),",
+  "test": "tests/capture-census.test.ts",
+  "filter": "a workflow run retention archived",
+  "note": "u34-test-debt, 2026-12-25: the audit's subject 2, finding 3; D1874"
+ },
+ {
+  "name": "u34 D1874 [5]: an archive that is gone is not said, its calls LOST",
+  "file": "scripts/capture-census.ts",
+  "find": "(store.archiveGoneFor(c.session, c.run) ? 'archive-gone' : 'LOST')",
+  "replace": "(store.archiveGoneFor('', '') ? 'archive-gone' : 'LOST')",
+  "test": "tests/capture-census.test.ts",
+  "filter": "a workflow run retention archived",
+  "note": "u34-test-debt, 2026-12-25: the audit's subject 2, finding 3; D1874"
+ },
+ {
+  "name": "u34 D1874 [7]: an archive that is gone exits 0",
+  "file": "scripts/capture-census.ts",
+  "find": "['before-id', 'deduplicated', 'inferred', 'archive-gone']",
+  "replace": "['before-id', 'deduplicated', 'inferred']",
+  "test": "tests/capture-census.test.ts",
+  "filter": "a workflow run retention archived",
+  "note": "u34-test-debt, 2026-12-25: the audit's subject 2, finding 3; D1874"
+ },
+ {
+  "name": "u34 D1874 [6]: the census reads the nodes before staging, and loses a call the drain moves between",
+  "file": "scripts/capture-census.ts",
+  "find": "  const staged = new Set(hasStagingId ? (db.prepare('SELECT tool_use_id AS id FROM staging WHERE tool_use_id IS NOT NULL AND processed = 0').all() as Array<{ id: unknown }>).map((r) => r.id) : [])\n  // Only a captured tool row counts as the call's (D400, D401): the drain's\n  // auto-capture with a tool name. A note's metadata can carry any key, a\n  // `tool_use_id` included, and is never the client's account of a call.\n  const stored = new Set((db.prepare(\"SELECT json_extract(metadata_json, '$.tool_use_id') AS id FROM nodes WHERE source_label = 'auto-capture' \"\n    + \"AND json_extract(metadata_json, '$.tool_use_id') IS NOT NULL AND json_extract(metadata_json, '$.tool_name') IS NOT NULL\").all() as Array<{ id: unknown }>).map((r) => r.id))\n",
+  "replace": "  // Only a captured tool row counts as the call's (D400, D401): the drain's\n  // auto-capture with a tool name. A note's metadata can carry any key, a\n  // `tool_use_id` included, and is never the client's account of a call.\n  const stored = new Set((db.prepare(\"SELECT json_extract(metadata_json, '$.tool_use_id') AS id FROM nodes WHERE source_label = 'auto-capture' \"\n    + \"AND json_extract(metadata_json, '$.tool_use_id') IS NOT NULL AND json_extract(metadata_json, '$.tool_name') IS NOT NULL\").all() as Array<{ id: unknown }>).map((r) => r.id))\n  const staged = new Set(hasStagingId ? (db.prepare('SELECT tool_use_id AS id FROM staging WHERE tool_use_id IS NOT NULL AND processed = 0').all() as Array<{ id: unknown }>).map((r) => r.id) : [])\n",
+  "test": "tests/capture-census.test.ts",
+  "filter": "between the view's two reads",
+  "note": "u34-test-debt, 2026-12-25: the audit's subject 2, finding 3; D1874"
  }
 ]
