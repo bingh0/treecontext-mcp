@@ -151,5 +151,41 @@
   "test": "tests/release-notes-words.test.ts",
   "filter": "two edges of a task notification",
   "note": "u38-docs, 2026-12-25"
+ },
+ {
+  "name": "u38 docs [18]: going back leaves the newer log beside the restored copy",
+  "file": "README.md",
+  "find": "delete `treecontext.db-wal` and `treecontext.db-shm` if they are\n     there, then put that copy",
+  "replace": "put that copy",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "the README has the upgrade to beta.6",
+  "note": "u38-docs, 2026-12-25, fix round"
+ },
+ {
+  "name": "u38 docs [19]: going back installs beta.5 and wires nothing",
+  "file": "README.md",
+  "find": "     beta.6 back), then `treecontext install`, since the uninstall left\n     nothing wired.",
+  "replace": "     beta.6 back).",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "the README has the upgrade to beta.6",
+  "note": "u38-docs, 2026-12-25, fix round"
+ },
+ {
+  "name": "u38 docs [20]: the skill gives the open runs after the developer's turns",
+  "file": "src/server/instructions.ts",
+  "find": "the workflow',\n  'runs still open in this session\\'s chain, the newest developer turns',\n  'since the bookmark",
+  "replace": "the newest',\n  'developer turns, the workflow runs still open in this session\\'s chain,',\n  'since the bookmark",
+  "test": "tests/pointer-label.test.ts",
+  "filter": "status names each pointer",
+  "note": "u38-docs, 2026-12-25, fix round"
+ },
+ {
+  "name": "u38 docs [21]: the packet gives the open runs after the developer's turns",
+  "file": "src/checkpoints.ts",
+  "find": "return [...opening, ...kept, ...section, ...tail].join('\\n')",
+  "replace": "return [...opening, ...kept, ...tail, ...section].join('\\n')",
+  "test": "tests/pointer-label.test.ts",
+  "filter": "status names each pointer",
+  "note": "u38-docs, 2026-12-25, fix round"
  }
 ]

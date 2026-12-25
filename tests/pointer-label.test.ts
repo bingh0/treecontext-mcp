@@ -98,7 +98,18 @@ describe('the readers of the label (D1788)', () => {
       expect(text).not.toContain(chapter)
       const said = 'chapter summary is then not in the packet'
       expect(readFileSync(join(import.meta.dirname, '..', 'README.md'), 'utf8').replace(/\s+/g, ' ')).toContain(said)
-      expect(SKILL_REFERENCE_BODY.replace(/\s+/g, ' ')).toContain(said)
+      const skill = SKILL_REFERENCE_BODY.replace(/\s+/g, ' ')
+      expect(skill).toContain(said)
+      // The skill gives the packet's order as the packet has it: the runs still open ahead of the developer's turns.
+      const withRuns = buildClearPacket(raw, ['m'], now, '2026-12-24', [], { compose: () => ['THE RUNS'], briefs: { full: 0, one: 0 } }).text
+      const runsFirst = (text: string, runs: string, turns: string): boolean => {
+        expect(text).toContain(runs)
+        expect(text).toContain(turns)
+        return text.indexOf(runs) < text.indexOf(turns)
+      }
+      expect(runsFirst(withRuns, 'THE RUNS', 'No developer turn has arrived')).toBe(true)
+      const packet = skill.slice(skill.indexOf('## After a /clear'), skill.indexOf('## Handoff to a teammate'))
+      expect(runsFirst(packet, 'the workflow runs still open', 'the newest developer turns')).toBe(true)
     } finally {
       raw.close()
       await store.close()

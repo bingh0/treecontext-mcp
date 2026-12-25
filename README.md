@@ -191,10 +191,19 @@ every open session**. What an upgrade changes:
   copy `treecontext.db.pre-migration-v54.bak` beside it. On a journal of
   230 MB that first open took 6.6 seconds.
 - **Going back.** `0.1.0-beta.5` refuses a store beta.6 has opened
-  (`SchemaVersionError`). Run beta.6's `treecontext uninstall` first (beta.5
-  does not know the new hook and leaves it in your settings), install
-  beta.5, and put that copy in the store's place while nothing has the
-  store open. What was written after the upgrade is not in the copy.
+  (`SchemaVersionError`). Quit every session, then, in this order:
+  1. Run beta.6's `treecontext uninstall` (beta.5 does not know the new hook
+     and leaves it in your settings).
+  2. Run `npm install -g treecontext-mcp@0.1.0-beta.5` (`@beta` brings
+     beta.6 back), then `treecontext install`, since the uninstall left
+     nothing wired.
+  3. In the folder of each store beta.6 opened, while nothing has the store
+     open, delete `treecontext.db-wal` and `treecontext.db-shm` if they are
+     there, then put that copy in the place of `treecontext.db`. A server
+     that was killed leaves those two files, and with them beside it no
+     version opens the copy.
+
+  What was written after the upgrade is not in the copy.
 - Install adds one hook for Claude Code, `Interrupt`, where `claude
   --version` answers 2.1.335 or later (§3, "The interrupt hook").
 - Install refreshes the reference skill, and the instruction block in the
@@ -450,6 +459,7 @@ This detects your installed agents and wires treecontext into them. Add
 | Path | What it is |
 | --- | --- |
 | `~/.claude.json` | registers the treecontext MCP server at user scope (the file Claude Code actually reads; `$CLAUDE_CONFIG_DIR/.claude.json` when that is set) |
+| `~/.claude.json.treecontext-backup` (beside the file above, wherever that is) | your `~/.claude.json` as it was before install last changed it; the next install that changes the file replaces this copy, and uninstall leaves it |
 | `~/.claude/settings.json` (`$CLAUDE_CONFIG_DIR/settings.json` when that is set) | registers 14 hooks: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PostToolBatch`, `Stop`, `PreCompact`, `PostCompact`, `SubagentStart`, `SubagentStop`, `SessionEnd`, `StopFailure` and `Interrupt` (the last only where `claude --version` answers 2.1.335 or later, since an older Claude Code warns at every start about an event it does not know; the three tool events run one script, `tc-post-tool-use`; `PreToolUse` runs `tc-call-record` for treecontext's own tools only, matcher `mcp__.*__treecontext_.*`, with a 10-second `timeout`; `SessionEnd` with a 15-second `timeout`, since Claude Code otherwise gives session-end hooks 1.5 seconds in all); and sets `"idleCompaction": false` when the key is absent (see below) |
 | `~/.claude/hooks/tc-*` | the hook wrapper scripts themselves (`.cmd` on Windows); here whatever `CLAUDE_CONFIG_DIR` says, since every hook command names its script by full path |
 | `~/.claude/skills/treecontext-reference/SKILL.md` (`$CLAUDE_CONFIG_DIR/skills/...` when that is set) | the reference skill your agent loads on demand |
@@ -568,9 +578,10 @@ an event it does not know, so `treecontext install` writes that one hook only
 where `claude --version` answers 2.1.335 or later, takes it out where the
 answer is older, and says so. Where the version cannot be read (no `claude`
 on your PATH, as with the editor extension alone) it writes nothing for the
-event and leaves one that is there. `treecontext doctor` says which on its
-"Interrupted turns" row. After you upgrade Claude Code past 2.1.335, run
-install again.
+event and leaves one that is there. `treecontext doctor` has an "Interrupted
+turns" row in those two cases; on a Claude Code that has the event, its
+"capture events" line names `Interrupt` where the hook is missing. After you
+upgrade Claude Code past 2.1.335, run install again.
 
 **Then restart Claude Code** (quit the CLI, or reload the VS Code window).
 Hooks and MCP servers are read at startup. A hook that fires before the
@@ -772,9 +783,11 @@ expect.
   handoff file, say *"export a handoff to handoffs/login-plan.json"*, and
   commit it. The server writes the file itself; only its name and the
   count come back into the conversation. By default it holds your chapter
-  summaries and your subagents' summaries. The whole journal is a
-  deliberate choice: captured tool output can hold secrets, tokens and
-  keys, so the agent is warned first and writes only once you confirm.
+  summaries, any other note tagged for the next session (a decision or a
+  constraint, say, but never a bookmark) and your subagents' summaries. The
+  whole journal is a deliberate choice: captured tool output can hold
+  secrets, tokens and keys, so the agent is warned first and writes only
+  once you confirm.
   The file says at its head who exported it, when, from which project,
   with which treecontext version, what it holds, and the one step that
   imports it. Your teammate pulls and asks their agent to import that
@@ -1811,7 +1824,8 @@ a guessed prompt as something you said.
   at the path given (`"from_file": true`); any other shows neither its
   arguments nor its reply. A whole export carries all of them as stored. On
   Antigravity CLI this holds from beta.6 on: a search or an export recorded
-  before stays held, and so does the record of a status call.
+  before stays held, and so does the record of any status call, a new one
+  too.
 - **A compaction's summary** is kept from Claude Code's `PostCompact`
   event as one entry of kind `compaction-summary`, found by a default
   search; each hit says "Claude Code's summary at a compaction on

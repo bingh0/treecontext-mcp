@@ -58,10 +58,19 @@ describe('the pages say what beta.6 does (u38-docs, the audit of 2026-12-24)', (
     const at = readme.indexOf('**Upgrading to `0.1.0-beta.6`.**')
     expect(at).toBeGreaterThan(0)
     const upgrade = readme.slice(at, readme.indexOf('**Upgrading to `0.1.0-beta.5`.**'))
-    // 54 is beta.5's schema: what a released store is at.
-    expect(upgrade).toContain(`moves from 54 to ${maxSupportedVersion} the first time`)
+    // 54 is beta.5's schema: what a released store is at. 56 is beta.6's: until beta.6 is out it is the
+    // newest the code has, so a migration added before then is told here; a later release's is not.
+    const version = (JSON.parse(read('package.json')) as { version: string }).version
+    if (version === '0.1.0-beta.5') expect(maxSupportedVersion).toBe(56)
+    expect(upgrade).toContain('moves from 54 to 56 the first time')
     expect(upgrade).toContain('`treecontext.db.pre-migration-v54.bak`')
-    for (const v of migrations.map((m) => m.version).filter((n) => n > 54)) expect(upgrade).toContain(`Migration 0${v}`)
+    for (const v of migrations.map((m) => m.version).filter((n) => n > 54 && n <= 56)) expect(upgrade).toContain(`Migration 0${v}`)
+    // A killed server's log beside the restored copy leaves a store no version opens; and the uninstall leaves nothing wired.
+    const back = upgrade.slice(upgrade.indexOf('**Going back.**'))
+    const steps = ["Run beta.6's `treecontext uninstall`", '`npm install -g treecontext-mcp@0.1.0-beta.5`', 'then `treecontext install`',
+      'delete `treecontext.db-wal` and `treecontext.db-shm` if they are there', 'then put that copy in the place of `treecontext.db`'].map((s) => back.indexOf(s))
+    expect(steps).not.toContain(-1)
+    expect(steps).toEqual([...steps].sort((a, b) => a - b))
   })
 
   it('the README\'s two edges of a task notification are the ones the prompt hook\'s reader has', () => {

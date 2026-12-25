@@ -32,10 +32,12 @@ Data on disk, per store (`src/server/cli.ts`, `src/session-beacon.ts`,
 | `~/.treecontext/stores/<name>/archive/` | JSON session archives written by the retention valve before any deletion |
 | `~/.treecontext/stores/<name>/query-telemetry.jsonl` | **only if** you opt in — see §6 |
 | `~/.treecontext/stores/<name>/hook-gaps.jsonl` | the gap ledger: events a hook could not write while the store refused them (the hook, session, agent, moment, error and a bounded prefix of the payload's text; the drain turns each into a `[capture gap]` row and then removes the file). Falls back to the temp directory when the store's directory is unwritable (`src/hooks/gap-ledger.ts`) |
+| `~/.treecontext/stores/<name>/held-events-kept.d/` and the other `held-events-*` names beside it | whole events (the prompt, the tool call) waiting for a store that could not take them, with marks about them; every name, and where they are kept when this folder takes no file, is in §3, "Events waiting beside the store" |
 | `~/.treecontext/stores/<name>/sidecar.json`, `sidecar-threads.json`, `sidecar-trail.json` | the sidecar panes, rewritten on each drain unless `serve --no-sidecar` (`src/server/sidecar-blob.ts`, [ccr-pane.md](ccr-pane.md)) |
 | `~/.treecontext/bindings.d/` | project-directory → store-name bindings, one file per project (`<fingerprint>.json`) |
 | `~/.treecontext/bindings.json` | the bindings an older build wrote, read for a project with no file yet and never written |
 | `~/.treecontext/config.toml` | configuration written by `treecontext install` |
+| `~/.treecontext/config.toml.corrupt` (a later one `config.toml.corrupt-<UTC timestamp>`) | your `config.toml` as it was, kept by an install that could not parse it and wrote a fresh one; treecontext never deletes it |
 | `~/.treecontext/install-state.db` | install's own record (a small SQLite database; an older build's `install-state.json` is imported once and left as it was) of what it wrote: the Claude Code settings file it wrote `idleCompaction` into, the tool approvals it wrote for each client, the hooks it wrote into Codex's and Antigravity CLI's hooks files, and every file install wrote, by its real path, with the SHA-256 of a file it wrote whole, so uninstall takes back that and nothing else (`src/server/install-state.ts`) |
 | `~/.treecontext/install-state.made` | a mark that the record has existed, so a lost record reads as unknown |
 | `~/.treecontext/replaced/<UTC moment>/` | your edited copy of a file a reinstall replaced (the reference skill, a hook script); treecontext never deletes it |
