@@ -42,6 +42,7 @@ afterEach(async () => { for (const f of defers.splice(0).reverse()) await f() })
 
 const ROOT = '/probe/work'
 const CALLS = [6, 70, 72, 73, 102, 129]
+const WORKTREE_MAIN_CALL = 129
 const RUN_REVIEWERS = 'wf_2b062346-003'
 const RUN_LIVE = 'wf_688d14af-72c'
 
@@ -82,6 +83,15 @@ async function replayAll(): Promise<{ events: Array<Record<string, unknown>>; to
     const res = await (await clientOf(e)).callTool({ name: tool, arguments: e['tool_input'] as never, _meta: { 'claudecode/toolUseId': String(e['tool_use_id']) } })
     if (tool === 'treecontext_insert') replies[String(e['tool_use_id'])] = (res as { content: Array<{ text: string }> }).content[0]!.text
     told.set(line, parseTool(res))
+    // D1824: a subagent's summary is searched at the weight of prose, so the
+    // recorded call's page of three need not hold it. The same search asked
+    // again for a longer page (no record of this second call: the journal
+    // cannot tell its caller and answers it as the session's own agent's,
+    // D646) shows what the lane's search reaches.
+    if (line === WORKTREE_MAIN_CALL) {
+      const wide = await (await clientOf(e)).callTool({ name: tool, arguments: { ...(e['tool_input'] as Record<string, unknown>), top_k: 20 } as never })
+      told.set(-line, parseTool(wide))
+    }
   }
   replayTo(events.length - 1)
   const left = [dirname(w.dbPath!)].map((d) => join(d, CALL_RECORDS_DIR)).filter(existsSync).flatMap((d) => readdirSync(d))
@@ -117,8 +127,18 @@ describe('the searches of r-search-3 (2.1.332), told by their call records', () 
     expect(scope['caller']).toBeUndefined()
     const lanes = ['ac87eaa87ae445eab', 'aa009ff9ba24b06e1', 'a579797f09ea4d034']
     const hits = (main['results'] ?? []) as Array<{ metadata: Record<string, unknown>; content: string }>
-    expect(hits.some((h) => h.content === 'CSRF token mismatch seen.' && h.metadata['_writer_agent_id'] === lanes[0]), 'the first subagent\'s summary').toBe(true)
     expect(hits.some((h) => h.content.startsWith('Plan: trace the CSRF token mismatch')), 'the plan').toBe(true)
+    // The first subagent's summary is within the lane's reach, after the plan
+    // (D1824: prose below a note); on the recorded page of three the plan and
+    // the developer's two prompts that quote the phrase stand ahead of it.
+    const wide = told.get(-WORKTREE_MAIN_CALL)!
+    expect((wide['scope'] as Record<string, unknown>)['lane']).toBe('worktree:wt1')
+    const reach = (wide['results'] ?? []) as Array<{ metadata: Record<string, unknown>; content: string }>
+    const summaryAt = reach.findIndex((h) => h.content === 'CSRF token mismatch seen.' && h.metadata['_writer_agent_id'] === lanes[0])
+    const planAt = reach.findIndex((h) => h.content.startsWith('Plan: trace the CSRF token mismatch'))
+    expect(planAt, 'the plan, on the longer page').toBeGreaterThanOrEqual(0)
+    expect(summaryAt, 'the first subagent\'s summary, on the longer page').toBeGreaterThan(planAt)
+    expect(reach.filter((h) => lanes.slice(1).includes(String(h.metadata['_writer_agent_id'])))).toEqual([])
     // No tool call of a subagent comes back as a hit: they are breadcrumbs.
     expect(hits.filter((h) => lanes.slice(1).includes(String(h.metadata['_writer_agent_id'])))).toEqual([])
     const trails = main[BREADCRUMBS_KEY] as { runs: Array<{ run: string; matches: number; lanes_holding_a_match: number; lanes: Array<{ agent_id: string; matches: number }> }> }
