@@ -1099,3 +1099,11 @@ Feature: Journal install — setup is auditable, reversible, and honest
     # Cursor's and VS Code's were known by letters: "hooks/cursor/" or
     # "tc-cursor-" anywhere in a command was enough to delete it, so
     # "bash ~/bin/etc-cursor-notes.sh" went.
+
+  @D1879 @D1877 @D1858
+  Scenario: a reinstall leaves the hooks another tool added after treecontext's where that tool put them
+    Given Claude Code with treecontext installed by this build, and codebase-memory-mcp's hooks then added to its settings file after treecontext's, some under the matchers treecontext's stand under
+    When install is run on it
+    Then the settings file is byte for byte as that tool left it, and install says it is unchanged
+    # Install used to take its own hooks out and put them back last, into that
+    # tool's own groups, so every hook that stood after them changed its place.

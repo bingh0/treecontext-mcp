@@ -2764,22 +2764,23 @@ export function upsertClaudeSettingsHooks(path: string, dryRun: boolean, claudeV
   // rebuilt, as the MCP config is, never silently replaced.
   const read = readSettingsObject(path)
   let data: Record<string, unknown> = {}
-  let before: string | null = null
   if (read.state === 'ok') {
     data = read.data
-    before = canonicalJson(data)
     const problem = hooksShapeProblem(data['hooks'])
     if (problem !== null) throw new Error(`${path}: ${problem}`)
   } else if (read.state === 'unreadable' && !dryRun) {
     const bak = backupCorrupt(path)
     console.error(`[warn] ${path} is not a settings object — backed up to ${bak}`)
   }
-  data.hooks = applyClaudeHookBlock((data.hooks ?? {}) as Record<string, ClaudeHookMatcher[]>, CLAUDE_CODE_CLIENT, wiresInterrupt(claudeVersion, holdsInterruptHook(data)))
-
   if (dryRun) return { type: 'hook-settings', path, status: 'dry-run' }
-  // Settings that say the same already are left as the developer has them,
-  // their comments, spacing and key order too (D1858).
-  if (canonicalJson(data) === before) return { type: 'hook-settings', path, status: 'unchanged' }
+  // Settings that hold treecontext's hooks as this build writes them are left
+  // as the developer has them, their comments, spacing and key order too
+  // (D1858), and each hook another tool added since at its place (D1879).
+  const interrupt = wiresInterrupt(claudeVersion, holdsInterruptHook(data))
+  if (hookViewDifferences(ownedHookView(data.hooks), ownedHookView(applyClaudeHookBlock({}, CLAUDE_CODE_CLIENT, interrupt))).length === 0) {
+    return { type: 'hook-settings', path, status: 'unchanged' }
+  }
+  data.hooks = applyClaudeHookBlock((data.hooks ?? {}) as Record<string, ClaudeHookMatcher[]>, CLAUDE_CODE_CLIENT, interrupt)
   atomicWrite(path, JSON.stringify(data, null, 2) + '\n')
   return { type: 'hook-settings', path, status: 'updated' }
 }

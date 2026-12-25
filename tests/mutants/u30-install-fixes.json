@@ -443,11 +443,11 @@
  {
   "name": "u30 D1858 [4]: settings that say the same are written over",
   "file": "src/server/installer.ts",
-  "find": "  if (canonicalJson(data) === before) return",
-  "replace": "  if (before === '' && canonicalJson(data) === before) return",
+  "find": "ownedHookView(applyClaudeHookBlock({}, CLAUDE_CODE_CLIENT, interrupt))).length === 0) {",
+  "replace": "ownedHookView(applyClaudeHookBlock({}, CLAUDE_CODE_CLIENT, interrupt))).length < 0) {",
   "test": "tests/server/install-u30-fixes.test.ts",
   "filter": "settings that say the same in the developer's own words",
-  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W2, and subject 1, finding 4"
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W2, and subject 1, finding 4; re-aimed 2026-12-25 by u35-other-hooks"
  },
  {
   "name": "u30 D1858 [5]: the copy of .claude.json is taken on every run, as before",

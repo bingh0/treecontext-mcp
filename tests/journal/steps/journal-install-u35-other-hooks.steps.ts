@@ -1,5 +1,5 @@
 /**
- * journal-install, beta.6 unit u35 (D1877, D1878): install and uninstall never
+ * journal-install, beta.6 unit u35 (D1877 to D1879): install and uninstall never
  * touch a hook that is not treecontext's.
  *
  * Every run is the real CLI in the world's scratch home. The foreign parties
@@ -120,5 +120,27 @@ export const installU35OtherHooksDefiner = (reg: Registry<InstallWorld>): void =
     const text = readFileSync(of.file(w.ihome!), 'utf8')
     expect(JSON.stringify(hooksIn(text))).toBe(JSON.stringify(theirs))
     expect(ours(text)).toEqual([])
+  })
+
+  const added = new WeakMap<object, string>()
+  reg.define(/^Claude Code with treecontext installed by this build, and codebase-memory-mcp's hooks then added to its settings file after treecontext's, some under the matchers treecontext's stand under$/, async (w: InstallWorld) => {
+    await openInstallWorld(w, ['.claude'])
+    setClaudeVersion(w, '2.1.358')
+    expect(tcCli(w, ['install', '--yes']).status).toBe(0)
+    const file = join(w.ihome!, '.claude', 'settings.json')
+    const data = JSON.parse(readFileSync(file, 'utf8')) as { hooks: HooksMap }
+    const theirs = CODEBASE_MEMORY_MCP['claude v0.13.0']
+    data.hooks = hooksTogether(data.hooks, theirs)
+    const shared = theirs['SessionStart']!.map((g) => g.matcher)
+    expect(claudeHooksBlock()['SessionStart']!.map((g) => g.matcher)).toEqual(expect.arrayContaining(shared))
+    added.set(w, JSON.stringify(data, null, 2) + '\n')
+    writeFileSync(file, added.get(w)!)
+  })
+
+  reg.define(/^the settings file is byte for byte as that tool left it, and install says it is unchanged$/, (w: InstallWorld) => {
+    const file = join(w.ihome!, '.claude', 'settings.json')
+    expect(w.irun!.status, w.irun!.out).toBe(0)
+    expect(readFileSync(file, 'utf8')).toBe(added.get(w))
+    expect(w.irun!.out).toContain(`  hooks: ${file} [unchanged]`)
   })
 }

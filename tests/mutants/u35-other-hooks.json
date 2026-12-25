@@ -124,5 +124,23 @@
   "test": "tests/server/installer.test.ts",
   "filter": "an old build's backslash-spelled entry is still ours to take",
   "note": "u35-other-hooks, 2026-12-25; the brief's item 5, the files only earlier builds wrote into"
+ },
+ {
+  "name": "u35 D1879 [1]: a reinstall puts its hooks last again, into another tool's groups, as before",
+  "file": "src/server/installer.ts",
+  "find": "ownedHookView(applyClaudeHookBlock({}, CLAUDE_CODE_CLIENT, interrupt))).length === 0) {",
+  "replace": "ownedHookView(applyClaudeHookBlock({}, CLAUDE_CODE_CLIENT, interrupt))).length < 0) {",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "Journal install — setup is auditable, reversible, and honest :: a reinstall leaves the hooks another tool added after treecontext's where that tool put them",
+  "note": "u35-other-hooks, 2026-12-25; D1877's \"reorder no hook\", at a reinstall"
+ },
+ {
+  "name": "u35 D1879 [2]: any hook of treecontext's in the file passes for this build's",
+  "file": "src/server/installer.ts",
+  "find": "  if (hookViewDifferences(ownedHookView(data.hooks), ownedHookView(applyClaudeHookBlock({}, CLAUDE_CODE_CLIENT, interrupt))).length === 0) {",
+  "replace": "  if (Object.keys(ownedHookView(data.hooks)).length > 0) {",
+  "test": "tests/server/installer.test.ts",
+  "filter": "beside a cbm- hook in the same group, a re-install replaces",
+  "note": "u35-other-hooks, 2026-12-25; D1877's \"reorder no hook\", at a reinstall"
  }
 ]
