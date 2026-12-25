@@ -430,5 +430,23 @@
   "test": "tests/packet-printed-fields.test.ts",
   "filter": "a developer's turn keeps the joiners",
   "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1862 [49]: the cut takes the packet's end, as before",
+  "file": "src/checkpoints.ts",
+  "find": "const end = lines.slice(lines.length - afterHandoffs)\n",
+  "replace": "const end: string[] = []\n",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "D1862",
+  "note": "u31-packet-lines, 2026-12-25"
+ },
+ {
+  "name": "u31 D1862 [50]: the lines the cut keeps are not counted in its room",
+  "file": "src/checkpoints.ts",
+  "find": "PACKET_BUDGET_CHARS - 40 - linesLen(end)",
+  "replace": "PACKET_BUDGET_CHARS - 40",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "D1862",
+  "note": "u31-packet-lines, 2026-12-25"
  }
 ]

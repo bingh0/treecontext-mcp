@@ -630,7 +630,8 @@ export const PACKET_PEER_MESSAGES = 3
 // The clips that keep the packet inside its budget by construction. Worst
 // case, every piece at its clip (two referrer lines, five turns, the
 // handoff lines and the reminder) sums to about 2700 characters; the
-// final cut below is a backstop that a passing suite never reaches.
+// final cut below is a backstop for longer ones (ids past the store's own 32
+// characters, a long kind word), and leaves the packet's end whole (D1862).
 // D1830, D1833: the two lines naming what replaced a chapter and a bookmark
 // another session retired add up to about 550 characters at their clips,
 // which passes the budget beside every other piece at its clip; there they
@@ -851,7 +852,8 @@ export interface ClearPacket {
  * its referrers; the newest developer turns since the newest checkpoint,
  * each its first line and length, the omitted count stated; one line per
  * handoff; the reminder. Bounded by PACKET_BUDGET_CHARS by construction —
- * every variable-length line is clipped — with a final cut as a backstop.
+ * every variable-length line is clipped — with a final cut as a backstop,
+ * which leaves the lines after the handoffs whole (D1862).
  */
 export function buildClearPacket(
   db: DatabaseType, chain: string[], nowSec: number, localDate: string, oneLiners: readonly string[] = [], runs?: PacketRunsPlacement,
@@ -988,7 +990,14 @@ export function buildClearPacket(
   if (runs !== undefined) return { text: placeRuns(lines, head, oneLiners, runs), nudged }
   // The nudge is marked as said only when it is in the packet.
   let text = lines.join('\n')
-  if (text.length > PACKET_MOST) text = `${text.slice(0, PACKET_BUDGET_CHARS - 40)}\n… (packet cut at its budget)`
+  if (text.length > PACKET_MOST) {
+    // D1862: the cut takes the end of what stands before them (the handoffs,
+    // then the line on other sessions' messages), never the lines after the
+    // handoffs: that a record authorises nothing new, the way to checkpoint.
+    const end = lines.slice(lines.length - afterHandoffs)
+    const before = lines.slice(0, lines.length - afterHandoffs).join('\n')
+    text = [before.slice(0, PACKET_BUDGET_CHARS - 40 - linesLen(end)), '… (packet cut at its budget)', ...end].join('\n')
+  }
   if (oneLiners.length > 0) {
     const opening = lines.slice(0, head).join('\n')
     // Where the cut left the chapter and the bookmark whole, the lines

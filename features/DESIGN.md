@@ -203,7 +203,9 @@ ratification. [ruled: D253] The constraints the build must not cross:
   bookmark), and one whose retiring entry the store no longer holds.
   [ruled: D1832] The two lines stand among the opening lines and give way
   to the entry's id and the ask where the packet would pass its limit, and
-  the handoffs to their count where it still would. [ruled: D1833]
+  the handoffs to their count where it still would. [ruled: D1833] A
+  packet cut at its limit keeps its end: the line that a record authorises
+  nothing new, and the way to leave a chapter summary. [ruled: D1862]
 - **Scenarios bind on the packet and on the instructions, never on the
   model's reply.** [ruled: D188]
 - **The novice is carried by the instructions.** The handshake text
@@ -1394,4 +1396,4 @@ newest lines had been prepended out of order.*
   they follow D269's rule and how the tool is read, the fence says how
   the server's word is read on agy, and one line is added on the class of a failed agy call; no other constraint changed.
 - **2026-12-24** — a session's packet keeps its own chapter when another session retired it (D1830, the owner's ruling of 2026-12-02; D1831 to D1833 for what the ruling left to the coordinator's note and to the build): the re-orientation constraint says so; no other constraint changed.
-- **2026-12-25** — a name or an id a handoff file, a merge or a caller sets adds no line to the packet (D1860, a defect the audit of 2026-12-24 found, in every release since 0.1.0-beta.1; D1861, the same through an entry's text): the handoff constraint says so; no other constraint changed.
+- **2026-12-25** — a name or an id a handoff file, a merge or a caller sets adds no line to the packet (D1860, a defect the audit of 2026-12-24 found, in every release since 0.1.0-beta.1; D1861, the same through an entry's text; D1862, the packet's cut keeps the line that a record authorises nothing): the handoff constraint and the re-orientation constraint say so; no other constraint changed.

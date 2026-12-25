@@ -31,7 +31,7 @@ import { registerSubagentLeg } from '../src/persistence/leg-registry.js'
 import { recordForkLinkMoving } from '../src/fork-move.js'
 import { markRunLate } from '../src/persistence/outage.js'
 import { unlistedByOfSessionStop } from '../src/subagent-endings.js'
-import { buildClearPacket, localDateOf, selfLines, CHAPTER_HOWTO, PACKET_BUDGET_CHARS } from '../src/checkpoints.js'
+import { buildClearPacket, localDateOf, selfLines, CHAPTER_HOWTO, CHAPTER_NUDGE, PACKET_BUDGET_CHARS } from '../src/checkpoints.js'
 import { composeRunsSection, takeStoppedRunLines, lateRunLines } from '../src/packet-runs.js'
 import { briefLines, briefsForPacket } from '../src/brief-policy.js'
 import { returnPointerLine } from '../src/first-moment.js'
@@ -364,5 +364,61 @@ describe('D1861: an entry\'s own text gives a line its first line, wherever that
     const turn = '\u{1F469}\u200D\u{1F4BB} pairs on the login form'
     await store.insert(turn, { metadata: { source: 'auto-capture', role: 'user', session_id: 'a' }, createdAt: now - 300 })
     expect(buildClearPacket(raw as never, ['a'], now, localDateOf(new Date())).text.split('\n')).toContain(`  - "${turn}" (${turn.length} characters)`)
+  })
+})
+
+describe('D1862: the packet\'s cut never takes the line that a record authorises nothing new', () => {
+  const CUT = '… (packet cut at its budget)'
+  const linesLength = (ls: readonly string[]): number => ls.reduce((n, l) => n + l.length + 1, 0)
+  const wide = (id: string): string => `${id}\n${'i'.repeat(5000)}`
+  /** The packet with every line at its longest: ids of 5,000 characters, the
+   *  longest kind word, first lines past their clips, a referrer of each
+   *  pointer, twelve turns, five messages from other sessions, three handoffs
+   *  stamped ahead of this clock. */
+  async function worst(o: { chapter: boolean; replaced: boolean; oneLiners?: string[] }): Promise<{ text: string; nudged: boolean }> {
+    const { store, raw, now } = await emptyStore()
+    const long = (head: string): string => `${head}: ${'the login form is wired and its submit handler validates. '.repeat(20)}`
+    const kind = '\u{1F600}'.repeat(80)
+    const nodes: Array<Record<string, unknown>> = []
+    for (const [which, meta, ago] of [['chapter', { kind }, 3 * 86400], ['bookmark', { kind: 'bookmark' }, 2 * 86400]] as const) {
+      if (which === 'chapter' && !o.chapter) continue
+      nodes.push(
+        { nodeId: wide(which), content: long(which), createdAt: now - ago, metadata: { ...meta, _cc_session_id: 'a', ...(o.replaced ? { superseded_by: wide(`${which}-replacer`), superseded_at: now - 5000, _superseded_prior: { next_session: true } } : { next_session: true }) } },
+        ...(o.replaced ? [{ nodeId: wide(`${which}-replacer`), content: long(`replaced the ${which}`), createdAt: now - 5000, metadata: { next_session: true, kind, _cc_session_id: 'b', _writer: 'w'.repeat(5000) } }] : []),
+        ...['1', '2'].map((n) => ({ nodeId: wide(`${which}-referrer-${n}`), content: long(`referrer ${n} of the ${which}`), createdAt: now - 4000, metadata: { refs: [wide(which)], _cc_session_id: 'b', _writer: 'w'.repeat(5000) } })),
+      )
+    }
+    await store.importJson(JSON.stringify({ version: 1, nodes }))
+    for (let n = 1; n <= 3; n++) {
+      await store.importJson(JSON.stringify({ exported_by: 's'.repeat(200), nodes: [{ nodeId: wide(`h${n}`), content: long(`handoff ${n}`), createdAt: now + 3 * 86400, metadata: { next_session: true } }] }), { handoff: { file: `${n}${'f'.repeat(5000)}`, importer: 'main' } })
+    }
+    for (let i = 0; i < 12; i++) await store.insert(long(`turn ${i}`), { metadata: { source: 'auto-capture', role: 'user', session_id: 'a' }, createdAt: now - 400 + i })
+    for (let i = 0; i < 5; i++) {
+      await store.insert(`<cross-session-message from="uds:/tmp/1.sock" from-name="${'n'.repeat(60)}" from-mode="prompting">\n${long(`message ${i}`)}\n</cross-session-message>`,
+        { metadata: { source: 'auto-capture', role: 'user', session_id: 'a', kind: PEER_MESSAGE_KIND }, createdAt: now - 300 + i })
+    }
+    return buildClearPacket(raw as never, ['a2', 'a'], now, localDateOf(new Date()), o.oneLiners ?? [], undefined, { recordLine: PACKET_RECORD_LINE })
+  }
+
+  it.each<[string, { chapter: boolean; replaced: boolean; oneLiners?: string[] }]>([
+    ['a chapter and a bookmark, both live', { chapter: true, replaced: false }],
+    ['a chapter and a bookmark, both replaced by another session', { chapter: true, replaced: true }],
+    ['a bookmark alone, whose packet closes with the day\'s reminder', { chapter: false, replaced: false }],
+    ['lines that never give way beside them', { chapter: true, replaced: false, oneLiners: ['a finding', 'a stopped run'] }],
+  ])('%s: the turns, that line and the way to checkpoint are whole', async (_name, o) => {
+    const { text, nudged } = await worst(o)
+    const lines = text.split('\n')
+    const closing = o.chapter ? CHAPTER_HOWTO : CHAPTER_NUDGE
+    expect(lines.slice(-2), text).toEqual([PACKET_RECORD_LINE, closing])
+    expect(nudged).toBe(!o.chapter)
+    const turns = lines.filter((l) => /^ {2}- "/.test(l))
+    expect(turns).toHaveLength(5)
+    for (const [i, t] of turns.entries()) expect(t).toMatch(new RegExp(`^ {2}- "turn ${i + 7}: .{${i + 7 < 10 ? 91 : 90}}…" \\(\\d+ characters\\)$`))
+    expect(text.length - linesLength(o.oneLiners ?? [])).toBeLessThan(PACKET_BUDGET_CHARS)
+    for (const l of o.oneLiners ?? []) expect(lines).toContain(l)
+    // What gave way is said, once, where it was.
+    if (o.chapter) expect(lines.filter((l) => l === CUT)).toHaveLength(1)
+    expect(lines.indexOf(CUT)).toBe(o.chapter ? lines.length - 3 : -1)
+    console.log(`${_name}: ${text.length} characters`)
   })
 })

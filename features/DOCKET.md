@@ -9602,3 +9602,11 @@ D1861 2026-12-25 [I]
   serves: N23 N5 N1
   touches: D1860 D187 D186 D206 D1767
 # the builder's reading of the same finding (audit of 2026-12-24, subject 5, finding 2) and of the brief's proof, that a value of line breaks in any printed field adds no line: the finding names names and ids alone, and the probe of unit u31-packet-lines showed the text beside them do the same through a carriage return or a line separator, since the rule was a newline only; one function, src/references.ts `firstLineOf`, of which src/checkpoints.ts held a copy; held by tests/packet-printed-fields.test.ts and a row of tests/mutants/u31-packet-lines.json
+
+D1862 2026-12-25 [I]
+  resp:  where a packet with no section on runs still passes its limit after everything that gives way has (`D1767`, `D1833`), the cut takes the end of what stands before the line that a record authorises nothing new: the handoffs' lines, then the one line on messages from other sessions; that line (`D1690`) and the way to leave a chapter summary after it stand whole, whatever a name, an id or a text of an entry holds, and so do the developer's turns; the mark that says the packet was cut stands where the cut was made, ahead of them [I]
+  ->     structural
+  sib:   none -- a packet that lists what a stranger's file asks for and has lost, to the length of that file's names, the line telling the agent not to act on it is what this prevents, not a behaviour
+  serves: N23 N5 N1
+  touches: D1860 D1690 D1833 D1767 D206 D630
+# the brief of unit u31-packet-lines (batch 10), from finding 2 of the audit of 2026-12-24 (subject 5): the line that authorises nothing survives the packet's cut whatever an entry holds; before, the cut took the packet's end, so two handoffs stamped ahead of this clock and the one line on other sessions' messages, beside a chapter, a bookmark and five turns at their clips, lost that line with no name forged at all (measured); the handoffs' giving way to their count stays where `D1833` put it, so a packet at its limit with live pointers names its handoffs as before, up to the cut; that packet's limit is unchanged (`2989` characters measured at the worst, against `3000`); a packet with a section on runs is never cut; held by tests/packet-printed-fields.test.ts and two rows of tests/mutants/u31-packet-lines.json
