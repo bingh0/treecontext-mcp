@@ -33,8 +33,11 @@ The workflows go on by themselves after a `/clear` and write their reviews to th
    - wf_2b42726c-45d: the full mutation table on the merged head (`b6/mutation-table`, report `mutation-table-merged.md`, log
      `mutation-table-merged.log` in the notes folder) and flake rows 11 and 10 (`b6/flakes-10-11`, report `flakes-10-11.md`). A
      product cause of row 11 is NOT fixed by its agent: it comes to the gate.
-   - wf_9df22a63-c0d: u38-docs (`b6/u38-docs`, brief `batch11/u38-docs.md`): build, review, one fix round.
-   - then: smoke tests of the built package in throw-away homes.
+   - Done: u38-docs, gated (`gate-batch11.md`) and merged at 3c7d4f7. At the gate "Going back" in the README was changed: the
+     store's files are moved aside, never deleted.
+   - wf_1ca37842-297: smoke tests of the packed build in throw-away homes, the upgrade from the published beta.5 and the way back
+     as the README says it; report `smoke-beta6.md` (written into this folder, uncommitted).
+   - After the mutation and flake branches are merged: the full suite once.
    Not agreed and not to be done without his yes: any push (the matrix), the outside review, the version, the release.
 3. **Framing for the owner, one question at a time**, each with a second agent's attack first:
    - Events sent after the shell moved to another project go to that project's journal and wait there unread
