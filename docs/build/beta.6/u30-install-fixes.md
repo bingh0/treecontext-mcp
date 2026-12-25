@@ -192,3 +192,47 @@ small change (finding 6) were run before it, not again after it.
 
 **For the owner:** nothing new. That uninstall exits 1 until the developer edits a joined line now holds for Antigravity CLI
 too; it belongs in the design of the choice he asked for on 2026-12-25 (u35).
+
+## After the second review
+
+By a new agent, on `docs/build/beta.6/review-u30-install-fixes-2.md` (MERGEABLE WITH NOTES). One commit for notes 1, 2, 3 with
+4, and 5. No row marked `[V]` changed.
+
+| Note | What was done |
+|---|---|
+| 1 | The condition the review tried, in `claudeHooksNotWired`: a hook counts as wired under whatever home its command spells. Two cases: doctor in a home reached through a link says "hooks installed", and settings copied from another machine say that 23 commands will not run and no longer that the file holds none. Rows D1855 [13] and [14] |
+| 2 | The three dates in the changelog, and "Wrong claims of the notes" above, as the review measured them on the seven releases. |
+| 3 and 4 | One change took both: `agyCommandsLeft` (src/server/installer.ts). In Antigravity CLI's hooks file every command that names one of treecontext's hooks counts, but for the named hook uninstall takes back; where agy cannot read the file, what its text holds counts. Such a script stays, each command is said, and uninstall exits 1, a second run too. Install names a copy as well. D1853's row and the changelog say it |
+| 5 | The sweep that deletes scripts, with Claude Code not wired: a case and row D1853 [17]. Of the others, the four that were run by hand: rows D1854 [31] and [32], D1853 [18], D1855 [15]. The three the review only read have no case: `~/.claude/settings.json` while `CLAUDE_CONFIG_DIR` names another, the key named in every file, a `config.toml` open to others |
+| 6 | Nothing changed. See "What the Windows run must show" |
+
+**Found on the way.**
+
+- After an uninstall over a broken Antigravity CLI file, that client's entry is gone. Once the developer corrected the file, the
+  next uninstall would not have visited it for the hook in it. It does now (row D1853 [16]).
+- The sweep of orphaned scripts runs only with no install record: a record names the scripts as Claude Code's and brings its own
+  step in. The first form of note 5's case passed with its mutant in place for that reason; it now drops the record first.
+
+**Limits.**
+
+- An Antigravity CLI hooks file that is broken inside the command's own quotes gives no command to read, so its script goes as
+  before, and so it is with a file that may not be read at all.
+- With a broken file Antigravity CLI's entry still goes, as before, where Codex's stays draining. If the developer corrects the
+  file and does not run uninstall again, the hook stages events that nothing drains. Uninstall's line says to run it again.
+- The case of the linked home is not run on Windows.
+
+**What the Windows run must show** (note 6). `writeReplacing` deletes the old file before the rename on Windows, and the launcher
+and the 14 hook scripts now go through it, where they were rewritten in place. The run must show an upgrade over an older install,
+with a session open and its hooks firing: every script is there afterwards, no `.tmp.` file is left, and what install says when a
+rename fails because another program holds the file. It must also show whether Node's rename there replaces a file that exists; if
+it does, try the rename first and delete only when it fails.
+
+**Tests run.** `install-u30-fixes` 64; with it every `agy-*`, `uninstall-*` and `doctor-*` file, `installer`, `hook-command-owner`,
+`claude-config-dir`, `codex-hooks`, `install-beside-developer-hooks`, the mutation-table guard, `feature-guards` and
+`release-notes-words`: 28 files, 571 tests, green. `journal-install`: 26 scenarios by name, green. Typecheck, lint and release-scan
+clean; docket lint with the corpus 158, as before. Not run: the full suite, Windows, macOS, a real client.
+
+**Mutant rows.** 11 new, 105 in all; D1853 [4] and D1855 [12] re-aimed. Every row of D1853 to D1856 and u9's D1758 [4] run by name
+on the final source: all RED. The rows of D1852 and D1857 to D1859 were not run again: nothing they read was changed.
+
+**For the owner:** nothing new.
