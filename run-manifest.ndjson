@@ -583,16 +583,23 @@
 {"file":"features/journal-search-modes.feature","title":"small corpora are never pruned","status":"passed"}
 {"file":"features/journal-search-modes.feature","title":"the user's words outrank the assistant's paraphrase of them","status":"passed"}
 {"file":"features/journal-search-modes.feature","title":"without adaptive, top_k means exactly k — today's contract unchanged","status":"passed"}
+{"file":"features/journal-session-echo.feature","title":"a bookmark filed by a guess under the other window's session never retires that window's bookmark","status":"passed"}
+{"file":"features/journal-session-echo.feature","title":"a call that left no record is never answered for a session it only might be","status":"passed"}
 {"file":"features/journal-session-echo.feature","title":"a capture-disabled server's inserts keep their ladder attribution","status":"passed"}
+{"file":"features/journal-session-echo.feature","title":"a conversation resumed under its older id is told from the id its window started with","status":"passed"}
 {"file":"features/journal-session-echo.feature","title":"a curated insert unresolved at write time is healed by its own echo","status":"passed"}
 {"file":"features/journal-session-echo.feature","title":"a dedup-hit echo cannot re-stamp the older original","status":"passed"}
 {"file":"features/journal-session-echo.feature","title":"a failed insert's echo heals nothing","status":"passed"}
+{"file":"features/journal-session-echo.feature","title":"a new chapter summary retires the earlier one with two windows open","status":"passed"}
+{"file":"features/journal-session-echo.feature","title":"a note first filed under the wrong window gets its session and its writer from its own echo","status":"passed"}
+{"file":"features/journal-session-echo.feature","title":"a record left from before a /clear never names the session of a later call","status":"passed"}
 {"file":"features/journal-session-echo.feature","title":"an echo stranded by a crash heals the row on the next start","status":"passed"}
 {"file":"features/journal-session-echo.feature","title":"an exact insert-time attribution is never overwritten","status":"passed"}
 {"file":"features/journal-session-echo.feature","title":"an export taken before the drain shows the pre-heal state honestly","status":"passed"}
 {"file":"features/journal-session-echo.feature","title":"an insert whose input overflows the echo preview still correlates","status":"passed"}
 {"file":"features/journal-session-echo.feature","title":"identical concurrent inserts from two sessions of one lane disclose their ambiguity","status":"passed"}
 {"file":"features/journal-session-echo.feature","title":"the echo outranks a freshest-beacon guess that disagrees","status":"passed"}
+{"file":"features/journal-session-echo.feature","title":"with two windows open on one project, a call is answered for the window that made it","status":"passed"}
 {"file":"features/journal-session-namespace.feature","title":"a beacon guess never publishes a namespace annotation","status":"passed"}
 {"file":"features/journal-session-namespace.feature","title":"a healed insert corroborates the session's namespace","status":"passed"}
 {"file":"features/journal-session-namespace.feature","title":"a status echo teaches the store which namespace a session's server serves","status":"passed"}
