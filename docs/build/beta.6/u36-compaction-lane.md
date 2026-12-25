@@ -150,4 +150,68 @@ is in the main checkout's folder.
   notes became that worktree's. Now they stay the main checkout's.
 - **Case against.** An agent that moves by `cd` and really works there keeps writing under the old checkout until it is
   restarted.
-- **Recommendation: keep it.** A real move by Claude Code itself is still followed.
+- **One real move is lost with it** (found by the review). Claude Code moves the session into a worktree that your own
+  `WorktreeCreate` hook made. Its event then looks like that of a `cd`, so the session stays in the main checkout's lane.
+  Before, the first compaction there moved it. You have to start Claude Code inside the worktree to get its lane.
+- **Recommendation: keep it.** Claude Code's other moves are still followed at the next compaction, save for a very long path. Question 3
+  is the repair.
+
+**3. Should a later unit register a session's move at once, from the `EnterWorktree` and `ExitWorktree` calls?**
+
+- **Situation.** Both calls' results name the directory the session is now in, and install already wires the event that carries them. Nothing
+  reads them for the session's place today.
+- **Example.** Your agent enters a worktree at nine and is first compacted at eleven. The notes of those two hours are the main
+  checkout's. With a `WorktreeCreate` hook they stay so after eleven too.
+- **Case against.** It does not help a session resumed from the main checkout: Claude Code returns it to the worktree with
+  no event. It is also one more thing that depends on a tool's result, which the client may change.
+- **Recommendation: yes, in a unit of its own.** The compaction rule stays as the net under it.
+
+## Fix round (2026-12-25, a new agent)
+
+The review is `docs/build/beta.6/review-u36-compaction-lane.md` (24d4e69: FIX FIRST, one finding and five notes). Nothing
+was rejected. Three commits: 658cc76 (tests), 5a07969 (Codex CLI), cea2974 (words).
+
+**1. FIX FIRST, a worktree made by a `WorktreeCreate` hook: words, as the review asks.** I read the review's raw recording: after
+`EnterWorktree`, and again after a resume, `cwd` is the worktree and the transcript stays in the main checkout's folder.
+That is a `cd`'s event, so the rule cannot tell the two apart. The case is now named in the changelog, the README, the hooks
+document, `src/hooks/README.md`, ARCHITECTURE.md, AGENTS.md, `features/DESIGN.md`, D1884's comment, the scenario's comment, the
+fixtures' README and the comments on `clientKeepsSessionIn` and `registerAtStart`.
+
+- **One change to the review's text.** It says "start or resume Claude Code inside the worktree". I wrote "start", or `--worktree`. The
+  client's worktrees page says that a resume launched from inside a worktree it did not make can be declined, and no recording
+  shows one.
+- **No scenario of its own.** The second row of D1884's scenario replays the same shape. Pinning the limit as wanted behaviour
+  would stand in the way of question 3.
+
+**2. Codex CLI is left out of rule 4.** `registerAtStart` (`src/hooks/session-start.ts:89`) asks `isCodexHook()`. Codex's hooks page
+says that `cwd` is the "working directory for the session", and that only a root session's compaction starts it again. The new
+test replays Codex's recorded compaction in another worktree: red before the change, green after. D1884's `resp` and
+comment say it.
+
+**3. The folder's naming rule has a name the client wrote.** `Früh_2.x é日本` becomes `-Fr-h-2-x----`, read from the review's
+recording. The stand-in's own rule is held to it as well.
+
+**4. "Read at its next start" is gone from the README.** The lane follows at the session's next compaction, or when you
+start Claude Code inside the worktree.
+
+**5. A very long path:** nothing to do. The figure of 200 characters is now in D1884's comment.
+
+**6. The Windows reminder script:** the tests now also give it the event on one line with a newline at its end, as the client
+writes it (checked in a raw recording). The Windows run of the test workflow is still the first to run the script itself.
+
+| Run | Result |
+|---|---|
+| `tests/hooks/subagent-compaction.test.ts` | 22 pass |
+| the unit's 16 scenarios; the Codex and recovery-note scenarios of the same feature (7) | pass |
+| git-self placement, session chain, hook imports, the kept event lists | pass |
+| `journal-clients`, for the README (my filter took the whole shard) | 63 pass, 2 skipped |
+| feature guards, mutation-table guard, release-notes words | pass |
+| typecheck, lint, release-scan | clean |
+| docket lint with the corpus | 162, as before this round |
+| mutants: the unit's 25 rows (3 new, "[1]" of D1884 re-aimed) and "G-5" | all red: 23 run, 3 red before on files that did not change |
+
+No full suite, no failure that needed a second run. No `[V]` row changed. Part 5 is still left out.
+
+**Bindings now.** Hollow 0, half-lit 0, vacuous 0, narrowed 0. Unlit 1 (the Windows script). Mirror 1 (its pattern, read here
+as a JavaScript pattern). Absent 1 (what a subagent is told on a client below 2.1.323). `ExitWorktree` is recorded now, by the
+review; the recording is not in the repository.
