@@ -9,6 +9,10 @@
  * OBSERVED, matched by the client's call id:
  *   stored        a node whose metadata `tool_use_id` is the call's id
  *   staged        a staging row with the id the drain has not processed yet
+ *   archived      a node with the id in an archive the store's own tombstones
+ *                 name (retention moved it out: D55, D579, D645). Read there,
+ *                 never assumed from the tombstone: a call of an archived
+ *                 session that no archive holds is LOST like any other
  * INFERRED, unverified (no id to match):
  *   before-id     the call predates the build that stores ids: an unclaimed
  *                 node of the same session and tool, with no `tool_use_id`,
@@ -24,7 +28,12 @@
  *                 id is never folded, and is found by it); such a call
  *                 folds into its lane's identical row whether or not that
  *                 row carries an id, so the survivor may carry one.
+ *   archive-gone  retention archived the call's session, or its workflow run,
+ *                 and the archive cannot be read: it may have held the call
  * LOST            none of the above
+ *
+ * The transcripts of a session are its own, its Agent-tool subagents' and its
+ * workflow subagents' (transcriptFiles).
  *
  * Exit 0 only when every call is observed; 1 when any call is LOST; 3 when
  * none is LOST but some are inferred. Needs a real client: nothing here runs
@@ -32,9 +41,9 @@
  * and store, tests/capture-census.test.ts).
  */
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
@@ -43,14 +52,16 @@ import { resolveStorePath } from '../src/server/cli.js'
 import { decodeContent } from '../src/persistence/content-codec.js'
 import { composeToolText } from '../src/hooks/post-tool-use.js'
 import { DEDUP_WINDOW_SECS, FULL_TAIL_SEPARATOR } from '../src/persistence/capture-constants.js'
+import { ARCHIVED_RUN_KEY } from '../src/run-kinds.js'
+import { workflowRunOfTranscriptPath } from '../src/workflow-runs.js'
 
 // ── Types ──────────────────────────────────────────────────────────────
 
 export type Outcome = 'succeeded' | 'failed' | 'no result'
-export type Status = 'stored' | 'staged' | 'before-id' | 'deduplicated' | 'inferred' | 'LOST'
+export type Status = 'stored' | 'staged' | 'archived' | 'before-id' | 'deduplicated' | 'inferred' | 'archive-gone' | 'LOST'
 export const OUTCOMES: readonly Outcome[] = ['succeeded', 'failed', 'no result']
-export const OBSERVED: readonly Status[] = ['stored', 'staged']
-export const INFERRED: readonly Status[] = ['before-id', 'deduplicated', 'inferred']
+export const OBSERVED: readonly Status[] = ['stored', 'staged', 'archived']
+export const INFERRED: readonly Status[] = ['before-id', 'deduplicated', 'inferred', 'archive-gone']
 export const STATUSES: readonly Status[] = [...OBSERVED, ...INFERRED, 'LOST']
 
 /** How far a node's moment may be from the call's result moment in the
@@ -74,6 +85,8 @@ export interface TranscriptCall {
   /** The assistant message the call was made in. */
   messageId: string | null
   file: string
+  /** The workflow run whose subagent made the call, from its transcript's place; absent for any other call. */
+  run?: string
   /** Codex (D409): how the call was made, a direct call or a call inside
    *  a code-mode script, and whether the transcript gives the call the id
    *  Codex's hooks carry (`id`) or the census must infer it (`inference`),
@@ -90,7 +103,11 @@ export interface NodeView { text: string; toolUseId: string | null; at: number |
 export interface StoreView {
   hasNodeWithId(id: string): boolean
   hasStagedWithId(id: string): boolean
-  /** The nodes of one session and tool. */
+  /** Whether an archive this store's tombstones name holds a captured call with the id. */
+  hasArchivedWithId(id: string, session: string, run?: string): boolean
+  /** Whether a tombstone names the session, or the run, with an archive that cannot be read. */
+  archiveGoneFor(session: string, run?: string): boolean
+  /** The nodes of one session and tool, the archived ones included. */
   nodesOf(session: string, tool: string): NodeView[]
 }
 
@@ -280,18 +297,34 @@ export function codexCounts(rows: CensusRow[]): { byId: { direct: number; codeMo
   return { byId: { direct: byIdDirect, codeMode: byIdCode }, inferred: inferred.length, lost, lines }
 }
 
-/** A session transcript and the subagent transcripts beside it. */
+/**
+ * A session's transcript and its subagents': an Agent-tool subagent's at
+ * `<session>/subagents/agent-<id>.jsonl`, a workflow subagent's at
+ * `<session>/subagents/workflows/<run>/agent-<id>.jsonl` (assumed, never
+ * documented: workflow-runs.ts workflowRunOfTranscriptPath). A run's folder
+ * also holds `journal.jsonl`, its results file: no transcript, not read.
+ */
 export function transcriptFiles(sessionFile: string): string[] {
   const sub = join(sessionFile.replace(/\.jsonl$/, ''), 'subagents')
-  const subs = existsSync(sub) ? readdirSync(sub).filter((f) => f.endsWith('.jsonl')).sort().map((f) => join(sub, f)) : []
-  return [sessionFile, ...subs]
+  const list = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir).sort() : [])
+  const runs = join(sub, 'workflows')
+  return [
+    sessionFile,
+    ...list(sub).filter((f) => f.endsWith('.jsonl')).map((f) => join(sub, f)),
+    ...list(runs).filter((r) => statSync(join(runs, r)).isDirectory())
+      .flatMap((r) => list(join(runs, r)).filter((f) => /^agent-.*\.jsonl$/.test(f)).map((f) => join(runs, r, f))),
+  ]
 }
 
 export function callsOf(sessionFile: string, since?: Date): TranscriptCall[] {
   const out: TranscriptCall[] = []
   for (const f of transcriptFiles(sessionFile)) {
     const calls = parseTranscript(readFileSync(f, 'utf8'), f, since)
-    for (const c of calls) if (c.session === '') c.session = sessionFile.split('/').pop()!.replace(/\.jsonl$/, '')
+    const run = workflowRunOfTranscriptPath(f)
+    for (const c of calls) {
+      if (c.session === '') c.session = basename(sessionFile, '.jsonl')
+      if (run !== null) c.run = run
+    }
     out.push(...calls)
   }
   return out
@@ -317,6 +350,7 @@ export function classify(calls: TranscriptCall[], store: StoreView): CensusRow[]
   const claimed = new Set<NodeView>()
   const ordered = [...calls].sort((a, b) => (a.at ?? 0) - (b.at ?? 0))
   const status = new Map<TranscriptCall, Status>()
+  const notFound = (c: TranscriptCall): Status => (store.archiveGoneFor(c.session, c.run) ? 'archive-gone' : 'LOST')
   // Codex (D409): the ids the transcript itself gives its calls. A call
   // the census must infer is matched only to a captured row whose id is
   // none of these: that row is some call's, and not one of the others.
@@ -329,11 +363,12 @@ export function classify(calls: TranscriptCall[], store: StoreView): CensusRow[]
       const needle = inputNeedle(call.input)
       const hit = store.nodesOf(call.session, call.name).find((n) => !claimed.has(n) && (n.toolUseId === null || !known.has(n.toolUseId))
         && needle !== '' && (inputSectionOf(n.text) ?? '').includes(needle))
-      if (hit) { claimed.add(hit); status.set(call, 'inferred') } else status.set(call, 'LOST')
+      if (hit) { claimed.add(hit); status.set(call, 'inferred') } else status.set(call, notFound(call))
       continue
     }
     if (store.hasNodeWithId(call.id)) { status.set(call, 'stored'); continue }
     if (store.hasStagedWithId(call.id)) { status.set(call, 'staged'); continue }
+    if (store.hasArchivedWithId(call.id, call.session, call.run)) { status.set(call, 'archived'); continue }
     const nodes = store.nodesOf(call.session, call.name)
     const needle = inputNeedle(call.input)
     const emptyInput = composeToolText(call.input) === '{}'
@@ -357,7 +392,7 @@ export function classify(calls: TranscriptCall[], store: StoreView): CensusRow[]
       const survivor = nodes.some((n) => n.at !== null && n.at < call.at! && call.at! - n.at <= DEDUP_WINDOW_SECS && inputSectionOf(n.text) === composed)
       if (survivor) { status.set(call, 'deduplicated'); continue }
     }
-    status.set(call, 'LOST')
+    status.set(call, notFound(call))
   }
   return calls.map((call) => ({ call, status: status.get(call)! }))
 }
@@ -374,7 +409,7 @@ export function renderTable(rows: CensusRow[]): string {
   const t = tabulate(rows)
   const w = 13
   const lines = [
-    ''.padEnd(w) + 'OBSERVED (by id)'.padStart(2 * w) + 'INFERRED (unverified)'.padStart(2 * w) + 'LOST'.padStart(w),
+    ''.padEnd(w) + 'OBSERVED (by id)'.padStart(OBSERVED.length * w) + 'INFERRED (unverified)'.padStart(INFERRED.length * w) + 'LOST'.padStart(w),
     ['outcome'.padEnd(w), ...STATUSES.map((s) => s.padStart(w)), 'total'.padStart(w)].join(''),
   ]
   for (const o of OUTCOMES) {
@@ -405,28 +440,97 @@ export function exitCodeOf(rows: CensusRow[], stagedIsPresent = true): number {
 
 // ── The store, read-only ───────────────────────────────────────────────
 
+interface Archives {
+  /** The archives that name the call's session or run are read first, then the rest (a subagent that worked on
+   *  across a /clear has its calls under the session after it). */
+  hasId(id: string, session: string, run?: string): boolean
+  goneFor(session: string, run?: string): boolean
+  /** The captured calls of an archived session, as `nodesOf` gives the live ones. */
+  nodesOf(session: string, tool: string): NodeView[]
+}
+interface ArchivedNode { content?: unknown; sourceLabel?: unknown; createdAt?: unknown; metadata?: Record<string, unknown> | null }
+
+/**
+ * What retention moved out of the store (D55 a session, D579 and D645 a
+ * workflow run's calls), found by its own account: each tombstone names what
+ * it archived and the file. A file no longer at that path is looked for by
+ * name in the `archive` folder beside the store. One file is in memory at a
+ * time; what stays is its ids, and the calls of the sessions asked for.
+ */
+function archivesOf(db: DatabaseSync): Archives {
+  const at = db.location()
+  const tombstones = (db.prepare(
+    `SELECT json_extract(metadata_json, '$._archived_session') AS session, json_extract(metadata_json, '$.${ARCHIVED_RUN_KEY}') AS run, `
+    + "json_extract(metadata_json, '$._archive_path') AS path FROM nodes WHERE json_extract(metadata_json, '$._tombstone') = 1",
+  ).all() as Array<{ session: string | null; run: string | null; path: string | null }>)
+    .map((t) => ({ session: t.session === null ? null : String(t.session), run: t.run, places: t.path === null ? [] : [t.path, ...(at ? [join(dirname(at), 'archive', basename(t.path))] : [])] }))
+  type Tombstone = (typeof tombstones)[number]
+  /** The captured tool rows of an archive (as in the store, only such a row is a call's), or null where it cannot be read. */
+  const callsIn = (t: Tombstone): Array<{ session: string; tool: string; view: NodeView }> | null => {
+    let nodes: ArchivedNode[] | undefined
+    try { nodes = (JSON.parse(readFileSync(t.places.find((p) => existsSync(p))!, 'utf8')) as { nodes?: ArchivedNode[] }).nodes } catch { return null }
+    if (!Array.isArray(nodes)) return null
+    return nodes.filter((n) => n.sourceLabel === 'auto-capture' && typeof n.metadata?.['tool_name'] === 'string').map((n) => {
+      const meta = n.metadata!
+      const when = meta['created_at'] ?? n.createdAt
+      const id = meta['tool_use_id']
+      return { session: String(meta['session_id']), tool: String(meta['tool_name']), view: { text: String(n.content ?? ''), toolUseId: typeof id === 'string' ? id : null, at: typeof when === 'number' ? when : null } }
+    })
+  }
+  const ids = new Map<Tombstone, Set<string> | null>()
+  const idsOf = (t: Tombstone): Set<string> | null => {
+    let known = ids.get(t)
+    if (known === undefined) {
+      const calls = callsIn(t)
+      known = calls === null ? null : new Set(calls.flatMap((c) => c.view.toolUseId ?? []))
+      ids.set(t, known)
+    }
+    return known
+  }
+  const named = (session: string, run?: string): Tombstone[] => tombstones.filter((t) => t.session === session || (run !== undefined && t.run === run))
+  const sessions = new Map<string, ReturnType<typeof callsIn>>()
+  return {
+    hasId: (id, session, run) => [...named(session, run), ...tombstones].some((t) => idsOf(t)?.has(id) === true),
+    goneFor: (session, run) => named(session, run).some((t) => idsOf(t) === null),
+    nodesOf: (session, tool) => {
+      if (!sessions.has(session)) sessions.set(session, tombstones.filter((t) => t.session === session).flatMap((t) => callsIn(t) ?? []))
+      return sessions.get(session)!.filter((c) => c.session === session && c.tool === tool).map((c) => c.view)
+    },
+  }
+}
+
 export function storeViewOf(db: DatabaseSync): StoreView {
   const hasStagingId = (db.prepare('PRAGMA table_info(staging)').all() as Array<{ name: string }>).some((c) => c.name === 'tool_use_id')
+  // The ids are read once: no index serves them, and a session with workflow
+  // subagents has thousands of calls to look up. The store is live, and a call
+  // moves from staging to a node to an archive: read in that order, none is
+  // missed by moving between two reads.
+  const staged = new Set(hasStagingId ? (db.prepare('SELECT tool_use_id AS id FROM staging WHERE tool_use_id IS NOT NULL AND processed = 0').all() as Array<{ id: unknown }>).map((r) => r.id) : [])
   // Only a captured tool row counts as the call's (D400, D401): the drain's
   // auto-capture with a tool name. A note's metadata can carry any key, a
   // `tool_use_id` included, and is never the client's account of a call.
-  const byId = db.prepare("SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.tool_use_id') = ? AND source_label = 'auto-capture' "
-    + "AND json_extract(metadata_json, '$.tool_name') IS NOT NULL LIMIT 1")
-  const staged = hasStagingId ? db.prepare('SELECT 1 FROM staging WHERE tool_use_id = ? AND processed = 0 LIMIT 1') : null
+  const stored = new Set((db.prepare("SELECT json_extract(metadata_json, '$.tool_use_id') AS id FROM nodes WHERE source_label = 'auto-capture' "
+    + "AND json_extract(metadata_json, '$.tool_use_id') IS NOT NULL AND json_extract(metadata_json, '$.tool_name') IS NOT NULL").all() as Array<{ id: unknown }>).map((r) => r.id))
   const nodes = db.prepare(
     "SELECT content, json_extract(metadata_json, '$.tool_use_id') AS tool_use_id, " +
     "COALESCE(json_extract(metadata_json, '$.created_at'), created_at) AS at FROM nodes " +
     "WHERE json_extract(metadata_json, '$.session_id') = ? AND json_extract(metadata_json, '$.tool_name') = ? AND source_label = 'auto-capture'")
   const cache = new Map<string, NodeView[]>()
+  // Read at the first call the store does not hold, and once.
+  let read: Archives | null = null
+  const archives = (): Archives => (read ??= archivesOf(db))
   return {
-    hasNodeWithId: (id) => byId.get(id) !== undefined,
-    hasStagedWithId: (id) => (staged ? staged.get(id) !== undefined : false),
+    hasNodeWithId: (id) => stored.has(id),
+    hasStagedWithId: (id) => staged.has(id),
+    hasArchivedWithId: (id, session, run) => archives().hasId(id, session, run),
+    archiveGoneFor: (session, run) => archives().goneFor(session, run),
     nodesOf: (session, tool) => {
       const key = `${session}\n${tool}`
       let hit = cache.get(key)
       if (!hit) {
         hit = (nodes.all(session, tool) as Array<{ content: string | Uint8Array; tool_use_id: string | null; at: number | null }>)
           .map((r) => ({ text: decodeContent(r.content as string | Uint8Array), toolUseId: r.tool_use_id ?? null, at: typeof r.at === 'number' ? r.at : null }))
+          .concat(archives().nodesOf(session, tool))
         cache.set(key, hit)
       }
       return hit
@@ -465,7 +569,8 @@ const HELP = `capture-census: count a real Claude Code session's tool calls agai
   npm run dogfood:census -- --help
 
 --transcript  a session transcript (repeatable); the subagent transcripts under
-              <session>/subagents/ are included
+              <session>/subagents/ are included, a workflow's subagents' under
+              <session>/subagents/workflows/<run>/ among them
 --codex       a Codex CLI rollout (~/.codex/sessions/.../rollout-*.jsonl,
               repeatable, D409): direct calls and the calls of code-mode
               scripts, counted by Codex's id where the transcript's record of
@@ -491,13 +596,17 @@ const HELP = `capture-census: count a real Claude Code session's tool calls agai
               prints: treecontext stores rm <name> --yes
 
 What is counted:
-  OBSERVED  stored (a node carries the call's id) and staged (a staging row
-            carries it, not yet drained; present only in --transcript mode)
+  OBSERVED  stored (a node carries the call's id), staged (a staging row
+            carries it, not yet drained; present only in --transcript mode) and
+            archived (retention moved the call's node out of the store, and the
+            archive its tombstone names carries the id)
   INFERRED  before-id and deduplicated, unverified: matched by session, tool,
             time and input text, one node per call (a deduplicated survivor
-            may stand for several; output equality is not checked)
-  LOST      none of these. A session the retention valve archived or
-            tombstoned reads LOST: the script does not read archives.
+            may stand for several; output equality is not checked);
+            archive-gone: retention archived the call's session or its
+            workflow run, and the archive cannot be read
+  LOST      none of these. A call no archive holds is LOST in an archived
+            session as in any other.
 "failed" is the transcript's own is_error: a denied, rejected or interrupted
 call is failed.
 
@@ -538,18 +647,18 @@ function firstCwd(file: string): string | null {
   return null
 }
 
-function report(rows: CensusRow[], store: { name: string }, verbose: boolean): void {
-  console.log(`store: ${store.name}`)
-  console.log(`calls: ${rows.length}\n`)
-  console.log(renderTable(rows))
-  const inferred = rows.filter((r) => INFERRED.includes(r.status))
-  if (inferred.length > 0) {
-    console.log(`\n${inferred.length} call(s) are INFERRED, unverified: matched by session, tool, time and input text, not by id (output equality is not checked).`)
-    if (verbose) console.log(renderInferred(rows))
-    else console.log('  (--verbose lists them)')
-  }
+/** What the census prints of its rows. A call whose archive cannot be read was matched with nothing: it has a sentence of its own. */
+export function renderReport(rows: CensusRow[], store: { name: string }, verbose: boolean): string {
+  const count = (is: (s: Status) => boolean): number => rows.filter((r) => is(r.status)).length
+  const lines = [`store: ${store.name}`, `calls: ${rows.length}\n`, renderTable(rows)]
+  const matched = count((s) => INFERRED.includes(s) && s !== 'archive-gone')
+  const gone = count((s) => s === 'archive-gone')
+  if (matched > 0) lines.push(`\n${matched} call(s) are INFERRED, unverified: matched by session, tool, time and input text, not by id (output equality is not checked).`)
+  if (gone > 0) lines.push(`\n${gone} call(s) may be in an archive that cannot be read: retention archived their session or their workflow run, and the archive is missing or damaged.`)
+  if (matched + gone > 0) lines.push(verbose ? renderInferred(rows) : '  (--verbose lists them)')
   const lost = renderLost(rows)
-  if (lost) console.log(`\n${rows.filter((r) => r.status === 'LOST').length} call(s) LOST:\n${lost}`)
+  if (lost) lines.push(`\n${count((s) => s === 'LOST')} call(s) LOST:\n${lost}`)
+  return lines.join('\n')
 }
 
 function censusTranscripts(a: Args): number {
@@ -566,7 +675,7 @@ function censusTranscripts(a: Args): number {
   const store = openProjectStore(dir)
   try {
     const rows = classify(calls, storeViewOf(store.db))
-    report(rows, store, a.verbose)
+    console.log(renderReport(rows, store, a.verbose))
     return exitCodeOf(rows)
   } finally { store.db.close() }
 }
@@ -684,7 +793,7 @@ async function censusLive(): Promise<number> {
     try {
       const rows = classify(calls, storeViewOf(store.db))
       console.log('')
-      report(rows, store, true)
+      console.log(renderReport(rows, store, true))
       exit = exitCodeOf(rows, false)
       const staged = rows.filter((x) => x.status === 'staged')
       if (staged.length > 0) console.log(`\nstill staged after the drain (a failure in --live): ${staged.map((x) => `${x.call.name} ${x.call.id}`).join(', ')}`)
@@ -714,7 +823,7 @@ function censusCodex(a: Args): number {
     : openProjectStore(a.project ?? process.cwd())
   try {
     const rows = classify(calls, storeViewOf(store.db))
-    report(rows, store, a.verbose)
+    console.log(renderReport(rows, store, a.verbose))
     console.log(`\n${codexCounts(rows).lines.join('\n')}`)
     return exitCodeOf(rows)
   } finally { store.db.close() }

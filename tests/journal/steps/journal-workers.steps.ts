@@ -1496,7 +1496,10 @@ export function ticketDoorSteps(define: (re: RegExp, fn: (w: WorkersWorld, ...ca
     expect(whole['state']).toBe('worker')
     expect(byPrefix['resolved_from']).toBe(given)
     expect(byPrefix['session_read']).toEqual(whole)
-    expect((whole['worker'] as Record<string, unknown>)['lane']).toBe(outOf(w).sessionId)
+    const worker = whole['worker'] as Record<string, unknown>
+    expect(worker['lane']).toBe(outOf(w).sessionId)
+    // "of its run": the run its ticket named.
+    expect(worker['run']).toBe(RUN)
   })
 
   define(/^the worker's registration sits in its own lane with every field the door could read, each unreadable field marked absent, and the raw ticket text kept$/, (w) => {

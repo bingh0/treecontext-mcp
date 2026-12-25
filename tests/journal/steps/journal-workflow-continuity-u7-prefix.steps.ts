@@ -67,7 +67,9 @@ export const workflowContinuityU7PrefixDefiner = (reg: Registry<U7World>): void 
     expect(listed.map((c) => c.id).sort()).toEqual([...w.u7!.ids].sort())
     for (const c of listed) {
       expect(c.kind).toBe('main')
-      expect(c.age, 'when it started').toMatch(/^\d+ (minute|hour|day)s?$/)
+      // The three starts were replayed just now: any age past nine minutes is not
+      // when the session started (audit of 2026-12-25, subject 6, finding 3).
+      expect(c.age, 'when it started').toMatch(/^\d minutes?$/)
     }
   })
 

@@ -1,0 +1,326 @@
+[
+ {
+  "name": "old lanes: the main agent of a known session is not told of its chain's old lanes",
+  "file": "src/search-aside.ts",
+  "find": "  const without = lanes.filter((l) => l.outcome !== OUTCOME_WITH_SUMMARY)\n  const of =",
+  "replace": "  const without = lanes.filter((l) => l.outcome !== OUTCOME_WITH_SUMMARY && !(scope === 'chain' && l.outcome === OUTCOME_NO_END))\n  const of =",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "lanes from before beta.5 whose end was never recorded",
+  "note": "u34-test-debt, 2026-12-25: the audit's subject 6, finding 2 (a survivor while the scenario asked as a caller the journal does not know); D1780, D748"
+ },
+ {
+  "name": "u13 D1768 [charter]: uninstall sees no file beside the skill",
+  "file": "src/server/installer.ts",
+  "find": "  const others = readdirSync(realDir).filter(n => n !== basename(path))",
+  "replace": "  const others: string[] = []",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "a file of the developer's beside the reference skill is kept by uninstall",
+  "note": "u34-test-debt, 2026-12-25: the audit's subject 6, note 6 (a scenario with no row)"
+ },
+ {
+  "name": "u13 D1769 [charter]: install takes a cbm- script for its own without reading its marker line",
+  "file": "src/server/installer.ts",
+  "find": "        if (!carriesInstallMarker(scriptPath)) {",
+  "replace": "        if (false as boolean) {",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "install keeps a script of the developer's whose name starts",
+  "note": "u34-test-debt, 2026-12-25: the audit's subject 6, note 6 (a scenario with no row)"
+ },
+ {
+  "name": "u5 D1741 [charter]: uninstall leaves the block in ~/.claude/settings.json",
+  "file": "src/server/installer.ts",
+  "find": "const leftResult = left ? removeClaudeSettingsHooks(left.path, opts.dryRun) : null",
+  "replace": "const leftResult = null as ReturnType<typeof removeClaudeSettingsHooks>",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "uninstall takes treecontext's hooks out of both settings files",
+  "note": "u34-test-debt, 2026-12-25: the audit's subject 6, note 6 (a scenario with no row)"
+ },
+ {
+  "name": "u2 D1725 [charter 1]: on Windows nothing of the import's path is folded",
+  "file": "src/handoff.ts",
+  "find": "  const fold = platform === 'win32' ? (p: string): string => p.replace(/\\\\/g, '/').toLowerCase() : (p: string): string => p\n",
+  "replace": "  const fold = (p: string): string => p\n",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "on Windows, an import naming the handoff's file with other separators or another letter case",
+  "note": "u34-test-debt, 2026-12-25: the audit's subject 6, note 6 (a scenario with no row)"
+ },
+ {
+  "name": "u2 D1725 [charter 2]: on Windows only the letter case is folded",
+  "file": "src/handoff.ts",
+  "find": "  const fold = platform === 'win32' ? (p: string): string => p.replace(/\\\\/g, '/').toLowerCase() : (p: string): string => p\n",
+  "replace": "  const fold = platform === 'win32' ? (p: string): string => p.toLowerCase() : (p: string): string => p\n",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "on Windows, an import naming the handoff's file with other separators or another letter case",
+  "note": "u34-test-debt, 2026-12-25: the audit's subject 6, note 6 (a scenario with no row)"
+ },
+ {
+  "name": "u2 D1725 [charter 3]: on Windows only the separators are folded",
+  "file": "src/handoff.ts",
+  "find": "  const fold = platform === 'win32' ? (p: string): string => p.replace(/\\\\/g, '/').toLowerCase() : (p: string): string => p\n",
+  "replace": "  const fold = platform === 'win32' ? (p: string): string => p.replace(/\\\\/g, '/') : (p: string): string => p\n",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "on Windows, an import naming the handoff's file with other separators or another letter case",
+  "note": "u34-test-debt, 2026-12-25: the audit's subject 6, note 6 (a scenario with no row)"
+ },
+ {
+  "name": "u2 D1725 [charter 4]: separators and letter case are folded on every platform",
+  "file": "src/handoff.ts",
+  "find": "  const fold = platform === 'win32' ? (p: string): string => p.replace(/\\\\/g, '/').toLowerCase() : (p: string): string => p\n",
+  "replace": "  const fold = (p: string): string => p.replace(/\\\\/g, '/').toLowerCase()\n",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "on Windows, an import naming the handoff's file with other separators or another letter case",
+  "note": "u34-test-debt, 2026-12-25: the audit's subject 6, note 6 (a scenario with no row)"
+ },
+ {
+  "name": "u2 D1725 [charter 5]: every import by path is given the word that the server read the file",
+  "file": "src/server/server.ts",
+  "find": "          fileNamed = pathNamesFile(path, where)",
+  "replace": "          fileNamed = true",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "on Windows, an import naming the handoff's file with other separators or another letter case",
+  "note": "u34-test-debt, 2026-12-25: the audit's subject 6, note 5 (a survivor off Windows before: there the scenario's own spellings name no file)"
+ },
+ {
+  "name": "u6 D1731 [charter 1]: a session's read says nothing of the place, where the registry holds none",
+  "file": "src/session-ends.ts",
+  "find": "...registeredPlaceOf(db, sessionId), ...forkFactsOf(db, sessionId) }",
+  "replace": "...forkFactsOf(db, sessionId) }",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "whose registration holds no worktree, branch or checkout is read as holding none",
+  "note": "u34-test-debt, 2026-12-25: the audit's subject 6, note 6 (a scenario with no row)"
+ },
+ {
+  "name": "u4 D1730 [charter 1]: a session's read says nothing of the place it was registered",
+  "file": "src/session-ends.ts",
+  "find": "...registeredPlaceOf(db, sessionId), ...forkFactsOf(db, sessionId) }",
+  "replace": "...forkFactsOf(db, sessionId) }",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "a session registered with no client process on record is read with where it was registered",
+  "note": "u34-test-debt, 2026-12-25: the audit's subject 6, note 6 (three examples with no row)"
+ },
+ {
+  "name": "u6 D1739 [charter 1]: the place is left out where a client process is on record",
+  "file": "src/session-ends.ts",
+  "find": "...registeredPlaceOf(db, sessionId), ...forkFactsOf(db, sessionId) }",
+  "replace": "...((row.pid ?? null) === null ? registeredPlaceOf(db, sessionId) : {}), ...forkFactsOf(db, sessionId) }",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "a session found .* is read with where it was registered, in the same words",
+  "note": "u34-test-debt, 2026-12-25: the audit's subject 6, note 6 (three examples with no row)"
+ },
+ {
+  "name": "u4 D1730 [charter 2]: every place reads as the main checkout",
+  "file": "src/persistence/session-registry.ts",
+  "find": "  return worktree ? `in the worktree \"${worktree}\"${on}` : `in the main checkout${on}`",
+  "replace": "  return `in the main checkout${on}`",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "a session registered with no client process on record is read with where it was registered",
+  "note": "u34-test-debt, 2026-12-25: the audit's subject 6, note 6 (three examples with no row)"
+ },
+ {
+  "name": "u6 D1739 [charter 2]: every place reads as the main checkout, where a client process is on record",
+  "file": "src/persistence/session-registry.ts",
+  "find": "  return worktree ? `in the worktree \"${worktree}\"${on}` : `in the main checkout${on}`",
+  "replace": "  return `in the main checkout${on}`",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "a session found .* is read with where it was registered, in the same words",
+  "note": "u34-test-debt, 2026-12-25: the audit's subject 6, note 6 (three examples with no row)"
+ },
+ {
+  "name": "u6 D1731 [charter 2]: a registration that holds no place reads as the main checkout",
+  "file": "src/session-ends.ts",
+  "find": "    if (r.worktree == null && r.branch == null && r.no_top) return",
+  "replace": "    if (false as boolean) return",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "whose registration holds no worktree, branch or checkout is read as holding none",
+  "note": "u34-test-debt, 2026-12-25: the audit's subject 6, note 6 (a scenario with no row)"
+ },
+ {
+  "name": "u7 D1750 [11]: a worker's client session is read under another run's name",
+  "file": "src/session-ends.ts",
+  "find": "worker: { lane: r.session_id, run: r.run, role:",
+  "replace": "worker: { lane: r.session_id, run: 'another-run', role:",
+  "test": "tests/journal/shards/journal-workers.test.ts",
+  "filter": "a worker's client session is found by the first characters of its id",
+  "note": "u34-test-debt, 2026-12-25: the audit's subject 6, note 8 (a survivor before)"
+ },
+ {
+  "name": "u5 D1740 [charter 1]: the block install writes lacks an event of Claude Code's, through a link",
+  "file": "src/server/installer.ts",
+  "find": "  hooks.PostToolBatch = postToolBatch\n",
+  "replace": "      // mutant\n",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "links to a file not made yet is written where the link points",
+  "note": "u34-test-debt, 2026-12-25: the audit's subject 6, note 7 (a survivor before: the block was compared with its own writer)"
+ },
+ {
+  "name": "u5 D1740 [charter 2]: the block install writes lacks an event of Claude Code's, in a plain file",
+  "file": "src/server/installer.ts",
+  "find": "  hooks.PostToolBatch = postToolBatch\n",
+  "replace": "      // mutant\n",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "a settings file that links into a directory that is not there",
+  "note": "u34-test-debt, 2026-12-25: the audit's subject 6, note 7 (a survivor before: the block was compared with its own writer)"
+ },
+ {
+  "name": "u5 D1740 [charter 3]: the block install writes lacks an event of Claude Code's, in both files",
+  "file": "src/server/installer.ts",
+  "find": "  hooks.PostToolBatch = postToolBatch\n",
+  "replace": "      // mutant\n",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "install keeps the block in ~/.claude/settings.json current",
+  "note": "u34-test-debt, 2026-12-25: the audit's subject 6, note 7 (a survivor before: the block was compared with its own writer)"
+ },
+ {
+  "name": "u9 D1758 [charter]: uninstall takes the hook scripts and says nothing of them",
+  "file": "src/server/installer.ts",
+  "find": "      if (scriptResults.some(r => r.status !== 'skipped')) console.log(`${agent.name}: hooks removed`)\n",
+  "replace": "      // mutant\n",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "an uninstall from a shell without the profile's folder set takes back everything install wrote for that profile",
+  "note": "u34-test-debt, 2026-12-25: the audit's subject 6, note 9 (the files uninstall removed are read from the home before and after it)"
+ },
+ {
+  "name": "u34 D1874 [1]: the census reads no workflow subagent's transcript",
+  "file": "scripts/capture-census.ts",
+  "find": "  const runs = join(sub, 'workflows')",
+  "replace": "  const runs = join(sub, 'no-such-folder')",
+  "test": "tests/capture-census.test.ts",
+  "filter": "reads the session's transcript",
+  "note": "u34-test-debt, 2026-12-25: the audit's subject 2, finding 3; D1874"
+ },
+ {
+  "name": "u34 D1874 [2]: a run's results file is read as a transcript",
+  "file": "scripts/capture-census.ts",
+  "find": "/^agent-.*\\.jsonl$/.test(f)",
+  "replace": "/.*\\.jsonl$/.test(f)",
+  "test": "tests/capture-census.test.ts",
+  "filter": "reads the session's transcript",
+  "note": "u34-test-debt, 2026-12-25: the audit's subject 2, finding 3; D1874"
+ },
+ {
+  "name": "u34 D1874 [3]: a call an archive holds is not looked for there",
+  "file": "scripts/capture-census.ts",
+  "find": "    if (store.hasArchivedWithId(call.id, call.session, call.run)) { status.set(call, 'archived'); continue }\n",
+  "replace": "    // mutant\n",
+  "test": "tests/capture-census.test.ts",
+  "filter": "a session retention archived",
+  "note": "u34-test-debt, 2026-12-25: the audit's subject 2, finding 3; D1874"
+ },
+ {
+  "name": "u34 D1874 [4]: a tombstone vouches for a call its archive does not hold",
+  "file": "scripts/capture-census.ts",
+  "find": "    hasId: (id, session, run) => [...named(session, run), ...tombstones].some((t) => idsOf(t)?.has(id) === true),",
+  "replace": "    hasId: (id, session, run) => named(session, run).length > 0 || tombstones.some((t) => idsOf(t)?.has(id) === true),",
+  "test": "tests/capture-census.test.ts",
+  "filter": "a workflow run retention archived",
+  "note": "u34-test-debt, 2026-12-25: the audit's subject 2, finding 3; D1874"
+ },
+ {
+  "name": "u34 D1874 [5]: an archive that is gone is not said, its calls LOST",
+  "file": "scripts/capture-census.ts",
+  "find": "(store.archiveGoneFor(c.session, c.run) ? 'archive-gone' : 'LOST')",
+  "replace": "(store.archiveGoneFor('', '') ? 'archive-gone' : 'LOST')",
+  "test": "tests/capture-census.test.ts",
+  "filter": "a workflow run retention archived",
+  "note": "u34-test-debt, 2026-12-25: the audit's subject 2, finding 3; D1874"
+ },
+ {
+  "name": "u34 D1874 [7]: an archive that is gone exits 0",
+  "file": "scripts/capture-census.ts",
+  "find": "['before-id', 'deduplicated', 'inferred', 'archive-gone']",
+  "replace": "['before-id', 'deduplicated', 'inferred']",
+  "test": "tests/capture-census.test.ts",
+  "filter": "a workflow run retention archived",
+  "note": "u34-test-debt, 2026-12-25: the audit's subject 2, finding 3; D1874"
+ },
+ {
+  "name": "u34 D1874 [6]: the census reads the nodes before staging, and loses a call the drain moves between",
+  "file": "scripts/capture-census.ts",
+  "find": "  const staged = new Set(hasStagingId ? (db.prepare('SELECT tool_use_id AS id FROM staging WHERE tool_use_id IS NOT NULL AND processed = 0').all() as Array<{ id: unknown }>).map((r) => r.id) : [])\n  // Only a captured tool row counts as the call's (D400, D401): the drain's\n  // auto-capture with a tool name. A note's metadata can carry any key, a\n  // `tool_use_id` included, and is never the client's account of a call.\n  const stored = new Set((db.prepare(\"SELECT json_extract(metadata_json, '$.tool_use_id') AS id FROM nodes WHERE source_label = 'auto-capture' \"\n    + \"AND json_extract(metadata_json, '$.tool_use_id') IS NOT NULL AND json_extract(metadata_json, '$.tool_name') IS NOT NULL\").all() as Array<{ id: unknown }>).map((r) => r.id))\n",
+  "replace": "  // Only a captured tool row counts as the call's (D400, D401): the drain's\n  // auto-capture with a tool name. A note's metadata can carry any key, a\n  // `tool_use_id` included, and is never the client's account of a call.\n  const stored = new Set((db.prepare(\"SELECT json_extract(metadata_json, '$.tool_use_id') AS id FROM nodes WHERE source_label = 'auto-capture' \"\n    + \"AND json_extract(metadata_json, '$.tool_use_id') IS NOT NULL AND json_extract(metadata_json, '$.tool_name') IS NOT NULL\").all() as Array<{ id: unknown }>).map((r) => r.id))\n  const staged = new Set(hasStagingId ? (db.prepare('SELECT tool_use_id AS id FROM staging WHERE tool_use_id IS NOT NULL AND processed = 0').all() as Array<{ id: unknown }>).map((r) => r.id) : [])\n",
+  "test": "tests/capture-census.test.ts",
+  "filter": "between the view's two reads",
+  "note": "u34-test-debt, 2026-12-25: the audit's subject 2, finding 3; D1874"
+ },
+ {
+  "name": "u34 D1875 [1]: what a background process writes after the settle is not handed on",
+  "file": "src/ticket-door.ts",
+  "find": "if (!settled) tail.push(c); handOn?.(c) })",
+  "replace": "if (!settled) { tail.push(c); handOn?.(c) } })",
+  "test": "tests/ticket-door.test.ts",
+  "filter": "the stream handed on",
+  "note": "u34-test-debt, 2026-12-25: flake record, row 7; the test waits, bounded, and a door that never does it is still red; D1875"
+ },
+ {
+  "name": "u34 D1875 [2]: the door never records its worker's process",
+  "file": "src/ticket-door.ts",
+  "find": "      if (run.record.pid !== null) recordProcess(run.record.pid)\n",
+  "replace": "      if (run.record.pid === -1) recordProcess(run.record.pid)\n",
+  "test": "tests/sandboxed-workers.test.ts",
+  "filter": "bwrap without --proc: records its own worker's start",
+  "note": "u34-test-debt, 2026-12-25: flake record, row 8; the test waits, bounded, and a door that never does it is still red; D1875"
+ },
+ {
+  "name": "u34 D1875 [3]: a command that meets the record's lock does not wait for it",
+  "file": "src/server/install-state.ts",
+  "find": "const RECORD_BUSY_MS = 10_000",
+  "replace": "const RECORD_BUSY_MS = 0",
+  "test": "tests/server/install-state.test.ts",
+  "filter": "every update lands, and the record is one a serial order of them gives",
+  "note": "u34-test-debt, 2026-12-25: flake record, row 9 (the test prints the error stream of a process that failed); D976, D1875"
+ },
+ {
+  "name": "u34 D1874 [8]: calls whose archive is gone are said to be matched by their text",
+  "file": "scripts/capture-census.ts",
+  "find": "INFERRED.includes(s) && s !== 'archive-gone')",
+  "replace": "INFERRED.includes(s))",
+  "test": "tests/capture-census.test.ts",
+  "filter": "says apart how many calls",
+  "note": "u34-test-debt, 2026-12-25: its review's note 1; D1874"
+ },
+ {
+  "name": "u34 D1874 [9]: calls whose archive is gone are not said",
+  "file": "scripts/capture-census.ts",
+  "find": "  if (gone > 0) lines.push(",
+  "replace": "  if (gone < 0) lines.push(",
+  "test": "tests/capture-census.test.ts",
+  "filter": "says apart how many calls",
+  "note": "u34-test-debt, 2026-12-25: its review's note 1; D1874"
+ },
+ {
+  "name": "u34 D1874 [10]: only an archive that names the call's own session or run is read",
+  "file": "scripts/capture-census.ts",
+  "find": "[...named(session, run), ...tombstones].some(",
+  "replace": "[...named(session, run)].some(",
+  "test": "tests/capture-census.test.ts",
+  "filter": "journaled under a later session",
+  "note": "u34-test-debt, 2026-12-25: its review's note 2; D1874"
+ },
+ {
+  "name": "u34 D1874 [11]: an archive moved beside the store is not looked for",
+  "file": "scripts/capture-census.ts",
+  "find": "[t.path, ...(at ? [join(dirname(at), 'archive', basename(t.path))] : [])]",
+  "replace": "[t.path]",
+  "test": "tests/capture-census.test.ts",
+  "filter": "in the archive folder beside the store",
+  "note": "u34-test-debt, 2026-12-25: its review's note 2; D1874"
+ },
+ {
+  "name": "u34 D1874 [12]: any archived entry with the id counts as the call",
+  "file": "scripts/capture-census.ts",
+  "find": "nodes.filter((n) => n.sourceLabel === 'auto-capture' && typeof n.metadata?.['tool_name'] === 'string').map(",
+  "replace": "nodes.map(",
+  "test": "tests/capture-census.test.ts",
+  "filter": "that is no captured call",
+  "note": "u34-test-debt, 2026-12-25: its review's note 2; D1874"
+ },
+ {
+  "name": "u34 D1874 [13]: an archived call with no id is not matched by its text",
+  "file": "scripts/capture-census.ts",
+  "find": "          .concat(archives().nodesOf(session, tool))\n",
+  "replace": "          // mutant\n",
+  "test": "tests/capture-census.test.ts",
+  "filter": "an archived call journaled with no id",
+  "note": "u34-test-debt, 2026-12-25: its review's note 2; D1874"
+ }
+]

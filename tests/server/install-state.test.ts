@@ -34,6 +34,10 @@ const driver = (home: string, args: string[], env: Record<string, string> = {}):
     .then((r) => ({ stdout: r.stdout, stderr: r.stderr, code: 0, signal: null }) as Run)
     .catch((e: { stdout?: string; stderr?: string; code?: number; signal?: string }) => ({ stdout: e.stdout ?? '', stderr: e.stderr ?? '', code: e.code ?? null, signal: e.signal ?? null }))
 
+/** What a process that failed said: one that waited out the record's lock (RECORD_BUSY_MS) names it on its error
+ *  stream, as any other reason is (flake record, row 9). */
+const said = (r: Run): string => `signal ${r.signal}; its error stream: ${r.stderr}\nits output: ${r.stdout}`
+
 async function fleet(home: string, workers: number, updates: number): Promise<string[][]> {
   const barrier = join(home, 'barrier')
   mkdirSync(barrier)
@@ -45,7 +49,7 @@ async function fleet(home: string, workers: number, updates: number): Promise<st
   }
   writeFileSync(join(barrier, 'go'), '')
   return (await Promise.all(runs)).map((r) => {
-    expect(r.code, r.stdout).toBe(0)
+    expect(r.code, said(r)).toBe(0)
     return JSON.parse(r.stdout) as string[]
   })
 }
@@ -123,7 +127,7 @@ describe('a writer killed inside its transaction', () => {
     expect(doctor.stdout).not.toMatch(/tool approvals: not known/)
     const t0 = Date.now()
     const next = await driver(home, ['-', '1', '2'])
-    expect(next.code, next.stdout).toBe(0)
+    expect(next.code, said(next)).toBe(0)
     expect(Date.now() - t0).toBeLessThan(15_000)
     const rec = readRecord<Rec>(home)!
     expect(Object.keys(rec.createdFiles ?? {}).sort()).toEqual(['/before', '/w1/f1'])
@@ -150,7 +154,7 @@ describe('B-1.2: a writer killed at the COMMIT of the first transaction on an up
     // Nothing committed: no mark.
     expect(existsSync(recordMarkPath(home))).toBe(false)
     const next = await driver(home, ['-', '1', '1'])
-    expect(next.code, next.stdout).toBe(0)
+    expect(next.code, said(next)).toBe(0)
     const rec = readRecord<{ toolApprovals?: { off?: object; written?: object }; idleCompaction?: object; createdFiles?: object }>(home)!
     expect(rec.idleCompaction).toHaveProperty('/fake/settings.json')
     expect(rec.createdFiles).toHaveProperty('/older/build')
@@ -164,7 +168,7 @@ describe('B-1.2: a writer killed at the COMMIT of the first transaction on an up
     mkdirSync(join(home, '.treecontext'))
     writeFileSync(legacyRecordPath(home), JSON.stringify(LEGACY, null, 2) + '\n')
     const first = await driver(home, ['-', '0', '1'])
-    expect(first.code, first.stdout).toBe(0)
+    expect(first.code, said(first)).toBe(0)
     const killed = await driver(home, ['-', '1', '2'], { KILL_AT: 'commit' })
     expect(endedBySelfKill(killed), `${killed.code} ${killed.signal} ${killed.stderr}`).toBe(true)
     const rec = readRecord<{ createdFiles?: object; idleCompaction?: object }>(home)!
@@ -204,7 +208,7 @@ describe('B-1.4: a repair of a corrupt record meeting a live writer', () => {
     expect(() => db.exec('COMMIT')).not.toThrow()
     try { db.close() } catch { /* closed */ }
     const r = await repair
-    expect(r.code, r.stdout).toBe(0)
+    expect(r.code, said(r)).toBe(0)
     expect(readRecord<{ createdFiles?: object }>(home)?.createdFiles).toHaveProperty('/writer')
   }, 120_000)
 })
@@ -217,7 +221,7 @@ describe('B-1.4: the corrupt record\'s own stale journal', () => {
     // first byte it plays, finds invalid and deletes, on the very open that judges the record corrupt).
     writeFileSync(`${recordPath(home)}-journal`, Buffer.concat([Buffer.alloc(8), Buffer.from('a stale journal of the corrupt database')]))
     const r = await driver(home, ['-', 'repair'])
-    expect(r.code, r.stdout).toBe(0)
+    expect(r.code, said(r)).toBe(0)
     const files = readdirSync(join(home, '.treecontext'))
     const backup = files.filter((f) => f.startsWith('install-state.db.corrupt-') && !f.endsWith('-journal'))
     expect(backup).toHaveLength(1)
@@ -308,7 +312,7 @@ describe('an off, or an unknown, never reads as on (D976)', () => {
       }
       // Another command's update, committed in that moment, reported done.
       const writer = await driver(home, ['-', '0', '2'])
-      expect(writer.code, writer.stdout).toBe(0)
+      expect(writer.code, said(writer)).toBe(0)
       writeFileSync(join(pause, 'resume'), '')
       expect((await repair).code).toBe(0)
       const rec = readRecord<{ createdFiles?: Record<string, unknown>; toolApprovals?: { unknown?: object } }>(home)!
@@ -340,9 +344,9 @@ describe('an off, or an unknown, never reads as on (D976)', () => {
       await new Promise((r) => setTimeout(r, 10))
     }
     const other = await driver(home, ['-', 'repair', '0'])
-    expect(other.code, other.stdout).toBe(0)
+    expect(other.code, said(other)).toBe(0)
     const writer = await driver(home, ['-', '0', '2'])
-    expect(writer.code, writer.stdout).toBe(0)
+    expect(writer.code, said(writer)).toBe(0)
     writeFileSync(join(pause, 'resume'), '')
     expect((await first).code).toBe(0)
     const rec = readRecord<{ createdFiles?: Record<string, unknown>; toolApprovals?: { off?: object } }>(home)!
