@@ -27,6 +27,7 @@
  */
 import { createHash } from 'node:crypto'
 import { PROMPT_ORIGIN_LINES } from '../door-tools.js'
+import { printedName, PRINTED_NAME_CHARS } from '../packet-limit.js'
 import { SCHEMA_HEAD } from './schema-head.js'
 
 /** The table, created by migration 027. Hooks never create it (JF-8): on
@@ -369,9 +370,10 @@ export function worktreeLaneName(db: RegistryHandle, self: GitSelf): string | nu
 
 /** Where a session runs, in the words a session's start and a session's read
  *  share (D167, D373, D1730): in a linked worktree under its registered name,
- *  or in the main checkout, each with its branch where one is known. */
+ *  or in the main checkout, each with its branch where one is known. The
+ *  branch may be a teammate's: git takes a line separator in its name (D1860). */
 export function placeInWords(worktree: string | null, branch: string | null): string {
-  const on = branch ? ` on the branch "${branch}"` : ''
+  const on = branch ? ` on the branch "${printedName(branch, PRINTED_NAME_CHARS)}"` : ''
   return worktree ? `in the worktree "${worktree}"${on}` : `in the main checkout${on}`
 }
 

@@ -56,11 +56,11 @@
  {
   "name": "fx14 D491: the packet names a subagent not yet ended without its label",
   "file": "src/packet-runs.ts",
-  "find": "return s.label === null ? s.id :",
-  "replace": "return s.label === null || s.label !== null ? s.id :",
+  "find": "return s.label === null ? id :",
+  "replace": "return s.label === null || s.label !== null ? id :",
   "test": "tests/journal/shards/journal-workflow-reading.test.ts",
   "filter": "the packet after a /clear carries a section on the runs still open",
-  "note": "fx14-tidy, 2026-11-28"
+  "note": "fx14-tidy, 2026-11-28; re-aimed by u31-packet-lines, 2026-12-25"
  },
  {
   "name": "fx14 D491: the packet's line of a run says the client's status word",

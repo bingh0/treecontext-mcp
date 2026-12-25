@@ -25,6 +25,7 @@ import { sessionOf } from './dedup-identity.js'
 import { HANDOFF_LANE_PREFIX } from './handoff.js'
 import { MAIN_WRITER, WORKTREE_WRITER_PREFIX, isFencedKind } from './persistence/session-registry.js'
 import { placementsOf } from './persistence/lane-scope.js'
+import { printedName } from './packet-limit.js'
 
 interface Prepared { get(...p: unknown[]): unknown; all(...p: unknown[]): unknown[] }
 /** The one capability the reads need from a database handle. */
@@ -116,12 +117,13 @@ export const SUPERSEDES_ACROSS_KEY = '_supersedes_across'
 export const PRE_STAMP_HOW = 'pre-stamp'
 
 /** A lane key as a reader is told it: the main lane `main`, the
- *  undetermined writers "writer unknown", any other lane by its key. */
+ *  undetermined writers "writer unknown", any other lane by its key, whole
+ *  and on one line (D1860). */
 export function laneLabelOf(laneKey: string): string {
   if (laneKey === MAIN_LANE) return MAIN_WRITER
   if (laneKey === UNKNOWN_LANE) return UNKNOWN_WRITER_LABEL
   if (laneKey === AMBIGUOUS_LANE) return 'ambiguous writer'
-  return laneKey
+  return printedName(laneKey)
 }
 
 /**
@@ -307,8 +309,17 @@ export function ageText(fromSec: number, nowSec: number): string {
   return plural(Math.floor(h / 24), 'day')
 }
 
+/** An entry's moment as a line of the packet reads it (D1863): a file may
+ *  date an entry past the largest integer SQLite can hand to JavaScript,
+ *  and the read then throws, which cost the whole packet. */
+export const CREATED_AT_READ = 'CAST(created_at AS REAL) AS created_at'
+
+/** An entry's first line as a line of the packet, or of any other reader,
+ *  quotes it (D1861): up to the first line end Unicode names, so what is
+ *  quoted stays on the one line. Nothing else in the text is changed: a
+ *  developer's turn keeps the joiners of its emoji. */
 export function firstLineOf(text: string): string {
-  const nl = text.search(/\r?\n/)
+  const nl = text.search(/[\n\v\f\r\u0085\u2028\u2029]/)
   return (nl === -1 ? text : text.slice(0, nl)).trim()
 }
 
@@ -344,7 +355,7 @@ export function referencedBy(db: ReadHandle, nodeId: string, nowSec: number = Da
     | undefined
   if (!target) return null
   const rows = db.prepare(
-    `SELECT n.node_id, n.created_at, n.metadata_json, n.session_key FROM node_refs r JOIN nodes n ON n.node_id = r.node_id
+    `SELECT n.node_id, CAST(n.created_at AS REAL) AS created_at, n.metadata_json, n.session_key FROM node_refs r JOIN nodes n ON n.node_id = r.node_id
       WHERE r.ref_id = ? AND n.tree_id = ? ORDER BY n.created_at DESC, n.rowid DESC`,
   ).all(nodeId, target.tree_id) as Array<{ node_id: string; created_at: number; metadata_json: string | null; session_key: string | null }>
   if (rows.length === 0) return null
@@ -426,7 +437,7 @@ export interface EntryNamed extends Referrer {
  *  writer by `writerNamedOf`, never a session id; and a pointer's label
  *  (D1788). Null for an id the store does not hold. */
 export function entryNamed(db: ReadHandle, nodeId: string, nowSec: number = Date.now() / 1000): EntryNamed | null {
-  const row = db.prepare('SELECT created_at, metadata_json, content FROM nodes WHERE node_id = ?').get(nodeId) as
+  const row = db.prepare(`SELECT ${CREATED_AT_READ}, metadata_json, content FROM nodes WHERE node_id = ?`).get(nodeId) as
     | { created_at: number; metadata_json: string | null; content: unknown }
     | undefined
   if (!row) return null

@@ -33,7 +33,7 @@ import { clearPacketHistoryOf } from '../fork-history-read.js'
 import { unlinkForkFoundClear } from '../fork-move.js'
 import { takeNewFindings, findingPacketLine } from '../field-check.js'
 import { placedLaneOf } from '../persistence/lane-scope.js'
-import { packetRoom } from '../packet-limit.js'
+import { packetRoom, printedName, PRINTED_NAME_CHARS } from '../packet-limit.js'
 import { openRunsOf, composeRunsSection, takeStoppedRunLines, lateRunLines } from '../packet-runs.js'
 import { placeAtPacket } from '../workflow-runs.js'
 import { lateRunTold } from '../persistence/outage.js'
@@ -474,7 +474,7 @@ export function wentWithForkLines(db: DatabaseType, sessionId: string): string[]
     })
     const runs = [...new Set(open)]
     if (runs.length === 0) continue
-    out.push(`treecontext: the open ${runs.length === 1 ? 'run' : 'runs'} ${runs.map((r) => `"${r}"`).join(', ')} of this session went with the branch ${f.session} at the /branch: ${runs.length === 1 ? 'its' : 'their'} subagents and result are followed there, and this start settles none of them.`)
+    out.push(`treecontext: the open ${runs.length === 1 ? 'run' : 'runs'} ${runs.map((r) => `"${printedName(r, PRINTED_NAME_CHARS)}"`).join(', ')} of this session went with the branch ${f.session} at the /branch: ${runs.length === 1 ? 'its' : 'their'} subagents and result are followed there, and this start settles none of them.`)
   }
   return out
 }

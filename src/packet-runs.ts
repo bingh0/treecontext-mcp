@@ -29,6 +29,7 @@ import { quoteClientText } from './workflow-result-line.js'
 import { CLIENT_WORDS_MARK, OUTCOME_NO_STOP, OUTCOME_WITH_SUMMARY, OUTCOME_NO_SUMMARY } from './subagent-endings.js'
 import { WORKFLOW_LABEL_KEY } from './workflow-runs.js'
 import { heardAt } from './heard-at.js'
+import { printedId, printedName, PRINTED_NAME_CHARS } from './packet-limit.js'
 
 export { heardAt }
 import { registryChainOf, type RegistryHandle } from './persistence/session-registry.js'
@@ -99,11 +100,12 @@ function runLine(r: PacketRun, nowSec: number): string {
   const old = r.noEnd?.size ?? 0
   const ended = r.total - r.notYetEnded.length - old
   const apart = old > 0 ? `, ${old} with no end recorded (from before 0.1.0-beta.5)` : ''
-  return `Workflow run "${r.run}" (${labelWords(r.label)}), still open: ${plural(r.total, 'subagent')}, ${ended} ended, ${r.notYetEnded.length} not yet ended${apart}, ${r.noStop} gave no stop; ${heardWords(r, nowSec)}.${(r.notYetKnown ?? 0) > 0 ? ` ${plural(r.notYetKnown!, 'lane')} whose run is not yet known may be its own, counted in none.` : ''}`
+  return `Workflow run ${quoteClientText(r.run)} (${labelWords(r.label)}), still open: ${plural(r.total, 'subagent')}, ${ended} ended, ${r.notYetEnded.length} not yet ended${apart}, ${r.noStop} gave no stop; ${heardWords(r, nowSec)}.${(r.notYetKnown ?? 0) > 0 ? ` ${plural(r.notYetKnown!, 'lane')} whose run is not yet known may be its own, counted in none.` : ''}`
 }
 
 function pointer(s: { id: string; label: string | null }): string {
-  return s.label === null ? s.id : `${s.id} (${quoteClientText(s.label)}, ${CLIENT_WORDS_MARK})`
+  const id = printedId(s.id)
+  return s.label === null ? id : `${id} (${quoteClientText(s.label)}, ${CLIENT_WORDS_MARK})`
 }
 
 /** The names part of a run's line when `k` of its subagents not yet ended are named. */
@@ -216,10 +218,10 @@ export function takeStoppedRunLines(db: Db, treeId: number | null, lane: string 
     // D712: how it stopped, where the store knows: the client's list
     // dropped it, or it stopped with its session (D519, D528).
     const how = s.withSession !== undefined
-      ? `stopped unfinished with its session: ${s.withSession}, and no result arrived; `
+      ? `stopped unfinished with its session: ${printedName(s.withSession, PRINTED_NAME_CHARS)}, and no result arrived; `
       : 'stopped unfinished: the client\'s list of background tasks stopped naming it and no result arrived; '
     out.push(
-      `Workflow run "${s.run}" (${labelWords(r.label)}) ${how}`
+      `Workflow run ${quoteClientText(s.run)} (${labelWords(r.label)}) ${how}`
       + `${plural(r.total, 'subagent')}, ${summary} ended with a summary, ${noSummary} stopped leaving no summary, ${r.noStop} ended without a stop event. `
       + `Read the run: treecontext_export with run ${quoteClientText(s.run)}.`,
     )

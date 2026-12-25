@@ -20,29 +20,29 @@
  {
   "name": "fx18-reading K reading:110: the builder's line names no key",
   "file": "src/hooks/post-tool-door.ts",
-  "find": "${leg.key ? `, key \"${leg.key}\"` : ''}`",
+  "find": "${leg.key ? `, key \"${name(leg.key)}\"` : ''}`",
   "replace": "`",
   "test": "tests/journal/shards/journal-workflow-reading.test.ts",
   "filter": "briefed leg",
-  "note": "fx18-reading, 2026-11-28; the line names the writer, run and key"
+  "note": "fx18-reading, 2026-11-28; the line names the writer, run and key; re-aimed by u31-packet-lines, 2026-12-25"
  },
  {
   "name": "fx18-reading K reading:110: the builder's line names another writer",
   "file": "src/hooks/post-tool-door.ts",
-  "find": "`writer \"${legWriterOf(leg)}\"${leg.run",
+  "find": "`writer \"${name(legWriterOf(leg))}\"${leg.run",
   "replace": "`writer \"agent\"${leg.run",
   "test": "tests/journal/shards/journal-workflow-reading.test.ts",
   "filter": "briefed leg",
-  "note": "fx18-reading, 2026-11-28; the line names the writer"
+  "note": "fx18-reading, 2026-11-28; the line names the writer; re-aimed by u31-packet-lines, 2026-12-25"
  },
  {
   "name": "fx18-reading K reading:110: the builder's line names no run",
   "file": "src/hooks/post-tool-door.ts",
-  "find": "${leg.run ? `, run \"${leg.run}\"` : ''}${leg.key",
+  "find": "${leg.run ? `, run \"${name(leg.run)}\"` : ''}${leg.key",
   "replace": "${leg.key",
   "test": "tests/journal/shards/journal-workflow-reading.test.ts",
   "filter": "briefed leg",
-  "note": "fx18-reading, 2026-11-28; the line names the run"
+  "note": "fx18-reading, 2026-11-28; the line names the run; re-aimed by u31-packet-lines, 2026-12-25"
  },
  {
   "name": "fx18-reading K reading:110: a report before the stop reads as having left no row",

@@ -16,6 +16,7 @@
 import { WORKFLOW_SUBAGENT_AGENT_TYPE } from './persistence/session-registry.js'
 import { ageText } from './references.js'
 import { FUTURE_SLACK_SECS } from './checkpoints.js'
+import { printedName } from './packet-limit.js'
 import { briefsNotHandedOut, allBriefsInEffect, type BriefRecord, type RunReadHandle } from './runs.js'
 
 /** The role every default subagent of every workflow shares. */
@@ -86,10 +87,10 @@ export function lastHandedOutOf(db: RunReadHandle, briefs: BriefRecord[]): Map<s
  *  written by a client or a model, and one line must not grow with them. */
 export const BRIEF_NAME_CHARS = 60
 
-/** A name as a reader shows it: whole, or (the packet) cut. */
+/** A name as a reader shows it, on one line (D1860): whole, or (the packet) cut. */
 type Names = (text: string) => string
-const whole: Names = (text) => text
-const clipName: Names = (text) => (text.length <= BRIEF_NAME_CHARS ? text : `${text.slice(0, BRIEF_NAME_CHARS - 1)}…`)
+const whole: Names = (text) => printedName(text)
+const clipName: Names = (text) => printedName(text, BRIEF_NAME_CHARS)
 
 /** The room the lines of briefs no longer handed out may take in the packet,
  *  past the lines before them (D643: they never give way to the budget, but

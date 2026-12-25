@@ -208,7 +208,9 @@ ratification. [ruled: D253] The constraints the build must not cross:
   bookmark), and one whose retiring entry the store no longer holds.
   [ruled: D1832] The two lines stand among the opening lines and give way
   to the entry's id and the ask where the packet would pass its limit, and
-  the handoffs to their count where it still would. [ruled: D1833]
+  the handoffs to their count where it still would. [ruled: D1833] A
+  packet cut at its limit keeps its end: the line that a record authorises
+  nothing new, and the way to leave a chapter summary. [ruled: D1862]
 - **Scenarios bind on the packet and on the instructions, never on the
   model's reply.** [ruled: D188]
 - **The novice is carried by the instructions.** The handshake text
@@ -265,7 +267,13 @@ ratification. [ruled: D253] The constraints the build must not cross:
   and terminal commands. [ruled: D149, D151, D164, D165, D170, D172,
   D177, D184, D199] The path argument is accepted only inside the
   project directory, so the agent cannot be steered into writing
-  elsewhere. [chosen]
+  elsewhere. [chosen] What a file names (its sender, its own name, its
+  entries' ids and writers) is printed on one line and cut, wherever the
+  packet, a fresh start, the status or the line beside a tool's result
+  shows it: a value from a file never adds a line to them.
+  [ruled: D1860] The first line they quote of an entry's text ends at any
+  line end Unicode names. [ruled: D1861] A date in a file that no calendar
+  holds costs them that date alone. [ruled: D1863]
 - **Other clients: a dated matrix and a doctor that knows each one.**
   Capture is promised only where verified live, Claude Code alone; the
   matrix documents each client's hook support with the documentation's
@@ -1458,3 +1466,4 @@ newest lines had been prepended out of order.*
 - **2026-12-25** — what an audit found install, uninstall and doctor to do or say wrongly, all of it older than beta.6
   (D1852 to D1859, all inferred): the constraint on the developer's own configuration files says what each now does; no
   other constraint changed.
+- **2026-12-25** — a name or an id a handoff file, a merge or a caller sets adds no line to the packet (D1860, a defect the audit of 2026-12-24 found, in every release since 0.1.0-beta.1; D1861, the same through an entry's text; D1862, the packet's cut keeps the line that a record authorises nothing; D1863, a date no calendar holds costs only the date): the handoff constraint and the re-orientation constraint say so; no other constraint changed.
