@@ -15,7 +15,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, utimesSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { openCaptureSandbox, openCaptureWorld, adoptCaptureStore, hookJson, type CaptureWorld } from './journal/capture-harness.js'
 import { recordedSession, replayRecordedSession, storeOfAnEarlierBuild, olderServerHolds } from './journal/standins.js'
@@ -24,7 +24,7 @@ import { decodeContent } from '../src/persistence/content-codec.js'
 import { SCHEMA_HEAD } from '../src/persistence/schema-head.js'
 import {
   DOOR_EVENT_KIND, STOP_FAILURE_KIND, HELD_PENDING_DIR, OUTAGE_SESSIONS_DIR, WAITING_TOLD_DIR, readPendingLines, heldEventOfLine, heldForLaterBuild, pendHeldEvent, pendingBytes,
-  pendingLedgerExists, settlePendingHeldEvents, sessionsWaiting, sessionOutageOf, markSessionOutage, tellOnce, type HeldEvent,
+  anyWaiting, pendingLedgerExists, settlePendingHeldEvents, sessionsWaiting, sessionOutageOf, markSessionOutage, tellOnce, type HeldEvent,
 } from '../src/persistence/held-events.js'
 import { heldNames, parsePendingName, sessionDirExists, sessionDirName } from '../src/persistence/pending-events.js'
 import { mergeStores } from '../src/tools/store-merge.js'
@@ -80,6 +80,18 @@ function asBeta5Left(w: CaptureWorld): void {
   }
 }
 
+/** A prompt event kept beside the store in-process, for the schema `needs`
+ *  (this build's own unless given). */
+const LATER = SCHEMA_HEAD + 1
+const input = (session: string, prompt: string): Record<string, unknown> => ({ hook_event_name: 'UserPromptSubmit', session_id: session, prompt })
+const keep = (w: CaptureWorld, session: string, prompt: string, needs?: number): void => {
+  const at = Date.now() / 1000
+  expect(pendHeldEvent(w.dbPath!, {
+    kind: DOOR_EVENT_KIND, sessionId: session, payload: JSON.stringify({ ...input(session, prompt), cwd: w.proj }), cut: null, receivedAt: at, ledgerId: `${session}:${prompt}`,
+    door: { hook: 'user-prompt-submit', shape: 'whole', namespace: null, client: 'claude-code', schema: null }, ...(needs !== undefined ? { needs } : {}),
+  })).toBe('whole')
+}
+
 describe('beside an older server that still drains the store (D706, D1865)', () => {
   it('its drain takes in no event that waits, spends no attempt and sets none aside; this build\'s drain then replays all, in order', async () => {
     const w = await earlierWorld()
@@ -132,6 +144,8 @@ describe('beside an older server that still drains the store (D706, D1865)', () 
     await ticks(w, 8)
     expect(pending(w)).toEqual([])
     expect(summaries(w, reviewer)).toEqual(['REPORT-TEXT: login looks fine.'])
+    // Its start waited, so the brief was not handed to it: said, once (D706).
+    expect(gaps(w)).toEqual([expect.stringMatching(/^\[capture gap\] The subagent-start event of the reviewer subagent .* the store was at schema 54 .* Its role had a brief in effect, which was not handed to it\.$/)])
   }, 300_000)
 })
 
@@ -176,6 +190,38 @@ describe('what an earlier build left waiting under its own names (D1865)', () =>
     expect(readdirSync(dirname(w.dbPath!)).filter((f) => f.startsWith('held-events-'))).toEqual([])
   }, 300_000)
 
+  it('a temp of a hook that died, whole or cut short, and an outage\'s mark with no event: each is taken in or let go, while another session still waits', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const dbPath = w.dbPath!
+    const [events, outage] = BETA5_NAMES as [string, string, string]
+    // The mark alone, before anything else stands beside the store.
+    for (const s of ['s-marked', 's-whole']) markSessionOutage(dbPath, s, 'database is locked', 1_700_000_000_000)
+    renameSync(beside(w, OUTAGE_SESSIONS_DIR), beside(w, outage))
+    expect([anyWaiting(dbPath), sessionsWaiting(dbPath, ['s-marked'])]).toEqual([true, true])
+    for (const s of ['s-whole', 's-cut']) for (const prompt of ['first', 'second']) keep(w, s, prompt)
+    asBeta5Left(w)
+    // Each session's first event back to the name it was written under,
+    // three minutes old; the second's cut short.
+    for (const s of ['s-whole', 's-cut']) {
+      const dir = join(beside(w, events), sessionDirName(s))
+      const name = readdirSync(dir).sort()[0]!
+      const temp = join(dir, `.tmp-${parsePendingName(name)!.seq}-1-ab`)
+      renameSync(join(dir, name), temp)
+      if (s === 's-cut') writeFileSync(temp, readFileSync(temp, 'utf8').slice(0, -20))
+      const then = Date.now() / 1000 - 180
+      utimesSync(temp, then, then)
+    }
+    // What keeps the window open, so that no mark goes with its directory.
+    keep(w, 's-later', 'for a later build', LATER)
+    await ticks(w, 4)
+    expect(pending(w).map((e) => e.ledgerId)).toEqual(['s-later:for a later build'])
+    expect(replayedIds(w).sort()).toEqual(['s-cut:second', 's-whole:first', 's-whole:second'])
+    expect(gaps(w)).toHaveLength(1)
+    // s-whole's mark went with its last event, s-marked's in the sweep.
+    expect(readdirSync(beside(w, outage))).toEqual([])
+  }, 120_000)
+
   it('its three names are the ones 0.1.0-beta.5 keeps them under', () => {
     expect([HELD_PENDING_DIR, OUTAGE_SESSIONS_DIR, WAITING_TOLD_DIR].map((n) => heldNames(n))).toEqual([
       ['held-events-kept.d', 'held-events-pending.d'], ['held-events-kept-outage', 'held-events-outage'], ['held-events-kept-told', 'held-events-told'],
@@ -184,15 +230,6 @@ describe('what an earlier build left waiting under its own names (D1865)', () =>
 })
 
 describe('an event a later build\'s hooks kept, with this build put back over it (D1865)', () => {
-  const LATER = SCHEMA_HEAD + 1
-  const input = (session: string, prompt: string): Record<string, unknown> => ({ hook_event_name: 'UserPromptSubmit', session_id: session, prompt })
-  const keep = (w: CaptureWorld, session: string, prompt: string, needs?: number): void => {
-    const at = Date.now() / 1000
-    expect(pendHeldEvent(w.dbPath!, {
-      kind: DOOR_EVENT_KIND, sessionId: session, payload: JSON.stringify({ ...input(session, prompt), cwd: w.proj }), cut: null, receivedAt: at, ledgerId: `${session}:${prompt}`,
-      door: { hook: 'user-prompt-submit', shape: 'whole', namespace: null, client: 'claude-code', schema: null }, ...(needs !== undefined ? { needs } : {}),
-    })).toBe('whole')
-  }
   const rowsOf = (w: CaptureWorld, session: string): string[] => q<{ content: string }>(w, 'SELECT content FROM nodes WHERE session_key = ? ORDER BY rowid', session).map((r) => decodeContent(r.content))
 
   it('this build\'s drain leaves it and its session\'s later events, untried, and lets every other session in; the later build\'s drain replays them in order', async () => {

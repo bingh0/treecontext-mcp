@@ -17,6 +17,7 @@ import { lockStore, killAndReap } from './journal/run-world.js'
 import { markSessionOutage } from '../src/persistence/held-marks.js'
 import { recordedSession, replayRecordedSession, clientRunFilesBeside, storeOfAnEarlierBuild, olderServerHolds, BETA5_SCHEMA, type OlderServer } from './journal/standins.js'
 import { IngestionLoop } from '../src/server/ingestion.js'
+import { LeaseClient, leaseHolders, NS_LEASE_TTL_SECS, SWEEP_LEASE_TTL_SECS } from '../src/persistence/leases.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { runMigrations } from '../src/persistence/migrations.js'
 import { migrations } from '../src/persistence/migrations/index.js'
@@ -849,6 +850,30 @@ describe('what the developer is told while events wait, and of events cut to fit
     const raw = new DatabaseSync(after.w.dbPath!)
     try { raw.prepare('UPDATE leases SET heartbeat_at = heartbeat_at - ttl_secs - 1').run() } finally { raw.close() }
     expect(start(after.w)).not.toMatch(/older treecontext|waits beside/)
+  }, 300_000)
+
+  it('a retention sweep\'s lease left by a kill names no older server (D1864)', async () => {
+    const w = world()
+    openCaptureSandbox(w)
+    await storeOfAnEarlierBuild(w.dbPath!)
+    const raw = new DatabaseSync(w.dbPath!)
+    try {
+      new LeaseClient(openNodeSqlite(raw), { pid: process.pid, host: 'here' }).tryAcquire('sweep:project', SWEEP_LEASE_TTL_SECS)
+      raw.prepare('UPDATE leases SET heartbeat_at = heartbeat_at - 200').run()
+      expect(leaseHolders(openNodeSqlite(raw)).map((l) => [l.role, l.live])).toEqual([['sweep:project', true]])
+    } finally { raw.close() }
+    expect(start(w)).not.toMatch(/older treecontext|waits beside/)
+  }, 300_000)
+
+  it('at this build\'s own schema, its own server holding the store and another session\'s event waiting, no older treecontext is named (D1864)', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const raw = new DatabaseSync(w.dbPath!)
+    try { new LeaseClient(openNodeSqlite(raw), { pid: process.pid, host: 'here' }).tryAcquire('ns:project', NS_LEASE_TTL_SECS) } finally { raw.close() }
+    pendOutageEvent(w, 'user-prompt-submit', { hook_event_name: 'UserPromptSubmit', session_id: 'another', prompt: 'waits' }, Date.now() / 1000)
+    const said = start(w)
+    expect(said).toContain('treecontext: 1 event that arrived while this store waited for its upgrade waits for this version\'s server to replay it')
+    expect(said).not.toMatch(/older treecontext|Restart every session/)
   }, 300_000)
 
   it('events cut to fit leave one gap row for their session, the marks on the rows themselves', async () => {

@@ -20,8 +20,8 @@
  {
   "name": "u32 D1864 [3]: any lease counts, one whose time ran out included",
   "file": "src/hooks/door-hold.ts",
-  "find": ".some((l) => l.live)",
-  "replace": ".length > 0",
+  "find": "l.live && (l.role",
+  "replace": "(l.role",
   "test": "tests/upgrade-window-ledger.test.ts",
   "filter": "beside an older server that is running the start says so",
   "note": "u32-upgrade-words, 2026-12-25"
@@ -214,5 +214,68 @@
   "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
   "filter": "takes in none of the events that wait for this build",
   "note": "u32-upgrade-words, 2026-12-25"
+ },
+ {
+  "name": "u32 D1864 [6]: an older server is named at this build's own schema",
+  "file": "src/hooks/door-hold.ts",
+  "find": "const older = below && heldByServer(db)",
+  "replace": "const older = heldByServer(db)",
+  "test": "tests/upgrade-window-ledger.test.ts",
+  "filter": "at this build's own schema, its own server holding the store",
+  "note": "u32-upgrade-words, 2026-12-25; after the review"
+ },
+ {
+  "name": "u32 D1864 [7]: a retention sweep's lease counts as a server",
+  "file": "src/hooks/door-hold.ts",
+  "find": "l.live && (l.role === 'drain' || l.role.startsWith('ns:'))",
+  "replace": "l.live",
+  "test": "tests/upgrade-window-ledger.test.ts",
+  "filter": "lease left by a kill names no older server",
+  "note": "u32-upgrade-words, 2026-12-25; after the review"
+ },
+ {
+  "name": "u32 D1865 [20]: a hook's cheap look misses an outage's mark under the earlier name",
+  "file": "src/persistence/held-marks.ts",
+  "find": "...heldNames(OUTAGE_SESSIONS_DIR)]",
+  "replace": "OUTAGE_SESSIONS_DIR]",
+  "test": "tests/upgrade-window-older-server.test.ts",
+  "filter": "a temp of a hook that died, whole or cut short",
+  "note": "u32-upgrade-words, 2026-12-25; after the review"
+ },
+ {
+  "name": "u32 D1865 [21]: a session's wait misses an outage's mark under the earlier name",
+  "file": "src/persistence/held-marks.ts",
+  "find": "...heldPlaces(dbPath, OUTAGE_SESSIONS_DIR)]",
+  "replace": "...ledgerPaths(dbPath, OUTAGE_SESSIONS_DIR)]",
+  "test": "tests/upgrade-window-older-server.test.ts",
+  "filter": "a temp of a hook that died, whole or cut short",
+  "note": "u32-upgrade-words, 2026-12-25; after the review"
+ },
+ {
+  "name": "u32 D1865 [22]: a freed session's outage mark stays under the earlier name",
+  "file": "src/persistence/held-events.ts",
+  "find": "function clearSessionOutage(dbPath: string, name: string): void {\n  for (const dir of heldPlaces(",
+  "replace": "function clearSessionOutage(dbPath: string, name: string): void {\n  for (const dir of ledgerPaths(",
+  "test": "tests/upgrade-window-older-server.test.ts",
+  "filter": "a temp of a hook that died, whole or cut short",
+  "note": "u32-upgrade-words, 2026-12-25; after the review"
+ },
+ {
+  "name": "u32 D1865 [23]: an outage's mark with no event stays under the earlier name",
+  "file": "src/persistence/held-events.ts",
+  "find": "as a waiting mark with no line did.\n  for (const dir of heldPlaces(",
+  "replace": "as a waiting mark with no line did.\n  for (const dir of ledgerPaths(",
+  "test": "tests/upgrade-window-older-server.test.ts",
+  "filter": "a temp of a hook that died, whole or cut short",
+  "note": "u32-upgrade-words, 2026-12-25; after the review"
+ },
+ {
+  "name": "u32 D1865 [24]: what a dead hook left half-written under the earlier name is not swept",
+  "file": "src/persistence/pending-events.ts",
+  "find": "  const cut: CutShort[] = []\n  for (const root of pendingRoots(dbPath)",
+  "replace": "  const cut: CutShort[] = []\n  for (const root of ledgerPaths(dbPath, HELD_PENDING_DIR)",
+  "test": "tests/upgrade-window-older-server.test.ts",
+  "filter": "a temp of a hook that died, whole or cut short",
+  "note": "u32-upgrade-words, 2026-12-25; after the review"
  }
 ]

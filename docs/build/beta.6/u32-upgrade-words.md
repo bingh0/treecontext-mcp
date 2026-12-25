@@ -72,7 +72,7 @@ that server, 8 s of waiting before the `/clear`.
 | door events it replayed at schema 54 | 0 | 16 |
 | a start after it quit | "18 events ... wait for this version's server" | "served by an older treecontext" (false) |
 | a start just after a kill | the line (its lease is live) | the line |
-| after this branch's (the base's) own server ran | 19 replayed, all by it, no gap, nothing left beside the store | 19 in all, 16 or more of them by the released server; 1 gap |
+| after this branch's (the base's) own server ran | 19 replayed, all by it, 1 gap (the brief was not handed to the subagent, D706; this table first said none), nothing left beside the store | 19 in all, 16 or more of them by the released server; 1 gap |
 | the subagent's summary | its report | its closing sentence |
 
 Its leases were the two the stand-in takes: `ns:project` for 90 s and `drain` for 60 s.
@@ -164,3 +164,39 @@ Only the new test file and the D1865 scenario use that drain, and both ran again
   first start asks you to restart every session. The start could also check whether the holder's process still exists on
   this machine. Against: a process number can be reused, and a store on a shared disk has holders on other machines. My
   recommendation is to leave it, since it corrects itself in under two minutes.
+
+## For the gate
+
+**Is it acceptable that going back to `0.1.0-beta.5` in the middle of a session can leave a finished subagent with no stop
+on record?** (The review's note 7. Not decided here.)
+
+- *Example.* You upgrade, and a subagent starts. Before this version's server has opened the store you put beta.5 back,
+  and the subagent finishes under beta.5. Then you upgrade again. Its start waited for this version, out of beta.5's
+  sight, so beta.5 did not know the subagent when it stopped. After the second upgrade everything that waited is taken
+  in, but the finished subagent reads as not ended. beta.5's own start and doctor say nothing of what waits. Before this
+  unit, beta.5 replayed the 6 events and recorded the stop.
+- *The case against accepting it.* It is a new wrong reading, it stays, and the changelog says only that beta.5 cannot
+  say that events wait. beta.5 is the version somebody unhappy with beta.6 goes back to.
+- *The other choice.* Keep the events under beta.5's name again. Then every beta.5 server left running during the upgrade
+  takes them in by its own rules, and a subagent sent back across a `/clear` gets the wrong summary (D1865).
+- *Recommendation:* accept it. It needs a downgrade and a second upgrade around one running subagent, before the server
+  has opened the store once; a server left running is common. Add one sentence to the changelog's D1865 entry that says
+  so. I did not add it, since the gate may choose otherwise.
+
+## After the review
+
+The review (`review-u32-upgrade-words.md`) passed the unit with seven notes. A new agent took notes 1 to 6; note 7 is above.
+
+| Note | Done |
+| --- | --- |
+| 1, five readers of the earlier names with no test | one test in `tests/upgrade-window-older-server.test.ts` (a whole temp, a cut temp, a lone outage mark under beta.5's names, while another session still waits); rows D1865 [20] to [24] |
+| 2, the false line at this build's own schema | a test in `tests/upgrade-window-ledger.test.ts`; row D1864 [6] |
+| 3, "no gap" | the table above is put right; the test of the briefed subagent asserts that one gap by its words |
+| 4, "at most 90 seconds" | `heldByServer` counts only the drain's lease and a namespace's; the D1864 row says so; a test with a sweep's lease 200 s old; row D1864 [7]; row D1864 [3] re-aimed |
+| 5, D1865 promised by version | the row now speaks of the server's store schema |
+| 6, `src/hooks/README.md` | the new name, and what an earlier build left under its own |
+
+The one line of product code changed is note 4's. No row marked `[V]` was touched. The review's other choices for the gate,
+such as more words in the line about a later version's events, were left alone.
+
+RESULTS

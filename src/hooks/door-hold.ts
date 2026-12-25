@@ -94,10 +94,12 @@ export function waitAtDoor(dbPath: string, input: Record<string, unknown>, o: {
 /** Whether a server holds the store now: a live row of `leases`, which every
  *  server from schema 021 on keeps while it runs and gives back when it
  *  ends. One killed outright gives nothing back: its row reads live until
- *  its time runs out (NS_LEASE_TTL_SECS, 90 s). A store that cannot say (no
- *  such table) is held by no server this can name. */
+ *  its time runs out (NS_LEASE_TTL_SECS, 90 s). Only the two roles a running
+ *  server holds count: a retention sweep's lease outlives a kill by up to
+ *  300 s (SWEEP_LEASE_TTL_SECS) and says nothing of a server. A store that
+ *  cannot say (no such table) is held by no server this can name. */
 function heldByServer(db: { prepare(sql: string): { get(...a: never[]): unknown } }): boolean {
-  try { return leaseHolders(db as never).some((l) => l.live) } catch { return false }
+  try { return leaseHolders(db as never).some((l) => l.live && (l.role === 'drain' || l.role.startsWith('ns:'))) } catch { return false }
 }
 
 /**
