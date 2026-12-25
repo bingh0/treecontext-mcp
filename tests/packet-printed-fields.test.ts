@@ -17,7 +17,7 @@
  * The forged turns themselves, through the real import tool and the real
  * session-start hook, are in tests/developer-turn-forgery.test.ts.
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -47,7 +47,15 @@ import { parseToolResult } from './helpers/mcp-result.js'
 
 const MAIN: GitSelf = { worktree: null, branch: 'main', cwd: '/repo', toplevel: '/repo', commonDir: '/repo/.git' }
 const closers: Array<() => unknown> = []
-afterEach(async () => { for (const c of closers.splice(0).reverse()) await c() })
+// One clock for every print of a test: a packet is printed again and again and
+// its texts compared, and the import stamps each with the machine's clock and
+// takes no moment of its caller's, so a minute that turned between two prints
+// read as a difference (flake record, row 10). Date alone is held, at the
+// moment the test begins; timers run.
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: Date.now() }) })
+afterEach(async () => {
+  try { for (const c of closers.splice(0).reverse()) await c() } finally { vi.useRealTimers() }
+})
 
 async function emptyStore() {
   const dir = mkdtempSync(join(tmpdir(), 'tc-u31-'))
