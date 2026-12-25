@@ -30,7 +30,7 @@
   "name": "u29 D1844 [4]: what a pointer replaced is left out",
   "file": "src/server/server.ts",
   "find": "          ...(p.supersedes ? { supersedes: p.supersedes } : {}),\n",
-  "replace": "",
+  "replace": "          // left out\n",
   "test": "tests/journal/shards/journal-orchestration.test.ts",
   "filter": "without its whole metadata",
   "note": "u29-status-shape, 2026-12-25"
@@ -84,7 +84,7 @@
   "name": "u29 D1846 [10]: a search of every lane does not say what it covered",
   "file": "src/server/server.ts",
   "find": "          scopeNote = { searched: 'the whole store, every lane' }\n",
-  "replace": "",
+  "replace": "          // left out\n",
   "test": "tests/journal/shards/journal-orchestration.test.ts",
   "filter": "a search of the whole store says so",
   "note": "u29-status-shape, 2026-12-25"
