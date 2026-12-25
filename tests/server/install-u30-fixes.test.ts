@@ -668,3 +668,49 @@ describe("D1758 beside D1853: install's record alone still names a profile to un
     expect(existsSync(skill)).toBe(false)
   }, 180_000)
 })
+
+// ── Round 1 of the unit's review (docs/build/beta.6/review-u30-install-fixes.md) ──
+
+/** The command of one of treecontext's scripts in this home, as a developer may write it into a line of their own. */
+const scriptIn = (h: Home, name: string): string => join(h.home, '.claude', 'hooks', posix ? name : `${name}.cmd`).replace(/\\/g, '/')
+
+describe('D1855: doctor over a line of the developer\'s that names a hook of treecontext\'s', () => {
+  for (const line of ['~/bin/after.sh && treecontext hook stop', 'cat ~/.claude/hooks/tc-stop']) {
+    it(`"${line}" is the only one: the events nothing is wired on are named, and what each loses`, () => {
+      const h = mkHome()
+      ok(h.run(['install', '--yes']))
+      writeJson(h.settings, { hooks: { Stop: [{ hooks: [{ type: 'command', command: line }] }] } })
+      const out = h.run(['doctor']).out
+      const row = doctorRow(out, 'Claude Code: capture events')
+      expect(row).toMatch(/^\[warn\] .*not wired: .*PostToolUse \(no tool call is journaled\)/)
+      expect(row).toContain('SessionStart (no session is registered and no re-orientation packet is shown)')
+      expect(row).toMatch(/fix: treecontext install --force --agent claude/)
+      // The one event the line stands on is not among them, and the main row does not say that nothing at all is wired.
+      expect(row).not.toMatch(/ Stop \(/)
+      expect(out).not.toMatch(/no hook wired/)
+    }, 180_000)
+  }
+
+  it('in the place of treecontext\'s own entry for one event: that event is not said to be unwired', () => {
+    const h = mkHome()
+    ok(h.run(['install', '--yes']))
+    const data = readJson(h.settings) as { hooks: Record<string, Group[]> }
+    data.hooks['Stop'] = [{ hooks: [{ type: 'command', command: `~/bin/after.sh && "${scriptIn(h, 'tc-stop')}" --client claude-code` }] }]
+    writeJson(h.settings, data)
+    expect(doctorRow(h.run(['doctor']).out, 'Claude Code: capture events')).toBe('')
+  }, 180_000)
+
+  it('another program\'s script with such a name covers neither the session start on /clear nor the call record', () => {
+    const h = mkHome()
+    ok(h.run(['install', '--yes']))
+    const data = readJson(h.settings) as { hooks: Record<string, Array<{ matcher?: string; hooks: unknown[] }>> }
+    data.hooks['SessionStart'] = data.hooks['SessionStart']!.filter((g) => g.matcher !== 'clear' && g.matcher !== 'resume')
+    data.hooks['SessionStart'].push(...['clear', 'resume'].map((matcher) => ({ matcher, hooks: [{ type: 'command', command: '/opt/tools/my-tc-session-start' }] })))
+    for (const g of data.hooks['PreToolUse']!) g.matcher = 'mcp__treecontext__treecontext_insert'
+    data.hooks['PreToolUse']!.push({ matcher: '*', hooks: [{ type: 'command', command: '/opt/tools/my-tc-call-record' }] })
+    writeJson(h.settings, data)
+    const out = h.run(['doctor']).out
+    expect(doctorRow(out, 'Claude Code: re-orientation hooks')).toMatch(/^\[warn\] .*session-start is not wired on clear and resume/)
+    expect(doctorRow(out, 'Claude Code: call record')).toMatch(/^\[warn\] .*has the matcher "mcp__treecontext__treecontext_insert", which does not match/)
+  }, 180_000)
+})

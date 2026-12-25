@@ -1036,4 +1036,5 @@ node dist/server/cli.js doctor      # after a build
 - Every read of a settings file's hooks goes through `hookEntries`, and every
   removal through `stripOwnedHooks` (D1853): a developer's file holds null
   groups, groups with no `hooks` list and entries with no command. Whose a
-  command is is `hookOwnership`'s answer alone (D1854)
+  command is is `hookOwnership`'s answer alone (D1854), in doctor's rows too
+  (`wiresScript`)

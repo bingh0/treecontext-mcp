@@ -619,5 +619,41 @@
   "test": "tests/server/install-u30-fixes.test.ts",
   "filter": "names only what each file holds, for the clients in its scope",
   "note": "u30-install-fixes, 2026-12-25; audit subject 3, W4"
+ },
+ {
+  "name": "u30 D1855 [10]: doctor names no unwired event where only a developer's line names a hook",
+  "file": "src/server/installer.ts",
+  "find": "  for (const { event, entry } of hookEntries(settings['hooks'])) if (hookOwnership(entry.command) === 'joined') view[event] ??= []\n",
+  "replace": "",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "after.sh && treecontext hook stop\" is the only one",
+  "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 1"
+ },
+ {
+  "name": "u30 D1855 [11]: a developer's line in the place of an entry leaves its event unwired",
+  "file": "src/server/installer.ts",
+  "find": "  for (const { event, entry } of hookEntries(settings['hooks'])) if (hookOwnership(entry.command) === 'joined') view[event] ??= []\n",
+  "replace": "",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "in the place of treecontext's own entry for one event",
+  "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 1; the false alarm"
+ },
+ {
+  "name": "u30 D1855 [12]: a developer's line counts as no hook at all",
+  "file": "src/server/installer.ts",
+  "find": "hookOwnership(entry.command) !== 'other'))) return null",
+  "replace": "hookOwnership(entry.command) === 'own'))) return null",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "after.sh && treecontext hook stop\" is the only one",
+  "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 1; the reviewer's mutation that lived"
+ },
+ {
+  "name": "u30 D1855 [13]: the session start and the call record go by the letters in a command, as before",
+  "file": "src/server/installer.ts",
+  "find": "  hookOwnership(cmd) !== 'other' && String(cmd).includes(",
+  "replace": "  String(cmd).includes(",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "another program's script with such a name covers neither",
+  "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 6"
  }
 ]

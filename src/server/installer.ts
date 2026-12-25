@@ -2391,10 +2391,17 @@ export function claudeForkStartUnwired(settings: Record<string, unknown>): boole
   return !starts.some(matchesFork)
 }
 
+/** Whether a hook command is wired to a script of treecontext's: its own, or a
+ *  line of the developer's that names it (D1854), as the capture events are
+ *  read (claudeCaptureEventsUnwired); never another program's script whose
+ *  name holds that one's. */
+const wiresScript = (cmd: unknown, script: string): boolean =>
+  hookOwnership(cmd) !== 'other' && String(cmd).includes(`${TC_HOOK_PREFIX}${script}`)
+
 /** The matcher of each SessionStart entry that runs treecontext's session-start. */
 function sessionStartMatchers(settings: Record<string, unknown>): unknown[] {
   return hookEntries(settings['hooks'])
-    .filter(({ event, entry }) => event === 'SessionStart' && typeof entry.command === 'string' && entry.command.includes(`${TC_HOOK_PREFIX}session-start`))
+    .filter(({ event, entry }) => event === 'SessionStart' && wiresScript(entry.command, 'session-start'))
     .map(({ matcher }) => matcher)
 }
 
@@ -2411,10 +2418,13 @@ export function claudeSessionStartUnwired(settings: Record<string, unknown>): st
 /** The events of the block install writes today that hold none of
  *  treecontext's entries in these settings, where they hold some: an
  *  installation wired by a build from before an event was added (D402;
- *  PostToolUseFailure and PostToolBatch, D400 and D401). Empty when the
- *  settings hold no treecontext entry at all: doctor's own row says that (claudeHooksNotWired). */
+ *  PostToolUseFailure and PostToolBatch, D400 and D401). A line of the
+ *  developer's that names a hook of treecontext's (hookOwnership `joined`)
+ *  stands for its event and for no other. Empty when the settings hold
+ *  neither: doctor's own row says that (claudeHooksNotWired). */
 export function claudeCaptureEventsUnwired(settings: Record<string, unknown>, claudeVersion: string | null = null): string[] {
   const view = ownedHookView(settings['hooks'])
+  for (const { event, entry } of hookEntries(settings['hooks'])) if (hookOwnership(entry.command) === 'joined') view[event] ??= []
   if (Object.keys(view).length === 0) return []
   // D1821: the Interrupt event is missed only by a client known to have it;
   // for any other its own row speaks (claude-event-floors.ts interruptRow).
@@ -2441,7 +2451,7 @@ export function claudeCallRecordCoverage(settings: Record<string, unknown>): { m
   const matchers: Array<string | null> = []
   for (const m of arr as LooseMatcher[]) {
     if (!m || typeof m !== 'object' || !Array.isArray(m.hooks)) continue
-    if (!m.hooks.some((h) => typeof h?.command === 'string' && h.command.includes(`${TC_HOOK_PREFIX}call-record`))) continue
+    if (!m.hooks.some((h) => wiresScript(h?.command, 'call-record'))) continue
     matchers.push(typeof m.matcher === 'string' ? m.matcher : null)
   }
   if (matchers.length === 0) return null
