@@ -571,7 +571,8 @@ store. A call matched by the client's call id is observed, in the store or in
 the archive retention moved it to; one matched by session, tool, time and input
 text (a call from before ids were stored, or a deduplicated one) is inferred
 and unverified. It exits 0 only when every call is observed, 1 when a call is
-missing, 3 when some are only inferred. `--live` runs one headless session
+missing, 3 when some are only inferred, or when an archive that may have held
+them cannot be read. `--live` runs one headless session
 with a success, a failure and a refusal of each kind against the installed
 build (it writes a store and a binding under `~/.treecontext` and a
 transcript under `~/.claude/projects`; `--help` names the command that
