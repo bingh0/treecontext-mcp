@@ -2137,12 +2137,15 @@ export function createServer(
         // A caller's own MemoryStore may return nothing, or anything else.
         const leftRetired = (resolve().delete(node_id) as DeleteResult | undefined)?.leftRetired ?? []
         stats.recordDelete()
-        // D1870: a delete restores nothing, so it names what it leaves.
+        // D1870: a delete makes no retired plan or note live, so it names
+        // them. Only a plan's text inserted again does that (the dedup hit
+        // arms the retired entry); a plain note's folds into it unchanged.
         const left = leftRetired.length > 0
           ? {
               left_retired: leftRetired,
-              left_retired_note: 'The deleted entry had superseded these, and they stay retired: a delete brings none back. '
-                + 'To bring one back, insert a new entry that says it again, with metadata.next_session=true if it is a plan to resume.',
+              left_retired_note: 'The deleted entry had superseded these, and they stay retired. '
+                + 'To bring a plan back, insert its text again with metadata.next_session=true. '
+                + 'To bring a plain note back, write it in new words: the retired entry keeps the old ones, so inserting that text again writes no new entry and leaves it retired.',
             }
           : {}
         return { content: [{ type: 'text' as const, text: JSON.stringify({ deleted: true, node_id, ...left }) }] }

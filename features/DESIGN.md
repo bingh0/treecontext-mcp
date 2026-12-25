@@ -37,10 +37,12 @@ Two consumption modes, one store:
   `merge_from_agent` — gated by tool-access policies
   (`full` / `contributor` / `read_only`). A delete of an id the store
   does not hold deletes nothing and says the id was not found.
-  [ruled: D1772] A delete restores nothing: its reply names the entries
-  the deleted one had superseded and left retired, and the tool says that
-  the journal's record of the call that wrote an entry keeps its text.
-  [ruled: D1869, D1870]
+  [ruled: D1772] A delete makes no retired resume pointer or note live
+  again: its reply names those the deleted entry had superseded, and how
+  one comes back. (A run's checkpoints and briefs carry no such mark:
+  which is in effect is read from the newer row, so with that row gone the
+  older one is in effect again.) The tool says that the journal's record
+  of the call that wrote an entry keeps its text. [ruled: D1869, D1870]
 - **Library** (`FlatStore`): the same journal with no server, no
   transport, no hooks — for programs that want a memory, not an agent.
 

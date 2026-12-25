@@ -17,6 +17,7 @@ import type { MemoryStore } from '../src/memory-store.js'
 import { REPLY_FENCE_KEY } from '../src/persistence/echo-index.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { CLIENT_SIDE_CALL_KIND, CLIENT_WRITER, registerSelf } from '../src/persistence/session-registry.js'
+import { briefsOfKey } from '../src/runs.js'
 import { REPLY_CEILING_BYTES } from '../src/server/reply-ceiling.js'
 import { createServer } from '../src/server/server.js'
 
@@ -98,6 +99,35 @@ describe('a delete names what it leaves retired (D1870)', () => {
     // What it names is what status no longer lists, and nothing came back.
     const pointers = ((await call('status', { scope: 'all' })).json['resume_pointers'] as Json[]).map((p) => p['node_id'])
     expect(pointers).toEqual([two])
+  })
+
+  it('does not name an entry made active again, by its text inserted again with status "active"', async () => {
+    const path = join(dirOf(), 's.db')
+    const call = await serve(await open(path))
+    const active = async (content: string, extra: Json = {}): Promise<string> => String((await call('insert', { content, metadata: { status: 'active' }, ...extra })).json['node_id'])
+    const old = await active('The importer is being written')
+    const other = await active('The exporter is being written')
+    const newer = await active('Both are being written this week', { supersedes: [old, other] })
+    expect(await active('The importer is being written')).toBe(old)
+    const marks = raw<{ by: string; status: string }>(path, "SELECT json_extract(metadata_json, '$.superseded_by') AS by, json_extract(metadata_json, '$.status') AS status FROM nodes WHERE node_id IN (?, ?) ORDER BY rowid", old, other)
+    expect(marks.map((m) => ({ ...m })), 'both still say what superseded them').toEqual([{ by: newer, status: 'active' }, { by: newer, status: 'superseded' }])
+    expect((await call('delete', { node_id: newer })).json['left_retired']).toEqual([other])
+  })
+
+  it('a run\'s checkpoint and brief: the older one is in effect again, and the reply lists nothing', async () => {
+    const store = await open(join(dirOf(), 's.db'))
+    const call = await serve(store)
+    const put = async (content: string, metadata: Json, supersedes?: string): Promise<string> =>
+      String((await call('insert', { content, metadata: { run: 'r-u33', key: 'build', ...metadata }, ...(supersedes ? { supersedes: [supersedes] } : {}) })).json['node_id'])
+    const inEffect = async (): Promise<unknown[]> => ((await call('query', { key_lookup: { run: 'r-u33', key: 'build' } })).json['checkpoints'] as Json[]).map((c) => c['node_id'])
+    const briefs = (): string[] => briefsOfKey(store.store.database, null, 'r-u33', 'build').map((b) => b.nodeId)
+    const one = await put('The importer is half written', { kind: 'checkpoint' })
+    const two = await put('The importer is written', { kind: 'checkpoint' }, one)
+    const first = await put('Review the importer', { kind: 'brief', brief_for: 'reviewer' })
+    const second = await put('Review the importer and its tests', { kind: 'brief', brief_for: 'reviewer' }, first)
+    expect([await inEffect(), briefs()]).toEqual([[two], [second]])
+    for (const id of [two, second]) expect((await call('delete', { node_id: id })).json).toEqual({ deleted: true, node_id: id })
+    expect([await inEffect(), briefs()]).toEqual([[one], [first]])
   })
 
   it('says nothing more of an entry that had superseded nothing: the reply is as it was', async () => {

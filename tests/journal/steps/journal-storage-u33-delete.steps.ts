@@ -15,8 +15,8 @@ import { callEchoed, echoTool, ftsNodeIds } from '../../helpers/echo-capture.js'
 import type { StorageWorld } from './journal-storage.steps.js'
 
 interface Deleted { noteId: string; mark: string; reply?: Record<string, unknown> }
-/** D1870: the two plans, the older one's stored row before the delete, and the reply. */
-interface Replaced { older: string; newer: string; rowBefore: string; reply?: Record<string, unknown> }
+/** D1870: the two entries, the older one's stored row before the delete, the reply, and what the last insert answered. */
+interface Replaced { older: string; newer: string; rowBefore: string; reply?: Record<string, unknown>; again?: Record<string, unknown> }
 type W = StorageWorld & CaptureWorld & { u33?: Deleted; u33Plans?: Replaced }
 
 /** The tool of every row that holds `word` anywhere in its stored text, read
@@ -90,17 +90,22 @@ export function deleteWordsDefiner(reg: Registry<W>): void {
     expect((await pointersOf(w)).map((p) => p['node_id'])).toEqual([newer])
     w.u33Plans = { older, newer, rowBefore: rowOf(w, older) }
   })
-  reg.define(/^the agent deletes the newer plan by its id$/, async (w: W) => {
+  reg.define(/^the agent deletes the (?:newer plan|correction) by its id$/, async (w: W) => {
     w.u33Plans!.reply = parseTool(await w.client!.callTool({ name: 'treecontext_delete', arguments: { node_id: w.u33Plans!.newer } }))
   })
-  reg.define(/^the reply names the older plan, says it stays retired, and says that a new entry brings it back$/, (w: W) => {
+  const namesTheOlder = (w: W): string => {
     const r = w.u33Plans!.reply!
     expect(r['deleted']).toBe(true)
     expect(r['node_id']).toBe(w.u33Plans!.newer)
     expect(r['left_retired']).toEqual([w.u33Plans!.older])
     expect(String(r['left_retired_note'])).toMatch(/stay retired/)
-    expect(String(r['left_retired_note'])).toMatch(/new entry/)
-    expect(String(r['left_retired_note'])).toMatch(/next_session/)
+    return String(r['left_retired_note'])
+  }
+  reg.define(/^the reply names the older plan, says it stays retired, and says that its text inserted again as a next step brings it back$/, (w: W) => {
+    expect(namesTheOlder(w)).toMatch(/To bring a plan back, insert its text again with metadata\.next_session=true\./)
+  })
+  reg.define(/^the reply names the older note, says it stays retired, and says that its own text again leaves it so and new words bring it back$/, (w: W) => {
+    expect(namesTheOlder(w)).toMatch(/To bring a plain note back, write it in new words: .*inserting that text again writes no new entry and leaves it retired\./)
   })
   reg.define(/^the older plan is untouched in the store, and status lists no resume pointer$/, async (w: W) => {
     expect(rowOf(w, w.u33Plans!.older), 'the delete changed the older plan').toBe(w.u33Plans!.rowBefore)
@@ -109,5 +114,34 @@ export function deleteWordsDefiner(reg: Registry<W>): void {
   reg.define(/^the agent writes "(.+)" again as its next step$/, async (w: W, text) => { await plan(w, String(text)) })
   reg.define(/^status lists that plan, and no other$/, async (w: W) => {
     expect((await pointersOf(w)).map((p) => p['preview'])).toEqual(['Plan one: the importer first, next the exporter'])
+  })
+  const note = async (w: W, content: string, supersedes?: string[]): Promise<Record<string, unknown>> =>
+    parseTool(await w.client!.callTool({ name: 'treecontext_insert', arguments: { content, ...(supersedes ? { supersedes } : {}) } }))
+  const markedBy = (w: W, id: string): unknown => rawAll<{ by: unknown }>(w, "SELECT json_extract(metadata_json, '$.superseded_by') AS by FROM nodes WHERE node_id = ?", id)[0]!.by
+  const entries = (w: W): number => rawAll<{ n: number }>(w, 'SELECT COUNT(*) AS n FROM nodes')[0]!.n
+  reg.define(/^a note "(.+)" that the note "(.+)" corrected$/, async (w: W, one, two) => {
+    await openLiveStore(w)
+    await mcpOver(w)
+    const older = String((await note(w, String(one)))['node_id'])
+    const second = await note(w, String(two), [older])
+    expect(second['superseded'], 'the correction retired the older note').toEqual([older])
+    w.u33Plans = { older, newer: String(second['node_id']), rowBefore: rowOf(w, older) }
+  })
+  reg.define(/^the agent writes the note "(.+)" again$/, async (w: W, text) => {
+    expect(entries(w), 'the older note alone is left').toBe(1)
+    w.u33Plans!.again = await note(w, String(text))
+  })
+  reg.define(/^no new entry is written, and the older note is still marked as superseded by the deleted one$/, (w: W) => {
+    expect(w.u33Plans!.again!['node_id']).toBe(w.u33Plans!.older)
+    expect(entries(w)).toBe(1)
+    expect(rowOf(w, w.u33Plans!.older), 'the older note changed').toBe(w.u33Plans!.rowBefore)
+    expect(markedBy(w, w.u33Plans!.older)).toBe(w.u33Plans!.newer)
+  })
+  reg.define(/^the agent writes the note in new words, "(.+)"$/, async (w: W, text) => { w.u33Plans!.again = await note(w, String(text)) })
+  reg.define(/^a new entry holds them, and nothing marks it as superseded$/, (w: W) => {
+    const id = String(w.u33Plans!.again!['node_id'])
+    expect(id).not.toBe(w.u33Plans!.older)
+    expect(entries(w)).toBe(2)
+    expect(markedBy(w, id)).toBeNull()
   })
 }
