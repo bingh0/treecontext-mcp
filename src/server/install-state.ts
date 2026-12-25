@@ -575,6 +575,11 @@ export function installStateUnreadable(): boolean {
   return db === 'absent' ? parseLegacy() === null : !('state' in db)
 }
 
+/** Whether this home has no record of any kind: no database, no mark that one existed, no older build's file (D1859). */
+export function installStateAbsent(): boolean {
+  return readDb() === 'absent' && legacyBytes() === undefined
+}
+
 /** Whether the record's database could not be locked (doctor's wording, D976). */
 export function installStateLocked(): boolean {
   const db = readDb()

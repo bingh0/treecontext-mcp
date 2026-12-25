@@ -2119,6 +2119,11 @@ treecontext uninstall --agent vscode --hooks-only # drop its hooks, keep the MCP
 `install` does not manage: the stale hooks go, the working MCP registration
 stays.
 
+Run `uninstall` before you delete `~/.treecontext`: install's record in
+there is what tells its tool approvals and its `"idleCompaction": false`
+from yours. Without it `uninstall` leaves them, names each file that holds
+them for you to clean by hand, and says that it is incomplete.
+
 **Neither command touches your journals.** They stay at
 `~/.treecontext/stores/`. To remove those too:
 

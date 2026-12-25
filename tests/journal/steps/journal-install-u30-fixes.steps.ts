@@ -7,7 +7,7 @@
  * read the files; neither is run here. The Claude Code version install reads
  * is the stand-in `claude`'s (setClaudeVersion).
  */
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { expect } from 'vitest'
@@ -365,5 +365,39 @@ export const installU30FixesDefiner = (reg: Registry<InstallWorld>): void => {
 
   reg.define(/^the config in place is a fresh one with capture on$/, (w: InstallWorld) => {
     expect(readFileSync(globalConfig(w), 'utf8')).toMatch(/^# treecontext global configuration\n[^]*^capture = true$/m)
+  })
+
+  const agySettings = (w: InstallWorld): string => join(w.ihome!, '.gemini', 'antigravity-cli', 'settings.json')
+  const FOUR = ['status', 'query', 'export', 'insert']
+  const allowIn = (file: string): string[] => (readJson(file)['permissions'] as { allow: string[] }).allow
+  const CLAUDE_RULES = FOUR.map((t) => `mcp__treecontext__treecontext_${t}`)
+  const AGY_RULES = FOUR.map((t) => `mcp(treecontext/treecontext_${t})`)
+  const inWords = (rules: string[]): string => `${rules.slice(0, -1).join(', ')} and ${rules.at(-1)!}`
+  reg.define(/^an install for Claude Code and Antigravity CLI, and treecontext's whole folder in the home deleted since$/, async (w: InstallWorld) => {
+    await openInstallWorld(w, ['.claude', join('.gemini', 'antigravity-cli')])
+    setClaudeVersion(w, '2.1.358')
+    const run = tcCli(w, ['install', '--yes'])
+    expect(run.status, run.out).toBe(0)
+    rmSync(join(w.ihome!, '.treecontext'), { recursive: true })
+  })
+
+  reg.define(/^each client's settings file still holds the four approvals, and Claude Code's the idle-compaction key$/, (w: InstallWorld) => {
+    expect(allowIn(homeSettings(w))).toEqual(CLAUDE_RULES)
+    expect(readJson(homeSettings(w))['idleCompaction']).toBe(false)
+    expect(allowIn(agySettings(w))).toEqual(AGY_RULES)
+  })
+
+  reg.define(/^the run names both files with what each holds, for the developer to remove by hand, and does not say it is complete$/, (w: InstallWorld) => {
+    expect(w.irun!.status, w.irun!.out).toBe(0)
+    const lines = w.irun!.stderr.split('\n')
+    const at = lines.findIndex((l) => l.includes('it removes none of the following; remove them by hand where install wrote them:'))
+    expect(at, w.irun!.out).toBeGreaterThanOrEqual(0)
+    expect(lines.slice(at + 1, at + 3)).toEqual([
+      `  Claude Code: ${homeSettings(w)} — the permissions.allow rules ${inWords(CLAUDE_RULES)}, and "idleCompaction": false`,
+      `  Antigravity CLI: ${agySettings(w)} — the permissions.allow rules ${inWords(AGY_RULES)}`,
+    ])
+    expect(w.irun!.stdout.split('\n').filter((l) => l.startsWith('Uninstall '))).toEqual([
+      "Uninstall incomplete: install's record is not there, so what it would have named was left: see the warning above.",
+    ])
   })
 }

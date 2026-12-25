@@ -547,5 +547,77 @@
   "test": "tests/journal/shards/journal-install.test.ts",
   "filter": "a second global config that does not parse takes nothing from the first",
   "note": "u30-install-fixes, 2026-12-25; audit subject 3, W5; the scenario's own binding"
+ },
+ {
+  "name": "u30 D1859 [6]: an uninstall with no record says nothing of it, as before",
+  "file": "src/server/installer.ts",
+  "find": "&& installStateAbsent() ? noRecordLeftovers(platform, inScope) : []",
+  "replace": "&& installStateAbsent() && installStateLocked() ? noRecordLeftovers(platform, inScope) : []",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "names only what each file holds, for the clients in its scope",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W4"
+ },
+ {
+  "name": "u30 D1859 [7]: it names the four whatever the file holds",
+  "file": "src/server/installer.ts",
+  "find": "APPROVED_TOOLS.map(rule).filter(r => allow.includes(r))",
+  "replace": "APPROVED_TOOLS.map(rule).filter(() => allow.length > 0)",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "names only what each file holds, for the clients in its scope",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W4"
+ },
+ {
+  "name": "u30 D1859 [8]: a key in a home install never saw is said to be left",
+  "file": "src/server/installer.ts",
+  "find": "  const idle = file === main && data[IDLE_COMPACTION_KEY] === false && installWasHere",
+  "replace": "  const idle = file === main && data[IDLE_COMPACTION_KEY] === false",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a key install wrote beside no approvals is named by the hooks beside it",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W4"
+ },
+ {
+  "name": "u30 D1859 [9]: a key beside treecontext's hooks alone is not named",
+  "file": "src/server/installer.ts",
+  "find": "const installWasHere = rules.length > 0 || hookEntries(data['hooks']).some(h => typeof h.entry.command === 'string' && copyOwnedCommand(h.entry.command))",
+  "replace": "const installWasHere = rules.length > 0",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a key install wrote beside no approvals is named by the hooks beside it",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W4"
+ },
+ {
+  "name": "u30 D1859 [10]: an older build's record counts as none",
+  "file": "src/server/install-state.ts",
+  "find": "return readDb() === 'absent' && legacyBytes() === undefined",
+  "replace": "return readDb() === 'absent'",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "an older build's record is a record",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W4"
+ },
+ {
+  "name": "u30 D1859 [11]: the run still ends as complete",
+  "file": "src/server/installer.ts",
+  "find": ": noRecord.length > 0 ? ' install\\'s record is not there,",
+  "replace": ": noRecord.length > 99 ? ' install\\'s record is not there,",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "names only what each file holds, for the clients in its scope",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W4"
+ },
+ {
+  "name": "u30 D1859 [12]: Antigravity CLI's file is not named",
+  "file": "src/server/installer.ts",
+  "find": "if (rules.length > 0) lines.push(`Antigravity CLI: ${agySettingsPath()} — ${rulesLine(rules)}`)",
+  "replace": "if (rules.length > 99) lines.push(`Antigravity CLI: ${agySettingsPath()} — ${rulesLine(rules)}`)",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "with no install record at all, uninstall names the approvals and the key it leaves",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W4; the scenario's own binding"
+ },
+ {
+  "name": "u30 D1859 [13]: the client named alone is not the scope",
+  "file": "src/server/installer.ts",
+  "find": "(slug: string): boolean => fullScope || agents.some(a => a.slug === slug)",
+  "replace": "(_slug: string): boolean => fullScope || agents.length > 0",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "names only what each file holds, for the clients in its scope",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W4"
  }
 ]

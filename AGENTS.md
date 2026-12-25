@@ -1027,4 +1027,13 @@ node dist/server/cli.js doctor      # after a build
   Codex's app server. A reinstall that changes nothing must leave
   `~/.codex/hooks.json` byte for byte, since any change to a hook's place
   or text makes Codex distrust it
-
+- Install writes a file only where its bytes change (`atomicWrite` compares,
+  `writeOwnScript` for the launcher and the hook scripts, D1858) and replaces
+  it by one rename: a hook may be starting while install runs, so never write
+  one of these in place, and never unlink first except on Windows. A new
+  write of install's goes through them and reports `unchanged` where they say
+  nothing was written
+- Every read of a settings file's hooks goes through `hookEntries`, and every
+  removal through `stripOwnedHooks` (D1853): a developer's file holds null
+  groups, groups with no `hooks` list and entries with no command. Whose a
+  command is is `hookOwnership`'s answer alone (D1854)

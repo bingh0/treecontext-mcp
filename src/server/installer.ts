@@ -50,7 +50,7 @@ import {
   codexToolsOnlyLine, codexHooksPath, codexHookReport, codexHooksPresent, writeTarget, unwritableFile, otherWiredCodexLine, CODEX_INSTALL_PROBE_TIMEOUT_MS, type CodexHooksOutcome,
 } from './codex-hooks.js'
 import { codexHome, codexHomeNote } from './codex-home.js'
-import { forgetCreatedFile, forgetWritten, installCreated, installStateLocked, installStateMarkPath, installStateUnreadable, readWritten, recordCreatedFile, recordWritten, repairInstallState, type WrittenFile, type WrittenWhat } from './install-state.js'
+import { forgetCreatedFile, forgetWritten, installCreated, installStateAbsent, installStateLocked, installStateMarkPath, installStateUnreadable, readWritten, recordCreatedFile, recordWritten, repairInstallState, type WrittenFile, type WrittenWhat } from './install-state.js'
 import {
   type AgentDefinition, type Platform,
   AGENTS, claudeCodePresent, detectAgents, geminiSettingsPath, getAgent, getConfigPath,
@@ -4867,6 +4867,38 @@ export function lostRecordLeftovers(platform: Platform, inScope: (slug: string) 
   return lines
 }
 
+/**
+ * What uninstall leaves where there is no install record at all (the whole
+ * `~/.treecontext` deleted first, say): the same shapes, but only those a
+ * settings file really holds, since a home install never wrote into has no
+ * record either. Nothing is removed (D1859).
+ */
+function noRecordLeftovers(platform: Platform, inScope: (slug: string) => boolean): string[] {
+  const lines: string[] = []
+  const rulesIn = (data: Record<string, unknown>, rule: (t: string) => string): string[] => {
+    const allow = (data['permissions'] as { allow?: unknown } | null | undefined)?.allow
+    return Array.isArray(allow) ? APPROVED_TOOLS.map(rule).filter(r => allow.includes(r)) : []
+  }
+  const rulesLine = (rules: string[]): string => `the permissions.allow ${rules.length === 1 ? 'rule' : 'rules'} ${andList(rules)}`
+  if (inScope('claude')) {
+    const main = getAgent('claude') ? getHookSettingsPath(getAgent('claude')!, platform) : null
+    for (const file of claudeApprovalFiles(platform)) {
+      const data = settingsData(file)
+      const rules = rulesIn(data, CLAUDE_DIALECT.rule)
+      // The key alone is as likely the developer's own: it is named beside another thing install writes there.
+      const installWasHere = rules.length > 0 || hookEntries(data['hooks']).some(h => typeof h.entry.command === 'string' && copyOwnedCommand(h.entry.command))
+      const idle = file === main && data[IDLE_COMPACTION_KEY] === false && installWasHere
+      const held = [...(rules.length > 0 ? [rulesLine(rules)] : []), ...(idle ? [`"${IDLE_COMPACTION_KEY}": false`] : [])]
+      if (held.length > 0) lines.push(`Claude Code: ${file} — ${held.join(', and ')}`)
+    }
+  }
+  if (inScope('agy')) {
+    const rules = rulesIn(settingsData(agySettingsPath()), AGY_DIALECT.rule)
+    if (rules.length > 0) lines.push(`Antigravity CLI: ${agySettingsPath()} — ${rulesLine(rules)}`)
+  }
+  return lines
+}
+
 export async function uninstall(opts: {
   yes: boolean
   dryRun: boolean
@@ -4937,15 +4969,27 @@ export async function uninstall(opts: {
   // file and in the shapes install writes, for the developer to remove by
   // hand. It still exits 0, as install does over the same record.
   // A record that cannot be locked is not lost: the first write below says so (D976).
+  const inScope = (slug: string): boolean => fullScope || agents.some(a => a.slug === slug)
   const lostRecord = !opts.hooksOnly && installStateUnreadable() && !installStateLocked()
-    ? lostRecordLeftovers(platform, (slug) => fullScope || agents.some(a => a.slug === slug))
+    ? lostRecordLeftovers(platform, inScope)
     : null
+  // D1859: no record at all, over files that hold what only a record can
+  // give back. The same words; nothing to repair, and nothing to say where
+  // the files hold none of it.
+  const noRecord = !opts.hooksOnly && !lostRecord && installStateAbsent() ? noRecordLeftovers(platform, inScope) : []
+  const withoutRecordWarning = '[warn] Without install\'s record uninstall cannot tell what install wrote from what you wrote, so it removes none of the following; '
+    + 'remove them by hand where install wrote them:'
+  if (noRecord.length > 0) {
+    console.error(`[warn] treecontext's install record ${installStatePath()} is not there.`)
+    console.error(withoutRecordWarning)
+    for (const line of noRecord) console.error(`  ${line}`)
+    console.log()
+  }
   if (lostRecord) {
     // The repair says where the record went; a dry run moves nothing.
     if (opts.dryRun) console.error(`[warn] treecontext's install record ${installStatePath()} could not be read (a real run settles it, as install does).`)
     else repairInstallState()
-    console.error('[warn] Without install\'s record uninstall cannot tell what install wrote from what you wrote, so it removes none of the following; '
-      + 'remove them by hand where install wrote them:')
+    console.error(withoutRecordWarning)
     for (const line of lostRecord) console.error(`  ${line}`)
     if (lostRecord.length === 0) console.error('  (none of the files install writes these into is here)')
     console.log()
@@ -5434,7 +5478,8 @@ export async function uninstall(opts: {
   // named by it. A dry run changes nothing.
   if (!opts.dryRun) forgetWritten(w => !entryStillWritten(w))
 
-  const lostNote = lostRecord && lostRecord.length > 0 ? ' install\'s record could not be read, so what it would have named was left: see the warning above.' : ''
+  const lostNote = lostRecord && lostRecord.length > 0 ? ' install\'s record could not be read, so what it would have named was left: see the warning above.'
+    : noRecord.length > 0 ? ' install\'s record is not there, so what it would have named was left: see the warning above.' : ''
   if (results.length === 0) {
     console.log(`Nothing to uninstall.${lostNote}`)
   } else {

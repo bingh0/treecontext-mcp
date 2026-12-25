@@ -1055,3 +1055,12 @@ Feature: Journal install — setup is auditable, reversible, and honest
     And the config in place is a fresh one with capture on
     # The second used to take the first one's name, and the run said only
     # that a config was created.
+
+  @D1859 @D390
+  Scenario: with no install record at all, uninstall names the approvals and the key it leaves
+    Given an install for Claude Code and Antigravity CLI, and treecontext's whole folder in the home deleted since
+    When uninstall runs
+    Then each client's settings file still holds the four approvals, and Claude Code's the idle-compaction key
+    And the run names both files with what each holds, for the developer to remove by hand, and does not say it is complete
+    # Only the record tells install's rules from the developer's, so they stay
+    # (D390). The run used to say "Uninstall complete." and name nothing.

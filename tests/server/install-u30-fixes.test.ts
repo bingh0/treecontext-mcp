@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
 import { spawnCli, type CliSpawnResult } from '../helpers/cli-spawn.js'
 import { writeFakeClaude } from '../journal/standins.js'
-import { forgetRecord } from '../helpers/install-record.js'
+import { forgetRecord, legacyRecordPath, readRecord } from '../helpers/install-record.js'
 
 const posix = process.platform !== 'win32'
 const dirs: string[] = []
@@ -580,5 +580,70 @@ describe('D1859: a broken global config.toml is kept, each one, and said', () =>
     expect(out).toMatch(/config\.toml \[skipped — unparseable config could not be side-filed; left untouched\]/)
     expect(readFileSync(join(dir, 'config.toml'), 'utf8')).toBe(broken(9))
     expect(readFileSync(join(dir, 'config.toml.corrupt'), 'utf8')).toBe(broken(8))
+  }, 180_000)
+})
+
+describe('D1859: an uninstall with no install record at all names what it leaves', () => {
+  const CLAUDE_FOUR = ['status', 'query', 'export', 'insert'].map((t) => `mcp__treecontext__treecontext_${t}`)
+  const NOT_THERE = "Uninstall incomplete: install's record is not there, so what it would have named was left: see the warning above."
+  const endOf = (r: CliSpawnResult): string[] => r.stdout.split('\n').filter((l) => /^(Uninstall (in)?complete|Nothing to uninstall)/.test(l))
+  const warnings = (r: CliSpawnResult): string[] => r.stderr.split('\n').filter((l) => l.startsWith('[warn]'))
+  const withAgy = (h: Home): string => {
+    mkdirSync(join(h.home, '.gemini', 'antigravity-cli'), { recursive: true })
+    return join(h.home, '.gemini', 'antigravity-cli', 'settings.json')
+  }
+  const forgetAll = (h: Home): void => rmSync(join(h.home, '.treecontext'), { recursive: true })
+
+  it('names only what each file holds, for the clients in its scope, in a dry run too, and removes none of it', () => {
+    const h = mkHome()
+    const agy = withAgy(h)
+    ok(h.run(['install', '--yes']))
+    forgetAll(h)
+    // The developer took two of the four out of Claude Code's file by hand.
+    const settings = readJson(h.settings)
+    writeJson(h.settings, { ...settings, permissions: { allow: ['Bash(ls)', CLAUDE_FOUR[0]!, CLAUDE_FOUR[3]!] } })
+    const claudeLine = `  Claude Code: ${h.settings} — the permissions.allow rules ${CLAUDE_FOUR[0]!} and ${CLAUDE_FOUR[3]!}, and "idleCompaction": false`
+
+    const one = ok(h.run(['uninstall', '--yes', '--dry-run', '--agent', 'agy']))
+    expect(one.stderr).toContain(`  Antigravity CLI: ${agy} — the permissions.allow rules mcp(treecontext/treecontext_status), `)
+    expect(one.stderr.split('\n').filter((l) => l.startsWith('  Claude Code: '))).toEqual([])
+    const dry = ok(h.run(['uninstall', '--yes', '--dry-run']))
+    expect(dry.stderr.split('\n')).toContain(claudeLine)
+    expect(endOf(dry)).toEqual([`${NOT_THERE} (dry-run)`])
+
+    const run = ok(h.run(['uninstall', '--yes']))
+    expect(run.stderr).toContain(`[warn] treecontext's install record ${join(h.home, '.treecontext', 'install-state.db')} is not there.`)
+    expect(run.stderr.split('\n')).toContain(claudeLine)
+    expect(endOf(run)).toEqual([NOT_THERE])
+    expect(readJson(h.settings)['permissions']).toEqual({ allow: ['Bash(ls)', CLAUDE_FOUR[0], CLAUDE_FOUR[3]] })
+    expect(readJson(h.settings)['idleCompaction']).toBe(false)
+  }, 180_000)
+
+  it('a key install wrote beside no approvals is named by the hooks beside it; one in a home install never saw is not', () => {
+    const wired = mkHome()
+    ok(wired.run(['install', '--yes', '--no-tool-approvals']))
+    forgetAll(wired)
+    const run = ok(wired.run(['uninstall', '--yes']))
+    expect(run.stderr.split('\n')).toContain(`  Claude Code: ${wired.settings} — "idleCompaction": false`)
+    expect(endOf(run)).toEqual([NOT_THERE])
+    expect(warnings(run)).toHaveLength(2)
+
+    const never = mkHome()
+    writeJson(never.settings, { idleCompaction: false, permissions: { allow: ['Bash(ls)'] } })
+    const quiet = ok(never.run(['uninstall', '--yes']))
+    expect(warnings(quiet)).toEqual([])
+    expect(endOf(quiet)).toEqual(['Nothing to uninstall.'])
+  }, 180_000)
+
+  it("an older build's record is a record: what it names is taken back, and nothing is said to be left", () => {
+    const h = mkHome()
+    ok(h.run(['install', '--yes']))
+    const doc = readRecord(h.home)
+    forgetRecord(h.home)
+    writeJson(legacyRecordPath(h.home), doc)
+    const run = ok(h.run(['uninstall', '--yes']))
+    expect(endOf(run)).toEqual(['Uninstall complete.'])
+    expect(warnings(run)).toEqual([])
+    expect(readJson(h.settings)['permissions']).toBeUndefined()
   }, 180_000)
 })

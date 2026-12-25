@@ -9708,9 +9708,9 @@ D1858 2026-12-25 [I]
 # the audit of 2026-12-24, subject 3, finding W2, and subject 1, finding 4, whose one fix serves both; every release up to `0.1.0-beta.5` said `updated` of 15 files that were the same; the launcher's line now carries its detail (an edited copy that was kept) as the scripts' lines do; src/server/installer.ts `atomicWrite`, `writeOwnScript`, src/server/install-state.ts `recordWritten`; unit u30-install-fixes
 
 D1859 2026-12-25 [I]
-  resp:  what a run sets aside or leaves is kept, and said: a global `config.toml` that does not parse is kept as `config.toml.corrupt` while that name is free and under a dated name after it, never over an earlier copy, and the run names the copy and says that what the file set is back at the defaults; one that cannot be kept is left as it is, and said [I]
+  resp:  what a run sets aside or leaves is kept, and said: a global `config.toml` that does not parse is kept as `config.toml.corrupt` while that name is free and under a dated name after it, never over an earlier copy, and the run names the copy and says that what the file set is back at the defaults; one that cannot be kept is left as it is, and said; an uninstall that finds no install record of any kind removes no more than before, names each settings file that holds treecontext's approvals or, beside them or its hooks, the idle-compaction key, with what each holds, and ends as incomplete, in the words of a record that cannot be read [I]
   ->     structural
   sib:   none -- the developer's settings lost with the first copy of a file broken twice is what this prevents, not a behaviour
   serves: N9
-  touches: D51 D53 D120
-# the audit of 2026-12-24, subject 3, finding W5, in every release up to `0.1.0-beta.5`; the name `config.toml.corrupt` is the design feature's ("install side-files a corrupt config before replacing it"), which stands as it was; src/server/installer.ts `installGlobalConfig`, `freeBackupPath`; unit u30-install-fixes
+  touches: D51 D53 D120 D361 D390 D976
+# the audit of 2026-12-24, subject 3, findings W5, in every release up to `0.1.0-beta.5`, and W4; the name `config.toml.corrupt` is the design feature's ("install side-files a corrupt config before replacing it"), which stands as it was; src/server/installer.ts `installGlobalConfig`, `freeBackupPath`, `noRecordLeftovers`, src/server/install-state.ts `installStateAbsent`; the last of the unit's range, so it holds both; unit u30-install-fixes
