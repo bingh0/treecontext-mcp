@@ -154,10 +154,11 @@ describe('the reminder script and the event on its stdin (D1882)', () => {
       readFileSync(join(root!, version, file), 'utf8').split('\n').filter((l) => l.trim() !== '').map((l) => JSON.parse(l) as Record<string, unknown>)
         .filter((e) => e['hook_event_name'] === 'SessionStart').map((event) => ({ from: `${client!} ${version}/${file}`, event }))))))()
   const isSubagents = (e: Record<string, unknown>): boolean => e['agent_id'] !== undefined
-  /** The event as text: as the client writes it, and with a space after
-   *  each colon, on one line and on lines of their own. */
+  /** The event as text: as the client writes it (one line, a newline at its
+   *  end), the same with no newline, and with a space after each colon, on
+   *  one line and on lines of their own. */
   const spellings = (e: Record<string, unknown>): string[] => [
-    JSON.stringify(e), `{${Object.entries(e).map(([k, v]) => `${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(', ')}}`, `${JSON.stringify(e, null, 2)}\n`,
+    `${JSON.stringify(e)}\n`, JSON.stringify(e), `{${Object.entries(e).map(([k, v]) => `${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(', ')}}`, `${JSON.stringify(e, null, 2)}\n`,
   ]
   /** Starts with a subagent's id in every way that is not one: another
    *  field's words, an id with nothing in it, a type alone. */
@@ -328,6 +329,15 @@ describe('a compaction in another checkout than the one registered (D1884)', () 
       expect(at('/p/work/.claude/worktrees/feat', '/p/work/.claude/worktrees/feat', '/p/work')).toBe(false)
       expect(at('/p/work', '/p/work', '/p/work/.claude/worktrees/feat')).toBe(false)
       expect(at('/p/work-2', '/p/work-2', '/p/work')).toBe(false)
+    })
+    it('is the name the client itself wrote for a directory with a letter outside ASCII, an underscore, a dot and a space', () => {
+      // Read from the client's own transcripts' folder (2.1.358), not made by
+      // the rule under test: each such character is one dash.
+      const [dir, written] = ['/work/Fr\u00fch_2.x \u00e9\u65e5\u672c', '-work-Fr-h-2-x----']
+      const kept = (folder: string): boolean => clientKeepsSessionIn({ cwd: dir, toplevel: dir }, `/h/.claude/projects/${folder}/s.jsonl`)
+      expect(kept(written)).toBe(true)
+      for (const other of ['-work-Fr-h_2-x----', '-work-Fr\u00fch-2-x-\u00e9\u65e5\u672c', '-work-Fr-h-2-x-']) expect(kept(other), other).toBe(false)
+      expect(clientFolderName(dir), 'the stand-in names it as the client does').toBe(written)
     })
     it('outside git, matches the event\'s own directory alone', () => {
       expect(at('/p/notes', null, '/p/notes')).toBe(true)

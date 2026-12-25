@@ -196,5 +196,23 @@
   "test": "tests/hooks/subagent-compaction.test.ts",
   "filter": "and none beside or above it",
   "note": "u36-compaction-lane, 2026-12-25"
+ },
+ {
+  "name": "u36 D1884 [10]: the folder's name keeps an underscore",
+  "file": "src/hooks/git-self.ts",
+  "find": "dir.replace(/[^a-zA-Z0-9]/g, '-')",
+  "replace": "dir.replace(/[^a-zA-Z0-9_]/g, '-')",
+  "test": "tests/hooks/subagent-compaction.test.ts",
+  "filter": "is the name the client itself wrote",
+  "note": "u36-compaction-lane, the fix round, 2026-12-25"
+ },
+ {
+  "name": "u36 D1884 [11]: the folder's name keeps letters outside ASCII",
+  "file": "src/hooks/git-self.ts",
+  "find": "dir.replace(/[^a-zA-Z0-9]/g, '-')",
+  "replace": "dir.replace(/[^\\p{L}\\p{N}]/gu, '-')",
+  "test": "tests/hooks/subagent-compaction.test.ts",
+  "filter": "is the name the client itself wrote",
+  "note": "u36-compaction-lane, the fix round, 2026-12-25"
  }
 ]
