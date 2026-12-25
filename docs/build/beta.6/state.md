@@ -28,8 +28,14 @@ The workflows go on by themselves after a `/clear` and write their reviews to th
 
 1. Done: the gates of u23, of batch 8 and of batch 10, all MERGE, all merged (86776d4). Every unit built so far is in
    `beta.6/scoping`, u27 too.
-2. Next: nothing is left to build without a ruling but the documentation unit (its brief is to write). Then the full mutation
-   table, the matrix when the owner allows the push, and flake row 11 traced.
+2. The owner is away on 2026-12-26 and agreed (2026-12-25, "ok those sound very reasonable to work on") to this work without him,
+   all on Opus, medium effort, gated here:
+   - wf_2b42726c-45d: the full mutation table on the merged head (`b6/mutation-table`, report `mutation-table-merged.md`, log
+     `mutation-table-merged.log` in the notes folder) and flake rows 11 and 10 (`b6/flakes-10-11`, report `flakes-10-11.md`). A
+     product cause of row 11 is NOT fixed by its agent: it comes to the gate.
+   - wf_9df22a63-c0d: u38-docs (`b6/u38-docs`, brief `batch11/u38-docs.md`): build, review, one fix round.
+   - then: smoke tests of the built package in throw-away homes.
+   Not agreed and not to be done without his yes: any push (the matrix), the outside review, the version, the release.
 3. **Framing for the owner, one question at a time**, each with a second agent's attack first:
    - Events sent after the shell moved to another project go to that project's journal and wait there unread
      (`2-capture-verified.md`). Recommendation so far: the project the session started in.
