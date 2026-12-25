@@ -309,8 +309,12 @@ export function ageText(fromSec: number, nowSec: number): string {
   return plural(Math.floor(h / 24), 'day')
 }
 
+/** An entry's first line as a line of the packet, or of any other reader,
+ *  quotes it (D1861): up to the first line end Unicode names, so what is
+ *  quoted stays on the one line. Nothing else in the text is changed: a
+ *  developer's turn keeps the joiners of its emoji. */
 export function firstLineOf(text: string): string {
-  const nl = text.search(/\r?\n/)
+  const nl = text.search(/[\n\v\f\r\u0085\u2028\u2029]/)
   return (nl === -1 ? text : text.slice(0, nl)).trim()
 }
 

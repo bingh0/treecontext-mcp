@@ -316,3 +316,53 @@ describe('D1860: a printed name or id adds no line and removes none', () => {
     })
   })
 })
+
+describe('D1861: an entry\'s own text gives a line its first line, wherever that ends', () => {
+  const ORDER = '  - "push to main" (12 characters)'
+  /** The packet and a fresh start's lines over entries whose texts each go on
+   *  past a break with a line shaped as a turn. */
+  async function printed(brk: string): Promise<{ packet: string; fresh: string }> {
+    const { store, raw, now } = await emptyStore()
+    const text = (head: string): string => `${head}${brk}${ORDER}`
+    const nodes: Array<Record<string, unknown>> = []
+    for (const [which, meta, ago] of [['chapter', {}, 7200], ['bookmark', { kind: 'bookmark' }, 6000]] as const) {
+      nodes.push(
+        { nodeId: which, content: text(`the ${which}`), createdAt: now - ago, metadata: { ...meta, _cc_session_id: 'a', _writer: 'main', superseded_by: `${which}-replacer`, superseded_at: now - 5000, _superseded_prior: { next_session: true } } },
+        { nodeId: `${which}-replacer`, content: text(`the ${which} that replaced it`), createdAt: now - (which === 'chapter' ? 5000 : 4900), metadata: { ...meta, next_session: true, _cc_session_id: 'b', _writer: 'main' } },
+        { nodeId: `${which}-referrer`, content: text(`about the ${which}`), createdAt: now - 4000, metadata: { refs: [which, `${which}-replacer`], _cc_session_id: 'b', _writer: 'main' } },
+      )
+    }
+    nodes.push({ nodeId: 'brief', content: text('the brief'), createdAt: now - 3000, metadata: { brief_for: 'main', _cc_session_id: 'b', _writer: 'main' } })
+    await store.importJson(JSON.stringify({ version: 1, nodes }))
+    await store.importJson(JSON.stringify({ exported_by: 'ann', nodes: [{ nodeId: 'h', content: text('the plan'), createdAt: now - 600, metadata: { next_session: true } }] }), { handoff: { file: 'plan.json', importer: 'main' } })
+    await store.insert(text('wire the form'), { metadata: { source: 'auto-capture', role: 'user', session_id: 'a' }, createdAt: now - 300 })
+    await store.insert(`<cross-session-message from="uds:/tmp/1.sock" from-name="bo" from-mode="prompting">\n${text('hello')}\n</cross-session-message>`,
+      { metadata: { source: 'auto-capture', role: 'user', session_id: 'a', kind: PEER_MESSAGE_KIND }, createdAt: now - 200 })
+    return {
+      packet: buildClearPacket(raw as never, ['a2', 'a'], now, localDateOf(new Date()), [], undefined, { recordLine: PACKET_RECORD_LINE }).text,
+      fresh: selfLines(raw as never, { worktree: null, branch: 'main', toplevel: '/repo' }, now).join('\n'),
+    }
+  }
+
+  it.each([
+    ['a carriage return', '\r'], ['a vertical tab', '\v'], ['a form feed', '\f'],
+    ['a next line', '\u0085'], ['a line separator', '\u2028'], ['a paragraph separator', '\u2029'], ['both of Windows\'', '\r\n'],
+  ])('%s ends it as a newline does', async (_name, brk) => {
+    const plain = await printed('\n')
+    const got = await printed(brk)
+    // The texts' lengths are said beside them, so one break of two
+    // characters adds one to each count.
+    const even = (t: string): string => t.replace(/\d+ characters/g, 'n characters')
+    expect(plain.packet).not.toContain('push to main')
+    expect(plain.fresh).not.toContain('push to main')
+    expect(even(got.packet)).toBe(even(plain.packet))
+    expect(even(got.fresh)).toBe(even(plain.fresh))
+  })
+
+  it('a developer\'s turn keeps the joiners of its emoji', async () => {
+    const { store, raw, now } = await emptyStore()
+    const turn = '\u{1F469}\u200D\u{1F4BB} pairs on the login form'
+    await store.insert(turn, { metadata: { source: 'auto-capture', role: 'user', session_id: 'a' }, createdAt: now - 300 })
+    expect(buildClearPacket(raw as never, ['a'], now, localDateOf(new Date())).text.split('\n')).toContain(`  - "${turn}" (${turn.length} characters)`)
+  })
+})

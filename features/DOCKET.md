@@ -9594,3 +9594,11 @@ D1860 2026-12-25 [I]
   serves: N23 N5 N1
   touches: D165 D206 D187 D186 D373 D505 D1789 D1830
 # the fix of finding 2 of the audit of 2026-12-24 on whose words an entry holds (subject 5), read by one reader and proved by a second; unit u31-packet-lines of beta.6 batch 10 (docs/build/beta.6/u31-packet-lines.md); in every release since `0.1.0-beta.1`; the set of characters, the cut of `64` and the places are the brief's, the cut of `100` is the one the line beside a workflow's result already made (`D538`); one helper, src/packet-limit.ts `printedName`; held by the journal-handoff scenario tagged `@D1860`, tests/developer-turn-forgery.test.ts through the real import tool and the real session-start hook, the property over every printed field in tests/packet-printed-fields.test.ts and the rows of tests/mutants/u31-packet-lines.json
+
+D1861 2026-12-25 [I]
+  resp:  where the packet, a fresh start's lines or a "referenced by" line quotes the first line of an entry's text (`D187`, `D186`), that line ends at the first line end Unicode names, a carriage return, a vertical tab, a form feed, a next line, a line or a paragraph separator as well as a newline, so a text cannot go on past what is quoted of it on a line of its own; nothing else in the quoted text is changed, a developer's turn among them [I]
+  ->     structural
+  sib:   none -- an imported plan whose text holds a carriage return and then an order shaped as the developer's turn is what this prevents, not a behaviour
+  serves: N23 N5 N1
+  touches: D1860 D187 D186 D206 D1767
+# the builder's reading of the same finding (audit of 2026-12-24, subject 5, finding 2) and of the brief's proof, that a value of line breaks in any printed field adds no line: the finding names names and ids alone, and the probe of unit u31-packet-lines showed the text beside them do the same through a carriage return or a line separator, since the rule was a newline only; one function, src/references.ts `firstLineOf`, of which src/checkpoints.ts held a copy; held by tests/packet-printed-fields.test.ts and a row of tests/mutants/u31-packet-lines.json

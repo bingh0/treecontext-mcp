@@ -17,7 +17,7 @@
  */
 import type { SqlHandle as DatabaseType } from './persistence/node-sqlite.js'
 import { decodeContent } from './persistence/content-codec.js'
-import { referencedBy, entryNamed, retirementsOf, ageText, plural, laneOfRow, summarizeLanes, pointerKindWords, pointerLabel, MAIN_LANE, OTHER_LANES_NAMED, type LaneSummary, type Retirement } from './references.js'
+import { referencedBy, entryNamed, retirementsOf, ageText, plural, firstLineOf as firstLine, laneOfRow, summarizeLanes, pointerKindWords, pointerLabel, MAIN_LANE, OTHER_LANES_NAMED, type LaneSummary, type Retirement } from './references.js'
 import { MAIN_WRITER, placeInWords, sessionChainWith, clientFenceSql, FENCED_KINDS } from './persistence/session-registry.js'
 import { packetRoom, printedId, printedName } from './packet-limit.js'
 import { peerMessageShownOf, PEER_MESSAGES_HEADING } from './door-tools.js'
@@ -661,11 +661,6 @@ export const CHAPTER_HOWTO =
 
 /** The once-a-day nudge for a session with no chapter summary (D198). */
 export const CHAPTER_NUDGE = `Tip for the developer, once today: before the next clear, leave a chapter summary. ${CHAPTER_HOWTO}`
-
-function firstLine(text: string): string {
-  const nl = text.search(/\r?\n/)
-  return (nl === -1 ? text : text.slice(0, nl)).trim()
-}
 
 function clip(text: string, max: number): string {
   return text.length <= max ? text : `${text.slice(0, max - 1)}…`

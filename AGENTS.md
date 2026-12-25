@@ -638,7 +638,8 @@ node dist/server/cli.js doctor      # after a build
   `quoteClientText`, never raw: an imported row, a merged one or a caller's
   metadata sets it, and a line break in it writes lines of its own into the
   packet (D1860). Never through `clip`, which keeps such characters because
-  a developer's turn keeps its emoji's joiners. Clean where it is printed,
+  a developer's turn keeps its emoji's joiners; an entry's text is quoted by
+  its first line, `firstLineOf` (references.ts, D1861). Clean where it is printed,
   never where it is stored. A new printed field gets a row in
   tests/packet-printed-fields.test.ts and a mutant
 - A run's open or close row written through the tools while the writer
