@@ -25,7 +25,7 @@ owner, and reading what is hard. Builders, reviewers and fixers stay on Opus. No
 | u27 dependencies | `b6/u27-dependencies` 46656fb | reviews passed. Merge only while no agent runs: every worktree links the main checkout's `node_modules`, and the merge needs `npm ci`. `DESIGN.md` line 698: 2.6.0 is the lowest version accepted |
 | u30 install fixes | `b6/u30-install-fixes` 1c76f37, based on `b6/base-u23` | both reviews read, notes fixed; merges after u23 |
 | u31 nothing imported adds a line to the packet | `b6/u31-packet-lines` faa381f, based on u25 | review passed, notes fixed; merges after u25 |
-| u37 an entry with an impossible date | `b6/u37-odd-dates`, based on u31 | review passed on 39bff98; its notes are being fixed; merges after u31 |
+| u37 an entry with an impossible date | `b6/u37-odd-dates`, based on u31 | 5e0d8fc; review passed, notes fixed; merges after u31 |
 | u32 the upgrade's words | `b6/u32-upgrade-words` 0bdb880 | review passed, notes 1 to 6 fixed; note 7 (going back to beta.5 in mid-session) is for the gate |
 | u34 test debt | `b6/u34-test-debt` | building |
 | u35 other tools' hooks are left alone | `b6/u35-other-hooks`, based on u30 | building; merges after u30 |
