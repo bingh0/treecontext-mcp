@@ -1,6 +1,6 @@
 # Where the beta.6 build stands (kept by the coordinator; read this first after a /clear)
 
-Written 2026-12-25 06:40 UTC. The branch is `beta.6/scoping`, ahead of its remote; nothing since 1546e98 is pushed.
+Written 2026-12-25 07:05 UTC. The branch is `beta.6/scoping`, ahead of its remote; nothing since 1546e98 is pushed.
 "The notes folder" is the coordinator's, outside the repository; the journal's newest chapter names it.
 
 ## How to spend the strongest model
@@ -17,16 +17,16 @@ owner, and reading what is hard. Builders, reviewers and fixers stay on Opus. No
 | u28 macOS letter-case probe | merged | its answer is the macOS lane's one line |
 | u33 the tools' words | merged at f3c7b00 | suite: 5 failures, none its own, all green alone (`docs/flake-record.md` rows 5, 8, 9) |
 | u23 interrupted turns | `b6/u23-interrupt` e18036b | **waits for its gate**; three reviews read |
-| u24 columns, retention, migration 056 | `b6/u24-columns-retention` | fix round 125f5ed, second review running; then **the gate of batch 8** |
+| u24 columns, retention, migration 056 | `b6/u24-columns-retention` | both reviews read; the second one's notes are being fixed on 125f5ed; then **the gate of batch 8**. At the merge its rows D1823 to D1828 stand above D1869 |
 | u25 the packet keeps its chapter | `b6/u25-packet-chapter` af0c33c | reviews passed, notes fixed; **the gate of batch 8** |
 | u26 a report once in a lane | `b6/u26-trail-preview` c0024ce | review passed, notes fixed; **the gate of batch 8** |
 | u27 dependencies | `b6/u27-dependencies` 46656fb | reviews passed. Merge only while no agent runs: every worktree links the main checkout's `node_modules`, and the merge needs `npm ci`. `DESIGN.md` line 698: 2.6.0 is the lowest version accepted |
-| u30 install fixes | `b6/u30-install-fixes` a98dd46, based on `b6/base-u23` | second review running; merges after u23 |
+| u30 install fixes | `b6/u30-install-fixes`, based on `b6/base-u23` | both reviews read; the second one's notes are being fixed on a98dd46; merges after u23 |
 | u31 nothing imported adds a line to the packet | `b6/u31-packet-lines` faa381f, based on u25 | review passed, notes fixed; merges after u25 |
 | u37 an entry with an impossible date | `b6/u37-odd-dates`, based on u31 | building |
 | u32 the upgrade's words | `b6/u32-upgrade-words` 0bdb880 | review passed, notes 1 to 6 fixed; note 7 (going back to beta.5 in mid-session) is for the gate |
-| u34 test debt | not started | starts by itself after u30's review |
-| u35 other tools' hooks are left alone | brief `batch10/u35-other-hooks.md` | launch when u30's review has passed, on u30's head |
+| u34 test debt | `b6/u34-test-debt` | building |
+| u35 other tools' hooks are left alone | `b6/u35-other-hooks`, based on u30 | starts by itself when u30's notes are fixed; merges after u30 |
 | u36 a subagent's compaction never moves the session | `b6/u36-compaction-lane` 24d4e69 | built but for part 5, first review running. Part 5 (a start that claims a recovery note settles the older ones) would change D430, ratified: for the owner, recommended yes; the change is 42db6e5, taken out by c9678e0 |
 | u29 the status reply's shape | brief in `batch9/` | launch when batches 7 and 8 are merged |
 
@@ -35,8 +35,8 @@ The workflows go on by themselves after a `/clear` and write their reviews to th
 ## The queue for the strongest model, in this order
 
 1. **The gate of u23**, one fresh agent or the main session itself. Read `review-u23-interrupt-3.md`, the hand-over in the branch and
-   `gate-batch7.md` (its form is the model); append to that file. The trial merge `b6/base-u23` (72e0fda) is older than u28 and u33: try the
-   merge again in a scratch clone. Three text conflicts, both sides kept, the docket in id order. It must answer whether an unreadable
+   `gate-batch7.md` (its form is the model); append to that file. The merged tree is ready: branch `b6/trial-u23` (e42c9f0), built, with
+   typecheck, lint, release-scan, the guards and both units' own tests green, docket lint 159. It must answer whether an unreadable
    client version gets `Interrupt` wired.
 2. **The gate of batch 8**, u24 with u25 and u26: write `gate-batch8.md`. u24 is the one with a migration.
 3. **Framing for the owner, one question at a time**, each with a second agent's attack first:
