@@ -1,6 +1,6 @@
 # Where the beta.6 build stands (kept by the coordinator; read this first after a /clear)
 
-Written 2026-12-25 07:10 UTC. The branch is `beta.6/scoping`, ahead of its remote; nothing since 1546e98 is pushed.
+Written 2026-12-25 07:25 UTC. The branch is `beta.6/scoping`, ahead of its remote; nothing since 1546e98 is pushed.
 "The notes folder" is the coordinator's, outside the repository; the journal's newest chapter names it.
 
 ## How to spend the strongest model
@@ -39,9 +39,15 @@ The workflows go on by themselves after a `/clear` and write their reviews to th
    typecheck, lint, release-scan, the guards and both units' own tests green, docket lint 159. It must answer whether an unreadable
    client version gets `Interrupt` wired.
 2. **The gate of batch 8**, u24 with u25 and u26: write `gate-batch8.md`. u24 is the one with a migration. The merged tree is ready: branch
-   `b6/trial-batch8` (f4527a8), on top of `b6/trial-u23`: typecheck, lint, release-scan and build clean, docket lint 169. The full suite on it was
-   started at 07:03 UTC: the log is `suite-trial-batch8.log` in the notes folder; read its end first. Two test files needed more than keeping both
-   sides (the storage shard, `hook-imports.test.ts`). If both gates pass with nothing to fix, that tree is what is merged.
+   `b6/trial-batch8` (f4527a8), on top of `b6/trial-u23`: typecheck, lint, release-scan and build clean, docket lint 169. The full suite on it:
+   5760 passed, 2 failed. One is flake row 8, green alone. **The other is u24's and is the gate's first question:**
+   `tests/search-caller-recorded-3.test.ts` asserts that a main agent's search for "CSRF token mismatch" finds the subagent's summary "CSRF token
+   mismatch seen."; with u24 the default page of three holds the plan and two prompts that quote the words, and the summary is off it. It
+   fails on u24 alone, and neither its builder nor its reviews ran it. It is the weakness in item 1 of u24's "For the owner", and the
+   `@D646` scenario met it too, where the builder gave the binding a page of 20. Is a report that falls off the default page what D1824 meant,
+   or a harm the owner must be shown before it merges? Nothing was changed to make it pass. Two test files needed more than keeping both
+   sides (the storage shard, `hook-imports.test.ts`). If both gates pass and that question is settled, that tree
+   is what is merged.
 3. **Framing for the owner, one question at a time**, each with a second agent's attack first:
    - Events sent after the shell moved to another project go to that project's journal and wait there unread
      (`2-capture-verified.md`). Recommendation so far: the project the session started in.
