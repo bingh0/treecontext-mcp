@@ -19,7 +19,7 @@ owner, and reading what is hard. Builders, reviewers and fixers stay on Opus. No
 | u22, u28, u33 | merged | u22's proof is the Windows lane of the matrix, u28's the macOS lane's one line: neither run yet |
 | u23, u24, u25, u26 | merged at 728894f | gates: `gate-batch7.md` (second part), `gate-batch8.md`. The schema head is 56 |
 | u30, u31, u32, u34, u35, u36, u37 | merged at 86776d4 | gate: `gate-batch10.md`. Suite on the trial tree: 6025 passed, 1 failed (flake row 10, new: a packet test that reads the clock twice). u36's part 5 waits for the owner (D430): the change is 42db6e5, taken out by c9678e0 |
-| u27 dependencies | `b6/u27-dependencies` 46656fb | reviews passed. Merge only while no agent runs: every worktree links the main checkout's `node_modules`, and the merge needs `npm ci`. `DESIGN.md` line 698: 2.6.0 is the lowest version accepted |
+| u27 dependencies | merged | `npm ci` done in the main checkout. Suite on the merged head: 6025 passed, 1 failed (`tests/ticket-door.test.ts`, the sibling of flake row 7, green alone). `DESIGN.md`: 2.6.0 is the lowest MCP SDK version accepted |
 | u29 the status reply's shape | brief in `batch9/` | not launched |
 
 The workflows go on by themselves after a `/clear` and write their reviews to this folder, uncommitted: commit them as they come.
@@ -27,8 +27,8 @@ The workflows go on by themselves after a `/clear` and write their reviews to th
 ## The queue for the strongest model, in this order
 
 1. Done: the gates of u23, of batch 8 and of batch 10, all MERGE, all merged (86776d4). Every unit built so far is in
-   `beta.6/scoping` but u27.
-2. Next: u27 while no agent runs (merge, `npm ci`, the full suite); then u29 on Opus (build, review, one fix round) and its gate.
+   `beta.6/scoping`, u27 too.
+2. Next: u29 on Opus (build, review, one fix round) and its gate.
 3. **Framing for the owner, one question at a time**, each with a second agent's attack first:
    - Events sent after the shell moved to another project go to that project's journal and wait there unread
      (`2-capture-verified.md`). Recommendation so far: the project the session started in.
@@ -60,6 +60,6 @@ Never push without his yes.
 
 ## Then
 
-Merged: every unit but u27 and u29. Then u29, the two designs if ruled, the documentation unit (its brief is the table of `7-docs-verified.md`), u27 when all is quiet, the
+Merged: every unit but u29. Then u29, the two designs if ruled, the documentation unit (its brief is the table of `7-docs-verified.md`), the
 full mutation table, the outside gate, smoke tests, the version, the release. The worker skills' formal scope has not started: remind the
 owner at each batch.
