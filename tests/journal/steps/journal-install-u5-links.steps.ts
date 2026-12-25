@@ -18,6 +18,7 @@ import { expect } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { type InstallWorld, openInstallWorld, tcCli } from '../install-harness.js'
 import { claudeHooksBlock } from '../../../src/server/installer.js'
+import { readEventList } from '../event-list.js'
 
 const readJson = (p: string): Record<string, unknown> => JSON.parse(readFileSync(p, 'utf8')) as Record<string, unknown>
 type Hooks = Record<string, Array<{ hooks: Array<{ command: string }> }>>
@@ -25,6 +26,24 @@ const tcCommands = (p: string): string[] => {
   if (!existsSync(p)) return []
   const hooks = (readJson(p)['hooks'] ?? {}) as Hooks
   return Object.values(hooks).flatMap((ms) => ms.flatMap((m) => m.hooks.map((h) => h.command))).filter((c) => /tc-[a-z-]+/.test(c))
+}
+/** treecontext's hooks of a settings file, one line each: the event, its matcher, the command. */
+const tcHooks = (p: string): Array<{ event: string; matcher: string | null; command: string }> =>
+  Object.entries((readJson(p)['hooks'] ?? {}) as Record<string, Array<{ matcher?: string; hooks: Array<{ command: string }> }>>)
+    .flatMap(([event, ms]) => ms.flatMap((m) => m.hooks.map((h) => ({ event, matcher: m.matcher ?? null, command: h.command }))))
+    .filter((h) => /tc-[a-z-]+/.test(h.command))
+/**
+ * The file holds the block. The events are held against the list of Claude
+ * Code's own (events.json, itself held against the client's reference and the
+ * recordings), so an event missing from the block shows here too: read from
+ * the block's writer they could not differ. The matchers are the writer's.
+ */
+function holdsTheBlock(p: string): void {
+  const found = tcHooks(p)
+  const wired = readEventList().events.filter((e) => e.disposition === 'wired').map((e) => e.event)
+  expect([...new Set(found.map((h) => h.event))].sort(), p).toEqual(wired.sort())
+  const matchers = Object.entries(claudeHooksBlock()).flatMap(([event, ms]) => ms.map((m) => `${event} ${m.matcher ?? ''}`))
+  expect([...new Set(found.map((h) => `${h.event} ${h.matcher ?? ''}`))].sort(), p).toEqual(matchers.sort())
 }
 const homeSettings = (w: InstallWorld): string => join(w.ihome!, '.claude', 'settings.json')
 const profileSettings = (w: InstallWorld): string => join(w.iProfile!, 'settings.json')
@@ -75,8 +94,7 @@ export const installU5LinksDefiner = (reg: Registry<InstallWorld>): void => {
   reg.define(/^the file the link points to holds the hooks block this build writes$/, (w: InstallWorld) => {
     expect(w.irun!.status, w.irun!.out).toBe(0)
     expect(existsSync(w.iLinkTarget!), 'the file the link points to was not made').toBe(true)
-    expect(Object.keys((readJson(w.iLinkTarget!)['hooks'] ?? {}) as object).sort()).toEqual(Object.keys(claudeHooksBlock()).sort())
-    expect(tcCommands(w.iLinkTarget!).length).toBeGreaterThan(0)
+    holdsTheBlock(w.iLinkTarget!)
   })
 
   reg.define(/^settings\.json is still a link to it$/, (w: InstallWorld) => {
@@ -88,7 +106,7 @@ export const installU5LinksDefiner = (reg: Registry<InstallWorld>): void => {
   reg.define(/^settings\.json is a plain file holding the hooks block this build writes$/, (w: InstallWorld) => {
     expect(w.irun!.status, w.irun!.out).toBe(0)
     expect(lstatSync(profileSettings(w)).isSymbolicLink()).toBe(false)
-    expect(Object.keys((readJson(profileSettings(w))['hooks'] ?? {}) as object).sort()).toEqual(Object.keys(claudeHooksBlock()).sort())
+    holdsTheBlock(profileSettings(w))
   })
 
   reg.define(/^install says settings\.json was a link, naming where it pointed$/, (w: InstallWorld) => {
@@ -106,9 +124,9 @@ export const installU5LinksDefiner = (reg: Registry<InstallWorld>): void => {
 
   reg.define(/^~\/\.claude\/settings\.json holds the same hooks block as the profile's settings\.json, as this build writes it$/, (w: InstallWorld) => {
     expect(w.irun!.status, w.irun!.out).toBe(0)
-    const profile = tcCommands(profileSettings(w))
-    expect(profile.length).toBeGreaterThan(0)
-    expect(tcCommands(homeSettings(w)).sort()).toEqual(profile.sort())
+    holdsTheBlock(profileSettings(w))
+    // Hook for hook: the event, the matcher and the command.
+    expect(tcHooks(homeSettings(w))).toEqual(tcHooks(profileSettings(w)))
     expect(tcCommands(homeSettings(w)).some((c) => c.includes('--from-an-older-build'))).toBe(false)
   })
 

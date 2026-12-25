@@ -496,6 +496,20 @@ export function postCompactSteps(reg: Registry<W>): void {
       for (const i of imports) expect(pathNamesFile(i.path, where, process.platform), i.path).toBe(false)
     }
   })
+  /** Off Windows the scenario's own spellings name no file (macOS may find
+   *  the lower-case one), so a reply without the word could never fail
+   *  there. This system's own two spellings can: the file's exact name gets
+   *  the word, and the same file by a dot segment is read and gets none. */
+  const controlOffWindows = async (w: W): Promise<void> => {
+    const { rel } = w.fx20Win!.where
+    for (const [path, word] of [[rel, true], [rel.replace('/', '/./'), undefined]] as const) {
+      await importBy(w, path)
+      const i = w.fx20Win!.imports.at(-1)!
+      expect(i.refused, JSON.stringify(i)).toBe(false)
+      expect(Number(i.reply['landed']) + Number(i.reply['already_present']), path).toBe(1)
+      expect(i.reply[REPLY_FROM_FILE_KEY], path).toBe(word)
+    }
+  }
   reg.define(/^on Windows an import by "([^"]+)" lands the handoff and its reply does not say it$/, async (w: W, path$: unknown) => {
     const path = String(path$)
     await importBy(w, path)
@@ -507,6 +521,7 @@ export function postCompactSteps(reg: Registry<W>): void {
       expect(Number(i.reply['landed']) + Number(i.reply['already_present']), path).toBe(1)
     } else {
       expect(pathNamesFile(path, w.fx20Win!.where, 'win32'), path).toBe(false)
+      await controlOffWindows(w)
     }
   })
   reg.define(/^the orchestrator searching "([^"]+)" finds the import's echo, its tool line, and in its input's place the line "([^"]+)"$/, async (w: W, query$: unknown, line$: unknown) => {
