@@ -143,7 +143,8 @@ module to a neighbouring line of the same list. Keep both sides in all four. `sr
 1. **What counts as the same report (D1836).** Example: a subagent hands back a long report and its summary holds that
    report with one character changed. The call stays whole, so you read both. The case against: the match is strict, so
    a report cut at the store's cap on its way into the summary, or a row an older build wrote another way, still comes
-   twice. I recommend keeping it. A looser match could show you a preview while the summary beside it says something
+   twice. So does a report whose summary differs from it in spacing alone, though the store's own test for a repeat
+   (D1362, D1765) ignores spacing and calls the two the same text. I recommend keeping it. A looser match could show you a preview while the summary beside it says something
    else, and you would not know.
 2. **The summary must be in the same reply (D1836).** Example: a subagent closes with its report, is sent back, and
    hands the same words back; its summary is then older than the call. If you read only the newest few entries, the
@@ -153,3 +154,29 @@ module to a neighbouring line of the same list. Keep both sides in all four. `sr
    node_id "..."; the report this call carried, 16000 chars, is whole in this lane's summary, entry ...]". The case
    against: it says two lengths, which can confuse. I recommend keeping both, since the entry is longer than the report
    it carries.
+4. **The word "whole" in D1835.** It says the same row read by its id is whole. An older rule, D1624, holds part of some
+   rows back on every read but the whole export: a call whose text names treecontext's own store files or a shielded
+   reply. Example: a report that names the store's file comes back by its id with a line in place of its full text. In
+   the store the reviewer read, that was 1 of 238 reply calls. The case against leaving it: your row promises a little
+   more than is true. I recommend leaving the row and D1624 as they are; nothing in this unit changed it.
+
+## After the review
+
+The review (round 1) passed the unit with five notes. A third agent fixed four of them.
+
+- **Note 1, fixed.** Where the preview's cut falls inside an emoji, the row is stored with U+FFFD for the half
+  character, and the comparison did not know it. `rowHandedBack` now compares the text as the store keeps it. Held by a
+  new test for both reply tools (the stored text is read back from SQLite) and mutant row 15. Row 11 is re-aimed, since
+  the fix moved its text. The lane read was also tried through the recorded hooks and the server, with the emoji at the
+  cut: a preview with the fix, the call whole without it. That trial is not kept as a test.
+- **Note 2, the strict comparison kept.** D1836 (`[I]`) and item 1 of "For the owner" now say that texts which differ in
+  white space alone are not the same report here, though the store's dedup takes them for one. One test added for it.
+- **Note 3, fixed in the changelog.** A report too short to have a preview is in both entries, as before; an export by id
+  returns the entry as before. D1835 is `[V]` and unchanged: item 4 of "For the owner" says what D1624 holds back.
+- **Note 4, not done here: for the documentation unit.** The reference skill's text in `src/server/instructions.ts`
+  ("A subagent's whole trail: treecontext_export with writer") does not mention the preview.
+- **Note 5, fixed.** The changelog says that a read through the library (`FlatStore.writerTrail`) gets the same preview.
+
+Tests run, machine load about 40: `trail-preview` 26 passed; `mutation-table-guard`, `feature-guards`,
+`release-notes-words`, `import-graph-cycles` 38 passed; mutant rows 11 and 15 RED, controls green (the other 13 rows
+were not run again). Typecheck, lint and release-scan clean. Docket lint with the corpus: 146 findings, as before.
