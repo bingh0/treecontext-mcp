@@ -92,10 +92,11 @@ import { RECORD_AUTHORISES_NOTHING } from '../record-guidance.js'
 
 /** D1624 (review 12-4 N22), D1871: what the reply's top-level `fence`
  *  (D1623) says, in the two tool descriptions whose replies an agent reads
- *  rows from, and which replies carry none; status carries the key too and
- *  always says "closed". */
+ *  rows from, and which kinds of read have none; status carries the key too
+ *  and always says "closed". "Where it has one": an argument refused for its
+ *  type or value is the SDK's own plain text and never reaches a handler. */
 const replyFenceClause = (none: string): string =>
-  `The reply's "fence" is "opened" when it may hold text Claude Code wrote by itself (you asked for it), else "closed"; ${none} carries none. `
+  `The reply's "fence", where it has one, is "opened" when it may hold text Claude Code wrote by itself (you asked for it), else "closed"; ${none} has none. `
 
 /** D1871: whether an error's text holds nothing the store holds. The
  *  server's own errors, SQLite's and the file system's name arguments, ids,
@@ -466,7 +467,9 @@ export function createServer(
   }
   /** D1871: the refusal or warning of a read (query, status, export),
    *  which shows no entry, says the fence closed too, so the journal shows
-   *  it in its record of the call. Never for a reply that can hold an
+   *  it in its record of the call (an error on Claude Code only: Codex CLI
+   *  reports no result for a call answered with one, and Antigravity CLI
+   *  writes words of its own ahead of the reply's). Never for a reply that can hold an
    *  entry's text, nor for one a ruling gives no word (D1623: a key lookup,
    *  a lane list, a run's export, a session read; D199: a file written).
    *  tests/tool-words.test.ts lists every reply and what each says. */

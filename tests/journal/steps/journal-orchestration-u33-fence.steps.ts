@@ -1,10 +1,11 @@
 /**
  * Unit u33-tool-words, D1871: the refusal of a read shows no entry and says
- * the fence closed, so the journal shows it in its record of the call. Each call goes through the real server; what the
- * client got back is the hook's payload, a refusal's text in the `error` of
- * a PostToolUseFailure (the keys of tests/fixtures/claude-code-hooks/
- * 2.1.319, parallel-batch-hook-block-mcp-errors-subagent.ndjson); the hook
- * is the real process and the drain is production's.
+ * the fence closed, so the journal shows it in its record of the call. Each
+ * call goes through the real server; what the client got back is the hook's
+ * payload in Claude Code's shape, a refusal's text in the `error` of a
+ * PostToolUseFailure (the keys of tests/fixtures/claude-code-hooks/2.1.319,
+ * parallel-batch-hook-block-mcp-errors-subagent.ndjson); the hook is the
+ * real process and the drain is production's.
  */
 import { randomBytes } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
@@ -64,7 +65,7 @@ async function echoInTrail(w: W): Promise<{ shown: string; stored: string }> {
 }
 
 export function closedReplySteps(reg: Registry<W>): void {
-  reg.define(/^a store holding the client's side call "([^"]+)", and an agent whose hooks journal its calls$/, async (w: W, side: unknown) => {
+  reg.define(/^a store holding the client's side call "([^"]+)", and an agent on Claude Code whose hooks journal its calls$/, async (w: W, side: unknown) => {
     await openCaptureWorld(w)
     runHook(w, 'session-start', { hook_event_name: 'SessionStart', source: 'startup' })
     w.u33Side = String(side)

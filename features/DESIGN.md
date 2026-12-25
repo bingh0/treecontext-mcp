@@ -614,7 +614,9 @@ ratification. [ruled: D253] The constraints the build must not cross:
   Added 2026-12-25 (the audit of beta.6): a refusal of the three tools
   that shows no entry (an error, a refused path, the whole export's
   warning, an id's first characters that fit several) says closed too, so
-  its echo is shown as stored; an error of the language, whose text may
+  its echo is shown as stored (an error's on Claude Code only: Codex CLI
+  reports no result for a treecontext call answered with an error, and
+  Antigravity CLI writes words of its own ahead of the reply's); an error of the language, whose text may
   quote a stored value, says nothing and stays held. [ruled: D1871]
   Amended 2026-11-30 (the owner's ruling after the second attack): "the
   developer said it" is the hooks' word alone. The insert tool writes

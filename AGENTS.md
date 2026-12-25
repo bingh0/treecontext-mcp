@@ -886,14 +886,16 @@ node dist/server/cli.js doctor      # after a build
   `unregistered` (writer unknown, D421); never read it off a node. A call's
   output is read from agy's transcript at the PostInvocation after its
   PostToolUse (D415), its moment the PostToolUse's; never at the PostToolUse
-- Every reply of `treecontext_query`, `_status` and `_export` says what it
-  holds of the fence (D1623, D1871): `closedReply` for a refusal or a warning
-  that shows no entry, `readError` for an error, a computed word where it
-  shows entries, and no word where a ruling gives none (a key lookup, a lane
-  list, a run's export, a session read, a file written). The list is `SITES`
-  in tests/tool-words.test.ts, held against the source: a new reply fails it
-  until it has a row, with its reason. Never mark closed a reply that can hold
-  an entry's text or an error of the language (`quotesNoEntry`): the journal
+- Every reply the handlers of `treecontext_query`, `_status` and `_export`
+  make says what it holds of the fence (D1623, D1871): `closedReply` for a
+  refusal or a warning that shows no entry, `readError` for an error, a
+  computed word where it shows entries, and no word where a ruling gives
+  none (a key lookup, a lane list, a run's export, a session read, a file
+  written). The list is `SITES` in tests/tool-words.test.ts, held against
+  the source: a new reply fails it until it has a row, with its reason. An
+  argument the SDK refuses for its type or value reaches no handler: plain
+  text, no word, its record held. Never mark closed a reply that can hold an
+  entry's text or an error of the language (`quotesNoEntry`): the journal
   then shows it to every reader
 - Antigravity CLI journals a treecontext call as `call_mcp_tool`, the tool
   named on the `ToolName:` line of its Input, last of its arguments, so past

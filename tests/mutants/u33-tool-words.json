@@ -209,7 +209,7 @@
  {
   "name": "u33 D1871 [11]: the descriptions do not say which replies carry no word",
   "file": "src/server/server.ts",
-  "find": "else \"closed\"; ${none} carries none. `",
+  "find": "else \"closed\"; ${none} has none. `",
   "replace": "else \"closed\". `",
   "test": "tests/tool-words.test.ts",
   "filter": "the words on the fence are true",
@@ -218,11 +218,29 @@
  {
   "name": "u33 D1871 [12]: the README says every reply carries a word again",
   "file": "README.md",
-  "find": "These carry no `fence`: a key lookup, the list of lanes with\n  no summary, a run's export, a session's registration, a file written, an\n  error that may repeat stored text, the note of a reply saved to a file,\n  and the line that asks you to restart an outdated server.\n",
+  "find": "These carry no `fence`: a key lookup, the list of lanes with\n  no summary, a run's export or the warning ahead of it, a session's\n  registration, a file written, an error that may repeat stored text, an\n  argument refused for its type or value, an error inside `_status`, the\n  note of a reply saved to a file, and the line that asks you to restart\n  an outdated server.\n",
   "replace": "\n",
   "test": "tests/tool-words.test.ts",
   "filter": "the words on the fence are true",
   "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1871 [13]: the README's list leaves out the refusal of an argument",
+  "file": "README.md",
+  "find": "an\n  argument refused for its type or value, an error inside `_status`, the\n",
+  "replace": "the\n",
+  "test": "tests/tool-words.test.ts",
+  "filter": "the words on the fence are true",
+  "note": "u33-tool-words, fix round, 2026-12-25"
+ },
+ {
+  "name": "u33 D1871 [14]: the descriptions say that every other reply has a fence",
+  "file": "src/server/server.ts",
+  "find": "`The reply's \"fence\", where it has one, is",
+  "replace": "`The reply's \"fence\" is",
+  "test": "tests/tool-words.test.ts",
+  "filter": "the words on the fence are true",
+  "note": "u33-tool-words, fix round, 2026-12-25"
  },
  {
   "name": "u33 D1872 [1]: the skill gives the order alone for a question of what is recent",

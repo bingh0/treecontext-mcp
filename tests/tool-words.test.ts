@@ -14,12 +14,13 @@ import { rmTree } from './helpers/fs.js'
 import { FlatStore } from '../src/flat-store.js'
 import { NodeNotFoundError } from '../src/errors/index.js'
 import type { MemoryStore } from '../src/memory-store.js'
-import { REPLY_FENCE_KEY } from '../src/persistence/echo-index.js'
+import { AGY_MCP_TOOL, REPLY_FENCE_KEY, replyFenceOf } from '../src/persistence/echo-index.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { CLIENT_SIDE_CALL_KIND, CLIENT_WRITER, registerSelf } from '../src/persistence/session-registry.js'
 import { briefsOfKey } from '../src/runs.js'
 import { REPLY_CEILING_BYTES } from '../src/server/reply-ceiling.js'
 import { createServer } from '../src/server/server.js'
+import { agyMcpResult } from './journal/standins.js'
 
 type Json = Record<string, unknown>
 const undo: Array<() => unknown> = []
@@ -385,6 +386,47 @@ describe('every reply of status, search and export says what it holds of the fen
     }
   })
 
+  /** What the drain reads of the fence in a client's record of a call whose
+   *  result came back as `output` (echo-index.ts replyFenceOf). */
+  const readBack = (toolName: string, output: string): string | null => replyFenceOf(toolName, `${toolName}\nInput:\nform:\nnope\nToolName:\ntreecontext_export\nOutput:\n${output}`)
+
+  it('what never reaches a handler, an argument refused for its type or value, is plain text with no word, and so is an error inside status', async () => {
+    const store = await open(join(dirOf(), 's.db'))
+    const call = await serve(store)
+    // The walk above reads the handlers' source, so it cannot see these.
+    const refused: Array<[string, Json]> = [['query', { query: 'numbat', top_k: 5000 }], ['query', { query: 'numbat', sort_by: 'newest' }], ['export', { form: 'nope' }], ['status', { scope: 'nope' }]]
+    for (const [tool, args] of refused) {
+      const { json, text, isError } = await call(tool, args)
+      expect(isError, text).toBe(true)
+      expect(json).toEqual({})
+      expect(text).toMatch(/^Input validation error: /)
+      expect(readBack(`mcp__treecontext__treecontext_${tool}`, text), 'its record is held').toBeNull()
+    }
+    ;(store as unknown as { status: () => never }).status = () => { throw new Error('the status fails') }
+    const { json, text, isError } = await call('status')
+    expect(isError).toBe(true)
+    expect(json).toEqual({})
+    expect(text).toContain('the status fails')
+  })
+
+  it('an error\'s word is read back on Claude Code, whose record holds the reply bare; on Antigravity CLI and Codex CLI it is not, and a warning\'s is', async () => {
+    const call = await serve(await open(join(dirOf(), 's.db')))
+    const error = await call('export', { node_id: 'deadbeefdeadbeefdeadbeefdeadbeef' })
+    const warning = await call('export', { form: 'whole' })
+    expect([error.isError, warning.isError]).toEqual([true, false])
+    expect([error, warning].map((r) => readBack('mcp__treecontext__treecontext_export', r.text))).toEqual(['closed', 'closed'])
+    expect([readBack(AGY_MCP_TOOL, agyMcpResult(error.text, true)), readBack(AGY_MCP_TOOL, agyMcpResult(warning.text))]).toEqual([null, 'closed'])
+    // Codex CLI: the recorded session's one refused export was announced
+    // (PreToolUse) and never came back; the calls that worked did.
+    const recorded = readFileSync(join(import.meta.dirname, 'fixtures', 'codex-hooks', '0.167.0', 'headless-session.ndjson'), 'utf8')
+      .split('\n').filter((l) => l.trim() !== '').map((l) => JSON.parse(l) as Json).filter((e) => String(e['tool_name']).startsWith('mcp__treecontext__'))
+    const ids = (event: string): Array<[unknown, unknown]> => recorded.filter((e) => e['hook_event_name'] === event).map((e) => [e['tool_name'], e['tool_use_id']])
+    const back = new Set(ids('PostToolUse').map(([, id]) => id))
+    expect(ids('PreToolUse').map(([tool, id]) => [tool, back.has(id)])).toEqual([
+      ['mcp__treecontext__treecontext_insert', true], ['mcp__treecontext__treecontext_query', true], ['mcp__treecontext__treecontext_export', false],
+    ])
+  })
+
   it('the words on the fence are true: the README and the two descriptions name the replies that carry none, which the walk above found to carry none', async () => {
     const store = await open(join(dirOf(), 's.db'))
     const server = createServer(store, {})
@@ -397,13 +439,15 @@ describe('every reply of status, search and export says what it holds of the fen
     // The sites the list says carry none, by what an agent calls them.
     const none = SITES.filter((s) => s.asks.some(([, says]) => says === 'nothing')).map((s) => s.tool)
     expect(none.sort()).toEqual(['export', 'export', 'export', 'export', 'query', 'query'])
-    expect(of.get('treecontext_query')).toContain('else "closed"; a key lookup or a lane list carries none.')
-    expect(of.get('treecontext_export')).toContain('else "closed"; a run\'s export, a session\'s registration or a file written carries none.')
+    // "where it has one": the replies the test before last asks for have none.
+    for (const t of ['query', 'export']) expect(of.get(`treecontext_${t}`)).toContain('The reply\'s "fence", where it has one, is "opened" when')
+    expect(of.get('treecontext_query')).toContain('else "closed"; a key lookup or a lane list has none.')
+    expect(of.get('treecontext_export')).toContain('else "closed"; a run\'s export, a session\'s registration or a file written has none.')
     for (const [name, text] of of) expect(text.length, `${name}: Claude Code cuts a description at 2 KB`).toBeLessThanOrEqual(2048)
     const readme = readFileSync(join(import.meta.dirname, '..', 'README.md'), 'utf8').replace(/\s+/g, ' ')
     const at = readme.indexOf('- **`fence` on a reply.**')
     const para = readme.slice(at, readme.indexOf(' - **', at + 10))
     expect(para).toContain('so does an error, a refusal or a warning, which shows no entry.')
-    expect(para).toContain('These carry no `fence`: a key lookup, the list of lanes with no summary, a run\'s export, a session\'s registration, a file written, an error that may repeat stored text, the note of a reply saved to a file, and the line that asks you to restart an outdated server.')
+    expect(para).toContain('These carry no `fence`: a key lookup, the list of lanes with no summary, a run\'s export or the warning ahead of it, a session\'s registration, a file written, an error that may repeat stored text, an argument refused for its type or value, an error inside `_status`, the note of a reply saved to a file, and the line that asks you to restart an outdated server.')
   })
 })
