@@ -35,6 +35,7 @@ import { CALL_RECORD_WHY } from '../../../src/server/server.js'
 import { postCompactSteps } from './journal-orchestration-fx20.steps.js'
 import { newestPlanSeatSteps } from './journal-orchestration-seat.steps.js'
 import { closedReplySteps } from './journal-orchestration-u33-fence.steps.js'
+import { subagentCompactionSteps } from './journal-orchestration-u36-compaction.steps.js'
 import { PACKET_RECORD_LINE } from '../../../src/record-guidance.js'
 
 // ── journal-orchestration ───────────────────────────────────────────────
@@ -391,6 +392,8 @@ export const orchestrationDefiner = (reg: Registry<OrchestrationWorld>): void =>
   newestPlanSeatSteps(reg as never)
   // D1871: the echo of a read that was refused (its own file).
   closedReplySteps(reg as never)
+  // D1881 to D1884: a subagent's compaction, and where a compaction leaves its session.
+  subagentCompactionSteps(reg as never)
   // ── D186: one hop deep, the rest on request ──
   reg.define(/^an entry A, an entry B that names A, and an entry C that names B$/, async (w) => {
     await openWorld(w)

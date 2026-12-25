@@ -529,6 +529,27 @@ Feature: Workflow continuity — a workflow's run and its subagents across what 
     And a reader of the store by plain SQL finds no capture-gap row
     And the context the session-start hook emits for the next session to start says in one line how many events waited and were replayed
 
+  @D1864
+  Scenario Outline: the first start after an upgrade says that an older treecontext serves the store only while one does
+    Given a store at the schema of 0.1.0-beta.5, <held>, and this build's hooks installed over it
+    When the first session after the upgrade starts, its start hook running before this build's server opens the store
+    Then the words the start hook shows the developer <say>
+
+    Examples:
+      | held                                  | say                                                                                           |
+      | held by no server                     | say nothing of waiting events, of an older treecontext or of restarting sessions              |
+      | once held by a server that has quit   | say nothing of waiting events, of an older treecontext or of restarting sessions              |
+      | still held by its 0.1.0-beta.5 server | say that an older treecontext serves the store and ask the developer to restart every session |
+
+  @D1865
+  Scenario: an older server whose drain goes on running takes in none of the events that wait for this build, and this build's server replays them
+    Given a store at the schema of 0.1.0-beta.5, still held by its server whose drain goes on running, and this build's hooks installed over it by treecontext install --force
+    And the recorded session in which the main agent launches a workflow of 3 subagents that each make 2 tool calls and end with a final message, and the workflow's result arrives
+    When that session's hook events arrive while the older server's drain runs, and then this build's server opens the store, migrates it and drains it
+    Then every event that waited was still waiting beside the store when the older server ended, and was replayed once, in the order it arrived
+    And a reader of the store by plain SQL finds the same run, the same 3 lanes with their outcomes and summaries, and the same tool call rows as a store at this build's schema from the start holds for the same session
+    And a reader of the store by plain SQL finds no capture-gap row
+
   # ---- the journal unable to write (D563, D564, D565, D587, D588)
 
   @D563 @D1463

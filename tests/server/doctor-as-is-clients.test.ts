@@ -49,7 +49,7 @@ const wrappers = (slug: string): string[] => {
 function writeLegacyCopy(slug: string): void {
   const wrapper = join(home, '.claude', 'hooks', `tc-${slug}-session-start`)
   mkdirSync(dirname(wrapper), { recursive: true })
-  writeFileSync(wrapper, '#!/bin/bash\nexit 0\n', { mode: 0o755 })
+  writeFileSync(wrapper, '#!/bin/bash\n# Installed by: treecontext install\nexit 0\n', { mode: 0o755 })
   mkdirSync(dirname(ownHookFile[slug]!()), { recursive: true })
   const entry = slug === 'vscode'
     ? { version: 1, hooks: { sessionStart: [{ type: 'command', bash: `"${wrapper}"`, timeoutSec: 10 }] } }

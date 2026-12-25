@@ -50,6 +50,18 @@
  *  |                                        | before `client-envelope`, an archive notice), and the       |
  *  |                                        | schema set to 55. It changes no content byte, boundary or   |
  *  |                                        | other metadata, and removes no row                          |
+ *  | `olderServerHolds`                      | a server of an earlier build that still holds a store below |
+ *  |   (over `storeOfAnEarlierBuild`)       | this build's schema (D706, D1864): it takes the two leases  |
+ *  |                                        | the released server takes and gives them back when it quits;|
+ *  |                                        | `killed` leaves them as a kill does, to run out. Checked by |
+ *  |                                        | hand against the published 0.1.0-beta.5's own server, whose |
+ *  |                                        | leases read the same. The store is this build's ladder run  |
+ *  |                                        | to that schema and no further. `drain` ticks this build's   |
+ *  |                                        | own drain held to that schema: it stands in for the rule an |
+ *  |                                        | older drain follows from beta.6 on (D1865), not for         |
+ *  |                                        | 0.1.0-beta.5's, which reads another directory's name and    |
+ *  |                                        | follows no such rule: a step that needs that one says which |
+ *  |                                        | names hold nothing                                          |
  *  | `writeFakeClaude`                      | the `claude` on PATH whose `--version` install and doctor   |
  *  |                                        | read (journal-install, D290, D304, D338)                    |
  *  | `writeFakeCodex`                       | the `codex` on PATH whose `--version` install and doctor    |
@@ -136,6 +148,16 @@
  *  |                                        | field, an input, a response, an error or an id, or run a    |
  *  |                                        | hook the block does not name. The session reminder script   |
  *  |                                        | only prints and writes nothing, so it is not run            |
+ *  | `replayRecordedSession` with           | the client's own folder for a session's transcripts (seen   |
+ *  |   `transcriptFolders` (D1884)          | in every recording: `<configuration>/projects/<folder>/`,   |
+ *  |                                        | the folder named for the directory the client keeps the     |
+ *  |                                        | session in, each character that is no ASCII letter or digit |
+ *  |                                        | a dash): the recorded folder's name, which begins with the  |
+ *  |                                        | recorded project's, begins with the world's project's in    |
+ *  |                                        | its place, so the hooks read which directory the client     |
+ *  |                                        | named; the rest of the path stays as recorded. Asked for    |
+ *  |                                        | with `recordedCwd`; by default the folder is the world's    |
+ *  |                                        | project, whose name says nothing                            |
  *  | `replayRecordedSession` with           | the ticket door's own worker id in a recorded starting      |
  *  |   `doorWorkerSessions` (unit 18)       | call's output: a workflow subagent's Bash call that ran     |
  *  |                                        | `treecontext run` reports the door's line naming the        |
@@ -166,7 +188,9 @@
  *  |                                        | is changed, no field renamed, and no derived file is        |
  *  |                                        | committed; it throws where nothing was taken out and says   |
  *  |                                        | how many events and fields went; a control replays the same |
- *  |                                        | recording whole and the journal finds no finding            |
+ *  |                                        | recording whole and the journal finds no finding; or a      |
+ *  |                                        | client from before it sent the thing (D1884: below 2.1.323   |
+ *  |                                        | a compaction's events name no subagent)                     |
  *  | `recordedSessionWithText` (D1765)      | the model's own words in a recording replaced by other      |
  *  |                                        | words, at test time, for a case the recordings hold only    |
  *  |                                        | with other words (a leg's first stop and its hand-back      |
@@ -408,8 +432,8 @@
  */
 import { spawn, spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { basename, join, relative, sep } from 'node:path'
+import { hostname, tmpdir } from 'node:os'
+import { basename, dirname, join, relative, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { decodeContent } from '../../src/persistence/content-codec.js'
 import { indexTextFor, applyLiftedBoundaries } from '../../src/persistence/index-text.js'
@@ -418,9 +442,14 @@ import { WORKER_AGENT_ID, type LegRef, type LegRegistration } from '../../src/pe
 import { mintTicket, TICKET_ENV, type TicketFields } from '../../src/ticket.js'
 import { hostProbe, type ProcessProbe } from '../../src/persistence/process-probe.js'
 import { registerSelf, registerSubagent } from '../../src/persistence/session-registry.js'
+import { LeaseClient, NS_LEASE_TTL_SECS, DRAIN_LEASE_TTL_SECS } from '../../src/persistence/leases.js'
+import { openNodeSqlite } from '../../src/persistence/node-sqlite.js'
+import { runMigrations } from '../../src/persistence/migrations.js'
+import { migrations } from '../../src/persistence/migrations/index.js'
 import { killProbeTree } from '../../src/server/codex-client.js'
 import { spawnWorker, DOOR_LINE_PREFIX, type WorkerRunResult } from '../../src/ticket-door.js'
-import type { FlatStore } from '../../src/flat-store.js'
+import { FlatStore } from '../../src/flat-store.js'
+import { IngestionLoop } from '../../src/server/ingestion.js'
 import { sandboxedSpawnEnv, nodeTsArgs, CLI_TS } from '../helpers/cli-spawn.js'
 import { placeBuiltPackage } from '../helpers/built-package.js'
 import { TS_ROOT } from './proc.js'
@@ -1624,6 +1653,29 @@ export function replayedTranscriptPath(w: CaptureWorld, recorded: Record<string,
   return join(w.proj!, basename(path))
 }
 
+/** A directory as Claude Code names it in its transcripts' folder: every
+ *  character that is no ASCII letter or digit a dash (seen in every
+ *  recording: `/probe/work/.claude/worktrees/feat` is
+ *  `-probe-work--claude-worktrees-feat`). */
+export function clientFolderName(dir: string): string {
+  return dir.replace(/[^a-zA-Z0-9]/g, '-')
+}
+
+/**
+ * A recorded transcript path under the client's own folder for the session
+ * (`transcriptFolders`, the header's table): the recorded path's folder is
+ * named for a directory under the recorded project `root`, and becomes the
+ * name the client gives the same directory of the test's world, under the
+ * world's home. The rest of the path stays the client's. A folder the
+ * recorded project does not name fails the replay.
+ */
+function transcriptInClientFolder(w: CaptureWorld, path: string, root: string): string {
+  const m = /^.*\/projects\/([^/]+)\/(.+)$/.exec(path)
+  const from = clientFolderName(root)
+  if (m === null || !(m[1] === from || m[1]!.startsWith(`${from}-`))) throw new Error(`the recorded transcript ${JSON.stringify(path)} lies in no folder of the recorded project directory ${JSON.stringify(root)}`)
+  return join(w.home!, '.claude', 'projects', `${clientFolderName(w.proj!)}${m[1]!.slice(from.length)}`, ...m[2]!.split('/'))
+}
+
 /** One recorded event as the replay delivered it. */
 export interface ReplayedEvent {
   /** Its line in the recorded file, from 0. */
@@ -1724,6 +1776,12 @@ export function replayRecordedSession(
      *  (a workflow subagent's temporary worktree, D651). A cwd outside
      *  `root` fails the replay. Claude Code only. */
     recordedCwd?: { root: string }
+    /** With `recordedCwd`: each transcript path lies in the folder the
+     *  client names for the session's directory, the recorded folder's name
+     *  carried over to the world's project (`transcriptInClientFolder`).
+     *  By default the path's folder is the world's project, whose name says
+     *  nothing. Claude Code only. */
+    transcriptFolders?: true
     /** agy only: `unreadable` points every transcriptPath at a path that
      *  cannot be read; by default the recorded transcript as it stood. */
     transcript?: 'recorded' | 'unreadable'
@@ -1788,7 +1846,10 @@ export function replayRecordedSession(
       }
     }
     for (const k of ['transcript_path', 'agent_transcript_path'] as const) {
-      if (typeof recorded[k] === 'string') payload[k] = replayedTranscriptPath(w, recorded, k)
+      if (typeof recorded[k] !== 'string') continue
+      payload[k] = opts.transcriptFolders === true && opts.recordedCwd !== undefined && client === 'claude-code'
+        ? transcriptInClientFolder(w, recorded[k], opts.recordedCwd.root)
+        : replayedTranscriptPath(w, recorded, k)
     }
     if (opts.sessionId !== undefined) payload['session_id'] = opts.sessionId
     if (opts.doorWorkerSessions !== undefined && client === 'claude-code') bridgeDoorWorkers(payload, opts.doorWorkerSessions)
@@ -2355,4 +2416,71 @@ export function indexedAsBeforeTheColumnMove(dbPath: string, o: { unmarked?: rea
     db.exec('COMMIT')
     return n
   } finally { db.close() }
+}
+
+// ── A server of an earlier build still holding a store (D706, D1864) ───
+
+/** Run `fn` with this build's migration ladder ending at `version`, as an
+ *  earlier build's ends there. */
+async function onLadderTo<T>(version: number, fn: () => T | Promise<T>): Promise<T> {
+  const all = migrations.slice()
+  migrations.length = migrations.findIndex((m) => m.version === version) + 1
+  try { return await fn() } finally { migrations.splice(0, migrations.length, ...all) }
+}
+
+/** The schema of the published 0.1.0-beta.5. */
+export const BETA5_SCHEMA = 54
+
+/** A store as an earlier build left it: the ladder run to `version` and no
+ *  further, and one row in staging, so that no hook takes it for a fresh
+ *  store to bring up to this build's schema. */
+export async function storeOfAnEarlierBuild(dbPath: string, version: number = BETA5_SCHEMA): Promise<void> {
+  mkdirSync(dirname(dbPath), { recursive: true })
+  await onLadderTo(version, () => {
+    const db = openNodeSqlite(new DatabaseSync(dbPath))
+    try { runMigrations(db, {}) } finally { db.close() }
+  })
+  const raw = new DatabaseSync(dbPath)
+  try {
+    raw.prepare("INSERT INTO staging (session_id, role, content, timestamp, priority, processed, created_at) VALUES ('before-the-upgrade', 'user', 'a turn from before', 1, 1, 1, 1)").run()
+    const at = (raw.prepare('PRAGMA user_version').get() as { user_version: number }).user_version
+    if (at !== version) throw new Error(`the stand-in store is at schema ${at}, not ${version}`)
+  } finally { raw.close() }
+}
+
+export interface OlderServer {
+  /** Its drain runs `n` ticks over the store and what waits beside it. */
+  drain(n?: number): Promise<void>
+  /** Its journal, as its tools write it (a brief made in the session). */
+  journal(): Promise<FlatStore>
+  /** The session that started it ends: its leases given back. */
+  quit(): Promise<void>
+  /** Killed outright: its leases left to run out. */
+  killed(): Promise<void>
+}
+
+/** The server of an earlier build, holding the store at `w.dbPath`. */
+export async function olderServerHolds(w: CaptureWorld): Promise<OlderServer> {
+  const db = openNodeSqlite(new DatabaseSync(w.dbPath!))
+  const leases = new LeaseClient(db, { pid: process.pid, host: hostname(), label: 'serve:project' })
+  leases.tryAcquire('ns:project', NS_LEASE_TTL_SECS)
+  leases.tryAcquire('drain', DRAIN_LEASE_TTL_SECS)
+  let open = true
+  let store: FlatStore | null = null
+  const end = async (release: boolean): Promise<void> => {
+    if (!open) return
+    open = false
+    if (release) leases.releaseAll()
+    await store?.close()
+    db.close()
+  }
+  const schema = (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version
+  const journal = async (): Promise<FlatStore> => (store ??= await onLadderTo(schema, () => FlatStore.open({ database: db, ownsDatabase: false, schemaCeiling: schema })))
+  const drain = async (n = 3): Promise<void> => {
+    const loop = new IngestionLoop(await journal(), { batchSize: 50, schemaCeiling: schema, storePath: w.dbPath!, hookGapGraceMs: 0, drainLease: { client: leases, ttlSecs: DRAIN_LEASE_TTL_SECS } })
+    // Its replay opens the store with its own ladder, too.
+    await onLadderTo(schema, async () => { for (let i = 0; i < n; i++) await loop.ingestBatch() })
+  }
+  w.defer(() => end(false))
+  return { drain, journal, quit: () => end(true), killed: () => end(false) }
 }

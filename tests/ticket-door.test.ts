@@ -34,6 +34,7 @@ import { checkpointerFlag } from '../src/key-lookup.js'
 import { INDEX_CAP_TOOL_DEFAULT } from '../src/persistence/capture-constants.js'
 import { WORKER_AGENT_ID } from '../src/persistence/leg-registry.js'
 import { nodeTsArgs, CLI_TS, sandboxedSpawnEnv } from './helpers/cli-spawn.js'
+import { waitUntil } from './helpers/wait-until.js'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
 import { Client } from '@modelcontextprotocol/client'
 import { parseRunArgs, RunUsageError, RUN_USAGE, runCommand, wantsRunHelp } from '../src/server/run-command.js'
@@ -653,7 +654,9 @@ describe('the error stream is read through a pipe, and what that costs (D384)', 
         expect(existsSync(mark), 'the run settled after the late write').toBe(false)
         for (let i = 0; i < 100 && !existsSync(mark); i++) await new Promise((res) => setTimeout(res, 100))
         expect(readFileSync(mark, 'utf8').trim()).toBe('status 0')
-        if (mode === 'handed on') expect(Buffer.concat(heard).toString('utf8')).toBe('late\n')
+        // The writer's mark can be read before this process's event loop has read the pipe (flake record, row 7).
+        const text = (): string => Buffer.concat(heard).toString('utf8')
+        if (mode === 'handed on') { await waitUntil(() => text() !== '', 10_000); expect(text()).toBe('late\n') }
       } finally { await s.close() }
     }, 30_000)
   }

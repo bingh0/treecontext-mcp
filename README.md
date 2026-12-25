@@ -159,8 +159,9 @@ keeps session identity where `/bin/sh` is dash), and `doctor` reports
 "hooks incomplete" or "degraded session identity" until you do (a plain
 re-run repairs both; doctor's fix line names the forced form,
 `treecontext install --force --agent claude`). The re-run is idempotent — it merges rather than overwrites,
-skips anything already correct, and refreshes the hook wrapper scripts
-and any stale interpreter paths. In each agent's treecontext entry it
+writes nothing that is already correct (such a file is marked
+`[unchanged]` or `[skipped]`), and replaces the hook wrapper scripts
+and any stale interpreter paths that are not. In each agent's treecontext entry it
 rewrites only what install owns (the command, its own flags, Codex's
 worker variables) and keeps what you added — a pinned `--store`,
 `--instructions none`, approvals, an `env` block — and `--force` keeps
@@ -256,7 +257,9 @@ re-run it, Claude Code keeps summarising idle sessions.
   failure, a session end) **waits whole beside the store**, in arrival
   order, and the new server **replays** each at its own moment as soon as
   it has migrated the store. The main agent's other events are captured as
-  before. While events wait, a session start says so in one line; the
+  before. While events wait, a session start says so in one line, and
+  names an older treecontext only while one serves the store (a first start
+  whose own event is all that waits says nothing); the
   first start after the replay says how many events, of how many sessions,
   were replayed and how many could not be. A store a migration holds
   locked for long, or any store that cannot be written, is treated the
@@ -463,8 +466,10 @@ reading the account's own profile folder); where the two differ, set
 overwritten — your other MCP servers and hooks are left alone, and a
 corrupt config file is kept beside itself as `<file>.bak` (a dated
 `<file>.bak-<UTC timestamp>` where that name is taken, never over an
-earlier backup) before a fresh one is written; a dry run moves nothing,
-and a backup that cannot be made refuses the write.
+earlier backup) before a fresh one is written (treecontext's own
+`~/.treecontext/config.toml` as `config.toml.corrupt`, in the same way);
+install names the copy, a dry run moves nothing, and a backup that cannot
+be made refuses the write.
 
 **A relocated config directory.** Where `CLAUDE_CONFIG_DIR` is set
 (multi-profile launchers set it per profile), Claude Code reads its
@@ -576,11 +581,14 @@ Claude Code wired by an older build (a capture event added since) with the
 command that wires it. To check what was actually journaled, run
 `npm run dogfood:census -- --transcript <session.jsonl>` from a checkout of
 this repository: it counts a real Claude Code session's tool calls (its
-transcript, subagents included) against the store. A call matched by the
-client's call id is observed; one matched by session, tool, time and input
+transcript and its subagents', a workflow's subagents included) against the
+store. A call matched by the client's call id is observed, in the store or in
+the archive retention moved it to; one matched by session, tool, time and input
 text (a call from before ids were stored, or a deduplicated one) is inferred
 and unverified. It exits 0 only when every call is observed, 1 when a call is
-missing, 3 when some are only inferred. `--live` runs one headless session
+missing, 3 when some are only inferred, or when retention archived a call's
+session or its workflow run and that archive cannot be read. `--live` runs one
+headless session
 with a success, a failure and a refusal of each kind against the installed
 build (it writes a store and a binding under `~/.treecontext` and a
 transcript under `~/.claude/projects`; `--help` names the command that
@@ -784,7 +792,23 @@ expect.
   session's id included; a program writing with no session writes into
   main's lane, an unstamped row under a session that ran in no checkout
   (a headless worker's) shows as "writer unknown", and a session run
-  outside any git checkout counts as the main checkout. A caller the server cannot place, such as a client
+  outside any git checkout counts as the main checkout. A session's lane is
+  the checkout it was started or resumed in. When Claude Code itself moves
+  the session into another git worktree, or back, or goes on in the main
+  checkout because the session's worktree was removed, the lane follows at the
+  session's next compaction, or when you start Claude Code inside it. One
+  move is not followed: where a `WorktreeCreate` hook of yours made the
+  worktree, a compaction does not say that the session moved, so its lane
+  stays that of the checkout it was started in; start Claude Code inside the
+  worktree, or with `--worktree`, to work in the worktree's lane. A `cd`
+  into another worktree does not change the lane, except for a `/branch` or a
+  `/resume` you type while the agent's shell stands there; nor does a subagent
+  working in one. A session whose own worktree was removed is an exception
+  too: if its first compaction after that comes while the agent's shell stands
+  in another worktree, it takes that worktree's lane, and keeps it through
+  later compactions in the main checkout until you resume or `/clear` the
+  session there, or that worktree is removed as well.
+  A caller the server cannot place, such as a client
   without hooks, is stamped `unregistered` and shows as "writer unknown":
   a lane of its own, never main's. While no session has run in the main
   checkout, such a client may retire a pre-stamp chapter of main: a live
@@ -2063,7 +2087,10 @@ to say.
   disk space, end the process holding the lock, fix the permissions): the
   server writes them, in order and at their moments, once the store can
   be written. Until then a workflow's result that arrives is told "the
-  journal is unavailable".
+  journal is unavailable". Events that wait "for a later treecontext than
+  this one" were kept by a later version's hooks before you went back to
+  this one, and nothing of this version lets them in: install that version
+  again and start a session (`warn`; a session's start says it too).
 - **`Held events place`.** A place in the shared temp directory, worked
   out from the store's path, that is a link, belongs to another user or is
   writable by group or others: nothing in it is read or replayed (`warn`). What to
@@ -2121,6 +2148,12 @@ treecontext uninstall     # removes MCP entries, hooks and skill from every agen
 npm uninstall -g treecontext-mcp
 ```
 
+It takes out only what treecontext wrote. A hook of yours or of another tool
+stays in its file as it is, whatever its name or its command says (D1877).
+On Codex CLI, one that stands after treecontext's moves up a place, and Codex
+does not run it until you trust it again: uninstall names each in a line that
+ends "Codex will ask you to trust it again with /hooks".
+
 Narrower forms, when you want to keep most of the setup:
 
 ```bash
@@ -2131,6 +2164,11 @@ treecontext uninstall --agent vscode --hooks-only # drop its hooks, keep the MCP
 `--hooks-only` is what `doctor` offers for hooks left behind on a platform
 `install` does not manage: the stale hooks go, the working MCP registration
 stays.
+
+Run `uninstall` before you delete `~/.treecontext`: install's record in
+there is what tells its tool approvals and its `"idleCompaction": false`
+from yours. Without it `uninstall` leaves them, names each file that holds
+them for you to clean by hand, and says that it is incomplete.
 
 **Neither command touches your journals.** They stay at
 `~/.treecontext/stores/`. To remove those too:

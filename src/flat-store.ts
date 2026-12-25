@@ -57,6 +57,7 @@ import { demotionTextFor, applyLiftedBoundaries, EXPLICIT_INDEX_LEN_KEY, EXPLICI
 import { stampEchoBoundaries, heldEchoView, ECHO_OUTPUT_FENCED_KEY } from './persistence/echo-index.js'
 import { reportsGivenOnce } from './trail-preview.js'
 import { roleWeightVector } from './persistence/fts.js'
+import { isoMoment, onCalendar } from './packet-limit.js'
 import { BOOKMARK_KIND, checkpointKindOf, placeChaptersAboveBookmarks, searchCheckpointKindOf, sessionChainWith } from './checkpoints.js'
 import { metadataFilterSql, residueNecessarySql, mediaNecessarySql } from './persistence/metadata-filter.js'
 import { AMBIGUOUS_LANE, UNKNOWN_LANE, UNKNOWN_WRITER_LABEL, UNREGISTERED_SRC, RETIRED_ACROSS_KEY, SUPERSEDES_ACROSS_KEY, PRE_STAMP_HOW, MAIN_LANE, isSessionOwnRow, isUnknownWriter, laneLabelOf, laneOfRow, laneWriterOf, referencedBy, refIdsOf, summarizeLanes, writerOf, type LaneSummary, pointerLabel } from './references.js'
@@ -3725,10 +3726,13 @@ export class FlatStore implements MemoryStore {
         if (i > 0 && hits[i]!.similarity < hits[i - 1]!.similarity - 1e-9) rank = i
         lexRank.set(hits[i]!.nodeId, rank)
       }
-      const recOrder = [...hits].sort((a, b) => b.createdAt - a.createdAt)
+      // D1889: a date no calendar holds says nothing of how new an entry is,
+      // so it ranks as the oldest there is, never as the newest for ever.
+      const newness = (h: { createdAt: number }): number => (onCalendar(h.createdAt) ? h.createdAt : -Number.MAX_VALUE)
+      const recOrder = [...hits].sort((a, b) => newness(b) - newness(a))
       const recRank = new Map<string, number>()
       for (let i = 0, rank = 0; i < recOrder.length; i++) {
-        if (i > 0 && recOrder[i]!.createdAt < recOrder[i - 1]!.createdAt - 1e-9) rank = i
+        if (i > 0 && newness(recOrder[i]!) < newness(recOrder[i - 1]!) - 1e-9) rank = i
         recRank.set(recOrder[i]!.nodeId, rank)
       }
       hits = [...hits].sort((a, b) => {
@@ -5592,10 +5596,12 @@ export class FlatStore implements MemoryStore {
       bySession.set(s, list)
       // A handoff lane's created_at is the SENDER's clock (D184), which
       // may run ahead of this machine's: it is ordered by when this store
-      // imported it, the one moment this store's own clock wrote.
+      // imported it, the one moment this store's own clock wrote. A date no
+      // calendar holds, in a restored archive, orders nothing (D1889): as the
+      // newest it would move this machine's present session out.
       const at = s.startsWith(HANDOFF_LANE_PREFIX)
         ? Number(parseMeta(r.metadata_json)?.['_handoff_imported_at'] ?? r.created_at)
-        : r.created_at
+        : onCalendar(r.created_at) ? r.created_at : 0
       sessionLatest.set(s, Math.max(sessionLatest.get(s) ?? 0, at))
     }
     const sessionsNewestFirst = [...sessionLatest.entries()].sort((a, b) => b[1] - a[1]).map((e) => e[0])
@@ -5822,8 +5828,8 @@ export class FlatStore implements MemoryStore {
    *  so it is never read as a row of the run's lanes. */
   private insertRunTombstone(run: string, victims: Array<{ created_at: number }>, archivePath: string, why: string): void {
     const now = Date.now() / 1000
-    const first = new Date(victims[0]!.created_at * 1000).toISOString()
-    const last = new Date(victims[victims.length - 1]!.created_at * 1000).toISOString()
+    const first = isoMoment(victims[0]!.created_at)
+    const last = isoMoment(victims[victims.length - 1]!.created_at)
     const n = victims.length
     const inserted = this.persistence.insertNode(this.treeId, {
       nodeId: randomUUID().replace(/-/g, ''),
@@ -5922,7 +5928,7 @@ export class FlatStore implements MemoryStore {
         if (!this.sweepLeaseHeld(lease, 'before the stranded held rows')) return 'lease-lost'
         const path = this.writeNodesArchive('held-unplaced', [], {
           held_events: stranded.held, workflow_launches: stranded.launches,
-          note: `held client events and ended workflow launches whose session is no row's session in this store, older than ${new Date(before * 1000).toISOString()}: the later of the latest activity of the oldest session kept and ${STRANDED_MAX_AGE_SECS / 86_400} days before the sweep`,
+          note: `held client events and ended workflow launches whose session is no row's session in this store, older than ${isoMoment(before)}: the later of the latest activity of the oldest session kept and ${STRANDED_MAX_AGE_SECS / 86_400} days before the sweep`,
         })
         const deleted = this.db.transaction(() => {
           // D954: a launch relisted since it was read stays, and this pass
@@ -6088,8 +6094,8 @@ export class FlatStore implements MemoryStore {
     heldEvents = 0,
   ): void {
     const now = Date.now() / 1000
-    const first = new Date(sessionRows[0]!.created_at * 1000).toISOString()
-    const last = new Date(sessionRows[sessionRows.length - 1]!.created_at * 1000).toISOString()
+    const first = isoMoment(sessionRows[0]!.created_at)
+    const last = isoMoment(sessionRows[sessionRows.length - 1]!.created_at)
     const inserted = this.persistence.insertNode(this.treeId, {
       nodeId: randomUUID().replace(/-/g, ''),
       treeId: this.treeId,

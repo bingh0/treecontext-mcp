@@ -23,6 +23,7 @@ import { dirname } from 'node:path'
 import { readClientFile } from './subagent-endings.js'
 import { FORK_LINK_PREFIX, forkLinkOf, forksOfPrompt, deleteForkPrompt, type ForkLink } from './persistence/fork-links.js'
 import { recordForkLinkMoving } from './fork-move.js'
+import { printedId, printedName, PRINTED_NAME_CHARS } from './packet-limit.js'
 import { hasRegistry, registryChainOf, registryHasColumn, type RegistryHandle } from './persistence/session-registry.js'
 
 export { FORK_LINK_PREFIX, forkLinkOf, type ForkLink }
@@ -326,7 +327,7 @@ export function forkStartLine(link: ForkLink, openOfOrigin: readonly string[] = 
   }
   if (link.kind === 'copy' && link.origin !== null) {
     const stays = openOfOrigin.length === 0 ? ''
-      : ` The open ${openOfOrigin.length === 1 ? 'run' : 'runs'} ${openOfOrigin.map((r) => `"${r}"`).join(', ')} ${openOfOrigin.length === 1 ? 'stays' : 'stay'} with session ${link.origin}: ${openOfOrigin.length === 1 ? 'its result comes' : 'their results come'} there, not here.`
+      : ` The open ${openOfOrigin.length === 1 ? 'run' : 'runs'} ${openOfOrigin.map((r) => `"${printedName(r, PRINTED_NAME_CHARS)}"`).join(', ')} ${openOfOrigin.length === 1 ? 'stays' : 'stay'} with session ${link.origin}: ${openOfOrigin.length === 1 ? 'its result comes' : 'their results come'} there, not here.`
     return `treecontext: this session was forked from session ${link.origin}, as its transcript shows (a copy, made with /fork or --fork-session); it has the conversation already, so no re-orientation packet follows.${stays}`
   }
   // Neon 9: a fork linked by an event of it that named its origin's work.
@@ -360,14 +361,15 @@ export function originChapterAsOfFork(db: RegistryHandle, origin: string, at: nu
  *  chapter summary exists, when the copy's own line holds none. */
 export function copyChapterPointerLine(origin: string, linkedAt: number, chapter: { nodeId: string } | null, kind: 'copy' | 'branch' = 'copy'): string {
   const when = new Date(linkedAt * 1000).toISOString()
+  const id = printedId(chapter?.nodeId)
   // Neon 8: a branch whose original was written to after it started is
   // pointed to the original's chapter as of the /branch, as a copy is.
   if (kind === 'branch') {
     return chapter !== null
-      ? `This session continues a branch of session ${origin}, made at ${when}; that session went on after it, and its chapter summary as of the /branch is ${chapter.nodeId}: read it with treecontext_export and node_id "${chapter.nodeId}". It is the original's: a chapter summary written here supersedes it only if it names it.`
+      ? `This session continues a branch of session ${origin}, made at ${when}; that session went on after it, and its chapter summary as of the /branch is ${id}: read it with treecontext_export and node_id "${id}". It is the original's: a chapter summary written here supersedes it only if it names it.`
       : `This session continues a branch of session ${origin}, made at ${when}; that session went on after it and held no chapter summary then, and this branch has none of its own yet.`
   }
   return chapter !== null
-    ? `This session continues a copy of session ${origin}, made at ${when}; that session's chapter summary as of then is ${chapter.nodeId}: read it with treecontext_export and node_id "${chapter.nodeId}". It is the original's, not this copy's: a chapter summary written here supersedes it only if it names it.`
+    ? `This session continues a copy of session ${origin}, made at ${when}; that session's chapter summary as of then is ${id}: read it with treecontext_export and node_id "${id}". It is the original's, not this copy's: a chapter summary written here supersedes it only if it names it.`
     : `This session continues a copy of session ${origin}, made at ${when}; that session held no chapter summary then, and this copy has none of its own yet.`
 }

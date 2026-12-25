@@ -133,7 +133,9 @@ re-decided, and the previous text is in git history.
   the session-start claim is in the charter, a fresh session claiming a
   recovery snapshot only from its own lane and the recovery row written
   in the claiming session; the pre-compact snapshot and the compaction
-  interaction stay with ccr.
+  interaction stay with ccr. Amended 2026-12-25 (D1883): whose compaction
+  leaves a snapshot is in the charter: the session's own, never one of its
+  subagents'.
 - **`treecontext_feedback`** — dropped from the tool surface: on the
   lexical backend it was an honest no-op that still promised an effect,
   wiring it into ranking is the loop the reference-frequency entry

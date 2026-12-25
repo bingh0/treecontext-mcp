@@ -25,10 +25,10 @@ const codexToml = (args: string[], command = 'node'): string =>
   `[mcp_servers.treecontext]\ncommand = ${JSON.stringify(command)}\nargs = ${JSON.stringify(args)}\n`
 writeFileSync(join(fakeHome, '.codex', 'config.toml'), codexToml(['cli.js', '--capture', '--code-index']))
 const legacyCodexHooks = JSON.stringify({
-  SessionStart: [{ hooks: [{ type: 'command', command: 'node "/old/dist/hooks/codex/session-start.js"' }] }],
-  UserPromptSubmit: [{ hooks: [{ type: 'command', command: 'node "/old/dist/hooks/codex/user-prompt-submit.js"' }] }],
-  PostToolUse: [{ hooks: [{ type: 'command', command: 'node "/old/dist/hooks/codex/post-tool-use.js"' }] }],
-  PreCompact: [{ hooks: [{ type: 'command', command: 'node "/old/dist/hooks/codex/pre-compact.js"' }] }],
+  SessionStart: [{ hooks: [{ type: 'command', command: 'node "/old/node_modules/treecontext/dist/hooks/codex/session-start.js"' }] }],
+  UserPromptSubmit: [{ hooks: [{ type: 'command', command: 'node "/old/node_modules/treecontext/dist/hooks/codex/user-prompt-submit.js"' }] }],
+  PostToolUse: [{ hooks: [{ type: 'command', command: 'node "/old/node_modules/treecontext/dist/hooks/codex/post-tool-use.js"' }] }],
+  PreCompact: [{ hooks: [{ type: 'command', command: 'node "/old/node_modules/treecontext/dist/hooks/codex/pre-compact.js"' }] }],
 })
 writeFileSync(join(fakeHome, '.codex', 'hooks.json'), legacyCodexHooks)
 
@@ -37,10 +37,10 @@ mkdirSync(join(fakeHome, '.cursor'), { recursive: true })
 writeFileSync(join(fakeHome, '.cursor', 'hooks.json'), JSON.stringify({
   version: 1,
   hooks: {
-    sessionStart: [{ command: '"/nonexistent/cellar/node" "/x/hooks/cursor/session-start.js"' }],
-    beforeSubmitPrompt: [{ command: '"/nonexistent/cellar/node" "/x/hooks/cursor/user-prompt-submit.js"' }],
-    postToolUse: [{ command: '"/nonexistent/cellar/node" "/x/hooks/cursor/post-tool-use.js"' }],
-    preCompact: [{ command: '"/nonexistent/cellar/node" "/x/hooks/cursor/pre-compact.js"' }],
+    sessionStart: [{ command: '"/nonexistent/cellar/node" "/x/node_modules/treecontext/dist/hooks/cursor/session-start.js"' }],
+    beforeSubmitPrompt: [{ command: '"/nonexistent/cellar/node" "/x/node_modules/treecontext/dist/hooks/cursor/user-prompt-submit.js"' }],
+    postToolUse: [{ command: '"/nonexistent/cellar/node" "/x/node_modules/treecontext/dist/hooks/cursor/post-tool-use.js"' }],
+    preCompact: [{ command: '"/nonexistent/cellar/node" "/x/node_modules/treecontext/dist/hooks/cursor/pre-compact.js"' }],
   },
 }))
 
@@ -143,7 +143,7 @@ describe.skipIf(process.platform === 'win32')('doctor interpreter diagnostics (A
 
     // Hooks installed: the hook channel carries the trigger — no warning.
     writeFileSync(hooksPath, JSON.stringify({
-      SessionStart: [{ hooks: [{ type: 'command', command: `"${process.execPath}" "/x/hooks/codex/session-start.js"` }] }],
+      SessionStart: [{ hooks: [{ type: 'command', command: `"${process.execPath}" "/x/node_modules/treecontext/dist/hooks/codex/session-start.js"` }] }],
     }))
     results = await doctor()
     codex = results.find(r => r.check === 'Codex CLI')!

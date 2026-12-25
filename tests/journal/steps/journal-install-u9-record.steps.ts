@@ -13,7 +13,7 @@
  * that it reads them is tests/server/claude-config-dir.test.ts's header).
  */
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { expect } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { type InstallWorld, openInstallWorld, tcCli } from '../install-harness.js'
@@ -37,6 +37,14 @@ const EDIT = '\nMy own note about this skill.\n'
 /** The outputs of the runs a scenario made, in order (the world holds only the last). */
 const outputs = new WeakMap<object, string[]>()
 const say = (w: InstallWorld): string => (outputs.get(w) ?? [w.irun!.out]).join('\n')
+
+/** Every file under the world's home with its bytes, the store's own directory apart (install's record and the logs change at every run). */
+const filesOf = (w: InstallWorld): Map<string, string> => new Map(readdirSync(w.ihome!, { recursive: true, withFileTypes: true })
+  .filter((d) => d.isFile()).map((d) => join(d.parentPath, d.name))
+  .filter((p) => !p.startsWith(join(w.ihome!, '.treecontext') + sep))
+  .map((p) => [p, readFileSync(p, 'utf8')]))
+/** What a run changed or removed, from the files as they were before it. */
+const changedBy = new WeakMap<object, string[]>()
 
 /** A store the journal keeps, for the Then that says uninstall left the stores alone. */
 function keepAStore(w: InstallWorld): void {
@@ -73,8 +81,11 @@ export const installU9RecordDefiner = (reg: Registry<InstallWorld>): void => {
 
   reg.define(/^the developer runs uninstall from a shell where that folder is not set$/, (w: InstallWorld) => {
     delete w.iEnv
+    const before = filesOf(w)
     w.irun = tcCli(w, ['uninstall', '--yes'])
     expect(w.irun.status, w.irun.out).toBe(0)
+    const after = filesOf(w)
+    changedBy.set(w, [...before].filter(([p, bytes]) => after.get(p) !== bytes).map(([p]) => p))
   })
 
   reg.define(/^the profile's MCP entry, hooks, approvals and reference skill are gone$/, (w: InstallWorld) => {
@@ -95,6 +106,16 @@ export const installU9RecordDefiner = (reg: Registry<InstallWorld>): void => {
     expect(out).toContain(`mcp removed from ${join(profile, '.claude.json')}`)
     expect(out).toContain(`removed from ${join(profile, 'settings.json')}`)
     expect(out).toContain(`skill removed from ${skillDirIn(profile)}`)
+    // Each file the run changed or removed, found by comparing the home before and after it: named by its path,
+    // the skill by its folder. The hook scripts, which every profile shares, are the exception: they all go
+    // under the one line "hooks removed", and none is named (unit u34-test-debt's hand-over says so).
+    const changed = changedBy.get(w)!
+    const scripts = changed.filter((p) => p.startsWith(hooksDirOf(w) + sep))
+    expect(changed.length - scripts.length, changed.join('\n')).toBeGreaterThanOrEqual(3)
+    const nameOf = (p: string): string => (p.startsWith(skillDirIn(profile) + sep) ? skillDirIn(profile) : p)
+    expect(changed.filter((p) => !scripts.includes(p) && !out.includes(nameOf(p))), out).toEqual([])
+    expect(scripts.length).toBeGreaterThan(0)
+    expect(out).toMatch(/^Claude Code: hooks removed$/m)
     const kept = join(storesDirIn(w.ihome!), 'keepme', 'treecontext.db')
     expect(existsSync(kept), 'uninstall deleted a journal store').toBe(true)
     expect(readFileSync(kept, 'utf8')).toBe('journal bytes')
@@ -175,7 +196,9 @@ export const installU9RecordDefiner = (reg: Registry<InstallWorld>): void => {
   })
 
   reg.define(/^install is run again over what it wrote$/, (w: InstallWorld) => {
-    w.irun = tcCli(w, ['install', '--yes', '--force'])
+    // Install as the developer types it; `install --force` over an edited file is
+    // tests/server/install-beside-developer-hooks.test.ts, through the same CLI.
+    w.irun = tcCli(w, ['install', '--yes'])
     expect(w.irun.status, w.irun.out).toBe(0)
   })
 

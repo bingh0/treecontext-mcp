@@ -36,6 +36,7 @@ import { FIRST_MOMENT_KIND, SEND_BACK_KIND, RUN_META_KEY, KEY_META_KEY } from '.
 import { activeIndexCap, TOOL_OUTPUT_PREVIEW_CAP, HOOK_CONTEXT_CAP } from './persistence/capture-constants.js'
 import { EXPLICIT_INDEX_LEN_KEY, EXPLICIT_PREVIEW_LEN_KEY } from './persistence/index-text.js'
 import { TICKET_ENV } from './ticket.js'
+import { isoMoment, printedId, printedName, PRINTED_NAME_CHARS } from './packet-limit.js'
 
 // ── Lines treecontext says in its own words ────────────────────────
 
@@ -107,7 +108,7 @@ export function failedRunLine(o: { code: number; printedNothing: boolean; tail: 
 
 /** A row's moment as a first message states it. */
 export function momentText(at: number): string {
-  return new Date(at * 1000).toISOString()
+  return isoMoment(at)
 }
 
 // ── The facts a first moment is composed from ──────────────────────
@@ -450,8 +451,9 @@ export function ambiguousFirstMessage(role: string, briefs: BriefRecord[]): stri
  * hands the same facts to its spawner.
  */
 export function returnPointerLine(o: { role: string | null; writer: string; run: string | null; key: string | null; summaryId: string }): string {
-  return `treecontext: the ${o.role ?? 'unnamed'} leg's return is the summary row ${o.summaryId} (writer "${o.writer}"`
-    + `${o.run ? `, run "${o.run}"` : ''}${o.key ? `, key "${o.key}"` : ''}); fetch it with treecontext_export.`
+  const name = (text: string): string => printedName(text, PRINTED_NAME_CHARS)
+  return `treecontext: the ${name(o.role ?? 'unnamed')} leg's return is the summary row ${printedId(o.summaryId)} (writer "${name(o.writer)}"`
+    + `${o.run ? `, run "${name(o.run)}"` : ''}${o.key ? `, key "${name(o.key)}"` : ''}); fetch it with treecontext_export.`
 }
 
 const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)

@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
-import { installStatePath, readInstallState, updateInstallState, writeAtomic, type InstallState } from './install-state.js'
+import { installStatePath, readInstallState, updateInstallState, type InstallState } from './install-state.js'
 
 export { installStatePath }
 
@@ -342,8 +342,14 @@ export interface IdleCompactionRemoval {
  * Uninstall's half: take the key out of each file install recorded writing it
  * into, only while the file still holds `false`; the record is spent either
  * way (except for a file that cannot be read now, kept for a later run).
+ *
+ * `write` is the caller's writer of a settings file, install's own
+ * (installer.ts atomicWrite): the file is the developer's, so a link stays a
+ * link and is written where it points, and the file keeps its own mode
+ * (D1852). There is no default: this module's own writer replaces a link and
+ * sets a mode of its choosing, which is right for treecontext's record alone.
  */
-export function removeIdleCompactionWritten(dryRun: boolean): IdleCompactionRemoval[] {
+export function removeIdleCompactionWritten(dryRun: boolean, write: (file: string, content: string) => void): IdleCompactionRemoval[] {
   const state = readInstallState()
   const recorded = state.idleCompaction ?? {}
   const out: IdleCompactionRemoval[] = []
@@ -355,7 +361,7 @@ export function removeIdleCompactionWritten(dryRun: boolean): IdleCompactionRemo
       out.push({ file, removed: false, left: 'the file cannot be read now' })
     } else if (read.state === 'ok' && read.data[IDLE_COMPACTION_KEY] === false) {
       const { [IDLE_COMPACTION_KEY]: _gone, ...rest } = read.data
-      if (!dryRun) writeAtomic(file, JSON.stringify(rest, null, 2) + '\n', 0o644)
+      if (!dryRun) write(file, JSON.stringify(rest, null, 2) + '\n')
       out.push({ file, removed: true })
     } else {
       out.push({ file, removed: false, left: read.state === 'ok' && Object.hasOwn(read.data, IDLE_COMPACTION_KEY) ? 'the key no longer holds the value install wrote' : 'the key is not there' })

@@ -114,6 +114,13 @@ hand-written models, never the client's word.
   Codex's own block (src/server/codex-hooks.ts); Gemini CLI is an archived platform (D399):
   install never wires it, uninstall's archived sweep removes what an
   earlier build wrote for it, and doctor names the leftovers
+- `src/server/hook-command-owner.ts` — whose a hook command is
+  (`hookOwnership`, D1544, D1854), the one reading install, uninstall, doctor
+  and the Codex and agy removers share: `own` by the program it runs (never by
+  words its text holds), `joined` a developer's line that runs or names a hook
+  of treecontext's (kept whole and said, its script kept, in every client's
+  file: `hookCommandsLeft`), `other` theirs. Say "names", never "runs", of a
+  joined line: which it does is not read
 - `src/server/idle-compaction.ts` — Claude Code's idle-compaction key
   (D290, D304, D338): the version parse and the 2.1.290 / 2.1.302 floors,
   what install does about the key, and doctor's row for it
@@ -407,9 +414,10 @@ hand-written models, never the client's word.
   D647): never in staging, which every build's drain journals and purges,
   so no drain of any build reads them; a hook that cannot write the table
   (a store below 038, a refused write) keeps the event pending beside the
-  store, one file per event under `held-events-pending.d/<session>/`
-  (pending-events.ts; an earlier build's `held-events-pending.jsonl` is still
-  read), which this build's drain moves in once by its ledger id. A failure
+  store, one file per event under `held-events-kept.d/<session>/`
+  (pending-events.ts; an earlier build's `held-events-pending.d/` and
+  `held-events-pending.jsonl` are still read), which this build's drain moves
+  in once by its ledger id. A failure
   event is acted on by whoever inserted it (subagent-endings.ts
   `actOnFailure`); a session's end is recorded on its self registration and
   an exit settles what it held open (session-ends.ts). The valve
@@ -440,7 +448,15 @@ hand-written models, never the client's word.
   agent's door events (a launch, the Agent tool's result, a task
   notification, a stop's list, a session start's settling) with their row
   staged as today. An event of a session that has one waiting waits too,
-  whatever the schema (`held-events-waiting/` marks, cleared by the drain).
+  whatever the schema (its session's directory is the mark, removed by the
+  drain). 0.1.0-beta.5's drain replays every event it finds under
+  `held-events-pending.d`, so this build keeps none there, and reads both
+  names through the same functions (pending-events.ts `heldPlaces`, D1865);
+  each event says the schema it waits for (`needs`, that of the build whose
+  hook kept it), and a drain below it leaves the line and its family alone.
+  What no build here can take is said (`heldForLaterBuild`: doctor, a
+  session's start, `stores merge`). Never rename the directories again for a
+  later build, and never drop `needs`.
   This build's drain replays them in order through the hooks' own code
   (`handlePostToolUse`, `handleSubagentStart`, `handleSubagentStop`,
   `promptDoor`, `noteBackgroundTasks`, `sessionStartDoor`), each in ONE
@@ -679,6 +695,21 @@ node dist/server/cli.js doctor      # after a build
 
 ## Things to watch for
 
+- A name, a path, a writer, a run, a key or an id is printed on a line
+  through `printedName` or `printedId` (src/packet-limit.ts), or
+  `quoteClientText`, never raw: an imported row, a merged one or a caller's
+  metadata sets it, and a line break in it writes lines of its own into the
+  packet (D1860). Never through `clip`, which keeps such characters because
+  a developer's turn keeps its emoji's joiners; an entry's text is quoted by
+  its first line, `firstLineOf` (references.ts, D1861). Clean where it is printed,
+  never where it is stored. A new printed field gets a row in
+  tests/packet-printed-fields.test.ts and a mutant
+- A stored entry's date may be any number a file can hold. Write one as text
+  through `isoMoment` (src/packet-limit.ts, D1888), never
+  `new Date(t * 1000).toISOString()`, which throws past the calendar's end.
+  Open a connection through `openRaw` or `openNodeSqlite`, never
+  `new DatabaseSync`: they read an integer past 2^53 rounded, where
+  node:sqlite throws (`roundedRead`, D1887)
 - A run's open or close row written through the tools while the writer
   stamp was not exact (provisional, concurrent, ambiguous) names nobody:
   `_by_src` is `pending` until the call's echo heal sets `opened_by` /
@@ -733,6 +764,12 @@ node dist/server/cli.js doctor      # after a build
   completed call (`item_completed`), and a call with no such record by
   inference (session, tool, input text, a row whose id the transcript names
   nowhere), saying how many of each and why
+- The capture census (`npm run dogfood:census`) reads a workflow's subagents'
+  transcripts too, and looks for a call retention moved out in the archives
+  the store's own tombstones name (D1874): `archived` is observed,
+  `archive-gone` (an archive that cannot be read) is inferred. Never count a
+  call archived because its session has a tombstone: only the archive's own
+  entry with the id says so
 - The ticket door writes a worker's first moment and a re-run's message
   as the worker's capture (`source` auto-capture, in its own session), so
   the valve reaches them; what a run printed is not a row; its
@@ -904,6 +941,24 @@ node dist/server/cli.js doctor      # after a build
   a lane from `_writer` alone: a library row with no stamp in a worktree's
   session is the worktree's. The search's own-chapter seat reads the same
   lane; the search's scope does not
+- A session-start event that names an `agent_id` is a subagent's compaction,
+  never the session's start (D1881, `isSubagentsStart`): no registration,
+  marker, packet, told-once line or recovery note, live and at the held
+  start's replay. `agent_type` alone is no sign (`--agent` sets it on the
+  session's own). The reminder script reads the same sign on its stdin
+  (D1882): its Windows pattern holds no quote, since one would change how
+  cmd reads the rest of the line
+- A `compact` start registers a registered session in another checkout only
+  where `clientKeepsSessionIn` says so (D1884, git-self.ts): the folder of
+  `transcript_path` named for a directory from the event's own up to its
+  checkout's top, compared whole, never by prefix (a worktree's folder name
+  begins with the main checkout's), or where the registered checkout is gone
+  (`checkoutStands`: no `.git` at its top; the client goes on elsewhere when
+  a session's worktree is removed, its transcript left behind). The folder does not follow the client into
+  a worktree a `WorktreeCreate` hook made: that session stays registered where
+  it started until a start inside the worktree, a known limit. Never place a Claude Code session by a
+  compaction's `cwd` alone; every other source registers where it is, and so
+  does a compaction on Codex CLI, whose `cwd` is the session's own
 - A recovery snapshot is claimed only by a session of the lane it was
   written for, and its row is written in the claiming session (D375,
   `recovery-snapshot.ts`); a snapshot whose session the registry does not
@@ -1075,4 +1130,23 @@ node dist/server/cli.js doctor      # after a build
   Codex's app server. A reinstall that changes nothing must leave
   `~/.codex/hooks.json` byte for byte, since any change to a hook's place
   or text makes Codex distrust it
-
+- Install writes a file only where its bytes change (`atomicWrite` compares,
+  `writeOwnScript` for the launcher and the hook scripts, D1858) and replaces
+  it by one rename: a hook may be starting while install runs, so never write
+  one of these in place, and never unlink first except on Windows. A new
+  write of install's goes through them and reports `unchanged` where they say
+  nothing was written
+- Every read of a settings file's hooks goes through `hookEntries`, and every
+  removal through `stripOwnedHooks` (D1853): a developer's file holds null
+  groups, groups with no `hooks` list and entries with no command. Whose a
+  command is is `hookOwnership`'s answer alone (D1854), never a prefix's: a
+  hook that is not treecontext's is never removed, changed or moved, whatever
+  its name or command says (D1877, the owner's); a file that lists hooks with
+  no groups (Cursor's, Copilot's) goes through `stripOwnedFlatHooks`, by the
+  same answer (D1878); a reinstall compares treecontext's part of the file
+  (`ownedHookView`) and writes nothing where that is right (D1879). Which
+  script a command is for, whatever home it was written under, is
+  `namesHookScript`'s and `namesScript`'s, for doctor's rows (D1856): never
+  `includes('tc-...')`.
+  Antigravity CLI's hooks file is keyed by hook name, one level above the
+  events: read it with `agyHookCommands`, never `hookEntries`

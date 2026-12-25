@@ -8,7 +8,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ledgerPaths, rawLedgerPaths } from '../hooks/gap-ledger.js'
-import { makeSessionDir, pendingDirExists, sessionDirExists, sessionDirName } from './pending-events.js'
+import { heldNames, heldPlaces, makeSessionDir, pendingDirExists, sessionDirExists, sessionDirName } from './pending-events.js'
 
 /** The directory beside the store whose files named, in earlier builds of
  *  beta.5, the sessions that had an event waiting. This build's waiting
@@ -33,14 +33,16 @@ export function markSessionWaiting(dbPath: string, sessionId: string): void {
 /** Whether any event waits beside the store at all: the cheap check a hook
  *  makes before it reads its session's chain. */
 export function anyWaiting(dbPath: string): boolean {
-  return pendingDirExists(dbPath) || [...rawLedgerPaths(dbPath, WAITING_SESSIONS_DIR), ...rawLedgerPaths(dbPath, OUTAGE_SESSIONS_DIR)].some((p) => existsSync(p))
+  return pendingDirExists(dbPath) || [WAITING_SESSIONS_DIR, ...heldNames(OUTAGE_SESSIONS_DIR)].flatMap((n) => rawLedgerPaths(dbPath, n)).some((p) => existsSync(p))
 }
 
 /** Beside the store: the sessions an outage marked (D564), each with the
  *  outage's id and the store's refusal that began it. A mark goes with its
  *  session's waiting mark, once the drain has written every event of the
- *  session that waited (clearWaitingMarks). */
-export const OUTAGE_SESSIONS_DIR = 'held-events-outage'
+ *  session that waited (clearWaitingMarks). Under a name of this build's
+ *  own, since 0.1.0-beta.5's drain lets every mark under its name go where
+ *  it finds no event of the session under its other (D1865). */
+export const OUTAGE_SESSIONS_DIR = 'held-events-kept-outage'
 
 /** Mark a session as met by an outage, once: an outage already marked
  *  keeps its id. `outageId`: the outage another session's mark names (a
@@ -62,7 +64,7 @@ export function markSessionOutage(dbPath: string, sessionId: string, refusal: st
 
 /** The outage that marked any of these sessions, or null. */
 export function sessionOutageOf(dbPath: string, sessionIds: readonly string[]): { id: string; refusal: string } | null {
-  for (const dir of ledgerPaths(dbPath, OUTAGE_SESSIONS_DIR)) {
+  for (const dir of heldPlaces(dbPath, OUTAGE_SESSIONS_DIR)) {
     for (const s of sessionIds) {
       try {
         const m = JSON.parse(readFileSync(join(dir, waitingNameOf(s)), 'utf8')) as { id?: unknown; refusal?: unknown }
@@ -81,7 +83,7 @@ export function sessionsWaiting(dbPath: string, sessionIds: readonly string[]): 
   // A session an outage marked waits behind it too, until the drain lets
   // the mark go: its first event may have been one no place could keep,
   // whose pending directory could not be made either.
-  for (const dir of [...ledgerPaths(dbPath, WAITING_SESSIONS_DIR), ...ledgerPaths(dbPath, OUTAGE_SESSIONS_DIR)]) {
+  for (const dir of [...ledgerPaths(dbPath, WAITING_SESSIONS_DIR), ...heldPlaces(dbPath, OUTAGE_SESSIONS_DIR)]) {
     for (const s of sessionIds) if (existsSync(join(dir, waitingNameOf(s)))) return true
   }
   return false

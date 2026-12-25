@@ -35,6 +35,7 @@
  */
 import { HOOK_CONTEXT_CAP } from './persistence/capture-constants.js'
 import { prefixWithin } from './persistence/json-cut.js'
+import { isoMoment, onOneLine } from './packet-limit.js'
 export const RESULT_LINE_LIMIT = 3000
 
 export type LaneOutcome = 'summary' | 'no-summary' | 'no-stop' | 'live' | 'no-end'
@@ -111,12 +112,10 @@ function normalizeLoneSurrogates(s: string): string {
 }
 
 /** Choice 12: an input string as quoted text: lone surrogates to U+FFFD,
- *  control characters (and U+2028, U+2029) to spaces, `"` to `'`, at most
- *  100 code points (99 and an ellipsis). */
+ *  control, format and separator characters to spaces (`onOneLine`, D1860),
+ *  `"` to `'`, at most 100 code points (99 and an ellipsis). */
 function q(s: string): string {
-  let text = normalizeLoneSurrogates(s)
-  // oxlint-disable-next-line no-control-regex -- matching control characters is the point
-  text = text.replace(/[\u0000-\u001F\u007F\u2028\u2029]/g, ' ')
+  let text = onOneLine(normalizeLoneSurrogates(s))
   text = text.replace(/"/g, "'")
 
   const chars = Array.from(text)
@@ -131,11 +130,6 @@ function q(s: string): string {
 /** A client's text quoted as the line quotes it (q), for a reader of the
  *  run that gives the same words (run-read.ts). */
 export const quoteClientText = (s: string): string => q(s)
-
-/** Choice 7: the moment the run was opened, in ISO UTC. */
-function iso(t: number): string {
-  return new Date(t * 1000).toISOString()
-}
 
 /** Choice 8: seconds under a minute (at least 1), minutes under an hour,
  *  then hours and minutes, each rounded to the nearest. */
@@ -352,7 +346,7 @@ export function workflowResultLine(
   })`
 
   if (run.openedBeforeClearAt !== null) {
-    prefix += `, opened at ${iso(run.openedBeforeClearAt)} before this ${run.carriedByEvent === true ? 'session was forked' : `session's ${run.carriedByBranch === true ? '/branch' : '/clear'}`}`
+    prefix += `, opened at ${isoMoment(run.openedBeforeClearAt)} before this ${run.carriedByEvent === true ? 'session was forked' : `session's ${run.carriedByBranch === true ? '/branch' : '/clear'}`}`
   }
 
   let summary = 0

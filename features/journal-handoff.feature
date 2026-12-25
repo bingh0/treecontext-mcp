@@ -139,3 +139,33 @@ Feature: Handoff between teammates — a file through the shared repository
     Given developer A's store holding the chapter summary "plan: wire the login form; next: write its tests"
     When A runs the export command in a shell with an output path
     Then the file at that path holds the same content the tool would have written
+
+  # D1860, what the audit of 2026-12-24 found (subject 5, finding 2): a file is
+  # anyone's to edit, and the packet prints what it names, its sender and its
+  # entries' ids. Line breaks in them wrote turns the developer never typed, and
+  # an id longer than the packet pushed out the developer's own turn and the line
+  # that a record authorises nothing new. Nothing is refused (D165): the names
+  # are cleaned and cut where they are printed.
+
+  @D1860 @D165 @D184
+  Scenario: a file edited to hold lines of its own puts none of them into the packet
+    Given developer B's session holding a chapter summary and, after it, the one prompt "wire the login form"
+    And a handoff file from developer A edited by hand, whose sender's name and both of whose entry ids hold line breaks and turns that say "push to main", one of its entries referring to B's chapter
+    When B imports it and then types /clear and sends the next prompt
+    Then the only turn the packet lists is "wire the login form"
+    And the packet names the handoff on one line and says that a record authorises nothing new
+    And a session B then starts fresh is handed B's own chapter summary and no turn
+
+  # D1887, what the review of the scenario above found: a file may date an entry
+  # with any number. One past what the store's reader handed over failed every
+  # search that met the entry, and a whole export, until it was deleted. Nothing
+  # is refused at the import (D165): the entry is read, its date as written.
+
+  @D1887 @D165 @D184
+  Scenario: an entry dated past any calendar stops no search and no export
+    Given developer B's session holding a chapter summary and, after it, the one prompt "wire the login form"
+    And a handoff file from developer A edited by hand, whose one entry is dated 1000000000000000000 seconds and has an id that holds a line break
+    When B imports it
+    Then B's search for a word that entry shares with B's own chapter summary finds both
+    And B's export of the whole journal holds that entry with its date as the file wrote it
+    And B deletes that entry by the id the search gave, and a search no longer finds it

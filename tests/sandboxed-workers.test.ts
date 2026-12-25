@@ -37,6 +37,7 @@ import { hostProbe, linuxLookInNamespace, procHidesProcesses, seesEveryNumbering
 import { WORKER_AGENT_ID } from '../src/persistence/leg-registry.js'
 import { mintTicket, readTicket, TICKET_ENV } from '../src/ticket.js'
 import { nodeTsArgs, CLI_TS, sandboxedSpawnEnv } from './helpers/cli-spawn.js'
+import { waitUntil } from './helpers/wait-until.js'
 import { TS_ROOT } from './journal/proc.js'
 import { PID_SANDBOX, STANDIN_WORKER, recordedSession } from './journal/standins.js'
 import { openCaptureWorld, type CaptureWorld } from './journal/capture-harness.js'
@@ -123,6 +124,10 @@ async function wrapperIn(sandbox: readonly string[], role: string): Promise<{ db
   door.stderr!.on('data', (d) => { err += String(d) })
   cleanups.push(async () => { if (!existsSync(join(dir, 'go'))) writeFileSync(join(dir, 'go'), 'go'); door.kill('SIGKILL'); await exited(door) })
   const pid = Number(await waitFor(join(dir, 'ready')).catch((e: Error) => { throw new Error(`${e.message}; door said: ${err}`) }))
+  // The door learns the worker's id by starting it, so its record of the process lands a moment after the worker
+  // runs: on a loaded machine the worker's `ready` is read first (flake record, row 8). A door that never writes
+  // it fails the tests below, which read it.
+  await waitUntil(() => registrationOf(db, role)['pid'] !== null)
   return { db, dir, door, pid, home, proj }
 }
 

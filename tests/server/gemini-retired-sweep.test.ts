@@ -29,7 +29,7 @@ const wrapperDir = (h: string): string => join(h, '.claude', 'hooks')
 const layWrappers = (h: string): void => {
   mkdirSync(wrapperDir(h), { recursive: true })
   for (const s of ['session-start', 'before-agent', 'after-tool', 'pre-compress']) {
-    writeFileSync(join(wrapperDir(h), `tc-gemini-${s}`), '#!/bin/bash\nexit 0\n', { mode: 0o755 })
+    writeFileSync(join(wrapperDir(h), `tc-gemini-${s}`), '#!/bin/bash\n# Installed by: treecontext install\nexit 0\n', { mode: 0o755 })
   }
 }
 const left = (h: string): string[] => existsSync(wrapperDir(h)) ? readdirSync(wrapperDir(h)).filter(f => f.startsWith('tc-gemini-')) : []

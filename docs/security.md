@@ -226,9 +226,11 @@ silently.
 **Events waiting beside the store** (`src/persistence/pending-events.ts`,
 `src/hooks/gap-ledger.ts`): while the store cannot take an event or is
 being upgraded, a hook keeps the whole event (the prompt, the tool call)
-as a file in `held-events-pending.d` beside the store, with marks
-(`held-events-waiting`, `held-events-outage`, `held-events-told`), an
-earlier build's `held-events-pending.jsonl`, the lines the drain set aside
+as a file in `held-events-kept.d` beside the store, with marks
+(`held-events-kept-outage`, `held-events-kept-told`), what an earlier build
+left under its names (`held-events-pending.d`, `held-events-pending.jsonl`,
+`held-events-waiting`, `held-events-outage`, `held-events-told`), the lines
+the drain set aside
 (`held-events-set-aside.jsonl`) and the gap ledger (`hook-gaps.jsonl`).
 Where the store's own directory takes no file, the same names are kept in
 the system temp directory as `treecontext-<12 hex of the store path's

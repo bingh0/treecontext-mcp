@@ -70,5 +70,23 @@
   "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
   "filter": "a Codex CLI session asked for by the first characters it shares with others",
   "note": "u7-prefix-ids, 2026-12-03"
+ },
+ {
+  "name": "u7 D1750 [9]: every entry an ambiguous id fits is given one age, not its own",
+  "file": "src/id-prefix.ts",
+  "find": "age: ageText(r.created_at, nowSec)",
+  "replace": "age: ageText(nowSec - 864_000, nowSec)",
+  "test": "tests/journal/shards/journal-recall.test.ts",
+  "filter": "an id's first characters that fit several entries are never guessed",
+  "note": "u34-test-debt, 2026-12-25: the audit's subject 6, finding 3 (a survivor before)"
+ },
+ {
+  "name": "u7 D1750 [10]: every session an ambiguous id fits is given one age, not when it started",
+  "file": "src/id-prefix.ts",
+  "find": "age: ageText(v.at, nowSec)",
+  "replace": "age: ageText(nowSec - 864_000, nowSec)",
+  "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
+  "filter": "a Codex CLI session asked for by the first characters it shares with others",
+  "note": "u34-test-debt, 2026-12-25: the audit's subject 6, finding 3 (a survivor before)"
  }
 ]

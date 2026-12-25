@@ -1,15 +1,15 @@
 import { basename, dirname } from 'node:path'
 import type { DatabaseSync as DatabaseType } from 'node:sqlite'
 import { isBusyError } from '../persistence/node-sqlite.js'
-import { parseHookInput, resolveDbPath, normalizeSource, buildRehydrationPayload, SOURCE_BUDGETS, openHookDb, isDirectInvocation, HOOK_STARTED_AT, hookDeadlineLeft } from './shared.js'
+import { parseHookInput, resolveDbPath, normalizeSource, buildRehydrationPayload, SOURCE_BUDGETS, openHookDb, isDirectInvocation, HOOK_STARTED_AT, hookDeadlineLeft, payloadWriter } from './shared.js'
 import { PACKET_RECORD_LINE } from '../record-guidance.js'
 import { dbg } from '../debug.js'
 import { writeSessionBeacon } from '../session-beacon.js'
 import { readSessionBeacon } from '../session-beacon.js'
 import { hookNowSec, buildClearPacket, localDateOf, markNudged, sessionChain, selfLines, CHAPTER_HOWTO, SESSION_LINK_PREFIX } from '../checkpoints.js'
-import { hasRegistry, registerSelf, retireAllSubagents, registryChainOf, registryHasColumn, selfOf, type GitSelf } from '../persistence/session-registry.js'
+import { hasRegistry, registerSelf, retireAllSubagents, registryChainOf, registryHasColumn, selfOf, type GitSelf, type RegistryRow } from '../persistence/session-registry.js'
 import { retirePhantoms, NOTICED_BY_SESSION_START } from '../persistence/leg-registry.js'
-import { gitSelfOf } from './git-self.js'
+import { gitSelfOf, clientKeepsSessionIn, sameCheckout, checkoutStands } from './git-self.js'
 import { hookStoreOn, hookTreeOf, hookNamespaceOf } from './hook-store.js'
 import { briefsForPacket, liveBriefLinesWithin, type PacketBriefs } from '../brief-policy.js'
 import { recordHookGap } from './gap-ledger.js'
@@ -33,9 +33,9 @@ import { clearPacketHistoryOf } from '../fork-history-read.js'
 import { unlinkForkFoundClear } from '../fork-move.js'
 import { takeNewFindings, findingPacketLine } from '../field-check.js'
 import { placedLaneOf } from '../persistence/lane-scope.js'
-import { packetRoom } from '../packet-limit.js'
+import { packetRoom, printedName, PRINTED_NAME_CHARS } from '../packet-limit.js'
 import { openRunsOf, composeRunsSection, takeStoppedRunLines, lateRunLines } from '../packet-runs.js'
-import { placeAtPacket } from '../workflow-runs.js'
+import { placeAtPacket, WORKFLOW_SUBAGENT_TYPE } from '../workflow-runs.js'
 import { lateRunTold } from '../persistence/outage.js'
 import { nameRunRowsOfSession, savepointHandle, takeRunByPassReport, takeRunByPassReportOf, keepRunByPassReportFor, runByPassLine } from '../persistence/run-by-names.js'
 
@@ -45,6 +45,62 @@ export const UNKNOWN_PREDECESSOR =
   + 'so this packet cannot show your chapter summary, bookmark or recent turns. Search the journal for them '
   + '(treecontext_query "chapter summary" or status for the live pointers) rather than assuming none exist.\n'
   + CHAPTER_HOWTO
+
+/** D1881: what a default workflow subagent is told once its conversation was
+ *  compacted: the line of its start (D593, subagent-start.ts) went with the
+ *  text the client summarized, and its instructions may still ask it for the
+ *  orientation routine. */
+export const WORKFLOW_SUBAGENT_COMPACTED_LINE =
+  'treecontext: you are a workflow subagent whose conversation was just compacted. You need not run the Session Start routine '
+  + '(treecontext_status, an export of each resume pointer, a query); go on from the summary above.'
+
+/** D1881: whether a SessionStart is a subagent's, not its session's. Claude
+ *  Code (from 2.1.323) fires one when it has compacted a subagent's
+ *  conversation: `source` compact, the session's own id, and the subagent's
+ *  `agent_id` and directory. The session did not start and has not moved, so
+ *  the hook, and a replay of such an event, leaves everything of the session
+ *  as it is. `agent_type` alone is no sign: a session started with `--agent`
+ *  carries it too. */
+export function isSubagentsStart(input: Record<string, unknown>): boolean {
+  return payloadWriter(input).agentId !== undefined
+}
+
+/** The place a registration holds. */
+const placeOfRow = (row: RegistryRow, cwd: string): GitSelf =>
+  ({ worktree: row.worktree, branch: row.branch, cwd: row.cwd ?? cwd, toplevel: row.toplevel, commonDir: row.commonDir })
+
+/**
+ * Register the session's self at a start, live or replayed: where git says
+ * the event's directory is (D190). D1884: a compaction is the same session
+ * going on, and the directory of its event may be one the agent's shell
+ * passed through, or a subagent's (Claude Code below 2.1.323 sends a
+ * subagent's compaction as the session's). So a compaction registers another
+ * checkout than the one registered only where the folder of the client's
+ * transcript says that the client moved the session there itself
+ * (clientKeepsSessionIn, with the one move the folder does not say), or where
+ * the registered checkout is gone (checkoutStands): the client goes on
+ * elsewhere when the worktree a session was started in is removed, and leaves
+ * the transcript in the old folder. Else the registration stays as it is.
+ * Not Codex CLI's: the directory of its event is the session's own ("Working
+ * directory for the session", its hooks page), it says a compaction of the
+ * root session alone, and its transcript lies in a folder named for a date.
+ * A hook in Codex's file that an earlier build wrote names no client and is
+ * read here as Claude Code's, so the rule holds its session, until install is
+ * run again (doctor names such a block).
+ * In the registered checkout the branch and the directory are read anew, as at
+ * every start; a session with no registration is registered where the event
+ * is, as at every start. Returns the place the registry now holds.
+ */
+function registerAtStart(db: DatabaseType, sessionId: string, self: GitSelf, at: number, source: string, transcriptPath: unknown): GitSelf {
+  if (source === 'compact' && !isCodexHook()) {
+    const known = selfOf(db, sessionId)
+    if (known !== null && !sameCheckout(known.toplevel, self.toplevel) && checkoutStands(known.toplevel) && !clientKeepsSessionIn(self, transcriptPath)) {
+      dbg('hook:session-start', 'a compaction in another checkout than the session\'s — the registration stays', { registered: known.toplevel, event: self.toplevel })
+      return placeOfRow(known, self.cwd)
+    }
+  }
+  return { ...self, worktree: registerSelf(db, sessionId, self, at, maxSupportedVersion) }
+}
 
 /** The budget for the /clear packet's reads, by the clock from the open,
  *  for the open and every read and write on that connection after it (the
@@ -311,10 +367,11 @@ function recordableOrNot(pid: number): boolean {
  *  linked to the session it continues, the subagents its (re)start retires
  *  retired, and the upgrade pass's notice kept for it, as a start that
  *  waited at the door keeps it (sessionStartDoor). Nothing is printed: the
- *  moment has passed. */
+ *  moment has passed. A subagent's (D1881; an earlier build held it as the
+ *  session's) writes nothing. */
 export function sessionStartWhole(input: Record<string, unknown>, extra: Record<string, unknown> | undefined, at: number): void {
   const sessionId = input['session_id']
-  if (typeof sessionId !== 'string' || sessionId === '') return
+  if (typeof sessionId !== 'string' || sessionId === '' || isSubagentsStart(input)) return
   const cwd = typeof input['cwd'] === 'string' ? input['cwd'] : undefined
   const db = openHookDb(resolveDbPath(cwd))
   if (!hasRegistry(db)) return
@@ -322,7 +379,7 @@ export function sessionStartWhole(input: Record<string, unknown>, extra: Record<
   const source = typeof extra?.['source'] === 'string' ? extra['source'] : normalizeSource(input['source'])
   const kept = extra?.['self'] as GitSelf | undefined
   const self: GitSelf = kept !== undefined && kept !== null && typeof kept === 'object' ? kept : gitSelfOf(cwd ?? process.cwd())
-  registerSelf(db, sessionId, self, at, maxSupportedVersion)
+  registerAtStart(db, sessionId, self, at, source, input['transcript_path'])
   try { nameRunRowsOfSession(savepointHandle(db), sessionId, at) } catch (err) {
     dbg('hook:session-start', 'the runs of this session not yet named could not be read — named at its echo or a later start', { error: messageOf(err) })
   }
@@ -419,10 +476,10 @@ function linkHeldForkStart(db: DatabaseType, input: Record<string, unknown>, at:
 }
 
 /** What a start that waited (door-wait.ts) settles, replayed by this
- *  build's drain at the start's own moment. */
+ *  build's drain at the start's own moment; nothing of a subagent's (D1881). */
 export function sessionStartDoor(input: Record<string, unknown>, extra: Record<string, unknown> | undefined, at: number): void {
   const sessionId = input['session_id']
-  if (typeof sessionId !== 'string' || sessionId === '') return
+  if (typeof sessionId !== 'string' || sessionId === '' || isSubagentsStart(input)) return
   const db = openHookDb(resolveDbPath(typeof input['cwd'] === 'string' ? input['cwd'] : undefined))
   if (!hasRegistry(db)) return
   const predecessor = typeof extra?.['predecessor'] === 'string' ? extra['predecessor'] : null
@@ -474,7 +531,7 @@ export function wentWithForkLines(db: DatabaseType, sessionId: string): string[]
     })
     const runs = [...new Set(open)]
     if (runs.length === 0) continue
-    out.push(`treecontext: the open ${runs.length === 1 ? 'run' : 'runs'} ${runs.map((r) => `"${r}"`).join(', ')} of this session went with the branch ${f.session} at the /branch: ${runs.length === 1 ? 'its' : 'their'} subagents and result are followed there, and this start settles none of them.`)
+    out.push(`treecontext: the open ${runs.length === 1 ? 'run' : 'runs'} ${runs.map((r) => `"${printedName(r, PRINTED_NAME_CHARS)}"`).join(', ')} of this session went with the branch ${f.session} at the /branch: ${runs.length === 1 ? 'its' : 'their'} subagents and result are followed there, and this start settles none of them.`)
   }
   return out
 }
@@ -497,6 +554,15 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     }
 
     const source = normalizeSource(input.source)
+    // D1881: a subagent's compaction, not the session's start: no worker's
+    // start (a ticket in the environment is its session's), no marker, no
+    // registration, no packet and none of the lines told once.
+    if (isSubagentsStart(input)) {
+      if (source === 'compact' && payloadWriter(input).agentType === WORKFLOW_SUBAGENT_TYPE) emit({ additionalContext: WORKFLOW_SUBAGENT_COMPACTED_LINE })
+      dbg('hook:session-start', 'a subagent\'s, not the session\'s start — the session is left as it is', { source })
+      process.exit(0)
+      return
+    }
     const dbPath = resolveDbPath(cwd)
 
     // D295: the ticket wins. A session holding a worker's ticket writes no
@@ -722,13 +788,14 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
         // recorded (a resumed session's dead one), and the next session's
         // start found the running session gone. Now a refusal keeps the
         // whole start for its replay, which records the process it met.
-        let worktree: string | null = null
+        const here = self
+        let registered: GitSelf = here
         let recorded = true
         let mended: string | null = null
         let linkedInWrite = false
         try {
           inImmediate(db, () => {
-            worktree = registerSelf(db, sessionId, self!, at, maxSupportedVersion)
+            registered = registerAtStart(db, sessionId, here, at, source, input.transcript_path)
             // The wrapper execs into node, so the hook's parent is the client.
             try { recorded = recordSessionProcess(db, sessionId, process.ppid, { at, source }) } catch (err) {
               // An outage's refusal is the start's: nothing of it lands.
@@ -777,7 +844,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
           const id = processIdentityOf(process.ppid)
           dbg('hook:session-start', 'the hook\'s parent is not a client this build recognises — no client process recorded, so this session is never found gone', { pid: process.ppid, exe: id?.exe ?? null, argv0: id?.argv[0] ?? null })
         }
-        self = { ...self, worktree }
+        self = registered
         placed = true
         // D515: the journal now knows this session; a run its agent opened
         // or closed before it was identified is named where the records show
@@ -867,7 +934,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
     if (held !== null && !placed) {
       try {
         const known = selfOf(db, sessionId)
-        if (known !== null) { self = { worktree: known.worktree, branch: known.branch, cwd: known.cwd ?? cwd ?? process.cwd(), toplevel: known.toplevel, commonDir: known.commonDir }; placed = true }
+        if (known !== null) { self = placeOfRow(known, cwd ?? process.cwd()); placed = true }
       } catch (err) {
         dbg('hook:session-start', 'the held start\'s placement could not be read — its packet reads as unplaced', { error: messageOf(err) })
       }

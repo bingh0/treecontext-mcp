@@ -56,8 +56,8 @@
  {
   "name": "fx9 D642: the line beside a result gives the moment it is made as the time the run was opened",
   "file": "src/workflow-result-line.ts",
-  "find": "`, opened at ${iso(run.openedBeforeClearAt)} before this",
-  "replace": "`, opened at ${iso(Date.now() / 1000)} before this",
+  "find": "`, opened at ${isoMoment(run.openedBeforeClearAt)} before this",
+  "replace": "`, opened at ${isoMoment(Date.now() / 1000)} before this",
   "test": "tests/journal/shards/journal-workflow-reading.test.ts",
   "filter": "the line says when the run was opened",
   "note": "fx9-bind-reading, 2026-11-27"

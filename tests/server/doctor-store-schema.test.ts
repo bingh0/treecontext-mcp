@@ -12,7 +12,7 @@
  * only file-level isolation guarantees that.
  */
 import { describe, it, expect, afterAll, beforeEach } from 'vitest'
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readdirSync, existsSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, readdirSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
@@ -78,7 +78,10 @@ describe('doctor: store schema', () => {
     const row = (await doctor()).find((r) => r.check === 'Store schema' && r.status === 'error')
     expect(row).toBeDefined()
     expect(row!.detail).toContain('newer than this build')
-    expect(row!.fix).toMatch(/npm install -g treecontext/)
+    // The whole command, its package read from package.json (D1857).
+    const name = (JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { name: string }).name
+    expect(name).toBe('treecontext-mcp')
+    expect(row!.fix).toBe(`Upgrade treecontext: npm install -g ${name}@beta`)
   })
 
   it('reports ok when every store is at head', async () => {

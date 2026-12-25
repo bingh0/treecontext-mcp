@@ -346,9 +346,9 @@ export const AGENTS: AgentDefinition[] = [
  * 'treecontext' entry into these files pointing at the launcher UNINSTALL
  * DELETES — dropping the registry entry without keeping cleanup knowledge
  * would strand that entry erroring on a nonexistent path forever
- * (fifth-pass review). Same pattern as LEGACY_HOOK_PREFIXES: the platform
- * is gone, its debris is still ours. Gemini CLI's file also holds the copy
- * of the hooks `--experimental-capture` wrote there (geminiSettingsPath).
+ * (fifth-pass review). The platform is gone, its debris is still ours.
+ * Gemini CLI's file also holds the copy of the hooks
+ * `--experimental-capture` wrote there (geminiSettingsPath).
  */
 export function legacyMcpConfigs(platform?: Platform): Array<{ slug: string; path: string; rootKey: 'mcpServers' | 'servers' }> {
   const p = platform ?? process.platform as Platform

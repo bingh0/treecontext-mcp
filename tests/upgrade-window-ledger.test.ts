@@ -15,8 +15,9 @@ import { openCaptureWorld, openCaptureSandbox, adoptCaptureStore, runHook, type 
 import { homeEnv } from './helpers/home.js'
 import { lockStore, killAndReap } from './journal/run-world.js'
 import { markSessionOutage } from '../src/persistence/held-marks.js'
-import { recordedSession, replayRecordedSession, clientRunFilesBeside } from './journal/standins.js'
+import { recordedSession, replayRecordedSession, clientRunFilesBeside, storeOfAnEarlierBuild, olderServerHolds, BETA5_SCHEMA, type OlderServer } from './journal/standins.js'
 import { IngestionLoop } from '../src/server/ingestion.js'
+import { LeaseClient, leaseHolders, NS_LEASE_TTL_SECS, SWEEP_LEASE_TTL_SECS } from '../src/persistence/leases.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { runMigrations } from '../src/persistence/migrations.js'
 import { migrations } from '../src/persistence/migrations/index.js'
@@ -789,15 +790,90 @@ describe('what a reply is a re-capture of (W5, unit)', () => {
 })
 
 describe('what the developer is told while events wait, and of events cut to fit ((c), (d))', () => {
-  it('a session start while events wait says so in one line, once per session (recorded payload, installed hooks)', async () => {
-    const events = recordedSession(ONE[0], ONE[1])
+  const sys = (r: ReturnType<typeof replayRecordedSession>): string => String((JSON.parse(r[0]!.stdout[0]!.trim().split('\n').at(-1)!) as Record<string, unknown>)['systemMessage'])
+  const events = recordedSession(ONE[0], ONE[1])
+  const starts = (l: number): boolean => events[l]!['hook_event_name'] === 'SessionStart'
+  const start = (w: CaptureWorld): string => sys(replayRecordedSession(w, events, { lines: starts }))
+  const waitingEvents = (w: CaptureWorld): HeldEvent[] => readPendingLines(w.dbPath!).map((l) => heldEventOfLine(l)).filter((e) => e.kind === DOOR_EVENT_KIND)
+
+  it('a session start while events wait and an older server holds the store says so in one line, once per session (recorded payload, installed hooks)', async () => {
     // The recording's events after its own start: the start replayed below
     // is the first this session sends while events wait.
     const w = await windowWorld((l) => l >= 2 && l <= 12)
-    const starts = (l: number): boolean => events[l]!['hook_event_name'] === 'SessionStart'
-    const sys = (r: ReturnType<typeof replayRecordedSession>): string => String((JSON.parse(r[0]!.stdout[0]!.trim().split('\n').at(-1)!) as Record<string, unknown>)['systemMessage'])
-    expect(sys(replayRecordedSession(w, events, { lines: starts }))).toMatch(/\ntreecontext: this store is still at schema 37, served by an older treecontext; \d+ events of subagents and workflows wait beside it and are not in searches yet\. Restart every session on this version to let them in\.$/)
-    expect(sys(replayRecordedSession(w, events, { lines: starts }))).not.toContain('wait beside it')
+    await olderServerHolds(w)
+    expect(start(w)).toMatch(/\ntreecontext: this store is still at schema 37, served by an older treecontext; \d+ events wait beside it and are not in searches yet\. Restart every session on this version to let them in\.$/)
+    expect(start(w)).not.toContain('wait beside it')
+  }, 300_000)
+
+  it('the same events with no server holding the store: no word of an older treecontext, only that this version\'s server will replay them (D1864)', async () => {
+    const w = await windowWorld((l) => l >= 2 && l <= 12)
+    const said = start(w)
+    expect(said).toContain(`\ntreecontext: ${waitingEvents(w).length} events that arrived while this store waited for its upgrade wait for this version's server to replay them, and are not in searches until then.`)
+    expect(said).not.toMatch(/older treecontext|Restart every session/)
+  }, 300_000)
+
+  it('the first start after an upgrade, its hook ahead of its own server on a store nothing holds: nothing is said, and its start is taken in when the server opens (D1864)', async () => {
+    const w = world()
+    openCaptureSandbox(w)
+    await storeOfAnEarlierBuild(w.dbPath!)
+    const said = start(w)
+    // The hook met the store below this build's schema, and its start waits.
+    expect(q<{ user_version: number }>(w, 'PRAGMA user_version')).toEqual([{ user_version: BETA5_SCHEMA }])
+    expect(waitingEvents(w).map((e) => e.door?.hook)).toEqual(['session-start'])
+    expect(said).toMatch(/^treecontext/)
+    expect(said).not.toMatch(/\bwaits?\b|older treecontext|Restart every session/)
+    // Its own server opens the store after the hook, as a client starts them.
+    await adoptCaptureStore(w)
+    await ticks(w, 3)
+    expect(waitingEvents(w)).toEqual([])
+    expect(gapTexts(w)).toEqual([])
+  }, 300_000)
+
+  it('beside an older server that is running the start says so; after it quit it does not; killed outright, its lease speaks for it until it runs out (D1864)', async () => {
+    const older = /\ntreecontext: this store is still at schema 54, served by an older treecontext; 1 event waits beside it and is not in searches yet\. Restart every session on this version to let it in\.$/
+    const held = async (): Promise<{ w: CaptureWorld; server: OlderServer }> => {
+      const w = world()
+      openCaptureSandbox(w)
+      await storeOfAnEarlierBuild(w.dbPath!)
+      return { w, server: await olderServerHolds(w) }
+    }
+    const running = await held()
+    expect(start(running.w)).toMatch(older)
+    const quit = await held()
+    await quit.server.quit()
+    expect(start(quit.w)).not.toMatch(/older treecontext|waits beside/)
+    const killed = await held()
+    await killed.server.killed()
+    expect(start(killed.w)).toMatch(older)
+    const after = await held()
+    await after.server.killed()
+    const raw = new DatabaseSync(after.w.dbPath!)
+    try { raw.prepare('UPDATE leases SET heartbeat_at = heartbeat_at - ttl_secs - 1').run() } finally { raw.close() }
+    expect(start(after.w)).not.toMatch(/older treecontext|waits beside/)
+  }, 300_000)
+
+  it('a retention sweep\'s lease left by a kill names no older server (D1864)', async () => {
+    const w = world()
+    openCaptureSandbox(w)
+    await storeOfAnEarlierBuild(w.dbPath!)
+    const raw = new DatabaseSync(w.dbPath!)
+    try {
+      new LeaseClient(openNodeSqlite(raw), { pid: process.pid, host: 'here' }).tryAcquire('sweep:project', SWEEP_LEASE_TTL_SECS)
+      raw.prepare('UPDATE leases SET heartbeat_at = heartbeat_at - 200').run()
+      expect(leaseHolders(openNodeSqlite(raw)).map((l) => [l.role, l.live])).toEqual([['sweep:project', true]])
+    } finally { raw.close() }
+    expect(start(w)).not.toMatch(/older treecontext|waits beside/)
+  }, 300_000)
+
+  it('at this build\'s own schema, its own server holding the store and another session\'s event waiting, no older treecontext is named (D1864)', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const raw = new DatabaseSync(w.dbPath!)
+    try { new LeaseClient(openNodeSqlite(raw), { pid: process.pid, host: 'here' }).tryAcquire('ns:project', NS_LEASE_TTL_SECS) } finally { raw.close() }
+    pendOutageEvent(w, 'user-prompt-submit', { hook_event_name: 'UserPromptSubmit', session_id: 'another', prompt: 'waits' }, Date.now() / 1000)
+    const said = start(w)
+    expect(said).toContain('treecontext: 1 event that arrived while this store waited for its upgrade waits for this version\'s server to replay it')
+    expect(said).not.toMatch(/older treecontext|Restart every session/)
   }, 300_000)
 
   it('events cut to fit leave one gap row for their session, the marks on the rows themselves', async () => {

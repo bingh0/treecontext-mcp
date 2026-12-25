@@ -208,7 +208,9 @@ ratification. [ruled: D253] The constraints the build must not cross:
   bookmark), and one whose retiring entry the store no longer holds.
   [ruled: D1832] The two lines stand among the opening lines and give way
   to the entry's id and the ask where the packet would pass its limit, and
-  the handoffs to their count where it still would. [ruled: D1833]
+  the handoffs to their count where it still would. [ruled: D1833] A
+  packet cut at its limit keeps its end: the line that a record authorises
+  nothing new, and the way to leave a chapter summary. [ruled: D1862]
 - **Scenarios bind on the packet and on the instructions, never on the
   model's reply.** [ruled: D188]
 - **The novice is carried by the instructions.** The handshake text
@@ -235,7 +237,17 @@ ratification. [ruled: D253] The constraints the build must not cross:
   under the session id; the server stamps tool-written rows by looking
   up that session. A restarted worktree resumes its own thread; a new
   worktree is a new subagent process; a group member orients on self and
-  group (deferred, D209: group orientation is not built). Namespaces stay
+  group (deferred, D209: group orientation is not built). A subagent's
+  compaction, which the client announces as a start under the session's id,
+  is not the session's start and changes nothing of it. [ruled: D1881] A
+  compaction of the session's own moves it to another checkout only where
+  the folder of its transcript says that the client itself moved it, or where
+  the checkout it is registered in is gone, a removed worktree; the
+  directory a shell stands in does not say so. The folder does not follow
+  the client into a worktree that a `WorktreeCreate` hook made, so that
+  session stays where it is registered until a start inside the worktree.
+  [ruled: D1884]
+  Namespaces stay
   the process-level boundary; lanes are metadata
   inside them. [ruled: D167, D190, D168, D196] Writer identity on
   captured rows comes from the payload's agent id, agent type and cwd,
@@ -265,7 +277,17 @@ ratification. [ruled: D253] The constraints the build must not cross:
   and terminal commands. [ruled: D149, D151, D164, D165, D170, D172,
   D177, D184, D199] The path argument is accepted only inside the
   project directory, so the agent cannot be steered into writing
-  elsewhere. [chosen]
+  elsewhere. [chosen] What a file names (its sender, its own name, its
+  entries' ids and writers) is printed on one line and cut, wherever the
+  packet, a fresh start, the status or the line beside a tool's result
+  shows it: a value from a file never adds a line to them.
+  [ruled: D1860] The first line they quote of an entry's text ends at any
+  line end Unicode names. [ruled: D1861] A date in a file that no calendar
+  holds costs them that date alone. [ruled: D1863] A search, an export, the
+  status and a merge read past it too, whatever number the file gives.
+  [ruled: D1887] Where a moment is written as text, such a one is said to be
+  unknown, beside the number. [ruled: D1888] In a search's ranking and
+  in the retention sweep it is the oldest, never the newest. [ruled: D1889]
 - **Other clients: a dated matrix and a doctor that knows each one.**
   Capture is promised only where verified live, Claude Code alone; the
   matrix documents each client's hook support with the documentation's
@@ -501,7 +523,8 @@ ratification. [ruled: D253] The constraints the build must not cross:
   its harness feeds it. After a restart the lane's own chapter is found
   by the orientation search and never contradicted; first place is not
   promised. A recovery snapshot is claimed only from the own lane and its
-  row written in the claiming session. A row stamped `unregistered` is
+  row written in the claiming session; a subagent's compaction leaves none.
+  [ruled: D1883] A row stamped `unregistered` is
   "writer unknown", its own lane for supersession, never main's; a row
   with no stamp at all stays main's. Nothing new is stamped and nothing
   stored is rewritten. [ruled: D372, D373, D374, D375, D376, D377]
@@ -715,6 +738,14 @@ ratification. [ruled: D253] The constraints the build must not cross:
   Their second part (beta.6, tests only): a count of prepared statements
   does not depend on the wall clock, and a bound on a bounded wait takes
   a margin on a hosted runner. [ruled: D1775]
+  Their third part (beta.6, tests only): a test waits, bounded, for what
+  another process writes a moment after the sign the test looks for, and
+  a process that failed is quoted by its own error stream. [ruled: D1875]
+  A binding reads what its step says, and the scenarios of beta.6 each
+  have a row in the mutation table. [ruled: D1876]
+  The capture census counts the calls of a workflow's subagents with the
+  session's, and looks for a call the store no longer holds in the archives
+  its tombstones name. [ruled: D1874]
   And: a shorter copy of the record line in the packet, a compaction
   event delivered again late, the index of Antigravity CLI's read
   echoes, the import's strict arguments against real clients, and the
@@ -1100,6 +1131,13 @@ selected (D613, D614).
   the hooks would act on waits whole and is replayed in order by this
   build's drain once it has migrated the store, so the journal reads as
   if there had been no upgrade. [ruled: D706]
+  A session's start says that an older treecontext serves the store only
+  while a server holds it, never on the first start after an upgrade
+  made with every session quit. [ruled: D1864]
+  What waits is kept where the drain of `0.1.0-beta.5` does not look, and
+  each event names the store schema it waits for, so an older drain leaves
+  it; what no build here can take in is said, never waited on in silence.
+  [ruled: D1865]
 - **The store keeps what was seen; the words shown are worked out when
   read.** An outcome, "not yet ended", "never identified", "stopped
   before finishing", is a reading of the evidence a row holds, so a
@@ -1257,7 +1295,7 @@ index is a transcription, not a new decision.
 - an adaptive result count over a fused ranking returns the budgeted count and discloses that no cutoff was found, rather than inventing one [ruled: D44]
 - authored text, user and assistant, is indexed in full: the old character-prefix caps cost measurable recall, and only tool output keeps a bounded index reach [ruled: D47]
 - trust tiers at the tool surface: a read-only server exposes only the reading tools, a contributor adds but never removes, and merging and reliance bookkeeping are full-trust writes [ruled: D50]
-- install detects what exists, shows a dry-run plan, merges rather than clobbers, registers where the agent itself reads, and doctor diagnoses honestly with fix commands; uninstall reverses the wiring and never the record; the summary names every hook event of the block install writes; on POSIX each hook command execs its wrapper, so the hook's parent is the agent's own process; Claude Code's settings and skill are written and read in the directory it reads its user configuration from, `CLAUDE_CONFIG_DIR` where that is set [ruled: D51, D250, D251, D1440, D1540]
+- install detects what exists, shows a dry-run plan, merges rather than clobbers, registers where the agent itself reads, and doctor diagnoses honestly with fix commands; uninstall reverses the wiring and never the record; the summary names every hook event of the block install writes; on POSIX each hook command execs its wrapper, so the hook's parent is the agent's own process; Claude Code's settings and skill are written and read in the directory it reads its user configuration from, `CLAUDE_CONFIG_DIR` where that is set; uninstall writes a settings file as install does, a link kept a link and its mode as it was; a settings shape neither can work with is refused before anything is changed, and a hook script goes only once no settings file names it; a hook command is treecontext's by the program it runs, and a line of the developer's that names treecontext's hook is kept and said, in every client's hooks file; no hook of another tool's is removed, changed or moved, whatever its name or its command says; doctor calls the hooks installed only where a settings file the client reads runs them, and grades as treecontext's only a command that names one of its scripts; an install that could not wire an agent never says it is complete, one over an install that is already right writes no file, and a script or settings file that changes is replaced whole; a file that does not parse is set aside under a name nothing holds, and the run names it; an uninstall with no install record names what only a record could take back [ruled: D51, D250, D251, D1440, D1540, D1544, D1852, D1853, D1854, D1855, D1856, D1857, D1858, D1859, D1877, D1878, D1879]
 - near-universal query tokens are pruned for speed and never at the cost of a discriminative hit: pruning applies only above a corpus-size floor, a query of only pruned tokens still matches, and small corpora are never pruned [ruled: D54]
 - recency fusion is the served default at the MCP surface at weight `0.5`, amended 2026-10-10 to `0.25` on the mature-journal arm's recency sweep (D273), fused as a rank list, never a score formula; the library default stays zero, an explicit zero opts out, and the default is never applied to adaptive queries or non-relevance orderings [ruled: D56, D273]
 - the first hook on a fresh install captures without waiting for a server: a hook may mint the store it binds, applying one definition of fresh and the full migration ladder; a store holding rows is never migrated by a hook; a second starter waits and finishes the ladder [ruled: D58]
@@ -1455,3 +1493,15 @@ newest lines had been prepended out of order.*
 - **2026-12-24** — a session's packet keeps its own chapter when another session retired it (D1830, the owner's ruling of 2026-12-02; D1831 to D1833 for what the ruling left to the coordinator's note and to the build): the re-orientation constraint says so; no other constraint changed.
 - **2026-12-25** — a subagent's lane gives its report once (D1835, the owner's ruling of 2026-12-02; D1836 and
   D1837 for what the ruling left to the build): the summary-and-trail constraint in the orchestration section says so; no other constraint changed.
+- **2026-12-25** — what an audit found install, uninstall and doctor to do or say wrongly, all of it older than beta.6
+  (D1852 to D1859, all inferred): the constraint on the developer's own configuration files says what each now does; no
+  other constraint changed.
+- **2026-12-25** — a name or an id a handoff file, a merge or a caller sets adds no line to the packet (D1860, a defect the audit of 2026-12-24 found, in every release since 0.1.0-beta.1; D1861, the same through an entry's text; D1862, the packet's cut keeps the line that a record authorises nothing; D1863, a date no calendar holds costs only the date): the handoff constraint and the re-orientation constraint say so; no other constraint changed.
+- **2026-12-25** — an entry with an impossible date stops no search, export, status or merge (D1887, found by the review of D1863, in every release since 0.1.0-beta.3; D1888, such a moment is said to be unknown; D1889, it is not the newest in a search's ranking or in the retention sweep): the handoff constraint says so; no other constraint changed.
+- **2026-12-25** — install and uninstall never touch a hook that is not treecontext's (D1877, the owner's ruling of the day;
+  D1878 for the files only earlier builds wrote into, D1879 for a reinstall): one clause in the same constraint; no other constraint changed.
+- **2026-12-25** — a compaction and the session it is of (D1881 to D1884, inferred, from the design note of the day on
+  a subagent's compaction and its attack): the constraint on recovering self says that a subagent's compaction is not
+  the session's start and that a compaction moves a session only where its transcript's folder says the client moved it; the lane-search constraint
+  says that a subagent's compaction leaves no recovery snapshot; the fence on the compaction lifecycle says whose
+  compaction leaves one; no other constraint changed.

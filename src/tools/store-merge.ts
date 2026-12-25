@@ -371,8 +371,17 @@ export async function mergeStores(opts: MergeStoresOptions): Promise<MergeStores
   // replayed only by its own store's drain, through the registry its
   // earlier events built there; a merge would leave it behind, and with it
   // the rows it carries, while the source looked safe to remove.
-  const { readPendingLines, heldEventOfLine, DOOR_EVENT_KIND } = await import('../persistence/held-events.js')
-  const waiting = readPendingLines(srcDbPath).filter((l) => heldEventOfLine(l).kind === DOOR_EVENT_KIND).length
+  const { readPendingLines, heldEventOfLine, heldForLaterBuild, DOOR_EVENT_KIND } = await import('../persistence/held-events.js')
+  const pendingEvents = readPendingLines(srcDbPath).map((l) => heldEventOfLine(l))
+  const later = heldForLaterBuild(null, pendingEvents)
+  if (later.events.length > 0) {
+    return {
+      status: 'refused',
+      message: `stores merge refuses ${src}: ${later.events.length} event(s) wait beside it for a later treecontext than this one `
+        + `(for store schema ${later.schema}), whose own server replays them. Install that version again, open ${src} with it, then re-run the merge.`,
+    }
+  }
+  const waiting = pendingEvents.filter((e) => e.kind === DOOR_EVENT_KIND).length
   if (waiting > 0) {
     return {
       status: 'refused',

@@ -1,0 +1,947 @@
+[
+ {
+  "name": "u30 D1852 [1]: uninstall writes a plain file over the settings link, its mode 0644, as it did",
+  "file": "src/server/installer.ts",
+  "find": "removeIdleCompactionWritten(opts.dryRun, atomicWrite)",
+  "replace": "removeIdleCompactionWritten(opts.dryRun, (f, c) => writeReplacing(f, c, 0o644))",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "two profiles share by a link stays a link",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B1; what the build did before"
+ },
+ {
+  "name": "u30 D1852 [2]: the key's take-back sets the file's mode instead of keeping it",
+  "file": "src/server/installer.ts",
+  "find": "removeIdleCompactionWritten(opts.dryRun, atomicWrite)",
+  "replace": "removeIdleCompactionWritten(opts.dryRun, (f, c) => atomicWrite(f, c, 0o644))",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "its owner alone reads is still so",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W1"
+ },
+ {
+  "name": "u30 D1852 [3]: the charter scenario's link becomes a plain file",
+  "file": "src/server/installer.ts",
+  "find": "removeIdleCompactionWritten(opts.dryRun, atomicWrite)",
+  "replace": "removeIdleCompactionWritten(opts.dryRun, (f, c) => writeReplacing(f, c, 0o644))",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "uninstall takes the idle-compaction key out of a settings file two profiles share by a link",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B1; the scenario's own binding"
+ },
+ {
+  "name": "u30 D1853 [1]: install joins a group that has no list of hooks",
+  "file": "src/server/installer.ts",
+  "find": "    let entry = matchers.find(m => m && m.matcher === matcherStr && Array.isArray(m.hooks))",
+  "replace": "    let entry = matchers.find(m => m.matcher === matcherStr)",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "on an event install wires",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W3; the install crash as it was"
+ },
+ {
+  "name": "u30 D1853 [2]: install reads the settings' shape only once the entry and the scripts are written",
+  "file": "src/server/installer.ts",
+  "find": "        if (problem !== null) throw new Error(`${file}: ${problem}; install changed",
+  "replace": "        if (problem !== null && (false as boolean)) throw new Error(`${file}: ${problem}; install changed",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "an event that is null and not a list",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W3; before anything is written"
+ },
+ {
+  "name": "u30 D1853 [3]: uninstall does not ask whether it can take its hooks out before it starts",
+  "file": "src/server/installer.ts",
+  "find": "claudeSettingsFiles(platform).map(whyHooksStay)",
+  "replace": "claudeSettingsFiles(platform).slice(0, 0).map(whyHooksStay)",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "an event that is no longer a list: uninstall",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W3; before anything is removed"
+ },
+ {
+  "name": "u30 D1853 [4]: a settings file that does not parse reads as one with no hook of treecontext's",
+  "file": "src/server/installer.ts",
+  "find": "    return ownCommandsInText(text).length > 0 ? ",
+  "replace": "    return ownCommandsInText(text).length > 0 && (false as boolean) ? ",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "no longer parses and names treecontext",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W3; the scripts a broken file names"
+ },
+ {
+  "name": "u30 D1853 [5]: uninstall deletes the scripts before it touches the settings, as it did",
+  "file": "src/server/installer.ts",
+  "find": "      const settingsPath = getHookSettingsPath(agent, platform)\n      let blockGone = false",
+  "replace": "      removeClaudeHookScripts(opts.dryRun, opts.hooksOnly)\n      const settingsPath = getHookSettingsPath(agent, platform)\n      let blockGone = false",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a settings file that refuses the write",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W3; the order"
+ },
+ {
+  "name": "u30 D1853 [6]: uninstall reads a settings file with a comment as empty",
+  "file": "src/server/installer.ts",
+  "find": "  const data = settingsData(path)\n  const hooks = data['hooks']",
+  "replace": "  const data = readJsonSafe(path)\n  const hooks = data['hooks']",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a comment in the settings file",
+  "note": "u30-install-fixes, 2026-12-25; found while building W3: install read comments, uninstall did not"
+ },
+ {
+  "name": "u30 D1853 [7]: with the client's own file gone, uninstall sweeps the scripts and leaves the hooks",
+  "file": "src/server/installer.ts",
+  "find": "        || (a.slug === 'claude' && claudeSettingsFiles(platform)",
+  "replace": "        || (a.slug === 'claude' && (false as boolean) && claudeSettingsFiles(platform)",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "own file and install",
+  "note": "u30-install-fixes, 2026-12-25; found while building W3: the sweep of orphaned scripts"
+ },
+ {
+  "name": "u30 D1853 [8]: a script a settings file still names is deleted",
+  "file": "src/server/installer.ts",
+  "find": "spareClaudeScripts || leftCommands.some(",
+  "replace": "spareClaudeScripts || leftCommands.slice(0, 0).some(",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "in a group with no list of hooks: its script stays",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W3; never a script the settings still name"
+ },
+ {
+  "name": "u30 D1853 [9]: doctor reads into a group that is null",
+  "file": "src/server/installer.ts",
+  "find": "      if (!g || typeof g !== 'object' || !Array.isArray(g.hooks)) continue\n      for (const h of g.hooks as unknown[])",
+  "replace": "      for (const h of g!.hooks as unknown[])",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a group that is null",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W3; the readers"
+ },
+ {
+  "name": "u30 D1853 [10]: the charter's uninstall changes something before it refuses",
+  "file": "src/server/installer.ts",
+  "find": "claudeSettingsFiles(platform).map(whyHooksStay)",
+  "replace": "claudeSettingsFiles(platform).slice(0, 0).map(whyHooksStay)",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "uninstall changes nothing of Claude Code's where an event in its settings file is not a list",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W3; the scenario's own binding"
+ },
+ {
+  "name": "u30 D1854 [1]: cli.js hook of any program is treecontext's",
+  "file": "src/server/hook-command-owner.ts",
+  "find": "const OWN_CLI_RE = /(?:^|\\/)treecontext(?:-mcp)?\\/dist\\/server\\/cli\\.js$/",
+  "replace": "const OWN_CLI_RE = /cli\\.js$/",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "in Claude Code's file",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B2"
+ },
+ {
+  "name": "u30 D1854 [2]: my-treecontext is treecontext",
+  "file": "src/server/hook-command-owner.ts",
+  "find": "const TREECONTEXT_BIN_RE = /(?:^|\\/)treecontext(",
+  "replace": "const TREECONTEXT_BIN_RE = /\\btreecontext(",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "the same commands put there after the install stay through uninstall",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B2"
+ },
+ {
+  "name": "u30 D1854 [3]: an adapter of another program's folder is treecontext's",
+  "file": "src/server/hook-command-owner.ts",
+  "find": "`(?:^|/)treecontext(?:-mcp)?/dist/hooks/(?:${",
+  "replace": "`hooks/(?:${",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "in Claude Code's file",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B2; re-aimed 2026-12-25 by u35-other-hooks"
+ },
+ {
+  "name": "u30 D1854 [4]: a joined line is treecontext's and deleted whole",
+  "file": "src/server/hook-command-owner.ts",
+  "find": "  if (parts.length > 0 && parts.every(p => p === 'own')) return 'own'",
+  "replace": "  if (parts.some(p => p !== 'other')) return 'own'",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a line of the developer's that runs treecontext's hook beside a command of theirs is kept whole",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B2"
+ },
+ {
+  "name": "u30 D1854 [5]: a joined line is not told from any other program's",
+  "file": "src/server/hook-command-owner.ts",
+  "find": "  if (parts.some(p => p !== 'other') || runsOwnHookScript(withHomeSpelledOut(cmd), OWN_SCRIPT_NAMES)) return 'joined'\n",
+  "replace": "  if (parts.some(p => p !== 'other') || runsOwnHookScript(withHomeSpelledOut(cmd), OWN_SCRIPT_NAMES)) return 'other'\n",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a line of the developer's that runs treecontext's hook beside a command of theirs is kept whole",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B2"
+ },
+ {
+  "name": "u30 D1854 [6]: the developer's empty group is dropped",
+  "file": "src/server/installer.ts",
+  "find": "    const kept = arr.filter(m => !emptied.has(m))",
+  "replace": "    const kept = arr.filter(m => !emptied.has(m) && (m as LooseMatcher | null)?.hooks?.length !== 0)",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "in Claude Code's file",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B2 (the empty group; the event it is in is one treecontext's block is not in at uninstall)"
+ },
+ {
+  "name": "u30 D1854 [7]: the developer's empty event is dropped",
+  "file": "src/server/installer.ts",
+  "find": "    if (!Array.isArray(arr)) continue\n    const emptied",
+  "replace": "    if (Array.isArray(arr) && arr.length === 0) delete hooks[event]\n    if (!Array.isArray(arr)) continue\n    const emptied",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "the same commands put there after the install stay through uninstall",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B2 (the empty event)"
+ },
+ {
+  "name": "u30 D1854 [8]: install says nothing of a line that runs its hook twice",
+  "file": "src/server/installer.ts",
+  "find": "const sayJoined = (file: string): void => { for (const l of joinedCommandLines(file, settingsData(file)['hooks'])) console.log(l) }",
+  "replace": "const sayJoined = (_file: string): void => {}",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a line of the developer's that runs treecontext's hook beside a command of theirs is kept whole",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B2"
+ },
+ {
+  "name": "u30 D1854 [9]: the script a line in Codex's file names is deleted",
+  "file": "src/server/installer.ts",
+  "find": "  if (codex && inScope('codex')) out.push(",
+  "replace": "  if (codex && inScope('codex') && out.length < 0) out.push(",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a line in Codex's hooks file that names one of the scripts",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B2, Codex's file"
+ },
+ {
+  "name": "u30 D1854 [10]: the Windows form of a published command is not known",
+  "file": "src/server/hook-command-owner.ts",
+  "find": "OWN_SCRIPT_NAMES.includes(path.slice(dir.length).replace(/\\.cmd$/, ''))",
+  "replace": "OWN_SCRIPT_NAMES.includes(path.slice(dir.length))",
+  "test": "tests/server/hook-command-owner.test.ts",
+  "filter": "0.1.0-beta.1, on Windows",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B2; what the published builds wrote"
+ },
+ {
+  "name": "u30 D1854 [11]: a published command with --client is not known",
+  "file": "src/server/hook-command-owner.ts",
+  "find": "  const parts = simpleCommands(cmd).map(ownershipOfWords)",
+  "replace": "  const parts = simpleCommands(cmd).map(w => w.includes('--client') ? 'other' as const : ownershipOfWords(w))",
+  "test": "tests/server/hook-command-owner.test.ts",
+  "filter": "0.1.0-beta.4, on Linux and macOS",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B2; what the published builds wrote"
+ },
+ {
+  "name": "u30 D1854 [12]: a script named by ~ or $HOME is not seen",
+  "file": "src/server/hook-command-owner.ts",
+  "find": "  return cmd.replace(/\\$HOME\\b",
+  "replace": "  return cmd || cmd.replace(/\\$HOME\\b",
+  "test": "tests/server/hook-command-owner.test.ts",
+  "filter": "a line that runs treecontext's hook beside something else is the developer's",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B2"
+ },
+ {
+  "name": "u30 D1854 [13]: an operator inside quotes cuts a command",
+  "file": "src/server/hook-command-owner.ts",
+  "find": "    if (quote !== null) {\n      if (c === quote) quote = null",
+  "replace": "    if (quote !== null) {\n      if (c === quote || c === ';') quote = null",
+  "test": "tests/server/hook-command-owner.test.ts",
+  "filter": "a quoted operator or a redirection joins nothing",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B2"
+ },
+ {
+  "name": "u30 D1854 [14]: the charter's other programs' hooks, by the words in the command",
+  "file": "src/server/hook-command-owner.ts",
+  "find": "  if (runsHook(0)) return 'own'",
+  "replace": "  if (words.join(' ').includes('treecontext hook')) return 'own'\n  if (runsHook(0)) return 'own'",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "another program's hook stays through install and uninstall",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B2; the scenario's own binding"
+ },
+ {
+  "name": "u30 D1854 [15]: the charter's joined line keeps no script",
+  "file": "src/server/installer.ts",
+  "find": "stillNamedAnywhere())\n      sayLeft(agent, agentResult, stillNamed)",
+  "replace": "[])\n      sayLeft(agent, agentResult, stillNamed)",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "runs treecontext's hook and then a script of their own is kept whole",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B2; the scenario's own binding; re-aimed 2026-12-25 by u35-other-hooks"
+ },
+ {
+  "name": "u30 D1855 [1]: doctor reads the scripts alone, as before",
+  "file": "src/server/installer.ts",
+  "find": "        const notWired = claudeHooksNotWired(platform)\n",
+  "replace": "        const notWired = null as string | null\n",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "the settings file is gone",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B3"
+ },
+ {
+  "name": "u30 D1855 [2]: a settings file that does not parse is called hooks installed",
+  "file": "src/server/installer.ts",
+  "find": "  const why = unreadable.includes(userFile) ? 'does not parse'",
+  "replace": "  if (unreadable.includes(userFile)) return null\n  const why = unreadable.includes(userFile) ? 'does not parse'",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "the file does not parse",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B3"
+ },
+ {
+  "name": "u30 D1855 [3]: the indexer's row stays ok",
+  "file": "src/server/installer.ts",
+  "find": "    if (agentsModeWrong === 0 && agentsUnhooked.length > 0) {",
+  "replace": "    if (agentsModeWrong === 0 && agentsUnhooked.length > 1) {",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "the file holds the developer's hooks alone",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B3"
+ },
+ {
+  "name": "u30 D1855 [4]: the indexer's row stays ok with the scripts gone too",
+  "file": "src/server/installer.ts",
+  "find": "        unhooked = notWired !== null || missing.length === requiredScripts.length",
+  "replace": "        unhooked = notWired !== null && missing.length === 0",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "hooks and scripts both taken out",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B3"
+ },
+ {
+  "name": "u30 D1855 [5]: hooks in another settings file Claude Code reads are not seen",
+  "file": "src/server/installer.ts",
+  "find": "  if (sources.some(s => hookEntries(",
+  "replace": "  if (sources.filter(s => s.file === userFile).some(s => hookEntries(",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "hooks wired in another settings file",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B3"
+ },
+ {
+  "name": "u30 D1855 [6]: install says it is complete after a failure",
+  "file": "src/server/installer.ts",
+  "find": "  console.log(failed.length > 0\n",
+  "replace": "  console.log(failed.length > 99\n",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "`hooks` that is no object",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B3"
+ },
+ {
+  "name": "u30 D1855 [7]: doctor names an install that would refuse",
+  "file": "src/server/installer.ts",
+  "find": "      : handFix !== null\n",
+  "replace": "      : handFix !== null && handFix === ''\n",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "`hooks` that is no object",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B3"
+ },
+ {
+  "name": "u30 D1855 [8]: the charter's row says hooks installed",
+  "file": "src/server/installer.ts",
+  "find": "          if (notWired === null) parts.push('hooks installed')",
+  "replace": "          parts.push('hooks installed')",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "doctor says that no hook is wired where",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B3; the scenario's own binding"
+ },
+ {
+  "name": "u30 D1855 [9]: the charter's incomplete install names nobody",
+  "file": "src/server/installer.ts",
+  "find": "`\\nInstall incomplete: ${andList([...new Set(failed.map(f => f.agent))])} could not be wired",
+  "replace": "`\\nInstall incomplete: ${failed.length} could not be wired",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "an install that could not wire an agent",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B3; the scenario's own binding"
+ },
+ {
+  "name": "u30 D1856 [1]: doctor grades every command that holds tc-, as before",
+  "file": "src/server/installer.ts",
+  "find": "!namesHookScript(command)) continue\n    const shell",
+  "replace": "!command.includes(TC_HOOK_PREFIX)) continue\n    const shell",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "four commands of the developer's that hold tc-",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B4"
+ },
+ {
+  "name": "u30 D1856 [2]: the CCS row counts the letters tc-, as before",
+  "file": "src/server/installer.ts",
+  "find": "hookEntries(settingsData(t)['hooks']).some(({ entry }) => namesHookScript(entry.command))",
+  "replace": "readFileSync(t, 'utf8').includes(TC_HOOK_PREFIX)",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "the same in a settings file of CCS",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B4, the CCS copy"
+ },
+ {
+  "name": "u30 D1856 [3]: doctor grades only this home's commands, and an old dead one is not found",
+  "file": "src/server/installer.ts",
+  "find": "!namesHookScript(command)) continue\n    const shell",
+  "replace": "!copyOwnedCommand(command)) continue\n    const shell",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "four commands of the developer's that hold tc-",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B4: the first report's fix"
+ },
+ {
+  "name": "u30 D1856 [4]: a developer's line round a script is graded",
+  "file": "src/server/hook-command-owner.ts",
+  "find": "HOOK_SCRIPT_NAMED_RE.test(cmd) && hookOwnership(cmd) !== 'joined'",
+  "replace": "HOOK_SCRIPT_NAMED_RE.test(cmd)",
+  "test": "tests/server/hook-command-owner.test.ts",
+  "filter": "never another word that holds tc-",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B4"
+ },
+ {
+  "name": "u30 D1856 [5]: a longer name passes for a script of treecontext's",
+  "file": "src/server/hook-command-owner.ts",
+  "find": "const scriptNamedRe = (names: readonly string[]): RegExp => new RegExp(`(?:^|[\\\\\\\\/\"'\\\\s])(?:${names.join('|')})(?:\\\\.cmd)?(?![\\\\w.-])`)",
+  "replace": "const scriptNamedRe = (names: readonly string[]): RegExp => new RegExp(`(?:^|[\\\\\\\\/\"'\\\\s])(?:${names.join('|')})(?:\\\\.cmd)?`)",
+  "test": "tests/server/hook-command-owner.test.ts",
+  "filter": "never another word that holds tc-",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B4"
+ },
+ {
+  "name": "u30 D1856 [6]: the charter's greet.sh is called dead",
+  "file": "src/server/installer.ts",
+  "find": "!namesHookScript(command)) continue\n    const shell",
+  "replace": "!command.includes(TC_HOOK_PREFIX)) continue\n    const shell",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "doctor finds nothing wrong with a hook of the developer's",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B4; the scenario's own binding"
+ },
+ {
+  "name": "u30 D1857 [1]: doctor names another package, as before",
+  "file": "src/server/installer.ts",
+  "find": "npm install -g ${packageName()}@beta`",
+  "replace": "npm install -g treecontext@latest`",
+  "test": "tests/server/doctor-store-schema.test.ts",
+  "filter": "the one case that cannot self-heal",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 1, finding 2"
+ },
+ {
+  "name": "u30 D1857 [2]: the right package on the wrong tag",
+  "file": "src/server/installer.ts",
+  "find": "npm install -g ${packageName()}@beta`",
+  "replace": "npm install -g ${packageName()}@latest`",
+  "test": "tests/server/doctor-store-schema.test.ts",
+  "filter": "the one case that cannot self-heal",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 1, finding 2"
+ },
+ {
+  "name": "u30 D1857 [3]: the charter's row names another package",
+  "file": "src/server/installer.ts",
+  "find": "npm install -g ${packageName()}@beta`",
+  "replace": "npm install -g treecontext@beta`",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "doctor names this package where a newer treecontext has opened a store",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 1, finding 2; the scenario's own binding"
+ },
+ {
+  "name": "u30 D1858 [1]: a file that is already right is written again",
+  "file": "src/server/installer.ts",
+  "find": "  if (holdsAlready(filePath, content, mode)) return false\n",
+  "replace": "  if (filePath === '' && holdsAlready(filePath, content, mode)) return false\n",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "install  again over an install nothing changed",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W2, and subject 1, finding 4"
+ },
+ {
+  "name": "u30 D1858 [2]: a script is cut and rewritten in place, as before",
+  "file": "src/server/installer.ts",
+  "find": "  if (!atomicWrite(path, content, mode)) return 'unchanged'\n  return existed",
+  "replace": "  writeFileSync(path, content, { mode: mode ?? 0o755 })\n  return existed",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "each is replaced in one step",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W2, and subject 1, finding 4"
+ },
+ {
+  "name": "u30 D1858 [3]: the old file goes before the new one takes its name, as before",
+  "file": "src/server/installer.ts",
+  "find": "    if (process.platform === 'win32') try { unlinkSync(filePath) }",
+  "replace": "    try { unlinkSync(filePath) }",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "each is replaced in one step",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W2, and subject 1, finding 4"
+ },
+ {
+  "name": "u30 D1858 [4]: settings that say the same are written over",
+  "file": "src/server/installer.ts",
+  "find": "ownedHookView(applyClaudeHookBlock({}, CLAUDE_CODE_CLIENT, interrupt))).length === 0) {",
+  "replace": "ownedHookView(applyClaudeHookBlock({}, CLAUDE_CODE_CLIENT, interrupt))).length < 0) {",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "settings that say the same in the developer's own words",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W2, and subject 1, finding 4; re-aimed 2026-12-25 by u35-other-hooks"
+ },
+ {
+  "name": "u30 D1858 [5]: the copy of .claude.json is taken on every run, as before",
+  "file": "src/server/installer.ts",
+  "find": "        && upsertJsonMcp(configPath, configRootKey(agent), entry, opts.force, true).status !== 'skipped') {",
+  "replace": "        ) {",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "the copy of ~/.claude.json is taken before a write that changes it",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W2, and subject 1, finding 4"
+ },
+ {
+  "name": "u30 D1858 [6]: install's record is written anew on every run",
+  "file": "src/server/install-state.ts",
+  "find": "      const at = next.findIndex((w) => sameWritten(e, w))\n      if (at < 0) next.push(e)",
+  "replace": "      const at = next.findIndex((w) => sameWritten(e, w))\n      if (at >= 0) next = [...next.filter((w) => !sameWritten(e, w)), e]\n      else if (at < 0) next.push(e)",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "install --force again over an install nothing changed",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W2, and subject 1, finding 4"
+ },
+ {
+  "name": "u30 D1858 [7]: a script its owner cannot run is called right",
+  "file": "src/server/installer.ts",
+  "find": "    return (have & 0o700) === (mode & 0o700) && (have & ~mode) === 0",
+  "replace": "    return have >= 0",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "one that lost its executable bit",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W2, and subject 1, finding 4"
+ },
+ {
+  "name": "u30 D1858 [8]: a script's tighter mode is loosened",
+  "file": "src/server/installer.ts",
+  "find": "  if (existed && (statSync(path).mode & 0o100) !== 0) mode = undefined\n",
+  "replace": "  if (existed && (statSync(path).mode & 0o100) !== 0) mode = 0o755\n",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "one that lost its executable bit",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W2, and subject 1, finding 4"
+ },
+ {
+  "name": "u30 D1858 [9]: the charter's install over one that is right writes again",
+  "file": "src/server/installer.ts",
+  "find": "  if (holdsAlready(filePath, content, mode)) return false\n",
+  "replace": "  if (filePath === '' && holdsAlready(filePath, content, mode)) return false\n",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "an install over one that is already right writes no file",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W2, and subject 1, finding 4; the scenario's own binding"
+ },
+ {
+  "name": "u30 D1858 [10]: the charter's scripts are cut in place",
+  "file": "src/server/installer.ts",
+  "find": "  if (!atomicWrite(path, content, mode)) return 'unchanged'\n  return existed",
+  "replace": "  writeFileSync(path, content, { mode: mode ?? 0o755 })\n  return existed",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "an install over an earlier build's replaces each script",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W2, and subject 1, finding 4; the scenario's own binding"
+ },
+ {
+  "name": "u30 D1859 [1]: a second broken config takes the first one's copy, as before",
+  "file": "src/server/installer.ts",
+  "find": "      try {\n        detail = `it did not parse as TOML,",
+  "replace": "      try { unlinkSync(`${configPath}.corrupt`) } catch { /* not present */ }\n      try {\n        detail = `it did not parse as TOML,",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "three broken files over three installs",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W5"
+ },
+ {
+  "name": "u30 D1859 [2]: the run says only that a config was created, as before",
+  "file": "src/server/installer.ts",
+  "find": "status: 'created', ...(detail ? { detail } : {}) }",
+  "replace": "status: 'created', ...(detail === '' ? { detail } : {}) }",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "three broken files over three installs",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W5"
+ },
+ {
+  "name": "u30 D1859 [3]: one that cannot be kept is passed over in silence",
+  "file": "src/server/installer.ts",
+  "find": "  const configKept = configResult.status === 'skipped' && configResult.detail !== CAPTURE_ALREADY_SET",
+  "replace": "  const configKept = configResult.status === 'skipped' && configResult.detail === ''",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "one that cannot be kept aside is left as it is",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W5"
+ },
+ {
+  "name": "u30 D1859 [4]: the first copy is named like any other file's",
+  "file": "src/server/installer.ts",
+  "find": "the file as it was is at ${backupCorrupt(configPath, '.corrupt')}`",
+  "replace": "the file as it was is at ${backupCorrupt(configPath)}`",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "three broken files over three installs",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W5, the design feature's name"
+ },
+ {
+  "name": "u30 D1859 [5]: the charter's first copy is lost",
+  "file": "src/server/installer.ts",
+  "find": "      try {\n        detail = `it did not parse as TOML,",
+  "replace": "      try { unlinkSync(`${configPath}.corrupt`) } catch { /* not present */ }\n      try {\n        detail = `it did not parse as TOML,",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "a second global config that does not parse takes nothing from the first",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W5; the scenario's own binding"
+ },
+ {
+  "name": "u30 D1859 [6]: an uninstall with no record says nothing of it, as before",
+  "file": "src/server/installer.ts",
+  "find": "&& installStateAbsent() ? noRecordLeftovers(platform, inScope) : []",
+  "replace": "&& installStateAbsent() && installStateLocked() ? noRecordLeftovers(platform, inScope) : []",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "names only what each file holds, for the clients in its scope",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W4"
+ },
+ {
+  "name": "u30 D1859 [7]: it names the four whatever the file holds",
+  "file": "src/server/installer.ts",
+  "find": "APPROVED_TOOLS.map(rule).filter(r => allow.includes(r))",
+  "replace": "APPROVED_TOOLS.map(rule).filter(() => allow.length > 0)",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "names only what each file holds, for the clients in its scope",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W4"
+ },
+ {
+  "name": "u30 D1859 [8]: a key in a home install never saw is said to be left",
+  "file": "src/server/installer.ts",
+  "find": "  const idle = file === main && data[IDLE_COMPACTION_KEY] === false && installWasHere",
+  "replace": "  const idle = file === main && data[IDLE_COMPACTION_KEY] === false",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a key install wrote beside no approvals is named by the hooks beside it",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W4"
+ },
+ {
+  "name": "u30 D1859 [9]: a key beside treecontext's hooks alone is not named",
+  "file": "src/server/installer.ts",
+  "find": "const installWasHere = rules.length > 0 || hookEntries(data['hooks']).some(h => typeof h.entry.command === 'string' && copyOwnedCommand(h.entry.command))",
+  "replace": "const installWasHere = rules.length > 0",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a key install wrote beside no approvals is named by the hooks beside it",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W4"
+ },
+ {
+  "name": "u30 D1859 [10]: an older build's record counts as none",
+  "file": "src/server/install-state.ts",
+  "find": "return readDb() === 'absent' && legacyBytes() === undefined",
+  "replace": "return readDb() === 'absent'",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "an older build's record is a record",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W4"
+ },
+ {
+  "name": "u30 D1859 [11]: the run still ends as complete",
+  "file": "src/server/installer.ts",
+  "find": ": noRecord.length > 0 ? ' install\\'s record is not there,",
+  "replace": ": noRecord.length > 99 ? ' install\\'s record is not there,",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "names only what each file holds, for the clients in its scope",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W4"
+ },
+ {
+  "name": "u30 D1859 [12]: Antigravity CLI's file is not named",
+  "file": "src/server/installer.ts",
+  "find": "if (rules.length > 0) lines.push(`Antigravity CLI: ${agySettingsPath()} — ${rulesLine(rules)}`)",
+  "replace": "if (rules.length > 99) lines.push(`Antigravity CLI: ${agySettingsPath()} — ${rulesLine(rules)}`)",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "with no install record at all, uninstall names the approvals and the key it leaves",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W4; the scenario's own binding"
+ },
+ {
+  "name": "u30 D1859 [13]: the client named alone is not the scope",
+  "file": "src/server/installer.ts",
+  "find": "(slug: string): boolean => fullScope || agents.some(a => a.slug === slug)",
+  "replace": "(_slug: string): boolean => fullScope || agents.length > 0",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "names only what each file holds, for the clients in its scope",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W4"
+ },
+ {
+  "name": "u30 D1855 [10]: doctor names no unwired event where only a developer's line names a hook",
+  "file": "src/server/installer.ts",
+  "find": "  for (const { event, entry } of hookEntries(settings['hooks'])) if (hookOwnership(entry.command) === 'joined') view[event] ??= []\n",
+  "replace": "  for (const { event, entry } of hookEntries(settings['hooks'])) if (hookOwnership(entry.command) === 'joined' && view === null) view[event] ??= []\n",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "after.sh && treecontext hook stop\" is the only one",
+  "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 1"
+ },
+ {
+  "name": "u30 D1855 [11]: a developer's line in the place of an entry leaves its event unwired",
+  "file": "src/server/installer.ts",
+  "find": "  for (const { event, entry } of hookEntries(settings['hooks'])) if (hookOwnership(entry.command) === 'joined') view[event] ??= []\n",
+  "replace": "  for (const { event, entry } of hookEntries(settings['hooks'])) if (hookOwnership(entry.command) === 'joined' && view === null) view[event] ??= []\n",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "in the place of treecontext's own entry for one event",
+  "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 1; the false alarm"
+ },
+ {
+  "name": "u30 D1855 [12]: a developer's line counts as no hook at all",
+  "file": "src/server/installer.ts",
+  "find": "hookOwnership(entry.command) !== 'other' || namesHookScript(",
+  "replace": "hookOwnership(entry.command) === 'own' || namesHookScript(",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "after.sh && treecontext hook stop\" is the only one",
+  "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 1; the reviewer's mutation that lived"
+ },
+ {
+  "name": "u30 D1856 [7]: the session start and the call record go by the letters in a command, as before",
+  "file": "src/server/hook-command-owner.ts",
+  "find": "scriptNamedRe([`${TC_HOOK_PREFIX}${script}`]).test(cmd)",
+  "replace": "cmd.includes(`${TC_HOOK_PREFIX}${script}`)",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "another program's script whose name holds that of one",
+  "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 6"
+ },
+ {
+  "name": "u30 D1854 [16]: a line in Antigravity CLI's file is not looked for",
+  "file": "src/server/installer.ts",
+  "find": "  if (inScope('agy')) out.push(",
+  "replace": "  if (inScope('agy') && out.length < 0) out.push(",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "install names each, uninstall names each and is not complete",
+  "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 2; the reviewer's mutation that lived"
+ },
+ {
+  "name": "u30 D1854 [17]: install says nothing of a line in Antigravity CLI's file, as before",
+  "file": "src/server/installer.ts",
+  "find": "if (agyStep?.present) for (const l of hookCommandsLeft(",
+  "replace": "if (agyStep?.present) for (const l of [] as LeftCommand[] || hookCommandsLeft(",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "install names each, uninstall names each and is not complete",
+  "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 2"
+ },
+ {
+  "name": "u30 D1854 [18]: uninstall keeps the line in Antigravity CLI's file and says nothing, as before",
+  "file": "src/server/installer.ts",
+  "find": "      sayLeft(agent, agentResult, hookCommandsLeft(platform, slug => slug === 'agy'))\n",
+  "replace": "      sayLeft(agent, agentResult, [] as LeftCommand[] || hookCommandsLeft(platform, slug => slug === 'agy'))\n",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "install names each, uninstall names each and is not complete",
+  "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 2"
+ },
+ {
+  "name": "u30 D1854 [19]: a second uninstall finds nothing to uninstall",
+  "file": "src/server/installer.ts",
+  "find": "|| (a.slug !== 'claude' && hookCommandsLeft(platform, slug => slug === a.slug).length > 0)",
+  "replace": "|| false",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "install names each, uninstall names each and is not complete",
+  "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 2"
+ },
+ {
+  "name": "u30 D1854 [20]: Claude Code's uninstall keeps another client's script unsaid",
+  "file": "src/server/installer.ts",
+  "find": "slug === 'claude' || !saidElsewhere.has(slug)",
+  "replace": "slug === 'claude'",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "uninstall naming Claude Code alone says why",
+  "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 2"
+ },
+ {
+  "name": "u30 D1854 [21]: a line beside hooks that are still wired is said to be left",
+  "file": "src/server/installer.ts",
+  "find": "new Set([...agents, ...copies].map(a => a.slug))",
+  "replace": "new Set(agents.map(a => a.slug))",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "uninstall naming Claude Code alone says why",
+  "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 2"
+ },
+ {
+  "name": "u30 D1854 [22]: the charter's line in Antigravity CLI's file is not named by install",
+  "file": "src/server/installer.ts",
+  "find": "if (agyStep?.present) for (const l of hookCommandsLeft(",
+  "replace": "if (agyStep?.present) for (const l of [] as LeftCommand[] || hookCommandsLeft(",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "in Antigravity CLI's hooks file that runs treecontext's hook is named by install and by uninstall",
+  "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 2; the scenario's own binding"
+ },
+ {
+  "name": "u30 D1854 [23]: the charter's line in Antigravity CLI's file is not named by uninstall",
+  "file": "src/server/installer.ts",
+  "find": "      sayLeft(agent, agentResult, hookCommandsLeft(platform, slug => slug === 'agy'))\n",
+  "replace": "      sayLeft(agent, agentResult, [] as LeftCommand[] || hookCommandsLeft(platform, slug => slug === 'agy'))\n",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "in Antigravity CLI's hooks file that runs treecontext's hook is named by install and by uninstall",
+  "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 2; the scenario's own binding"
+ },
+ {
+  "name": "u30 D1854 [24]: an echo of the words runs them",
+  "file": "src/server/hook-command-owner.ts",
+  "find": "  if (/(?:^|\\/)(?:echo|printf)$/.test(program)) return 'other'\n",
+  "replace": "  if (/(?:^|\\/)(?:nothing)$/.test(program)) return 'other'\n",
+  "test": "tests/server/hook-command-owner.test.ts",
+  "filter": "whatever its text shares with one of treecontext's",
+  "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 3"
+ },
+ {
+  "name": "u30 D1854 [25]: a comment is read as the command it stands in",
+  "file": "src/server/hook-command-owner.ts",
+  "find": "} else if (c === '#' && word === null) {",
+  "replace": "} else if (c === '#' && word === '') {",
+  "test": "tests/server/hook-command-owner.test.ts",
+  "filter": "whatever its text shares with one of treecontext's",
+  "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 3"
+ },
+ {
+  "name": "u30 D1854 [26]: a comment hides the lines after it",
+  "file": "src/server/hook-command-owner.ts",
+  "find": "line[i + 1] !== '\\n') i++",
+  "replace": "line[i + 1] !== '\\0') i++",
+  "test": "tests/server/hook-command-owner.test.ts",
+  "filter": "a line that runs treecontext's hook beside something else is the developer's",
+  "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 3"
+ },
+ {
+  "name": "u30 D1854 [27]: a # inside a word begins a comment",
+  "file": "src/server/hook-command-owner.ts",
+  "find": "} else if (c === '#' && word === null) {",
+  "replace": "} else if (c === '#') {",
+  "test": "tests/server/hook-command-owner.test.ts",
+  "filter": "a line that runs treecontext's hook beside something else is the developer's",
+  "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 3"
+ },
+ {
+  "name": "u30 D1854 [28]: an uninstall in a home treecontext never saw fails for an echo of its command",
+  "file": "src/server/hook-command-owner.ts",
+  "find": "  if (/(?:^|\\/)(?:echo|printf)$/.test(program)) return 'other'\n",
+  "replace": "  if (/(?:^|\\/)(?:nothing)$/.test(program)) return 'other'\n",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "in a home treecontext was never installed in",
+  "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 3"
+ },
+ {
+  "name": "u30 D1854 [29]: a script a line names by ~ or $HOME is deleted",
+  "file": "src/server/installer.ts",
+  "find": "runsOwnHookScript(withHomeSpelledOut(c), [name",
+  "replace": "runsOwnHookScript(c, [name",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a script a line names by ~ or",
+  "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 5; the reviewer's mutation that lived"
+ },
+ {
+  "name": "u30 D1854 [30]: install says its own entry is beside a line where it wrote none",
+  "file": "src/server/installer.ts",
+  "find": "if (codexHooks.present) for (const src of copiedHookSources(",
+  "replace": "for (const src of copiedHookSources(",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "such a line where install may not write",
+  "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 3, found beside it"
+ },
+ {
+  "name": "u30 D1853 [11]: a settings file that cannot be read is no reason to refuse",
+  "file": "src/server/installer.ts",
+  "find": "return code === 'ENOENT' ? null : `${path} cannot be read (",
+  "replace": "return code !== '' ? null : `${path} cannot be read (",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "one that cannot be read: refused",
+  "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 5; the reviewer's mutation that lived"
+ },
+ {
+  "name": "u30 D1853 [12]: uninstall asks only the settings file this shell reads",
+  "file": "src/server/installer.ts",
+  "find": "claudeSettingsFiles(platform).map(whyHooksStay)",
+  "replace": "claudeSettingsFiles(platform).slice(0, 1).map(whyHooksStay)",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a profile only install's record names, and a settings file of CCS's",
+  "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 5; the reviewer's mutation that lived"
+ },
+ {
+  "name": "u30 D1858 [11]: the launcher's kept copy is not in its result",
+  "file": "src/server/installer.ts",
+  "find": "return { type: 'hook-script', path: scriptPath, status, ...(copy ? { detail: editedCopyDetail(copy) } : {}) }",
+  "replace": "return { type: 'hook-script', path: scriptPath, status }",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a launcher edited since install wrote it",
+  "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 5; the reviewer's mutation that lived"
+ },
+ {
+  "name": "u30 D1858 [12]: the launcher's kept copy is not printed",
+  "file": "src/server/installer.ts",
+  "find": "[${launcherResult.status}${launcherResult.detail ? ` — ${launcherResult.detail}` : ''}]",
+  "replace": "[${launcherResult.status}]",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a launcher edited since install wrote it",
+  "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 5; the reviewer's mutation that lived"
+ },
+ {
+  "name": "u30 D1858 [13]: an instructions file that did not change is said to be updated",
+  "file": "src/server/installer.ts",
+  "find": "  if (!atomicWrite(path, content)) return { type: 'instructions', path, status: 'unchanged' }\n",
+  "replace": "  atomicWrite(path, content)\n",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "an instructions file a forced install finds right",
+  "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 5; the reviewer's mutation that lived"
+ },
+ {
+  "name": "u30 D1859 [14]: a config that is a link is moved away, as before",
+  "file": "src/server/installer.ts",
+  "find": "back at the defaults; the file as it was is at ${backupCorrupt(configPath, '.corrupt')}`",
+  "replace": "back at the defaults; the file as it was is at ${(renameSync(configPath, `${configPath}.corrupt`), `${configPath}.corrupt`)}`",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "one that is a link stays a link",
+  "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 4"
+ },
+ {
+  "name": "u30 D1855 [13]: a hook counts as wired only under the home this run sees",
+  "file": "src/server/installer.ts",
+  "find": "hookOwnership(entry.command) !== 'other' || namesHookScript(entry.command))))",
+  "replace": "hookOwnership(entry.command) !== 'other')))",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a home reached through a link",
+  "note": "u30-install-fixes, after review round 2, 2026-12-25; note 1; what the build did before"
+ },
+ {
+  "name": "u30 D1855 [14]: settings copied from another machine are said to hold none of the hooks",
+  "file": "src/server/installer.ts",
+  "find": "hookOwnership(entry.command) !== 'other' || namesHookScript(entry.command))))",
+  "replace": "hookOwnership(entry.command) !== 'other')))",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "settings copied from another machine",
+  "note": "u30-install-fixes, after review round 2, 2026-12-25; note 1; the contradiction in one line"
+ },
+ {
+  "name": "u30 D1853 [13]: a copy of treecontext's command in Antigravity CLI's file is not named, and loses its script",
+  "file": "src/server/installer.ts",
+  "find": "name !== takenBack && hookOwnership(command) !== 'other'",
+  "replace": "name !== takenBack && hookOwnership(command) === 'joined'",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a copy of treecontext's own command",
+  "note": "u30-install-fixes, after review round 2, 2026-12-25; note 3; what the build did before"
+ },
+ {
+  "name": "u30 D1853 [14]: the named hook uninstall takes back is said to be left",
+  "file": "src/server/installer.ts",
+  "find": "name !== takenBack && hookOwnership(command) !== 'other'",
+  "replace": "name !== '' && hookOwnership(command) !== 'other'",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a copy of treecontext's own command",
+  "note": "u30-install-fixes, after review round 2, 2026-12-25; note 3"
+ },
+ {
+  "name": "u30 D1853 [15]: an Antigravity CLI hooks file that does not parse is passed over, and the uninstall is complete",
+  "file": "src/server/installer.ts",
+  "find": "return ownCommandsInText(text).map(command => ({ file, event: 'which agy cannot read now', command }))",
+  "replace": "return ownCommandsInText(text).slice(0, 0).map(command => ({ file, event: '', command }))",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a file that no longer parses and holds treecontext's hook",
+  "note": "u30-install-fixes, after review round 2, 2026-12-25; note 4; what the build did before"
+ },
+ {
+  "name": "u30 D1853 [16]: with its entry gone, Antigravity CLI is not visited for the named hook in a corrected file",
+  "file": "src/server/installer.ts",
+  "find": "        || (a.slug === 'agy' && agyHooksPresent())\n",
+  "replace": "        || (a.slug === 'agy' && false)\n",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a file that no longer parses and holds treecontext's hook",
+  "note": "u30-install-fixes, after review round 2, 2026-12-25; note 4"
+ },
+ {
+  "name": "u30 D1853 [17]: with Claude Code not wired, the sweep deletes a script a line in Codex's file names",
+  "file": "src/server/installer.ts",
+  "find": "const orphaned = removeClaudeHookScripts(opts.dryRun, false, copies.length > 0, launcherUsers.length > 0, stillNamedAnywhere())",
+  "replace": "const orphaned = removeClaudeHookScripts(opts.dryRun, false, copies.length > 0, launcherUsers.length > 0)",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "Claude Code never wired",
+  "note": "u30-install-fixes, after review round 2, 2026-12-25; note 5; a mutation that lived; re-aimed 2026-12-25 by u35-other-hooks"
+ },
+ {
+  "name": "u30 D1854 [31]: install says its own entry is beside a line in Antigravity CLI's file it could not write",
+  "file": "src/server/installer.ts",
+  "find": "if (agyStep?.present) for (const l of hookCommandsLeft",
+  "replace": "if (agyStep) for (const l of hookCommandsLeft",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a line in Antigravity CLI's hooks file where install may not write",
+  "note": "u30-install-fixes, after review round 2, 2026-12-25; note 5; a mutation that lived"
+ },
+ {
+  "name": "u30 D1854 [32]: install does not name a line in a CCS settings file",
+  "file": "src/server/installer.ts",
+  "find": "          sayJoined(ccsPath)\n",
+  "replace": "          void ccsPath\n",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a line in a settings file of CCS's is named by install",
+  "note": "u30-install-fixes, after review round 2, 2026-12-25; note 5; a mutation that lived"
+ },
+ {
+  "name": "u30 D1853 [18]: a developer's line alone in a file that does not parse is no reason to refuse",
+  "file": "src/server/installer.ts",
+  "find": "return ownCommandsInText(text).length > 0 ?",
+  "replace": "return ownCommandsInText(text).some(c => hookOwnership(c) === 'own') ?",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a settings file that does not parse and holds such a line alone",
+  "note": "u30-install-fixes, after review round 2, 2026-12-25; note 5; a mutation that lived"
+ },
+ {
+  "name": "u30 D1855 [15]: the re-orientation row is said again beside no hook wired",
+  "file": "src/server/installer.ts",
+  "find": "if (unwired.length > 0 && notWired === null) {",
+  "replace": "if (unwired.length > 0) {",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "the file holds the developer's hooks alone",
+  "note": "u30-install-fixes, after review round 2, 2026-12-25; note 5; a mutation that lived"
+ }
+]

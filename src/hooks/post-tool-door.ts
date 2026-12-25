@@ -15,6 +15,7 @@ import { checkLaunch } from '../field-check.js'
 import { replyOfCall, recordReply, settleSubagent, NOTICED_BY_AGENT_RETURN } from '../subagent-endings.js'
 import { legOf, hasLegColumns, legWriterOf } from '../persistence/leg-registry.js'
 import { returnPointerLine } from '../first-moment.js'
+import { printedId, printedName, PRINTED_NAME_CHARS } from '../packet-limit.js'
 import { SUBAGENT_SUMMARY_KIND } from '../run-kinds.js'
 import { dbg } from '../debug.js'
 import { actingSessionOf } from './fork-acting.js'
@@ -122,9 +123,10 @@ function noSummaryYetLine(db: DatabaseType, ref: { sessionId: string; agentId: s
 
 /** How the line names a leg, and where its summary row is written. */
 function legWords(leg: NonNullable<ReturnType<typeof legOf>>, agentId: string): { who: string; at: string } {
+  const name = (text: string): string => printedName(text, PRINTED_NAME_CHARS)
   return {
-    who: `the ${leg.role ?? 'unnamed'} leg${leg.run ? ` of the run "${leg.run}"` : ''} (agent ${agentId})`,
-    at: `writer "${legWriterOf(leg)}"${leg.run ? `, run "${leg.run}"` : ''}${leg.key ? `, key "${leg.key}"` : ''}`,
+    who: `the ${name(leg.role ?? 'unnamed')} leg${leg.run ? ` of the run "${name(leg.run)}"` : ''} (agent ${printedId(agentId)})`,
+    at: `writer "${name(legWriterOf(leg))}"${leg.run ? `, run "${name(leg.run)}"` : ''}${leg.key ? `, key "${name(leg.key)}"` : ''}`,
   }
 }
 

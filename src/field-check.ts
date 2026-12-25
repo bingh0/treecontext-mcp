@@ -100,6 +100,7 @@ import { HANDOFF_LANE_PREFIX } from './handoff.js'
 import { hasCarrier, hasWorkflowCandidates, hasWorkflowLanes, hasWorkflowPlacement, registryChainOf, WORKFLOW_SUBAGENT_AGENT_TYPE, type RegistryHandle } from './persistence/session-registry.js'
 import { readClientFile, sessionStopNoticerOf } from './subagent-endings.js'
 import { runFileMissingBesideSubagents, runFileFound, workflowRunOfTranscriptPath, readTaskNotificationOf, WORKFLOW_TASK_KEY, type NotificationUsage } from './workflow-runs.js'
+import { isoMoment as iso } from './packet-limit.js'
 import { FIELD_SCRIPT_PREFIX, markDefaultAgents, forgetDefaultAgents } from './field-check-marks.js'
 
 export { FIELD_SCRIPT_PREFIX }
@@ -178,7 +179,6 @@ export const FIELD_WORKING_PREFIX = 'field_working:'
 interface Prepared { get(...p: unknown[]): unknown; all(...p: unknown[]): unknown[]; run(...p: unknown[]): unknown }
 export interface ConfigHandle { prepare(sql: string): Prepared }
 
-const iso = (sec: number): string => new Date(sec * 1000).toISOString()
 
 /** The sentence the doctor, the status and the packet say, as something
  *  seen: which assumption looks broken, since the moment the journal first

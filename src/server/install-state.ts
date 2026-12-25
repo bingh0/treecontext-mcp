@@ -575,6 +575,11 @@ export function installStateUnreadable(): boolean {
   return db === 'absent' ? parseLegacy() === null : !('state' in db)
 }
 
+/** Whether this home has no record of any kind: no database, no mark that one existed, no older build's file (D1859). */
+export function installStateAbsent(): boolean {
+  return readDb() === 'absent' && legacyBytes() === undefined
+}
+
 /** Whether the record's database could not be locked (doctor's wording, D976). */
 export function installStateLocked(): boolean {
   const db = readDb()
@@ -675,8 +680,14 @@ export function readWritten(): WrittenFile[] {
 export function recordWritten(entries: readonly WrittenFile[]): void {
   if (entries.length === 0) return
   updateInstallState((state) => {
-    const kept = (Array.isArray(state.written) ? state.written : []).filter((w) => !entries.some((e) => sameWritten(e, w)))
-    const next = [...kept, ...entries]
+    // Each entry in its own place, so a run that wrote nothing new finds the
+    // record as it is and leaves the database unwritten (D1858).
+    let next = Array.isArray(state.written) ? [...state.written] : []
+    for (const e of entries) {
+      const at = next.findIndex((w) => sameWritten(e, w))
+      if (at < 0) next.push(e)
+      else next = next.map((w, i) => i === at ? e : w).filter((w, i) => i === at || !sameWritten(e, w))
+    }
     if (JSON.stringify(next) === JSON.stringify(state.written)) return false
     state.written = next
     return state
