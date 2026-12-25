@@ -178,5 +178,14 @@
   "test": "tests/packet-runs.test.ts",
   "filter": "open runs, from the recorded step A",
   "note": "u29-status-shape, the fix round, 2026-12-25"
+ },
+ {
+  "name": "u29 D1844 [21]: a pointer's age is its own",
+  "file": "src/server/server.ts",
+  "find": "age: `${ageText(p.createdAt, readAt)} old`,",
+  "replace": "age: `${ageText(readAt - 60, readAt)} old`,",
+  "test": "tests/status-shape.test.ts",
+  "filter": "a pointer gives its own age",
+  "note": "u29-status-shape, the gate, 2026-12-25 (the second review's note 1)"
  }
 ]

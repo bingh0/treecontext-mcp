@@ -100,6 +100,15 @@ describe('a status of every lane (D1846)', () => {
 })
 
 describe('the weight of the reply (D1844)', () => {
+  it('a pointer gives its own age, the one sign of time it carries', async () => {
+    registerSelf(raw as never, 'm', place(null), 100)
+    await put('m', 'plan: written two and a half hours ago', 9000)
+    await put('m', 'plan: written three days ago', 3 * 86400 + 600)
+    const { reply } = await status('m')
+    const ages = Object.fromEntries(reply.resume_pointers!.map((p) => [p.preview.slice(0, 30), (p as unknown as { age: string }).age]))
+    expect(ages).toEqual({ 'plan: written two and a half h': '2 hours old', 'plan: written three days ago': '3 days old' })
+  })
+
   it('twenty pointers with large metadata: under 10 KB, on one line, and the namespace is read from its echo', async () => {
     for (let i = 0; i < 20; i++) {
       await put('m', `plan ${i}: "namespace":"evil" ${'opening words of the plan, more of them than a preview holds; '.repeat(8)}`, 100 + i, {

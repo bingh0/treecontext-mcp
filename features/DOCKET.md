@@ -9834,7 +9834,7 @@ D1848 2026-12-25 [I] amends D1789
   touches: D1788 D1847 D373 D908 D1644
 # the merge gate of batch 6 (docs/build/beta.6/gate-batch6.md, "For the owner", item 1), a reading of the ruling of `D1847`, for the owner's read; the clause of `D1789` it amends is the one that kept the two-valued words in the fresh start's lines; a label is the writer's own word, cleaned and cut at 32 (`D1789`), so the line of other lanes now shows a word of another lane's writer, as status does; built in src/record-guidance.ts (`packetRecordLine`), src/checkpoints.ts (`selfThread`, `otherLanesLine`) and src/hooks/session-start.ts; held by the journal-orchestration scenario tagged `@D1848`, tests/status-shape.test.ts and tests/mutants/u29-status-shape.json; unit u29-status-shape (docs/build/beta.6/u29-status-shape.md)
 
-D1849 2026-12-25 [I]
+D1849 2026-12-25 [I] amends D1781
   resp:  status's entry for a workflow's run counts a lane from before `0.1.0-beta.5` with no end on record apart, under `"no end recorded (from before 0.1.0-beta.5)"`, as the read of the run does, and never among the not yet ended nor the ended; the count is there only where there is such a lane [I]
   ->     structural
   serves: N1 N33
