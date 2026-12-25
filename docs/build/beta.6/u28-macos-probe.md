@@ -197,3 +197,28 @@ observations written by hand).
    the fold is built, since the same question (which spelling is recorded as the file) arises there.
 4. **The Linux assertion fails on a developer's machine whose temp folder folds letter case.** The message names
    the cause. Recommendation: leave it as it is; such a folder is rare and the failure is honest.
+
+## Fix round
+
+After `docs/build/beta.6/review-u28-macos-probe.md` (MERGEABLE WITH NOTES). Where this section and an earlier one
+differ, this one holds; line numbers of the test and its helper given above are of the first round.
+
+- **N1, fixed.** The print is now `sayImportCase` in `tests/helpers/import-case-probe.ts`. The run's own test spies on
+  `console.log`, passing the call on so that the line still reaches the log, and expects exactly one line, holding
+  the marker and this system's name. A ninth mutant row takes the print out: RED. Before this round that binding was
+  absent, though the counts above said "absent 0"; they are now absent 0 with the print bound.
+- **N2, fixed.** D1843 (still `[I]`) and the design amendment now say that macOS is held to nothing about the outcome
+  of the import, and name what can fail there: the probe's setup, its line not printed, its control. The
+  test's title and the two files' comments say the same.
+- **N3, no change.** The notice form stays unverified until a runner prints it. The log search given above, `grep -F`
+  on the marker, finds the line in either form.
+- **N4, for the merge.** Keep both sides at the end of `features/DOCKET.md` and after the D1629 sentence of
+  `features/DESIGN.md`, then run `tests/mutation-table-guard.test.ts`.
+
+Proof, on Linux, one command at a time: the probe's test file 7 of 7, its line printed once and unchanged;
+`node scripts/mutation-check.mjs --all --changed 68830e2` (the branch's base commit, since `beta.6/scoping` has moved)
+10 selected, 10 RED, 0 survivor;
+mutation-table guard 1 of 1, feature guards 20 of 20, release-notes words 15 of 15; typecheck, lint and
+release-scan clean; docket lint with the corpus 145 findings, as before, D1843's `[I]` mark the only one that names
+a row of this unit. Not run: the full suite, the full mutation table, anything on macOS or Windows. The new
+assertion runs on every system, so on macOS a line that is not printed now fails the job, as intended.
