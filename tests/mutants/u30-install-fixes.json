@@ -774,6 +774,15 @@
   "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 3"
  },
  {
+  "name": "u30 D1854 [29]: a script a line names by ~ or $HOME is deleted",
+  "file": "src/server/installer.ts",
+  "find": "runsOwnHookScript(withHomeSpelledOut(c), [name",
+  "replace": "runsOwnHookScript(c, [name",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a script a line names by ~ or $HOME stays",
+  "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 5; the reviewer's mutation that lived"
+ },
+ {
   "name": "u30 D1854 [30]: install says its own entry is beside a line where it wrote none",
   "file": "src/server/installer.ts",
   "find": "if (codexHooks.present) for (const src of copiedHookSources(",
@@ -781,5 +790,59 @@
   "test": "tests/server/install-u30-fixes.test.ts",
   "filter": "such a line where install may not write",
   "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 3, found beside it"
+ },
+ {
+  "name": "u30 D1853 [11]: a settings file that cannot be read is no reason to refuse",
+  "file": "src/server/installer.ts",
+  "find": "return code === 'ENOENT' ? null : `${path} cannot be read (",
+  "replace": "return code !== '' ? null : `${path} cannot be read (",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "one that cannot be read: refused",
+  "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 5; the reviewer's mutation that lived"
+ },
+ {
+  "name": "u30 D1853 [12]: uninstall asks only the settings file this shell reads",
+  "file": "src/server/installer.ts",
+  "find": "claudeSettingsFiles(platform).map(whyHooksStay)",
+  "replace": "claudeSettingsFiles(platform).slice(0, 1).map(whyHooksStay)",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a profile only install's record names, and a settings file of CCS's",
+  "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 5; the reviewer's mutation that lived"
+ },
+ {
+  "name": "u30 D1858 [11]: the launcher's kept copy is not in its result",
+  "file": "src/server/installer.ts",
+  "find": "return { type: 'hook-script', path: scriptPath, status, ...(copy ? { detail: editedCopyDetail(copy) } : {}) }",
+  "replace": "return { type: 'hook-script', path: scriptPath, status }",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a launcher edited since install wrote it",
+  "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 5; the reviewer's mutation that lived"
+ },
+ {
+  "name": "u30 D1858 [12]: the launcher's kept copy is not printed",
+  "file": "src/server/installer.ts",
+  "find": "[${launcherResult.status}${launcherResult.detail ? ` — ${launcherResult.detail}` : ''}]",
+  "replace": "[${launcherResult.status}]",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a launcher edited since install wrote it",
+  "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 5; the reviewer's mutation that lived"
+ },
+ {
+  "name": "u30 D1858 [13]: an instructions file that did not change is said to be updated",
+  "file": "src/server/installer.ts",
+  "find": "  if (!atomicWrite(path, content)) return { type: 'instructions', path, status: 'unchanged' }\n",
+  "replace": "  atomicWrite(path, content)\n",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "an instructions file a forced install finds right",
+  "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 5; the reviewer's mutation that lived"
+ },
+ {
+  "name": "u30 D1859 [14]: a config that is a link is moved away, as before",
+  "file": "src/server/installer.ts",
+  "find": "back at the defaults; the file as it was is at ${backupCorrupt(configPath, '.corrupt')}`",
+  "replace": "back at the defaults; the file as it was is at ${(renameSync(configPath, `${configPath}.corrupt`), `${configPath}.corrupt`)}`",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "one that is a link stays a link",
+  "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 4"
  }
 ]

@@ -584,6 +584,19 @@ describe('D1859: a broken global config.toml is kept, each one, and said', () =>
     expect(readdirSync(dir).filter((n) => n.startsWith('config.toml.'))).toHaveLength(3)
   }, 180_000)
 
+  it.skipIf(!posix)('one that is a link stays a link: the copy is beside it, and the fresh file where it points', () => {
+    const h = mkHome()
+    const config = join(h.home, '.treecontext', 'config.toml')
+    const target = join(h.home, 'dotfiles', 'treecontext.toml')
+    for (const d of ['.treecontext', 'dotfiles']) mkdirSync(join(h.home, d))
+    writeFileSync(target, broken(7))
+    symlinkSync(join('..', 'dotfiles', 'treecontext.toml'), config)
+    expect(ok(h.run(['install', '--yes'])).out).toContain(`the file as it was is at ${config}.corrupt]`)
+    expect(readFileSync(`${config}.corrupt`, 'utf8')).toBe(broken(7))
+    expect(readlinkSync(config)).toBe(join('..', 'dotfiles', 'treecontext.toml'))
+    expect(readFileSync(target, 'utf8')).toMatch(/^capture = true$/m)
+  }, 180_000)
+
   it.skipIf(!posix || process.getuid?.() === 0)('one that cannot be kept aside is left as it is, and the run says so', () => {
     const h = mkHome()
     ok(h.run(['install', '--yes']))
@@ -753,7 +766,7 @@ describe('D1854: a line of the developer\'s in Antigravity CLI\'s hooks file tha
   }, 240_000)
 })
 
-describe('D1854: a line that only says the words', () => {
+describe('D1854: a line that only says the words, and a script named by the home\'s short names', () => {
   it('in a home treecontext was never installed in, an echo and a comment that say its command are no reason for an uninstall to fail', () => {
     const h = mkHome()
     const hooks = { Stop: ['echo treecontext hook stop', '~/bin/mine.sh # treecontext hook stop'].map((command) => ({ hooks: [{ type: 'command', command }] })) }
@@ -763,6 +776,19 @@ describe('D1854: a line that only says the words', () => {
     expect(out).not.toMatch(/kept as it is in/)
     ok(h.run(['uninstall', '--yes']))
     expect(readJson(h.settings)['hooks']).toEqual(hooks)
+  }, 180_000)
+
+  it('a script a line names by ~ or $HOME stays with the line, and no other does', () => {
+    const h = mkHome()
+    ok(h.run(['install', '--yes']))
+    const theirs = ['~/.claude/hooks/tc-stop; ~/bin/mine.sh', '"$HOME/.claude/hooks/tc-session-end" | tee /tmp/log'].map((command) => ({ hooks: [{ type: 'command', command }] }))
+    const data = readJson(h.settings) as { hooks: Record<string, Group[]> }
+    data.hooks['Stop']!.push(...theirs)
+    writeJson(h.settings, data)
+    const gone = h.run(['uninstall', '--yes'])
+    expect(gone.status, gone.out).not.toBe(0)
+    expect(readJson(h.settings)['hooks']).toEqual({ Stop: theirs })
+    expect(scriptsHere(h.home).map((n) => n.replace(/\.cmd$/, '')).sort()).toEqual(['tc-session-end', 'tc-stop'])
   }, 180_000)
 })
 
@@ -804,5 +830,71 @@ describe('D1855: doctor over a line of the developer\'s that names a hook of tre
     const out = h.run(['doctor']).out
     expect(doctorRow(out, 'Claude Code: re-orientation hooks')).toMatch(/^\[warn\] .*session-start is not wired on clear and resume/)
     expect(doctorRow(out, 'Claude Code: call record')).toMatch(/^\[warn\] .*has the matcher "mcp__treecontext__treecontext_insert", which does not match/)
+  }, 180_000)
+})
+
+describe('D1853: uninstall asks every settings file it takes hooks out of, before anything is removed', () => {
+  it.skipIf(!posix || process.getuid?.() === 0)('one that cannot be read: refused, and every hook and script stays', () => {
+    const h = mkHome()
+    ok(h.run(['install', '--yes']))
+    const scripts = scriptsHere(h.home)
+    chmodSync(h.settings, 0o000)
+    let r: CliSpawnResult
+    try { r = h.run(['uninstall', '--yes']) } finally { chmodSync(h.settings, 0o644) }
+    expect(r.status, r.out).not.toBe(0)
+    expect(r.out).toMatch(/Claude Code: refused — .*settings\.json cannot be read \(EACCES\); uninstall changed nothing of Claude Code's/)
+    expect(scriptsNamed(h.settings)).toBe(BLOCK_COMMANDS)
+    expect(scriptsHere(h.home)).toEqual(scripts)
+    expect(mcpHere(h.home)).toBe(true)
+  }, 180_000)
+
+  it('a profile only install\'s record names, and a settings file of CCS\'s: each is named, and nothing goes', () => {
+    const h = mkHome()
+    const profile = join(h.home, 'profile')
+    const ccs = join(h.home, '.ccs', 'shared')
+    for (const d of [join(profile, 'projects'), ccs]) mkdirSync(d, { recursive: true })
+    writeJson(join(ccs, 'settings.json'), {})
+    ok(h.run(['install', '--yes']))
+    ok(h.run(['install', '--yes'], { CLAUDE_CONFIG_DIR: profile }))
+    const scripts = scriptsHere(h.home)
+    const own = readFileSync(h.settings, 'utf8')
+    for (const file of [join(profile, 'settings.json'), join(ccs, 'settings.json')]) {
+      const good = readFileSync(file, 'utf8')
+      expect(scriptsNamed(file), file).toBe(BLOCK_COMMANDS)
+      writeFileSync(file, good.replace(/\}\s*$/, ''))
+      const r = h.run(['uninstall', '--yes'])
+      expect(r.status, r.out).not.toBe(0)
+      expect(r.out).toContain(`Claude Code: refused — ${file} does not parse as a settings file`)
+      expect(readFileSync(h.settings, 'utf8')).toBe(own)
+      expect(scriptsHere(h.home)).toEqual(scripts)
+      writeFileSync(file, good)
+    }
+  }, 240_000)
+})
+
+describe('D1858: what a reinstall says of the launcher and of an instructions file', () => {
+  it('a launcher edited since install wrote it is put right, and the run names where the edited copy is', () => {
+    const h = mkHome()
+    ok(h.run(['install', '--yes']))
+    const launcher = join(h.home, '.claude', 'hooks', posix ? 'tc-mcp-serve' : 'tc-mcp-serve.cmd')
+    const good = readFileSync(launcher, 'utf8')
+    writeFileSync(launcher, `${good}\nREM mine\n`)
+    const { out } = ok(h.run(['install', '--yes']))
+    const copy = /tc-mcp-serve(?:\.cmd)? \[updated — the file had been edited since install wrote it: your edited copy is kept at (.*)\]/.exec(out)?.[1]
+    expect(copy, out).toBeDefined()
+    expect(readFileSync(copy!, 'utf8')).toBe(`${good}\nREM mine\n`)
+    expect(readFileSync(launcher, 'utf8')).toBe(good)
+  }, 180_000)
+
+  it('an instructions file a forced install finds right is left unwritten, and is not said to be updated', () => {
+    const h = mkHome()
+    withAgyHere(h)
+    ok(h.run(['install', '--yes']))
+    const file = join(h.home, '.gemini', 'GEMINI.md')
+    const before = statSync(file, { bigint: true })
+    const { out } = ok(h.run(['install', '--yes', '--force']))
+    expect(out).toContain(`  instructions: ${file} [unchanged]`)
+    const after = statSync(file, { bigint: true })
+    expect([after.ino, after.mtimeNs]).toEqual([before.ino, before.mtimeNs])
   }, 180_000)
 })
