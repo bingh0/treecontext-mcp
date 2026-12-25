@@ -647,3 +647,24 @@ describe('D1859: an uninstall with no install record at all names what it leaves
     expect(readJson(h.settings)['permissions']).toBeUndefined()
   }, 180_000)
 })
+
+describe("D1758 beside D1853: install's record alone still names a profile to uninstall", () => {
+  it('a profile whose hooks the developer took out by hand: its MCP entry and skill go from a shell without its folder too', () => {
+    const h = mkHome()
+    rmSync(join(h.home, '.claude', 'projects'), { recursive: true })
+    const profile = join(h.home, 'profile')
+    mkdirSync(join(profile, 'projects'), { recursive: true })
+    ok(h.run(['install', '--yes', '--no-tool-approvals'], { CLAUDE_CONFIG_DIR: profile }))
+    const settings = join(profile, 'settings.json')
+    const skill = join(profile, 'skills', 'treecontext-reference')
+    const entry = (): unknown => ((readJson(join(profile, '.claude.json'))['mcpServers'] ?? {}) as Record<string, unknown>)['treecontext']
+    expect(scriptsNamed(settings)).toBe(BLOCK_COMMANDS)
+    expect(entry()).toBeDefined()
+    expect(existsSync(skill)).toBe(true)
+    const { hooks: _hooks, ...rest } = readJson(settings)
+    writeJson(settings, rest)
+    ok(h.run(['uninstall', '--yes']))
+    expect(entry()).toBeUndefined()
+    expect(existsSync(skill)).toBe(false)
+  }, 180_000)
+})

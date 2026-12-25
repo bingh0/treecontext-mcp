@@ -121,9 +121,9 @@
   "file": "src/server/installer.ts",
   "find": "|| recordedClients.has(a.slug)",
   "replace": "|| false",
-  "test": "tests/server/install-beside-developer-hooks.test.ts",
-  "filter": "an install made with --no-tool-approvals is taken back from any shell too",
-  "note": "u9-install-record, 2026-12-03; the record, not the approvals, names the profile"
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a profile whose hooks the developer took out by hand",
+  "note": "u9-install-record, 2026-12-03; the record, not the approvals, names the profile; re-aimed by u30 (D1853 finds a profile by its hooks too, so the case is one with none)"
  },
  {
   "name": "u9-install-record D1758 [5]: uninstall leaves what it took back in the record",
