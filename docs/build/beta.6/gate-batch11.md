@@ -46,3 +46,26 @@ done by a third agent; then one change of this gate's own (below).
 5. **A whole export of beta.6 imports into beta.5** (30 of 30, as handoff entries): a way back for a project first
    used under beta.6. Left out of the README, since a whole export can carry secrets. *The gate's view:* leave it
    out; say it to someone who asks.
+
+## After the smoke tests (`smoke-beta6.md`)
+
+One failure, and it was this gate's own sentence. I had written that the files moved aside can be "put back in place
+of the copy". Where beta.5 was killed on the copy, its `-wal` and `-shm` stay in the folder; the moved
+`treecontext.db` put beside them gives "malformed database schema", and SQLite writes the other store's log into the
+file, so what was written under beta.6 is lost (reproduced 2 of 2; with the copy's files moved out first, all 29
+rows are there). The README now says: first move the copy's three files into another folder, then copy the kept
+files back; never put a `treecontext.db` beside a `-wal` or `-shm` that another one left. The page test holds both
+sentences. It also says that `treecontext stores sweep`, which doctor suggests after an upgrade, deletes the copy
+the way back needs.
+
+The lesson for the release: this paragraph was changed twice after its last independent run. It is run once more,
+whole and as written, by whoever does the release's smoke test.
+
+Everything else the smoke tests ran passed: the tarball's 441 files; install at three client versions, a second
+install byte for byte, uninstall beside other tools' hooks; the server over stdio; 45 recorded payloads through the
+installed hooks and 18 rows read from SQLite; the upgrade from the published beta.5 (54 to 56, 14 of 14 rows
+unchanged); the way back after a kill with a 721 KB log; the real Codex 0.180.0 and agy 1.6.4 in throw-away homes.
+
+Seen there, for the owner's list: install says `[created]` for a `config.toml` or `.claude.json` that existed and
+that it only added to; install rewrites `.claude.json` and `settings.json` with its own spacing, and a number past
+2^53 in them loses digits (u35's review, note 6, said the same of `settings.json`).
