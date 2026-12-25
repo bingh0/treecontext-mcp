@@ -444,3 +444,104 @@ describe('D1856: doctor blames no hook of the developer\'s for the letters tc-',
     expect(doctorRow(h.run(['doctor']).out, 'CCS: ')).toMatch(/^\[warn\] .*hooks not synced\n\s+fix: treecontext install$/)
   }, 180_000)
 })
+
+describe('D1858: a reinstall writes only what changes, and replaces that whole', () => {
+  /** Every file under the home with its identity, its moment and its bytes; the run's own debug logs left out. */
+  function filesOf(home: string): Map<string, string> {
+    const out = new Map<string, string>()
+    for (const e of readdirSync(home, { recursive: true, withFileTypes: true })) {
+      const p = join(e.parentPath, e.name)
+      if (!e.isFile() || p.includes(join('.treecontext', 'logs'))) continue
+      const st = statSync(p, { bigint: true })
+      out.set(p, `${st.ino} ${st.mtimeNs} ${readFileSync(p).toString('base64')}`)
+    }
+    return out
+  }
+  const WATCH = join(import.meta.dirname, '..', 'helpers', 'watch-writes.cjs')
+  /** Install once more, and say how it changed each of the files named. */
+  function watchedInstall(h: Home, args: string[] = []): { out: string; changes: (path: string) => Array<{ how: string; there: boolean }> } {
+    const log = join(h.home, 'writes.log')
+    rmSync(log, { force: true })
+    const r = ok(h.run(['install', '--yes', ...args], { NODE_OPTIONS: `--require "${WATCH.replace(/\\/g, '/')}"`, TC_WATCH_WRITES: log }))
+    const all = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { how: string; path: string; there: boolean }) : []
+    expect(all.length, 'the watch saw no write at all').toBeGreaterThan(0)
+    return { out: r.out, changes: (path) => all.filter((c) => c.path === path).map(({ how, there }) => ({ how, there })) }
+  }
+  const REPLACED_WHOLE = [{ how: 'rename', there: posix }]
+
+  for (const args of [[], ['--force']]) {
+    it(`install ${args.join(' ')} again over an install nothing changed: no file is written, and it says so`, () => {
+      const h = mkHome()
+      ok(h.run(['install', '--yes']))
+      const before = filesOf(h.home)
+      expect(before.size).toBeGreaterThan(18)
+      const r = ok(h.run(['install', '--yes', ...args]))
+      const after = filesOf(h.home)
+      expect([...after.keys()].filter((p) => after.get(p) !== before.get(p))).toEqual([])
+      expect([...before.keys()].filter((p) => !after.has(p))).toEqual([])
+      expect(r.out).not.toMatch(/\[(updated|created)/)
+      expect(r.out.match(/hooks: .*tc-[a-z-]+(\.cmd)? \[unchanged\]/g)).toHaveLength(14)
+      expect(r.out).toMatch(/tc-mcp-serve(\.cmd)? \[unchanged\]/)
+      expect(r.out).toMatch(/hooks: .*settings\.json \[unchanged\]/)
+    }, 180_000)
+  }
+
+  it('scripts and settings an earlier build wrote: each is replaced in one step, never cut in place and (but on Windows) never gone', () => {
+    const h = mkHome()
+    ok(h.run(['install', '--yes']))
+    const hooks = join(h.home, '.claude', 'hooks')
+    const files = readdirSync(hooks).filter((n) => n.startsWith('tc-')).map((n) => join(hooks, n))
+    expect(files).toHaveLength(15)
+    // An install from before the record: nothing says these bytes were edited by hand.
+    forgetRecord(h.home)
+    for (const f of files) writeFileSync(f, `${readFileSync(f, 'utf8')}\n`)
+    const data = readJson(h.settings) as { hooks: Record<string, unknown> }
+    delete data.hooks['Stop']
+    writeJson(h.settings, data)
+    const { out, changes } = watchedInstall(h)
+    for (const f of [...files, h.settings]) expect(changes(f), f).toEqual(REPLACED_WHOLE)
+    expect(out.match(/tc-[a-z-]+(\.cmd)? \[updated\]/g)).toHaveLength(15)
+    expect(scriptsNamed(h.settings)).toBe(BLOCK_COMMANDS)
+  }, 180_000)
+
+  it('one script edited and one that lost its executable bit: those two are put right, the rest stay unwritten, and the modes of the developer\'s stay', () => {
+    const h = mkHome()
+    ok(h.run(['install', '--yes']))
+    const script = (n: string): string => join(h.home, '.claude', 'hooks', posix ? n : `${n}.cmd`)
+    const good = readFileSync(script('tc-stop'), 'utf8')
+    writeFileSync(script('tc-stop'), `${good}\nREM mine\n`)
+    chmodSync(script('tc-stop'), 0o700)
+    chmodSync(script('tc-session-start'), 0o600)
+    const { out, changes } = watchedInstall(h)
+    expect(readFileSync(script('tc-stop'), 'utf8')).toBe(good)
+    expect(changes(script('tc-stop'))).toEqual(REPLACED_WHOLE)
+    expect(out).toMatch(/tc-stop(\.cmd)? \[updated — /)
+    expect(changes(script('tc-post-tool-use'))).toEqual([])
+    if (posix) {
+      expect(modeOf(script('tc-stop'))).toBe(0o700)
+      expect(modeOf(script('tc-session-start'))).toBe(0o755)
+      expect(out).toMatch(/tc-session-start \[updated\]/)
+    }
+  }, 180_000)
+
+  it('settings that say the same in the developer\'s own words are left as they are: a comment, their order, their spacing', () => {
+    const h = mkHome()
+    ok(h.run(['install', '--yes']))
+    const data = readJson(h.settings)
+    const text = `// my settings\n${JSON.stringify(Object.fromEntries(Object.entries(data).reverse()), null, 4)}\n`
+    writeFileSync(h.settings, text)
+    expect(ok(h.run(['install', '--yes'])).out).toMatch(/hooks: .*settings\.json \[unchanged\]/)
+    expect(readFileSync(h.settings, 'utf8')).toBe(text)
+  }, 180_000)
+
+  it('the copy of ~/.claude.json is taken before a write that changes it, and not on a run that leaves it alone', () => {
+    const h = mkHome()
+    const config = join(h.home, '.claude.json')
+    writeJson(config, { projects: { '/work': { seen: true } } })
+    const first = readFileSync(config, 'utf8')
+    ok(h.run(['install', '--yes']))
+    expect(readFileSync(`${config}.treecontext-backup`, 'utf8')).toBe(first)
+    ok(h.run(['install', '--yes']))
+    expect(readFileSync(`${config}.treecontext-backup`, 'utf8'), 'the copy worth having is replaced by install\'s own output').toBe(first)
+  }, 180_000)
+})

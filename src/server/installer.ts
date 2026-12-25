@@ -94,7 +94,8 @@ export interface InstallOptions {
 export interface ActionResult {
   type: 'mcp-config' | 'hook-script' | 'hook-settings' | 'instructions' | 'global-config' | 'skill'
   path: string
-  status: 'created' | 'updated' | 'skipped' | 'dry-run' | 'error'
+  /** `unchanged`: the file was already as this build writes it, and was not written (D1858). */
+  status: 'created' | 'updated' | 'unchanged' | 'skipped' | 'dry-run' | 'error'
   detail?: string
 }
 
@@ -651,7 +652,25 @@ function ownerOnlyWhenNew(filePath: string): boolean {
   return p === resolve(agyMcpConfigPath()) || p === resolve(agySettingsPath())
 }
 
-function atomicWrite(filePath: string, content: string, mode?: number): void {
+/** Whether a file holds exactly these bytes, and, where a mode is asked for, is no more open than it and as usable by its owner. */
+function holdsAlready(filePath: string, content: string, mode?: number): boolean {
+  try {
+    if (!readFileSync(filePath).equals(Buffer.from(content))) return false
+    if (mode === undefined || process.platform === 'win32') return true
+    const have = statSync(filePath).mode & 0o777
+    return (have & 0o700) === (mode & 0o700) && (have & ~mode) === 0
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Write a file whole, or not at all where it already holds these bytes
+ * (D1858): a hook may start, or a client read its settings, at any moment of
+ * an install. Returns whether it wrote.
+ */
+function atomicWrite(filePath: string, content: string, mode?: number): boolean {
+  if (holdsAlready(filePath, content, mode)) return false
   // A file that is a symlink is written where it points, and the link stays:
   // a Claude Code profile CLAUDE_CONFIG_DIR names can hold its settings.json
   // as a link to a file several profiles share (D1440), and a rename over the
@@ -663,9 +682,9 @@ function atomicWrite(filePath: string, content: string, mode?: number): void {
   let isLink = false
   try { isLink = lstatSync(filePath).isSymbolicLink() } catch { /* absent */ }
   if (isLink) {
-    try { target = realpathSync(filePath) } catch { writeThroughDanglingLink(filePath, content, mode); return }
+    try { target = realpathSync(filePath) } catch { writeThroughDanglingLink(filePath, content, mode); return true }
   }
-  if (target === null) { writeReplacing(filePath, content, mode); return }
+  if (target === null) { writeReplacing(filePath, content, mode); return true }
   try {
     // Asked first: a rename in a directory that can be written would replace
     // a read-only file there without a word, and before D1440 that file was
@@ -683,6 +702,7 @@ function atomicWrite(filePath: string, content: string, mode?: number): void {
     writeReplacing(filePath, content, mode)
     console.error(`[warn] ${filePath} was a link to ${target}, which cannot be written there (${code}): the link is replaced by a plain file holding the merged content, and ${target} is left as it was`)
   }
+  return true
 }
 
 /**
@@ -742,9 +762,10 @@ function writeReplacing(filePath: string, content: string, mode?: number): void 
   writeFileSync(tmp, content, { mode: mode ?? keep ?? 0o644 })
   try {
     if (mode === undefined && keep !== undefined && process.platform !== 'win32') chmodSync(tmp, keep)
-    // On Windows, renameSync fails if the destination exists. Remove it
-    // first for cross-platform atomic-ish write semantics.
-    try { unlinkSync(filePath) } catch { /* may not exist yet */ }
+    // On Windows a rename onto an existing file can fail, so there the old
+    // file goes first. Anywhere else the rename replaces it in one step, and
+    // no reader ever finds the file gone (D1858).
+    if (process.platform === 'win32') try { unlinkSync(filePath) } catch { /* may not exist yet */ }
     renameSync(tmp, filePath)
   } catch (err) {
     try { unlinkSync(tmp) } catch { /* already gone */ }
@@ -1630,6 +1651,20 @@ exit 0
 }
 
 /**
+ * Write one of treecontext's own scripts (D1858): nothing where it already is
+ * as this build writes it, else whole, by a rename, so a hook that starts in
+ * that moment never reads it cut short. A script that is there keeps its mode;
+ * one its owner could not run gets the usual one back.
+ */
+function writeOwnScript(path: string, content: string): 'created' | 'updated' | 'unchanged' {
+  let mode: number | undefined = 0o755
+  const existed = existsSync(path)
+  if (existed && (statSync(path).mode & 0o100) !== 0) mode = undefined
+  if (!atomicWrite(path, content, mode)) return 'unchanged'
+  return existed ? 'updated' : 'created'
+}
+
+/**
  * Write the MCP launcher wrapper (mcpLauncherPath). Idempotent; overwrites so
  * a repo move or resolution-logic change propagates on `install`. Referenced
  * by every non-npx agent's MCP `command`, so it is installed once up front,
@@ -1641,10 +1676,9 @@ function installMcpLauncher(dryRun: boolean): ActionResult {
   const existed = existsSync(scriptPath)
   const content = mcpLauncherScriptContent()
   const copy = existed ? keepEditedCopy(scriptPath, content, readWritten()) : null
-  ensureDir(scriptPath)
-  writeFileSync(scriptPath, content, { mode: 0o755 })
+  const status = writeOwnScript(scriptPath, content)
   recordInstalled(false, [writtenEntry(scriptPath, 'shared', 'whole-file')])
-  return { type: 'hook-script', path: scriptPath, status: existed ? 'updated' : 'created', ...(copy ? { detail: editedCopyDetail(copy) } : {}) }
+  return { type: 'hook-script', path: scriptPath, status, ...(copy ? { detail: editedCopyDetail(copy) } : {}) }
 }
 
 // Exported so the loop-closing test can drive the real writer against a
@@ -1718,12 +1752,11 @@ export function installClaudeHookScripts(dryRun: boolean, debug = false): Action
     const existed = existsSync(scriptPath)
     // D1762: a script the developer edited since install wrote it is kept, as a copy, before it is replaced.
     const copy = existed ? keepEditedCopy(scriptPath, content, written) : null
-    ensureDir(scriptPath)
-    writeFileSync(scriptPath, content, { mode: 0o755 })
+    const status = writeOwnScript(scriptPath, content)
     entries.push(writtenEntry(scriptPath, 'claude', 'whole-file'))
     results.push({
       type: 'hook-script', path: scriptPath,
-      status: existed ? 'updated' : 'created',
+      status,
       ...(copy ? { detail: editedCopyDetail(copy) } : {}),
     })
   }
@@ -2739,8 +2772,10 @@ export function upsertClaudeSettingsHooks(path: string, dryRun: boolean, claudeV
   // rebuilt, as the MCP config is, never silently replaced.
   const read = readSettingsObject(path)
   let data: Record<string, unknown> = {}
+  let before: string | null = null
   if (read.state === 'ok') {
     data = read.data
+    before = canonicalJson(data)
     const problem = hooksShapeProblem(data['hooks'])
     if (problem !== null) throw new Error(`${path}: ${problem}`)
   } else if (read.state === 'unreadable' && !dryRun) {
@@ -2750,6 +2785,9 @@ export function upsertClaudeSettingsHooks(path: string, dryRun: boolean, claudeV
   data.hooks = applyClaudeHookBlock((data.hooks ?? {}) as Record<string, ClaudeHookMatcher[]>, CLAUDE_CODE_CLIENT, wiresInterrupt(claudeVersion, holdsInterruptHook(data)))
 
   if (dryRun) return { type: 'hook-settings', path, status: 'dry-run' }
+  // Settings that say the same already are left as the developer has them,
+  // their comments, spacing and key order too (D1858).
+  if (canonicalJson(data) === before) return { type: 'hook-settings', path, status: 'unchanged' }
   atomicWrite(path, JSON.stringify(data, null, 2) + '\n')
   return { type: 'hook-settings', path, status: 'updated' }
 }
@@ -3300,8 +3338,9 @@ export function upsertInstructions(path: string, force: boolean, dryRun: boolean
     : `${INSTRUCTIONS_CONTENT}\n`
 
   if (dryRun) return { type: 'instructions', path, status: 'dry-run' }
-  atomicWrite(path, content)
-  return { type: 'instructions', path, status: existing ? 'updated' : 'created' }
+  const existed = existsSync(path)
+  if (!atomicWrite(path, content)) return { type: 'instructions', path, status: 'unchanged' }
+  return { type: 'instructions', path, status: existed ? 'updated' : 'created' }
 }
 
 export function removeInstructions(path: string, dryRun: boolean): ActionResult | null {
@@ -4283,7 +4322,7 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
 
     const launcherResult = installMcpLauncher(opts.dryRun)
     console.log(`MCP launcher:`)
-    console.log(`  ${launcherResult.path} [${launcherResult.status}]\n`)
+    console.log(`  ${launcherResult.path} [${launcherResult.status}${launcherResult.detail ? ` — ${launcherResult.detail}` : ''}]\n`)
   }
 
   let ccsMcpSynced = false
@@ -4399,7 +4438,10 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
       // recoverable rather than merely unlikely. (Taken pre-write on purpose:
       // a copy made afterwards preserves our own output, which is no backup
       // at all.)
-      if (agent.slug === 'claude' && !opts.dryRun && existsSync(configPath)) {
+      // Only before a write that changes it (D1858): a copy of a file install
+      // leaves alone would replace the one worth having.
+      if (agent.slug === 'claude' && !opts.dryRun && existsSync(configPath)
+        && upsertJsonMcp(configPath, configRootKey(agent), entry, opts.force, true).status !== 'skipped') {
         try {
           writeFileSync(`${configPath}.treecontext-backup`, readFileSync(configPath), { mode: 0o600 })
         } catch { /* best effort — never block the install on the backup */ }

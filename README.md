@@ -159,8 +159,9 @@ keeps session identity where `/bin/sh` is dash), and `doctor` reports
 "hooks incomplete" or "degraded session identity" until you do (a plain
 re-run repairs both; doctor's fix line names the forced form,
 `treecontext install --force --agent claude`). The re-run is idempotent — it merges rather than overwrites,
-skips anything already correct, and refreshes the hook wrapper scripts
-and any stale interpreter paths. In each agent's treecontext entry it
+writes nothing that is already correct (such a file is marked
+`[unchanged]` or `[skipped]`), and replaces the hook wrapper scripts
+and any stale interpreter paths that are not. In each agent's treecontext entry it
 rewrites only what install owns (the command, its own flags, Codex's
 worker variables) and keeps what you added — a pinned `--store`,
 `--instructions none`, approvals, an `env` block — and `--force` keeps

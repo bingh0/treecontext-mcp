@@ -9698,3 +9698,11 @@ D1857 2026-12-25 [I]
   serves: N9
   touches: D51
 # the audit of 2026-12-24, subject 1, finding 2, in every release up to `0.1.0-beta.5`; its test held the first words of the command, which the wrong name has too; src/server/installer.ts `packageName`; unit u30-install-fixes
+
+D1858 2026-12-25 [I]
+  resp:  an install over an earlier one compares before it writes: a file that already is as this build writes it is not written and is said to be `unchanged` (settings that say the same in the developer's own order, spacing and comments too, and install's own record), a script its owner could not run is put right, and `.claude.json.treecontext-backup` is taken only before a write that changes that file; what does change is replaced whole, by a rename, so a hook that starts during an install, or a client that reads its settings then, never finds the file cut short or gone; on Windows the old file still goes a moment before, since a rename onto a file that is there can fail [I]
+  ->     structural
+  sib:   none -- an event lost with no gap mark because its hook script was empty for that moment is what this prevents, not a behaviour
+  serves: N9
+  touches: D51 D1758 D1762 D1440
+# the audit of 2026-12-24, subject 3, finding W2, and subject 1, finding 4, whose one fix serves both; every release up to `0.1.0-beta.5` said `updated` of 15 files that were the same; the launcher's line now carries its detail (an edited copy that was kept) as the scripts' lines do; src/server/installer.ts `atomicWrite`, `writeOwnScript`, src/server/install-state.ts `recordWritten`; unit u30-install-fixes

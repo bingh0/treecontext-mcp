@@ -1029,3 +1029,20 @@ Feature: Journal install — setup is auditable, reversible, and honest
     Then the store's row gives the whole command that installs the newest beta of this package, by the name the package carries
     # It named a package that is not treecontext's, so the one way out doctor
     # offers failed for everyone.
+
+  @D1858 @D51
+  Scenario: an install over one that is already right writes no file, and says each is unchanged
+    Given Claude Code with treecontext installed by this build
+    When install is run on it
+    Then it says of every hook script, the launcher and the settings file that it is unchanged, and of nothing that it was updated
+    And no file install wrote was written again
+
+  @D1858
+  Scenario: an install over an earlier build's replaces each script and the settings file whole, so a hook that starts meanwhile finds them whole
+    Given Claude Code with treecontext installed by an earlier build, whose scripts and settings read otherwise
+    When install is run on it, and every change of a file is watched
+    Then each hook script, the launcher and the settings file changed once, by another file taking its name, never opened and rewritten where it stood
+    # A script cut short is an empty one for a moment, and an empty script
+    # exits 0: the event was lost with no gap mark. On Windows the old file
+    # goes a moment before the new one takes its name, since a rename onto a
+    # file that is there can fail.

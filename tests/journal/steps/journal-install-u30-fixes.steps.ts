@@ -13,6 +13,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { expect } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { type InstallWorld, openInstallWorld, setClaudeVersion, tcCli } from '../install-harness.js'
+import { forgetRecord } from '../../helpers/install-record.js'
 import { claudeHooksBlock } from '../../../src/server/installer.js'
 import { maxSupportedVersion } from '../../../src/persistence/migrations/index.js'
 
@@ -20,7 +21,7 @@ const readJson = (p: string): Record<string, unknown> => JSON.parse(readFileSync
 const writeJson = (p: string, v: unknown): void => writeFileSync(p, JSON.stringify(v, null, 2) + '\n')
 
 /** What a scenario's Given laid down, for its Thens. */
-interface U30 { shared?: string; links?: string[]; mode?: number; group?: unknown; afterInstall?: Record<string, unknown>; hooks?: Record<string, unknown[]>; line?: string; fix?: string; bytes?: Map<string, string> }
+interface U30 { shared?: string; links?: string[]; mode?: number; group?: unknown; afterInstall?: Record<string, unknown>; hooks?: Record<string, unknown[]>; line?: string; fix?: string; files?: string[]; identity?: Map<string, string>; log?: string; bytes?: Map<string, string> }
 const facts = new WeakMap<object, U30>()
 const factsOf = (w: InstallWorld): U30 => { const f = facts.get(w) ?? {}; facts.set(w, f); return f }
 
@@ -37,6 +38,9 @@ function claudeBytes(w: InstallWorld): Map<string, string> {
   // The MCP launcher is every client's: install writes it before any client's part.
   return new Map(files.filter((f) => existsSync(f) && !basename(f).startsWith('tc-mcp-serve')).map((f) => [f, readFileSync(f, 'utf8')]))
 }
+
+/** A file as itself: which one it is, when it was last written, and its bytes. */
+const identityOf = (p: string): string => { const st = statSync(p, { bigint: true }); return `${st.ino} ${st.mtimeNs} ${readFileSync(p).toString('base64')}` }
 
 /** The row of doctor's report that begins with `start`, its `fix:` line with it. */
 function doctorRow(out: string, start: string): string {
@@ -221,8 +225,8 @@ export const installU30FixesDefiner = (reg: Registry<InstallWorld>): void => {
   reg.define(/^Claude Code's row says no hook is wired, naming the settings file, and that nothing of its sessions is captured$/, (w: InstallWorld) => {
     const row = doctorRow(w.irun!.out, 'Claude Code: MCP ')
     expect(row).toMatch(/^\[warn\]/)
-    expect(row).toContain(`no hook wired (${homeSettings(w)} holds none of treecontext's): nothing of Claude Code's sessions is captured`)
-    expect(row).not.toContain('hooks installed')
+    // It stands where "hooks installed" would, between these two, and nothing beside it.
+    expect(row).toContain(`, debug: on, no hook wired (${homeSettings(w)} holds none of treecontext's): nothing of Claude Code's sessions is captured, skill installed, `)
   })
 
   reg.define(/^the conversation indexer's row says the same, and both name the command that wires them$/, (w: InstallWorld) => {
@@ -239,15 +243,13 @@ export const installU30FixesDefiner = (reg: Registry<InstallWorld>): void => {
     const run = tcCli(w, [...factsOf(w).fix!.split(' '), '--yes'])
     expect(run.status, run.out).toBe(0)
     const again = tcCli(w, ['doctor']).out
-    expect(doctorRow(again, 'Claude Code: MCP ')).toContain('hooks installed')
-    expect(doctorRow(again, 'Conversation indexer: ')).toMatch(/^\[ok\]/)
-    expect(again).not.toMatch(/no hook wired|no capture hook/)
+    expect(doctorRow(again, 'Claude Code: MCP ')).toContain(', debug: on, hooks installed, skill installed, ')
+    expect(doctorRow(again, 'Conversation indexer: ')).toMatch(/^\[ok\]\s+Conversation indexer: 1 of 1 agent in capture mode, each as its capture hooks call for/)
   })
 
   reg.define(/^the last word of the install is that it is incomplete, naming Claude Code$/, (w: InstallWorld) => {
     expect(w.irun!.status).not.toBe(0)
-    expect(w.irun!.out).toMatch(/Install incomplete: Claude Code could not be wired/)
-    expect(w.irun!.out).not.toMatch(/Install complete/)
+    expect(w.irun!.out.split('\n').filter((l) => l.startsWith('Install '))).toEqual(['Install incomplete: Claude Code could not be wired, see above.'])
   })
 
   reg.define(/^treecontext installed, beside hooks of the developer's that run "([^"]+)" and a script of theirs called (tc-notes)$/, async (w: InstallWorld, greet: string, notes: string) => {
@@ -263,8 +265,8 @@ export const installU30FixesDefiner = (reg: Registry<InstallWorld>): void => {
   reg.define(/^Claude Code's row says the hooks are installed, and of no hook that it will not run$/, (w: InstallWorld) => {
     const row = doctorRow(w.irun!.out, 'Claude Code: MCP ')
     expect(row).toMatch(/^\[ok\]/)
-    expect(row).toContain('hooks installed')
-    expect(w.irun!.out).not.toMatch(/will not run|capture records nothing/)
+    // What it says of a dead command stands between these two.
+    expect(row).toContain(', hooks installed, skill installed, ')
   })
 
   reg.define(/^a store a newer treecontext than this one has opened$/, async (w: InstallWorld) => {
@@ -281,5 +283,61 @@ export const installU30FixesDefiner = (reg: Registry<InstallWorld>): void => {
     const row = doctorRow(w.irun!.out, 'Store schema: ')
     expect(row).toMatch(/^\[err\].*newer than this build/)
     expect(row.split('\n')[1]!.trim()).toBe(`fix: Upgrade treecontext: npm install -g ${name}@beta`)
+  })
+
+  const installed = async (w: InstallWorld): Promise<string[]> => {
+    await openInstallWorld(w, ['.claude'])
+    setClaudeVersion(w, '2.1.358')
+    const run = tcCli(w, ['install', '--yes'])
+    expect(run.status, run.out).toBe(0)
+    const files = readdirSync(hooksDir(w)).filter((n) => n.startsWith('tc-')).map((n) => join(hooksDir(w), n))
+    expect(files, 'the fourteen hook scripts and the launcher').toHaveLength(15)
+    factsOf(w).files = [...files, homeSettings(w)]
+    return files
+  }
+  reg.define(/^Claude Code with treecontext installed by this build$/, async (w: InstallWorld) => {
+    await installed(w)
+    const all = readdirSync(w.ihome!, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name))
+    factsOf(w).identity = new Map(all.filter((p) => !p.includes(join('.treecontext', 'logs'))).map((p) => [p, identityOf(p)]))
+  })
+
+  reg.define(/^it says of every hook script, the launcher and the settings file that it is unchanged, and of nothing that it was updated$/, (w: InstallWorld) => {
+    expect(w.irun!.status, w.irun!.out).toBe(0)
+    for (const f of factsOf(w).files!) expect(w.irun!.out).toContain(`${f} [unchanged]`)
+    // Every state install gives a file, wherever the run names one.
+    const states = [...w.irun!.out.matchAll(/\[(created|updated|unchanged|skipped|error)\b/g)].map((m) => m[1]!)
+    expect([...new Set(states)].sort()).toEqual(['skipped', 'unchanged'])
+  })
+
+  reg.define(/^no file install wrote was written again$/, (w: InstallWorld) => {
+    const before = factsOf(w).identity!
+    expect([...before.keys()]).toEqual(expect.arrayContaining(factsOf(w).files!))
+    expect([...before].filter(([p, id]) => identityOf(p) !== id).map(([p]) => p)).toEqual([])
+  })
+
+  reg.define(/^Claude Code with treecontext installed by an earlier build, whose scripts and settings read otherwise$/, async (w: InstallWorld) => {
+    const files = await installed(w)
+    // The earlier build's bytes are modelled: another last line in every script, no Stop entry in the settings.
+    forgetRecord(w.ihome!)
+    for (const f of files) writeFileSync(f, `${readFileSync(f, 'utf8')}\n`)
+    const data = readJson(homeSettings(w)) as { hooks: Record<string, unknown> }
+    delete data.hooks['Stop']
+    writeJson(homeSettings(w), data)
+  })
+
+  reg.define(/^install is run on it, and every change of a file is watched$/, (w: InstallWorld) => {
+    const watch = join(import.meta.dirname, '..', '..', 'helpers', 'watch-writes.cjs').replace(/\\/g, '/')
+    factsOf(w).log = join(w.ihome!, 'writes.log')
+    w.iEnv = { NODE_OPTIONS: `--require "${watch}"`, TC_WATCH_WRITES: factsOf(w).log! }
+    w.irun = tcCli(w, ['install', '--yes'])
+  })
+
+  reg.define(/^each hook script, the launcher and the settings file changed once, by another file taking its name, never opened and rewritten where it stood$/, (w: InstallWorld) => {
+    expect(w.irun!.status, w.irun!.out).toBe(0)
+    const changes = readFileSync(factsOf(w).log!, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { how: string; path: string; there: boolean })
+    for (const f of factsOf(w).files!) {
+      // Windows alone takes the old file away first.
+      expect(changes.filter((c) => c.path === f).map(({ how, there }) => ({ how, there })), f).toEqual([{ how: 'rename', there: process.platform !== 'win32' }])
+    }
   })
 }

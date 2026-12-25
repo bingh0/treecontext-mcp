@@ -412,5 +412,95 @@
   "test": "tests/journal/shards/journal-install.test.ts",
   "filter": "doctor names this package where a newer treecontext has opened a store",
   "note": "u30-install-fixes, 2026-12-25; audit subject 1, finding 2; the scenario's own binding"
+ },
+ {
+  "name": "u30 D1858 [1]: a file that is already right is written again",
+  "file": "src/server/installer.ts",
+  "find": "  if (holdsAlready(filePath, content, mode)) return false\n",
+  "replace": "  if (filePath === '' && holdsAlready(filePath, content, mode)) return false\n",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "install  again over an install nothing changed",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W2, and subject 1, finding 4"
+ },
+ {
+  "name": "u30 D1858 [2]: a script is cut and rewritten in place, as before",
+  "file": "src/server/installer.ts",
+  "find": "  if (!atomicWrite(path, content, mode)) return 'unchanged'\n  return existed",
+  "replace": "  writeFileSync(path, content, { mode: mode ?? 0o755 })\n  return existed",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "each is replaced in one step",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W2, and subject 1, finding 4"
+ },
+ {
+  "name": "u30 D1858 [3]: the old file goes before the new one takes its name, as before",
+  "file": "src/server/installer.ts",
+  "find": "    if (process.platform === 'win32') try { unlinkSync(filePath) }",
+  "replace": "    try { unlinkSync(filePath) }",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "each is replaced in one step",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W2, and subject 1, finding 4"
+ },
+ {
+  "name": "u30 D1858 [4]: settings that say the same are written over",
+  "file": "src/server/installer.ts",
+  "find": "  if (canonicalJson(data) === before) return",
+  "replace": "  if (before === '' && canonicalJson(data) === before) return",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "settings that say the same in the developer's own words",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W2, and subject 1, finding 4"
+ },
+ {
+  "name": "u30 D1858 [5]: the copy of .claude.json is taken on every run, as before",
+  "file": "src/server/installer.ts",
+  "find": "        && upsertJsonMcp(configPath, configRootKey(agent), entry, opts.force, true).status !== 'skipped') {",
+  "replace": "        ) {",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "the copy of ~/.claude.json is taken before a write that changes it",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W2, and subject 1, finding 4"
+ },
+ {
+  "name": "u30 D1858 [6]: install's record is written anew on every run",
+  "file": "src/server/install-state.ts",
+  "find": "      const at = next.findIndex((w) => sameWritten(e, w))\n      if (at < 0) next.push(e)",
+  "replace": "      const at = next.findIndex((w) => sameWritten(e, w))\n      if (at >= 0) next = [...next.filter((w) => !sameWritten(e, w)), e]\n      else if (at < 0) next.push(e)",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "install --force again over an install nothing changed",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W2, and subject 1, finding 4"
+ },
+ {
+  "name": "u30 D1858 [7]: a script its owner cannot run is called right",
+  "file": "src/server/installer.ts",
+  "find": "    return (have & 0o700) === (mode & 0o700) && (have & ~mode) === 0",
+  "replace": "    return have >= 0",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "one that lost its executable bit",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W2, and subject 1, finding 4"
+ },
+ {
+  "name": "u30 D1858 [8]: a script's tighter mode is loosened",
+  "file": "src/server/installer.ts",
+  "find": "  if (existed && (statSync(path).mode & 0o100) !== 0) mode = undefined\n",
+  "replace": "  if (existed && (statSync(path).mode & 0o100) !== 0) mode = 0o755\n",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "one that lost its executable bit",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W2, and subject 1, finding 4"
+ },
+ {
+  "name": "u30 D1858 [9]: the charter's install over one that is right writes again",
+  "file": "src/server/installer.ts",
+  "find": "  if (holdsAlready(filePath, content, mode)) return false\n",
+  "replace": "  if (filePath === '' && holdsAlready(filePath, content, mode)) return false\n",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "an install over one that is already right writes no file",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W2, and subject 1, finding 4; the scenario's own binding"
+ },
+ {
+  "name": "u30 D1858 [10]: the charter's scripts are cut in place",
+  "file": "src/server/installer.ts",
+  "find": "  if (!atomicWrite(path, content, mode)) return 'unchanged'\n  return existed",
+  "replace": "  writeFileSync(path, content, { mode: mode ?? 0o755 })\n  return existed",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "an install over an earlier build's replaces each script",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W2, and subject 1, finding 4; the scenario's own binding"
  }
 ]

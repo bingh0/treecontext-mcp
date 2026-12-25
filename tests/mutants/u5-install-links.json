@@ -2,7 +2,7 @@
  {
   "name": "u5-install-links D1740 [1]: a link to a file not made yet is read as no link and replaced",
   "file": "src/server/installer.ts",
-  "find": "catch { writeThroughDanglingLink(filePath, content, mode); return }",
+  "find": "catch { writeThroughDanglingLink(filePath, content, mode); return true }",
   "replace": "catch { /* mutant: read as no link */ }",
   "test": "tests/server/claude-config-dir.test.ts",
   "filter": "not made yet, in a directory that can be written, is written there",
@@ -56,7 +56,7 @@
  {
   "name": "u5-install-links D1740 [5]: the link's replacement, aimed at the scenario",
   "file": "src/server/installer.ts",
-  "find": "catch { writeThroughDanglingLink(filePath, content, mode); return }",
+  "find": "catch { writeThroughDanglingLink(filePath, content, mode); return true }",
   "replace": "catch { /* mutant: read as no link */ }",
   "test": "tests/journal/shards/journal-install.test.ts",
   "filter": "links to a file not made yet is written where the link points",
