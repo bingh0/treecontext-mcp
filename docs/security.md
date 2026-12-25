@@ -174,6 +174,21 @@ the server additionally runs `VACUUM` plus
 OS filesystem journals are out of scope; use full-disk encryption
 (LUKS, FileVault, BitLocker) for defense in depth.
 
+**What a delete leaves:** `treecontext_delete` removes the one entry it
+names. Where hooks capture a client's calls, the journal also keeps each
+treecontext call as an entry of its own, arguments and reply in full, and
+a delete does not touch those: the text stays in the record of the
+`treecontext_insert` call that wrote the entry, and in the record of any
+later call whose reply showed it. A search for the text does not find
+these records (only their first line is indexed), but the entries shown
+around another hit can include one. To remove the text, delete those
+entries too: `treecontext_export` with `writer` (`main`, or the writer's
+own name) lists them with their ids. A copy of a captured call also waits
+in the store's staging table and is purged once the call is a day old,
+while a server runs (`purgeProcessedStaging`,
+`src/persistence/store.ts`). Backups, archives and handoff files made
+before the delete keep what they held.
+
 **Encryption at rest:** none is provided natively. The store is a plain
 SQLite file. Use OS-level disk encryption if the journal is sensitive.
 

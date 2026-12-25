@@ -1,0 +1,20 @@
+[
+ {
+  "name": "u33 D1869 [1]: the delete tool says nothing of the record of the call again",
+  "file": "src/server/server.ts",
+  "find": "        + 'the record of the call that wrote it, and of any call whose reply showed it, keeps the text: '\n        + 'delete those entries too to remove it (treecontext_export with writer lists them).',\n",
+  "replace": "        ,\n",
+  "test": "tests/journal/shards/journal-storage.test.ts",
+  "filter": "a deleted note's text stays in the record of the call that wrote it",
+  "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1869 [2]: the delete tool does not say how to find the records",
+  "file": "src/server/server.ts",
+  "find": "delete those entries too to remove it (treecontext_export with writer lists them).'",
+  "replace": "delete those entries too to remove it.'",
+  "test": "tests/journal/shards/journal-storage.test.ts",
+  "filter": "a deleted note's text stays in the record of the call that wrote it",
+  "note": "u33-tool-words, 2026-12-25"
+ }
+]

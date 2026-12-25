@@ -93,6 +93,17 @@ Feature: Journal storage — the store is durable, bounded, and honest about los
     But an explicit clear or delete command removes content with no archive
     # Automatic machinery demotes; only the human deletes.
 
+  @D1869 @D48 @D261
+  Scenario: a deleted note's text stays in the record of the call that wrote it, and the delete tool says so
+    Given a note "the staging host answers on port quollgate" that an agent wrote with treecontext_insert on a client whose hooks journal its calls
+    When the agent deletes the note by its id
+    Then the note is gone, a search for "quollgate" finds nothing, and the journal's record of the call that wrote it holds the words
+    And the delete tool's description says that the record of the call keeps the text, and names the way to find it
+    When the agent finds that record in its own trail and deletes it by its id
+    Then no entry of the journal holds the words
+    # The record of a call is kept whole (D261, D269), so a delete of the
+    # entry alone never took the words out of the store; nothing said so.
+
   @D55
   Scenario: demotion archives before it shrinks
     Given a store over its byte budget holding demotable full-view prose
