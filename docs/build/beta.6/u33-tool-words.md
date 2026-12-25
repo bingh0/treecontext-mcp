@@ -8,6 +8,8 @@ for each fix: 96e56cd, 74840a8, 15734ad, 4497c4f.
 ratifies it, the clause on the session read and the run's export included. By the batch's rule I left those out, and the
 reply of a file written too, because of D199. They are the first question under "For the owner".
 
+**The fix round (at the end) changes what is said below of fixes 1, 2 and 3**, and adds to the questions for the owner.
+
 ## What was built
 
 1. **The delete tool says what it leaves (W1, D1869).** `treecontext_delete`'s description
@@ -155,3 +157,57 @@ client's recorded shape. They are not recordings.
      keys, and the lists named above.
 2. For your read, no action needed: D1869 to D1872 are `[I]`. A delete brings back nothing (D185) and leaves the
    record of the call (D269), as you ruled; the tool now says both.
+
+## Fix round (2026-12-25, a new agent)
+
+All seven findings of `review-u33-tool-words.md` are taken, none rejected. Each was reproduced first. The commits:
+cab8893 (D1869), 3770229 and 24a0607 (D1870), 6961e07 (D1871), f267a67 (D1872).
+
+| Finding | Done |
+|---|---|
+| 1. The delete tool's advice writes the text into the journal again | The review's (a). The description, `docs/security.md`, the changelog and D1869 now say: the records keep the text, and listing them with `treecontext_export` writes it into one more. No promise that it can be removed. The scenario tagged `@D1869` journals every call the agent makes, a search included, and ends at the record of the listing, which holds the words |
+| 2. A caller's own store gets an error for a delete that worked | `?.leftRetired ?? []`. `MemoryStore.delete` is `void` again, as released, and not the review's `DeleteResult \| void`: with that, a store whose delete returns a boolean or a promise no longer compiles (tried with `tsc`). The test has one that returns nothing and one that returns a boolean |
+| 3. The advice does nothing for a plain note | The reply says it for each: a plan's text inserted again with `next_session`; a plain note in new words, since its old text folds into the retired entry. A new scenario walks the note |
+| 4. "A delete restores nothing" is not true of checkpoints and briefs | DESIGN, D1870 and the changelog speak of plans and notes, and say what happens to the other two. A test shows both in effect again (the briefs were read by the review, now run) |
+| 5. The README's list misses an argument the SDK refuses | Named in the README and `AGENTS.md`, with an error inside `_status` and the warning ahead of a run's export, which were missing too. The two descriptions now say "where it has one". A test asks for the four refusals and the status error |
+| 6. An error's words reach the journal on Claude Code only | Said in the changelog, D1871, DESIGN, and the Given of the two scenarios. A test reads it from the recordings: Codex CLI's one refused export has no PostToolUse, and Antigravity CLI's words ahead of an error leave no word to read. A warning's word is read on all three |
+| 7. Words with no test | The four hand mutations are rows now, all RED: D1869 [3] and [4], D1870 [8], D1872 [4] |
+
+The review's points 3 and 4 for the gate are in D1871 and below. The missing blank line ahead of D1872 is put in.
+
+**Checks.** Mutants: 31 rows in the unit's file (9 new, 4 re-aimed), the 2 re-aimed rows of `fx20-postcompact.json` and the
+3 of u14's D1772, all RED. Red before the fix: the D1869 scenario, both D1870 scenarios, the caller's own store. Docket lint
+with the corpus: 153, as before the round. Typecheck, lint, release-scan clean. Green: `tool-words` 14, `feature-guards` 20,
+`release-notes-words` 15, `mutation-table-guard` 1, `read-echo-view`, `search-placement`, `memory-store`, `flat-store`, `agy-echoes`,
+`key-lookup`, `run-export`; in `tests/server/`: `flat-store-server`, `export-prefix`, `instructions-drift`, `readme-commands`,
+`query-telemetry`, `stale-schema-reply`, `schema-write-guard` (144 together); the shards `journal-clients` (65) and
+`journal-agent-surface` (27) whole; the delete and clear scenarios of `journal-storage`, and the fence and echo ones of
+`journal-orchestration`, by name. **Not run:** the full suite, the shards `journal-storage` and `journal-orchestration` whole, an installed
+build, Windows, macOS. `run-manifest.ndjson` needs the coordinator's update: one scenario more than the builder's five.
+
+**What surprised me.** The step-source lint refused my first check that the description makes no promise ("does not say to
+remove"): the words are now held whole, to the end of the sentence. And Codex CLI does report a shell command that failed; it is
+a treecontext call answered with an error that gets no PostToolUse, so the words say that.
+
+**For the owner, beside the questions above:**
+
+1. Question 1 above covers two replies more, which this unit closes although they stand beside a read that D1623 gives no
+   word: a session id's first characters that fit several sessions, and a run's export refused for its path or its form.
+   Nothing of a session or a run is read there. If the answer is no, both lose the word; the first is one call of
+   `closedReply`, the second needs the path check and the argument checks to know that a run was asked for.
+2. **Should a text be removable from the journal at all?**
+   - Example: an agent writes a password into a note and deletes the note. The insert's record keeps it, and there is no
+     command that finds and removes it. The review found one long way: export the whole journal to a file, look up
+     the records by the deleted entry's id, delete them by id, remove the file.
+   - The case against: D269 keeps the record of a call whole, and a delete that takes records with it makes the journal
+     less true.
+   - Recommendation: a command for the developer alone, not for the agent, in a later unit. Until then the docs promise
+     nothing.
+
+**For the gate:**
+
+1. Should the reply of a delete name the checkpoint or brief that is in effect again? Example: checkpoint 2 is deleted, the key
+   lookup gives checkpoint 1, and the reply says `deleted: true` alone. Against: the key lookup says it on the next read, and
+   the brief did not ask for it. I would leave it.
+2. Antigravity CLI's record of an error stays held, because D1793 steps over agy's two lines and no more. Reading past its third
+   ("Encountered error in step execution: ") is small, but it widens D1793. Not built.
