@@ -2,11 +2,11 @@ import { basename, dirname } from 'node:path'
 import type { DatabaseSync as DatabaseType } from 'node:sqlite'
 import { isBusyError } from '../persistence/node-sqlite.js'
 import { parseHookInput, resolveDbPath, normalizeSource, buildRehydrationPayload, SOURCE_BUDGETS, openHookDb, isDirectInvocation, HOOK_STARTED_AT, hookDeadlineLeft, payloadWriter } from './shared.js'
-import { PACKET_RECORD_LINE } from '../record-guidance.js'
+import { packetRecordLine } from '../record-guidance.js'
 import { dbg } from '../debug.js'
 import { writeSessionBeacon } from '../session-beacon.js'
 import { readSessionBeacon } from '../session-beacon.js'
-import { hookNowSec, buildClearPacket, localDateOf, markNudged, sessionChain, selfLines, CHAPTER_HOWTO, SESSION_LINK_PREFIX } from '../checkpoints.js'
+import { hookNowSec, buildClearPacket, localDateOf, markNudged, sessionChain, selfThread, CHAPTER_HOWTO, SESSION_LINK_PREFIX } from '../checkpoints.js'
 import { hasRegistry, registerSelf, retireAllSubagents, registryChainOf, registryHasColumn, selfOf, type GitSelf, type RegistryRow } from '../persistence/session-registry.js'
 import { retirePhantoms, NOTICED_BY_SESSION_START } from '../persistence/leg-registry.js'
 import { gitSelfOf, clientKeepsSessionIn, sameCheckout, checkoutStands } from './git-self.js'
@@ -1058,7 +1058,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
             // to its chapter as of then.
             const history = clearPacketHistoryOf(db, chain)
             const pointer = copyPointerOf(db, chain) ?? (history.cut !== null ? copyChapterPointerLine(history.cut.origin, history.cut.at, originChapterAsOfFork(db, history.cut.origin, history.cut.at), 'branch') : null)
-            const packet = buildClearPacket(db, history.chain, now.getTime() / 1000, localDate, kept, runsPlacement, { ...(pointer !== null ? { noChapterLine: pointer } : {}), recordLine: PACKET_RECORD_LINE })
+            const packet = buildClearPacket(db, history.chain, now.getTime() / 1000, localDate, kept, runsPlacement, { ...(pointer !== null ? { noChapterLine: pointer } : {}), recordLine: packetRecordLine })
             carriedFound = true
             if (packet.nudged) {
               // Neon 8: the root the packet's nudge read is the one marked.
@@ -1108,9 +1108,10 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
         // chapter, no bookmark, no line of the lane's thread and no snapshot
         // line; the lines told once keep their own rules (kept), as a fork's.
         let own: string[] = []
+        let opensWith: string | null = null
         if (self && placed && !restart) {
           try {
-            own = selfLines(db, self, Date.now() / 1000)
+            ({ lines: own, opensWith } = selfThread(db, self, Date.now() / 1000))
           } catch (err) {
             dbg('hook:session-start', 'self lines read FAILED', { error: messageOf(err) })
           }
@@ -1129,7 +1130,7 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
         // (record-guidance.ts); a /restart's agent keeps its conversation
         // and is told nothing more. A Codex CLI main is handed the packet a
         // Claude Code session gets, this line included.
-        const record = source === 'startup' && !restart ? [PACKET_RECORD_LINE] : []
+        const record = source === 'startup' && !restart ? [packetRecordLine(opensWith)] : []
         payload = [...went, ...own, ...kept, ...record, ...(rest ? [rest] : [])].join('\n')
         // D373: the self lines stay outside the start's budget, so the
         // briefs' room below is not taken by them.

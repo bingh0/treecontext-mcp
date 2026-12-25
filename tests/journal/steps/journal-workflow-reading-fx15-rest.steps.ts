@@ -334,15 +334,17 @@ export const workflowReadingFx15RestDefiner = (reg: Registry<Fx15World>): void =
       await w.store!.writeBrief('review the login form', { run: name('run'), key: name('key'), role: name('role'), by: 'harness', at: now - (i + 1) * 86_400 })
     }
     // The stored brief no longer handed out.
-    // (12 characters, not 54, since the packet's line that a record authorises
-    // nothing new, D1644, took about 267 characters of the room this scenario fills.)
-    const asideRun = 'login-rework-for-the-whole-login-form-and-its-checks'.slice(0, 12)
+    // (A long name: the packet's line that no entry authorises anything new
+    // takes 191 characters of the room this scenario fills, 75 fewer since D1847.)
+    const asideRun = 'login-rework-for-the-whole-login-form-and-its-checks-and-the-tests-beside-the-form-too'
     await w.store!.openRun({ run: asideRun, by: 'harness' })
     await briefAsAnEarlierBuildWrote(w as never, 'workflow-subagent', asideRun, g.key)
     const chapter = await w.store!.insert(longChapter(c.chapter, c.chapterLine, c.chapterChars), { metadata: { next_session: true, _cc_session_id: w.launchSession }, createdAt: now - 600 })
     const bookmark = await w.store!.insert(line(c.bookmark, c.bookmarkLine), { metadata: { kind: 'bookmark', _cc_session_id: w.launchSession }, createdAt: now - 300 })
     const note = (what: string): string => `A note that refers to the ${what} and says so at some length, so that the packet clips its first line where it clips every referrer's.`
-    await w.store!.insert(note('chapter summary'), { metadata: { refs: [chapter.nodeId], _cc_session_id: w.launchSession }, createdAt: now - 500 })
+    // One earlier note refers to both, so each line of the newest says so: more of the same room.
+    await w.store!.insert(note('chapter summary and the bookmark'), { metadata: { refs: [chapter.nodeId, bookmark.nodeId], _cc_session_id: w.launchSession }, createdAt: now - 280 })
+    await w.store!.insert(note('chapter summary'), { metadata: { refs: [chapter.nodeId], _cc_session_id: w.launchSession }, createdAt: now - 270 })
     await w.store!.insert(note('bookmark'), { metadata: { refs: [bookmark.nodeId], _cc_session_id: w.launchSession }, createdAt: now - 250 })
   })
 

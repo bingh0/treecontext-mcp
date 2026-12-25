@@ -767,8 +767,8 @@
  {
   "name": "D1623: status says closed",
   "file": "src/server/server.ts",
-  "find": "text: withReplyFence(JSON.stringify(response, null, 2), 'closed')",
-  "replace": "text: JSON.stringify(response, null, 2)",
+  "find": "text: withReplyFence(JSON.stringify(response), 'closed')",
+  "replace": "text: JSON.stringify(response)",
   "test": "tests/read-echo-view.test.ts",
   "filter": "says .closed. on a default read",
   "note": "fx20-fence fix round 3, 2026-11-30"

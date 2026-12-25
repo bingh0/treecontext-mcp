@@ -26,7 +26,7 @@ import { readWorkflowRuns } from './field-check.js'
 import { placedLaneOf } from './persistence/lane-scope.js'
 import { readRunCensus, type RunCensus } from './workflow-run-census.js'
 import { quoteClientText } from './workflow-result-line.js'
-import { CLIENT_WORDS_MARK, OUTCOME_NO_STOP, OUTCOME_WITH_SUMMARY, OUTCOME_NO_SUMMARY } from './subagent-endings.js'
+import { CLIENT_WORDS_MARK, OUTCOME_NO_END, OUTCOME_NO_STOP, OUTCOME_WITH_SUMMARY, OUTCOME_NO_SUMMARY } from './subagent-endings.js'
 import { WORKFLOW_LABEL_KEY } from './workflow-runs.js'
 import { heardAt } from './heard-at.js'
 import { printedId, printedName, PRINTED_NAME_CHARS } from './packet-limit.js'
@@ -47,7 +47,7 @@ export interface PacketRun {
   notYetEnded: Array<{ id: string; label: string | null }>
   noStop: number
   /** Of `notYetEnded`, those from before 0.1.0-beta.5 (D1780): the packet's
-   *  line counts them apart; the status's entry counts them as it did. */
+   *  line and the status's entry count them apart (D1849). */
   noEnd?: ReadonlySet<string>
   /** When the journal last heard from any of the run's subagents, or null. */
   lastHeard: number | null
@@ -90,8 +90,9 @@ function heardWords(r: PacketRun, nowSec: number): string {
   return r.lastHeard === null ? 'the journal has heard from none of its subagents' : `last heard from at ${heardAt(r.lastHeard, nowSec)}`
 }
 
-/** The run as the packet's words give it (D1780): the lanes from before
- *  0.1.0-beta.5 are not named among the not yet ended. */
+/** The run as the packet's words and the status's entry give it (D1780,
+ *  D1849): the lanes from before 0.1.0-beta.5 are not among the not yet
+ *  ended. */
 function packetShown(r: PacketRun): PacketRun {
   return { ...r, notYetEnded: r.notYetEnded.filter((s) => r.noEnd?.has(s.id) !== true) }
 }
@@ -288,11 +289,15 @@ export function runsForStatus(db: Db, treeId: number | null, lane: string | unde
   const reading = readWorkflowRuns(db as unknown as Parameters<typeof readWorkflowRuns>[0], { session: laneKeeper(db, lane ?? null), treeId })
   if (reading.open.length === 0 && reading.stopped.length === 0) return null
   const entry = (run: string, state: 'open' | 'stopped unfinished', at: number | null, withSession?: string): Record<string, unknown> => {
-    const r = packetRunOf(readRunCensus(db as unknown as RegistryHandle, run, { treeId }))
+    const all = packetRunOf(readRunCensus(db as unknown as RegistryHandle, run, { treeId }))
+    // D1849: the lanes from before 0.1.0-beta.5 apart, as the packet's line
+    // and the read of the run give them.
+    const r = packetShown(all)
+    const old = r.noEnd?.size ?? 0
     return {
       run, state,
       label: r.label === null ? 'label unknown' : { text: quoteClientText(r.label), mark: CLIENT_WORDS_MARK },
-      subagents: r.total, ended: r.total - r.notYetEnded.length, not_yet_ended: r.notYetEnded.length, gave_no_stop: r.noStop,
+      subagents: r.total, ended: r.total - r.notYetEnded.length - old, not_yet_ended: r.notYetEnded.length, ...(old > 0 ? { [OUTCOME_NO_END]: old } : {}), gave_no_stop: r.noStop,
       last_heard: r.lastHeard === null ? 'the journal has heard from none of its subagents' : heardAt(r.lastHeard, nowSec),
       // D712: how it stopped, where the store knows (D519, D528).
       ...(at !== null && withSession === undefined ? { client_list_stopped_naming_it: heardAt(at, nowSec) } : {}),

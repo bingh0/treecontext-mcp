@@ -2338,8 +2338,10 @@ export function staleCodexTrustRecord(home: string, key: string, hash: string): 
  * them: registered at `at` (unix seconds), the subagents never stopped, no
  * `started_schema` on any of the rows. It stands in for the earlier build
  * alone, on rows it has just written for a session the store did not hold.
+ * `run` makes the subagents lanes of that workflow run, as that build placed
+ * a default workflow subagent at its start.
  */
-export function registeredByAnEarlierBuild(w: { dbPath?: string; proj?: string }, sessionId: string, o: { at: number; subagents: readonly string[] }): void {
+export function registeredByAnEarlierBuild(w: { dbPath?: string; proj?: string }, sessionId: string, o: { at: number; subagents: readonly string[]; run?: string }): void {
   const db = new DatabaseSync(w.dbPath!)
   try {
     if (db.prepare('SELECT 1 FROM session_registry WHERE session_id = ?').get(sessionId) !== undefined) {
@@ -2349,6 +2351,7 @@ export function registeredByAnEarlierBuild(w: { dbPath?: string; proj?: string }
     registerSelf(db as never, sessionId, where, o.at)
     o.subagents.forEach((agentId, i) => registerSubagent(db as never, sessionId, agentId, 'general-purpose', where, o.at + 1 + i))
     db.prepare('UPDATE session_registry SET started_schema = NULL WHERE session_id = ?').run(sessionId)
+    if (o.run !== undefined) db.prepare("UPDATE session_registry SET workflow_run = ? WHERE session_id = ? AND agent_id != ''").run(o.run, sessionId)
   } finally { db.close() }
 }
 

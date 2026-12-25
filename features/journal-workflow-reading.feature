@@ -459,6 +459,12 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
     When the main agent lists the lanes with no summary that are not yet ended
     Then that subagent's lane is listed
 
+  @D584 @D1780 @D1849
+  Scenario: the status counts an open run's lanes from before beta.5 apart
+    Given a workflow's run still open with 3 subagents at work, and 1 more lane of it registered before 0.1.0-beta.5 that never recorded an end
+    When the main agent calls status
+    Then the run's entry counts 4 subagents, 0 ended, 3 not yet ended and 1 with no end recorded, from before 0.1.0-beta.5
+
   # ---- a subagent's lane gives its report once (D1835, the owner's ruling of 2026-12-02)
 
   @D148 @D1835

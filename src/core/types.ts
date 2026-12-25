@@ -298,6 +298,9 @@ export interface TreeStatus {
   /** Total matching resume pointers when `resumePointers` is capped (flat
    *  store caps at the newest 20). Absent/equal means nothing was elided. */
   resumePointerTotal?: number
+  /** When status was asked for every lane (D1846): how many lanes hold a
+   *  live pointer, and how many of them none of `resumePointers` is of. */
+  resumePointerLanes?: { count: number; leftOut: number }
   /** Live pointers of other lanes left out when status was confined to
    *  one lane (D242). */
   resumePointerOtherLanes?: number

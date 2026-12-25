@@ -14,8 +14,8 @@
 import { expect } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { openCaptureWorld, runHook, type CaptureWorld } from '../capture-harness.js'
-import { leaveCallRecord, registeredByAnEarlierBuild } from '../standins.js'
-import { mcpOver, parseTool } from '../world.js'
+import { leaveCallRecord, recordedSession, registeredByAnEarlierBuild, replayRecordedSession } from '../standins.js'
+import { mcpOver, parseTool, rawAll } from '../world.js'
 import { writeSessionBeacon } from '../../../src/session-beacon.js'
 
 interface U17World extends CaptureWorld {
@@ -82,5 +82,30 @@ export const workflowReadingU17Definer = (reg: Registry<U17World>): void => {
   reg.define(/^that subagent's lane is listed$/, (w: U17World) => {
     const lanes = (w.u17!.reply!['list_lanes_with_no_summary'] as { lanes: Array<{ agent_id: string; outcome: string }> }).lanes
     expect(lanes.map((l) => [l.agent_id, l.outcome])).toEqual(w.u17!.atWork.map((id) => [id, 'not yet ended']))
+  })
+
+  // ── D1849 (unit u29): the status's entry for an open run ──
+  reg.define(/^a workflow's run still open with (3) subagents at work, and (1) more lane of it registered before 0\.1\.0-beta\.5 that never recorded an end$/, async (w: U17World, live: unknown, old: unknown) => {
+    await openCaptureWorld(w)
+    const events = recordedSession('2.1.327', 'terminal-clear-stop-restart.ndjson')
+    replayRecordedSession(w, events, { lines: (l) => l <= 27 })
+    w.sessionId = String(events[27]!['session_id'])
+    const runs = rawAll<{ run: string }>(w, "SELECT DISTINCT workflow_run AS run FROM session_registry WHERE workflow_run IS NOT NULL")
+    expect(runs).toHaveLength(1)
+    const run = runs[0]!.run
+    expect(rawAll(w, 'SELECT agent_id FROM session_registry WHERE workflow_run = ? AND stopped_at IS NULL', run)).toHaveLength(Number(live))
+    registeredByAnEarlierBuild(w, 'session-of-an-earlier-build', { at: before(30), subagents: Array.from({ length: Number(old) }, (_, i) => `aold${String(i)}`), run })
+    w.u17 = { atWork: [run] }
+  })
+  reg.define(/^the main agent calls status$/, async (w: U17World) => {
+    const client = await mcpOver(w, { ccSessionId: w.sessionId! })
+    w.u17!.reply = parseTool(await client.callTool({ name: 'treecontext_status', arguments: {} }))
+  })
+  reg.define(/^the run's entry counts (\d+) subagents, (\d+) ended, (\d+) not yet ended and (\d+) with no end recorded, from before 0\.1\.0-beta\.5$/, (w: U17World, total: unknown, ended: unknown, live: unknown, old: unknown) => {
+    const { open } = w.u17!.reply!['workflow_runs'] as { open: Array<Record<string, unknown>> }
+    expect(open).toHaveLength(1)
+    expect(open[0]).toMatchObject({
+      run: w.u17!.atWork[0], subagents: Number(total), ended: Number(ended), not_yet_ended: Number(live), 'no end recorded (from before 0.1.0-beta.5)': Number(old), gave_no_stop: 0,
+    })
   })
 }

@@ -17,7 +17,7 @@
  */
 import type { SqlHandle as DatabaseType } from './persistence/node-sqlite.js'
 import { decodeContent } from './persistence/content-codec.js'
-import { referencedBy, entryNamed, retirementsOf, ageText, plural, firstLineOf as firstLine, CREATED_AT_READ, laneOfRow, summarizeLanes, pointerKindWords, pointerLabel, MAIN_LANE, OTHER_LANES_NAMED, type LaneSummary, type Retirement } from './references.js'
+import { referencedBy, entryNamed, retirementsOf, ageText, plural, firstLineOf as firstLine, CREATED_AT_READ, laneOfRow, summarizeLanes, pointerLabel, MAIN_LANE, OTHER_LANES_NAMED, type LaneSummary, type Retirement } from './references.js'
 import { MAIN_WRITER, placeInWords, sessionChainWith, clientFenceSql, FENCED_KINDS } from './persistence/session-registry.js'
 import { packetRoom, printedId, printedName } from './packet-limit.js'
 import { peerMessageShownOf, PEER_MESSAGES_HEADING } from './door-tools.js'
@@ -83,7 +83,8 @@ export function placeChaptersAboveBookmarks<T>(items: readonly T[], kindOf: (ite
 }
 
 /** A checkpoint kind in words: the packet's later lines and the stop hook's
- *  request. Status and the packet's opening line print `pointerLabel`. */
+ *  request. Status, the packet's opening line and a fresh start's own lines
+ *  print `pointerLabel`. */
 export function checkpointKindLabel(kind: CheckpointKind): string {
   return kind === 'bookmark' ? 'bookmark' : 'chapter summary'
 }
@@ -860,8 +861,10 @@ export interface ClearPacket {
 export function buildClearPacket(
   db: DatabaseType, chain: string[], nowSec: number, localDate: string, oneLiners: readonly string[] = [], runs?: PacketRunsPlacement,
   /** D892: where the chain holds no chapter summary, the line said in place
-   *  of "no chapter summary exists" (a copy's pointer to its original's). */
-  opts: { noChapterLine?: string; recordLine?: string } = {},
+   *  of "no chapter summary exists" (a copy's pointer to its original's).
+   *  D1644, D1848: the line that a record authorises nothing new, given the
+   *  label of the pointer the packet opens with (null for none). */
+  opts: { noChapterLine?: string; recordLine?: (opensWith: string | null) => string } = {},
 ): ClearPacket {
   // The chain's root names "this session" for the once-a-day nudge: every
   // clear mints a new id, and a mark keyed on the newest would never be
@@ -943,9 +946,9 @@ export function buildClearPacket(
   const handoffsEnd = lines.length
   // D1644: the caller's line that a record authorises nothing new, after
   // everything the packet hands the agent and before the closing reminder
-  // (session-start.ts passes record-guidance.ts PACKET_RECORD_LINE; this
+  // (session-start.ts passes record-guidance.ts packetRecordLine; this
   // module, which the stop hook loads, imports nothing more for it).
-  if (opts.recordLine !== undefined) lines.push(opts.recordLine)
+  if (opts.recordLine !== undefined) lines.push(opts.recordLine(chapter ? pointerLabel(chapter.metadata) : bookmark ? pointerLabel(bookmark.metadata) : null))
 
   if (chapter) {
     lines.push(CHAPTER_HOWTO)
@@ -1041,8 +1044,8 @@ export function markNudged(db: DatabaseType, chain: string[], localDate: string)
 // addressed to it, an entry whose `brief_for` names the worktree (or
 // `main` for the main checkout), written by the orchestrator, typically
 // before the worktree's first session starts. The other lanes holding
-// live pointers are counted and at most three named, never their text or
-// id (D373).
+// live pointers are counted and at most three named, each with its newest
+// pointer's label and age (D1848), never that pointer's text or id (D373).
 
 /** The metadata key that addresses an entry to a worktree or a subagent
  *  role as its brief. */
@@ -1085,6 +1088,14 @@ function newestBrief(db: DatabaseType, addressee: string): CheckpointRow | null 
 export function selfLines(
   db: DatabaseType, self: { worktree: string | null; branch: string | null; toplevel?: string | null }, nowSec: number,
 ): string[] {
+  return selfThread(db, self, nowSec).lines
+}
+
+/** `selfLines`, with the label of the pointer they hand over first (D1848:
+ *  the packet's record line names it), null where the lane has none. */
+export function selfThread(
+  db: DatabaseType, self: { worktree: string | null; branch: string | null; toplevel?: string | null }, nowSec: number,
+): { lines: string[]; opensWith: string | null } {
   const lines: string[] = []
   const name = self.worktree
   const own = name ? `worktree:${name}` : MAIN_LANE
@@ -1100,11 +1111,13 @@ export function selfLines(
   const bookmarkAt = mine.findIndex((p) => p.kind === 'bookmark')
   const bookmark = bookmarkAt >= 0 && (chapterAt < 0 || bookmarkAt < chapterAt) ? mine[bookmarkAt]! : null
   const whose = name ? "The worktree's own" : "The main lane's own"
+  // D1848: the lane's own pointer by the label status gives it.
+  const label = chapter ? pointerLabel(chapter.metadata) : null
   if (chapter) {
-    lines.push(`${whose} chapter summary, ${ageText(chapter.createdAt, nowSec)} old (id ${printedId(chapter.nodeId)}): ${checkpointBody(chapter)}`)
+    lines.push(`${whose} ${label}, ${ageText(chapter.createdAt, nowSec)} old (id ${printedId(chapter.nodeId)}): ${checkpointBody(chapter)}`)
     lines.push(referencedByLine(db, chapter, nowSec))
     if (bookmark) {
-      lines.push(`${whose} live bookmark, newer than that chapter summary, ${ageText(bookmark.createdAt, nowSec)} old (id ${printedId(bookmark.nodeId)}): ${checkpointBody(bookmark)}`)
+      lines.push(`${whose} live bookmark, newer than that ${label}, ${ageText(bookmark.createdAt, nowSec)} old (id ${printedId(bookmark.nodeId)}): ${checkpointBody(bookmark)}`)
       lines.push(referencedByLine(db, bookmark, nowSec))
     }
   } else if (bookmark) {
@@ -1121,18 +1134,18 @@ export function selfLines(
     } else if (!brief) lines.push('No chapter summary, bookmark or brief exists for the main lane yet; it starts fresh.')
     else lines.push('The main lane has no chapter summary of its own yet; it starts from the brief.')
   }
-  const others = summarizeLanes(pointers.filter((p) => p.laneKey !== own).map((p) => ({ laneKey: p.laneKey, kind: p.kind, createdAt: p.createdAt })))
+  const others = summarizeLanes(pointers.filter((p) => p.laneKey !== own).map((p) => ({ laneKey: p.laneKey, kind: p.kind, label: pointerLabel(p.metadata), createdAt: p.createdAt })))
   if (others.length > 0) lines.push(otherLanesLine(others, nowSec))
-  return lines
+  return { lines, opensWith: label ?? (bookmark ? pointerLabel(bookmark.metadata) : null) }
 }
 
 /** The packet's one line about the other lanes (D373): how many hold live
  *  pointers, at most three named, the most recently active first, each
- *  with the kind and age of its newest pointer and its pointer count, and
+ *  with the label (D1848) and age of its newest pointer and its pointer count, and
  *  where to look. Never a pointer's text or id. */
 export function otherLanesLine(others: LaneSummary[], nowSec: number): string {
   const named = others.slice(0, OTHER_LANES_NAMED).map((l) =>
-    `${clip(l.lane, HANDOFF_NAME_CHARS)} (${pointerKindWords(l.newestKind)}, ${ageText(l.newestAt, nowSec)} old, ${plural(l.pointers, 'live pointer')})`)
+    `${clip(l.lane, HANDOFF_NAME_CHARS)} (${l.newestLabel}, ${ageText(l.newestAt, nowSec)} old, ${plural(l.pointers, 'live pointer')})`)
   const rest = others.length - named.length
   const holds = others.length === 1 ? '1 other lane holds a live pointer' : `${others.length} other lanes hold live pointers`
   return `${holds}, not shown here; the most recent: ${named.join('; ')}${rest > 0 ? `; and ${rest} more` : ''}. `

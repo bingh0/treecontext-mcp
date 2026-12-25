@@ -117,15 +117,6 @@
   "note": "u37-odd-dates, 2026-12-25"
  },
  {
-  "name": "u37 D1888 [13]: a pointer of the status",
-  "file": "src/server/server.ts",
-  "find": "          created_at: isoMoment(p.createdAt),\n        }))\n        const total",
-  "replace": "          created_at: new Date(p.createdAt * 1000).toISOString(),\n        }))\n        const total",
-  "test": "tests/odd-dates.test.ts",
-  "filter": "dated 9e15",
-  "note": "u37-odd-dates, 2026-12-25"
- },
- {
   "name": "u37 D1888 [14]: a pending supersession of the status",
   "file": "src/server/server.ts",
   "find": "lane: p.lane, created_at: isoMoment(p.createdAt)",

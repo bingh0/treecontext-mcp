@@ -450,6 +450,7 @@
 {"file":"features/journal-orchestration.feature","title":"a restarted main checkout opens on its own thread and is told what else exists","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"a restarted worktree session resumes its own thread","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"a resumed Codex CLI main is the same session and is handed what a resume is handed","status":"passed"}
+{"file":"features/journal-orchestration.feature","title":"a search of the whole store says so","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"a subagent appends into the main lane with its writer and reference stamped","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"a subagent cannot retire the orchestrator's pointer","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"a subagent's chapter in a worktree's session is its role's, never the worktree's own","status":"passed"}
@@ -475,12 +476,13 @@
 {"file":"features/journal-orchestration.feature","title":"an orchestrator's bookmark written while one subagent was live supersedes its own earlier one once its echo names the orchestrator, naming nothing to supersede [2]","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"an orchestrator's bookmark written while one subagent was live supersedes its own earlier one once its echo names the orchestrator, naming the earlier one in supersedes [1]","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"an unplaced writer's chapters still supersede one another","status":"passed"}
-{"file":"features/journal-orchestration.feature","title":"asking for every lane lists them flat, each pointer naming its lane","status":"passed"}
+{"file":"features/journal-orchestration.feature","title":"asking for every lane shows each lane's newest pointer first, so a quiet lane is not crowded out","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"at a Codex CLI turn's end treecontext's hooks print nothing","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"on Windows, an import naming the handoff's file with other separators or another letter case gets the server's word that it read the file","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"once a session has run in the main checkout, a client without hooks cannot retire the main checkout's chapter from before the upgrade","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"references resolve one hop deep, the rest on request","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"rows from before the store recorded writers stay the main lane's","status":"passed"}
+{"file":"features/journal-orchestration.feature","title":"status names each pointer without its whole metadata","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"the agent is told that a record authorises nothing new, where it meets the records, without being told to drop the plan it resumes","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"the boundary opens for the writer-unknown lane alone","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"the boundary opens to no pointer that names a writer, whose session the registry holds, or that was imported","status":"passed"}
@@ -506,6 +508,7 @@
 {"file":"features/journal-orchestration.feature","title":"the other lanes are counted and at most three named with 1 other lanes [2]","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"the other lanes are counted and at most three named with 3 other lanes [3]","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"the other lanes are counted and at most three named with 5 other lanes [4]","status":"passed"}
+{"file":"features/journal-orchestration.feature","title":"the packet's line and the packet's opening name the plan by one name, where the plan is a pointer of another kind","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"the seat takes the session's own newest pointer before a newer one of another session in the checkout","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"the session's newest plan is on the orientation page though older decisions and reports match better","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"the session-start hook registers self and the server stamps rows from it","status":"passed"}
@@ -682,7 +685,7 @@
 {"file":"features/journal-sidecar.feature","title":"no pane exists before the first drain has run","status":"passed"}
 {"file":"features/journal-sidecar.feature","title":"shutting down cleanly does not leave a pane claiming a failure","status":"passed"}
 {"file":"features/journal-sidecar.feature","title":"text that entered the journal from outside cannot carry terminal control onto the pane","status":"passed"}
-{"file":"features/journal-sidecar.feature","title":"the first drain leaves a pane that a schema-blind reader accepts","status":"passed"}
+{"file":"features/journal-sidecar.feature","title":"the first drain leaves a pane that a schema-blind reader accepts","status":"failed"}
 {"file":"features/journal-sidecar.feature","title":"the open threads pane names what the session is in the middle of","status":"passed"}
 {"file":"features/journal-sidecar.feature","title":"the pane is a function of the journal and the drain moment, and nothing else","status":"passed"}
 {"file":"features/journal-sidecar.feature","title":"the pane is rewritten on every drain, so its age is the drain's age","status":"passed"}
@@ -1017,6 +1020,7 @@
 {"file":"features/journal-workflow-reading.feature","title":"the packet after a /clear carries a section on the runs still open after the chapter and the bookmark","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"the session after a /clear is not left with no link to a run it never saw start","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"the session after a /clear reads what each subagent of a running workflow was doing, each apart","status":"passed"}
+{"file":"features/journal-workflow-reading.feature","title":"the status counts an open run's lanes from before beta.5 apart","status":"passed"}
 {"file":"features/journal-workflow-reading.feature","title":"with 6 runs stuck open for days the most recently heard from are named and the others counted in one line","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"0 with a summary, 0 leaving none and 1 without a stop event are counted apart [2]","status":"passed"}
 {"file":"features/journal-workflows.feature","title":"1 Agent-tool subagents and the main agent writing \"no issues found\" leave 2 rows, one in each lane [1]","status":"passed"}

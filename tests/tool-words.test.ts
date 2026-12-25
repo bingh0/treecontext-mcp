@@ -252,7 +252,7 @@ const SITES: Site[] = [
     ] },
   { tool: 'status', line: 'if (stale) return newerSchemaReply(stale)',
     why: 'nothing: one plain line, no JSON (D265); asked for in the test after this one', asks: [] },
-  { tool: 'status', line: "return { content: [{ type: 'text' as const, text: withReplyFence(JSON.stringify(response, null, 2), 'closed') }] }",
+  { tool: 'status', line: "return { content: [{ type: 'text' as const, text: withReplyFence(JSON.stringify(response), 'closed') }] }",
     why: 'its previews went through the fence and it names no kind (D1623)',
     asks: [[{}, 'closed'], [{ scope: 'all' }, 'closed']] },
   { tool: 'export', line: "return maybeShield('treecontext_export', closedReply(ambiguousReply(node_id, 'entry', asked)))",

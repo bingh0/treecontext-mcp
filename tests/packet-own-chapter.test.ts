@@ -28,7 +28,7 @@ import { buildClearPacket, newestOwn, newestLive, selfLines, localDateOf, PACKET
 import { entryNamed, retirementsOf, writerNamedOf, FENCED_REFERRER_LINE, REFERRER_LINE_CHARS } from '../src/references.js'
 import { CLIENT_SIDE_CALL_KIND } from '../src/persistence/session-registry.js'
 import { PEER_MESSAGE_KIND } from '../src/persistence/capture-marks.js'
-import { PACKET_RECORD_LINE } from '../src/record-guidance.js'
+import { PACKET_RECORD_LINE, packetRecordLine } from '../src/record-guidance.js'
 import { composeRunsSection, type PacketRun } from '../src/packet-runs.js'
 import { parseToolResult } from './helpers/mcp-result.js'
 import { openCaptureWorld, runHook, hookJson, type CaptureWorld } from './journal/capture-harness.js'
@@ -525,7 +525,10 @@ describe('the two added lines at the packet\'s budget (D1830, D1833)', () => {
       w.raw.prepare('UPDATE nodes SET metadata_json = ? WHERE node_id = ?').run(JSON.stringify({ ...w.meta(id), _writer: `worktree:${'w'.repeat(60)}` }), id)
     }
     for (const [target, i] of [[chapter.id, 0], [mark.id, 1]] as const) {
-      await w.put('b', `referrer ${i}: ${'y'.repeat(200)}`, { refs: [target] }, 500)
+      const r = await w.put('b', `referrer ${i}: ${'y'.repeat(200)}`, { refs: [target] }, 500)
+      // Its writer at the clip too (since D1847 the packet's own line is 75
+      // characters shorter, and a packet under its limit proves nothing here).
+      w.raw.prepare('UPDATE nodes SET metadata_json = ? WHERE node_id = ?').run(JSON.stringify({ ...w.meta(r.id), _writer: `worktree:${'r'.repeat(60)}` }), r.id)
     }
     for (let i = 0; i < 12; i++) {
       await w.store.insert(`turn ${i}: ${'z'.repeat(300)}`, { metadata: { source: 'auto-capture', role: 'user', session_id: 'a' }, createdAt: w.now - 400 + i })
@@ -539,14 +542,15 @@ describe('the two added lines at the packet\'s budget (D1830, D1833)', () => {
       await w.store.importJson(file, { handoff: { file: `handoffs/${'f'.repeat(60)}-${n}.json`, importer: 'main' } })
     }
     const text = buildClearPacket(w.raw as never, ['a2', 'a'], w.now, localDateOf(new Date()), [],
-      open === undefined ? undefined : { compose: (room) => composeRunsSection([open], room, w.now), briefs: { full: 0, one: 0 } }, { recordLine: PACKET_RECORD_LINE }).text
+      open === undefined ? undefined : { compose: (room) => composeRunsSection([open], room, w.now), briefs: { full: 0, one: 0 } }, { recordLine: packetRecordLine }).text
     const lines = text.split('\n')
     if (opts.live) return { text, lines, replaced: lines.filter((l) => REPLACED.test(l)), z1: z1.id, z2: z2.id }
     // The packet is whole: nothing was cut at the budget, the five turns are
     // listed, and it closes with the record line and the way to checkpoint.
     expect(text).not.toContain('packet cut at its budget')
     expect(lines.filter((l) => /^ {2}- "/.test(l))).toHaveLength(5)
-    expect(lines.at(-2)).toBe(PACKET_RECORD_LINE)
+    // D1848: the line names the pointer the packet opens with.
+    expect(lines.at(-2)).toBe(lines[0]!.startsWith('Resume pointer (') ? PACKET_RECORD_LINE.replace('A chapter or', 'A resume pointer or') : PACKET_RECORD_LINE)
     expect(lines.at(-1)).toBe(CHAPTER_HOWTO)
     if (!opts.overLimit) expect(text.length).toBeLessThan(PACKET_BUDGET_CHARS)
     const replaced = lines.filter((l) => REPLACED.test(l))
