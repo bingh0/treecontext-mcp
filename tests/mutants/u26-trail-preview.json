@@ -57,7 +57,7 @@
   "name": "u26 D1835 [7]: the preview does not say how to fetch the row",
   "file": "src/trail-preview.ts",
   "find": " via treecontext_export with node_id \"${o.nodeId}\"",
-  "replace": "",
+  "replace": " in the store",
   "test": "tests/journal/shards/journal-workflow-reading.test.ts",
   "filter": "gives its report once, and the hand-back call as a preview",
   "note": "u26-trail-preview, 2026-12-25"
