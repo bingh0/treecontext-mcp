@@ -123,3 +123,38 @@ and `journal-workflow-continuity` whole. No scenario was added or renamed, so `r
      count it as landed only then. I did not do it, because the brief keeps this for your word. One wording is not
      exact: "another treecontext command held it past 10 seconds", where several commands took turns.
 3. For your read, no action needed: D1874 to D1876 are `[I]`, tests and tools only.
+
+## After the review
+
+The fixer of the review's notes (`docs/build/beta.6/review-u34-test-debt.md`, MERGEABLE WITH NOTES), a new agent.
+Nothing under `src/` changed, no `.feature` file and no `[V]` row either. Where this section and the text above differ,
+this section holds.
+
+| Note | What was done |
+|---|---|
+| 1. The census said calls were matched when nothing was | `archive-gone` is counted apart, with a sentence of its own: "N call(s) may be in an archive that cannot be read: retention archived their session or their workflow run, and the archive is missing or damaged." `report()` is now `renderReport()` and returns the text, so a test reads it (`scripts/capture-census.ts`). Rows D1874 [8] and [9] |
+| 2. Four rules of the archive reader had no test | A test and a row for each of the four, D1874 [10] to [13]. The fourth, an archived call with no id matched by its text, keeps its code: a store from before ids were stored has such calls, and without the rule each would read LOST once archived |
+| 3. A call can read LOST when the archive that held it is gone | The words of `--help` are now in the README and in D1874. D1874's comment says why the rule stays narrow. The test of a call journaled under a later session holds both halves: `archived` with the file, LOST without it |
+| 4. Six tests had flake row 8's fault, not four | The row names all six, and says "four times", so a merge takes this branch's row as it is. "Four had the fault" and "two more tests of the file red" above are wrong: six, and four more |
+| 5. Two sentences of the documents | The changelog entry says that `0.1.0-beta.5` does the same. Flake row 5 and D1875's comment name the fifth Codex command, `mcp list`, which the reviewer traced; I did not trace it again |
+| 6. The block's matchers come from its own writer | No change, as the review says. The count above, "mirror 0", should read **mirror 1** |
+
+**One half of a rule has no test.** The archive reader takes only entries that are labelled as captured and have a tool
+name. The test holds the tool name. No test holds the label, because retention archives captured entries alone, so no
+archive it makes for a session holds another kind.
+
+**Run on the built thing:** the census command, in a throw-away home, on a session of 3 calls whose archive was moved
+away. It prints 3 under `archive-gone` and the new sentence, no word of a match, and exits 3.
+
+| Check | Result |
+|---|---|
+| `capture-census` | 25 passed (20 before) |
+| The rows of D1874 | 13 of 13 RED, the controls green |
+| `mutation-table-guard`, `feature-guards`, `release-notes-words`, `tool-words`, `readme-commands` | 1, 20, 15, 16, 30 passed |
+| The shard `journal-clients` (it reads the README) | 65 passed |
+| Typecheck, lint, release-scan | clean |
+| Docket lint with the corpus | 157, as before this round |
+
+Not run: the full suite, Windows, macOS, and the unit's other 23 mutant rows, whose files did not change. Bindings of
+this round: hollow 0, half-lit 0, vacuous 0, narrowed 0, unlit 1 (the label, above), absent 0, mirror 0. Nothing new for
+the owner.
