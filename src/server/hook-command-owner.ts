@@ -184,7 +184,9 @@ export function hookOwnership(cmd: unknown): 'own' | 'joined' | 'other' {
   return 'other'
 }
 
-const HOOK_SCRIPT_NAMED_RE = new RegExp(`(?:^|[\\\\/"'\\s])(?:${CLAUDE_SCRIPT_NAMES.join('|')})(?:\\.cmd)?(?![\\w.-])`)
+/** One of these scripts named as a path's last part, whatever the path. */
+const scriptNamedRe = (names: readonly string[]): RegExp => new RegExp(`(?:^|[\\\\/"'\\s])(?:${names.join('|')})(?:\\.cmd)?(?![\\w.-])`)
+const HOOK_SCRIPT_NAMED_RE = scriptNamedRe(CLAUDE_SCRIPT_NAMES)
 
 /**
  * Whether a command is one doctor grades as treecontext's: it names a hook
@@ -197,6 +199,13 @@ const HOOK_SCRIPT_NAMED_RE = new RegExp(`(?:^|[\\\\/"'\\s])(?:${CLAUDE_SCRIPT_NA
  */
 export function namesHookScript(cmd: unknown): boolean {
   return typeof cmd === 'string' && HOOK_SCRIPT_NAMED_RE.test(cmd) && hookOwnership(cmd) !== 'joined'
+}
+
+/** Whether a command names this one hook script (`session-start`) in that way,
+ *  a developer's line round it included: how doctor reads which matchers a
+ *  script is wired on. */
+export function namesScript(cmd: unknown, script: typeof CLAUDE_HOOK_SCRIPTS[number]): boolean {
+  return typeof cmd === 'string' && scriptNamedRe([`${TC_HOOK_PREFIX}${script}`]).test(cmd)
 }
 
 /** Whether a hook command is treecontext's alone (hookOwnership `own`). */

@@ -1038,6 +1038,8 @@ node dist/server/cli.js doctor      # after a build
 - Every read of a settings file's hooks goes through `hookEntries`, and every
   removal through `stripOwnedHooks` (D1853): a developer's file holds null
   groups, groups with no `hooks` list and entries with no command. Whose a
-  command is is `hookOwnership`'s answer alone (D1854), in doctor's rows too
-  (`wiresScript`). Antigravity CLI's hooks file is keyed by hook name, one
-  level above the events: read it with `agyHookCommands`, never `hookEntries`
+  command is is `hookOwnership`'s answer alone (D1854); which script a command
+  is for, whatever home it was written under, is `namesHookScript`'s and
+  `namesScript`'s, for doctor's rows (D1856): never `includes('tc-...')`.
+  Antigravity CLI's hooks file is keyed by hook name, one level above the
+  events: read it with `agyHookCommands`, never `hookEntries`

@@ -818,7 +818,7 @@ describe('D1855: doctor over a line of the developer\'s that names a hook of tre
     expect(doctorRow(h.run(['doctor']).out, 'Claude Code: capture events')).toBe('')
   }, 180_000)
 
-  it('another program\'s script with such a name covers neither the session start on /clear nor the call record', () => {
+  it('another program\'s script whose name holds that of one covers neither the session start on /clear nor the call record', () => {
     const h = mkHome()
     ok(h.run(['install', '--yes']))
     const data = readJson(h.settings) as { hooks: Record<string, Array<{ matcher?: string; hooks: unknown[] }>> }

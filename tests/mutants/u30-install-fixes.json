@@ -371,8 +371,8 @@
  {
   "name": "u30 D1856 [5]: a longer name passes for a script of treecontext's",
   "file": "src/server/hook-command-owner.ts",
-  "find": "const HOOK_SCRIPT_NAMED_RE = new RegExp(`(?:^|[\\\\\\\\/\"'\\\\s])(?:${CLAUDE_SCRIPT_NAMES.join('|')})(?:\\\\.cmd)?(?![\\\\w.-])`)",
-  "replace": "const HOOK_SCRIPT_NAMED_RE = new RegExp(`(?:^|[\\\\\\\\/\"'\\\\s])(?:${CLAUDE_SCRIPT_NAMES.join('|')})(?:\\\\.cmd)?`)",
+  "find": "const scriptNamedRe = (names: readonly string[]): RegExp => new RegExp(`(?:^|[\\\\\\\\/\"'\\\\s])(?:${names.join('|')})(?:\\\\.cmd)?(?![\\\\w.-])`)",
+  "replace": "const scriptNamedRe = (names: readonly string[]): RegExp => new RegExp(`(?:^|[\\\\\\\\/\"'\\\\s])(?:${names.join('|')})(?:\\\\.cmd)?`)",
   "test": "tests/server/hook-command-owner.test.ts",
   "filter": "never another word that holds tc-",
   "note": "u30-install-fixes, 2026-12-25; audit subject 3, B4"
@@ -648,12 +648,12 @@
   "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 1; the reviewer's mutation that lived"
  },
  {
-  "name": "u30 D1855 [13]: the session start and the call record go by the letters in a command, as before",
-  "file": "src/server/installer.ts",
-  "find": "  hookOwnership(cmd) !== 'other' && String(cmd).includes(",
-  "replace": "  String(cmd).includes(",
+  "name": "u30 D1856 [7]: the session start and the call record go by the letters in a command, as before",
+  "file": "src/server/hook-command-owner.ts",
+  "find": "scriptNamedRe([`${TC_HOOK_PREFIX}${script}`]).test(cmd)",
+  "replace": "cmd.includes(`${TC_HOOK_PREFIX}${script}`)",
   "test": "tests/server/install-u30-fixes.test.ts",
-  "filter": "another program's script with such a name covers neither",
+  "filter": "another program's script whose name holds that of one",
   "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 6"
  },
  {

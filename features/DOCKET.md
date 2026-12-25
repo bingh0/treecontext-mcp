@@ -9681,7 +9681,7 @@ D1855 2026-12-25 [I]
   sib:   none -- a row that says the hooks are installed over a settings file that runs none is what this prevents, not a behaviour
   serves: N9
   touches: D51 D386 D1440 D1853
-# the audit of 2026-12-24, subject 3, finding B3, the same on `0.1.0-beta.5`; hooks wired in the managed settings or the project's count, since Claude Code runs them; `D1440`'s own row stands beside it where the hooks sit in the directory the client does not read; the session start's row and the call record's read whose a command is in the same way since the review's round 1 (findings 1 and 6), where another program's script whose name held theirs passed for them; src/server/installer.ts `claudeHooksNotWired`, `claudeCaptureEventsUnwired`, `wiresScript`; unit u30-install-fixes
+# the audit of 2026-12-24, subject 3, finding B3, the same on `0.1.0-beta.5`; hooks wired in the managed settings or the project's count, since Claude Code runs them; `D1440`'s own row stands beside it where the hooks sit in the directory the client does not read; the lines of the developer's were added by the review's round 1 (docs/build/beta.6/review-u30-install-fixes.md, finding 1): the first build named no event where they were all there is, which the releases did; src/server/installer.ts `claudeHooksNotWired`, `claudeCaptureEventsUnwired`; unit u30-install-fixes
 
 D1856 2026-12-25 [I]
   resp:  `D1544`'s "never the bare substring `tc-`", for doctor too, which was left reading it: a hook command is graded as treecontext's where it names a script install writes as a path's last part, under whatever home and separators an earlier install spelled it, so an old install's dead command is still found; a developer's `/opt/etc-tools/greet.sh` or `tc-notes`, and a line of theirs round a script of treecontext's (`D1854`), are neither called dead nor counted as treecontext's, in Claude Code's settings and in those of CCS [I]
@@ -9689,7 +9689,7 @@ D1856 2026-12-25 [I]
   sib:   none -- a warning about a hook of the developer's that the command doctor names cannot clear is what this prevents, not a behaviour
   serves: N9
   touches: D1544 D1854 D1855 D51
-# the audit of 2026-12-24, subject 3, finding B4, with its second reader's fix (grading only what `isOwnHookCommand` owns turns five tests of old spellings red); a script of the developer's that has the very name of one of treecontext's, in a folder of their own, is still graded; src/server/hook-command-owner.ts `namesHookScript`; unit u30-install-fixes
+# the audit of 2026-12-24, subject 3, finding B4, with its second reader's fix (grading only what `isOwnHookCommand` owns turns five tests of old spellings red); a script of the developer's that has the very name of one of treecontext's, in a folder of their own, is still graded; the rows of the session start and of the call record read the script the same way since the review's round 1 (finding 6), where a script whose name only held theirs passed for it; src/server/hook-command-owner.ts `namesHookScript`, `namesScript`; unit u30-install-fixes
 
 D1857 2026-12-25 [I]
   resp:  `D51`'s fix commands, for a store a newer treecontext has opened: doctor's row gives `npm install -g treecontext-mcp@beta`, the name read from the package's own `package.json` and the tag its betas ship under, as the README and install have it [I]

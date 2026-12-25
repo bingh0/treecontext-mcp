@@ -60,7 +60,7 @@ import {
 } from './agents.js'
 import {
   TC_HOOK_PREFIX, CLAUDE_HOOK_SCRIPTS, HOOK_SCRIPTS_DIR_NAME, AGENT_HOOK_WRAPPER_STEMS,
-  escapeRegex, runsOwnHookScript, CLAUDE_SCRIPT_NAMES, isOwnHookCommand as copyOwnedCommand, hookOwnership, namesHookScript, withHomeSpelledOut, CODEX_HOOK_MODE,
+  escapeRegex, runsOwnHookScript, CLAUDE_SCRIPT_NAMES, isOwnHookCommand as copyOwnedCommand, hookOwnership, namesHookScript, namesScript, withHomeSpelledOut, CODEX_HOOK_MODE,
 } from './hook-command-owner.js'
 export { AGENT_HOOK_WRAPPER_STEMS } from './hook-command-owner.js'
 import {
@@ -2391,17 +2391,10 @@ export function claudeForkStartUnwired(settings: Record<string, unknown>): boole
   return !starts.some(matchesFork)
 }
 
-/** Whether a hook command is wired to a script of treecontext's: its own, or a
- *  line of the developer's that names it (D1854), as the capture events are
- *  read (claudeCaptureEventsUnwired); never another program's script whose
- *  name holds that one's. */
-const wiresScript = (cmd: unknown, script: string): boolean =>
-  hookOwnership(cmd) !== 'other' && String(cmd).includes(`${TC_HOOK_PREFIX}${script}`)
-
 /** The matcher of each SessionStart entry that runs treecontext's session-start. */
 function sessionStartMatchers(settings: Record<string, unknown>): unknown[] {
   return hookEntries(settings['hooks'])
-    .filter(({ event, entry }) => event === 'SessionStart' && wiresScript(entry.command, 'session-start'))
+    .filter(({ event, entry }) => event === 'SessionStart' && namesScript(entry.command, 'session-start'))
     .map(({ matcher }) => matcher)
 }
 
@@ -2451,7 +2444,7 @@ export function claudeCallRecordCoverage(settings: Record<string, unknown>): { m
   const matchers: Array<string | null> = []
   for (const m of arr as LooseMatcher[]) {
     if (!m || typeof m !== 'object' || !Array.isArray(m.hooks)) continue
-    if (!m.hooks.some((h) => wiresScript(h?.command, 'call-record'))) continue
+    if (!m.hooks.some((h) => namesScript(h?.command, 'call-record'))) continue
     matchers.push(typeof m.matcher === 'string' ? m.matcher : null)
   }
   if (matchers.length === 0) return null
