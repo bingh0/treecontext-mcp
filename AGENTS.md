@@ -864,9 +864,7 @@ node dist/server/cli.js doctor      # after a build
 - A recovery snapshot is claimed only by a session of the lane it was
   written for, and its row is written in the claiming session (D375,
   `recovery-snapshot.ts`); a snapshot whose session the registry does not
-  hold is claimed by no one. A claim settles the lane's older unclaimed
-  ones in the same statement and tells the newest alone (D1885,
-  `claimSnapshot`)
+  hold is claimed by no one
 - A search by a session's own agent placed in a checkout is scoped to its
   lane (`QueryOptions.lane`, read from the registry, D374); the lane's
   one-hop reach is read once per search and shared by the hits and every

@@ -392,7 +392,7 @@ export const orchestrationDefiner = (reg: Registry<OrchestrationWorld>): void =>
   newestPlanSeatSteps(reg as never)
   // D1871: the echo of a read that was refused (its own file).
   closedReplySteps(reg as never)
-  // D1881 to D1885: a subagent's compaction, and where a compaction leaves its session.
+  // D1881 to D1884: a subagent's compaction, and where a compaction leaves its session.
   subagentCompactionSteps(reg as never)
   // ── D186: one hop deep, the rest on request ──
   reg.define(/^an entry A, an entry B that names A, and an entry C that names B$/, async (w) => {

@@ -1,5 +1,5 @@
 /**
- * Unit u36-compaction-lane (D1881 to D1885): a subagent's compaction never
+ * Unit u36-compaction-lane (D1881 to D1884): a subagent's compaction never
  * moves its session, and is not told it is the session.
  *
  * The sessions are recordings of Claude Code 2.1.358 (the fixtures' README):
@@ -17,7 +17,7 @@ import { dirname, join } from 'node:path'
 import { expect } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { drainStaging, hookJson, runHook } from '../capture-harness.js'
-import { preCompact, recordedSession, recordedSessionWithout, replayRecordedSession, replayedCwd, type TakenOut } from '../standins.js'
+import { recordedSession, recordedSessionWithout, replayRecordedSession, replayedCwd, type TakenOut } from '../standins.js'
 import { mcpOver, parseTool, rawAll } from '../world.js'
 import { mcpNote } from './journal-reorientation.steps.js'
 import { RECOVERY_SNAPSHOT_SOURCE } from '../../../src/persistence/recovery-snapshot.js'
@@ -46,10 +46,7 @@ interface Compaction {
   compactedAt?: string
   place?: { dir: string; name: string | null; branch: string }
 }
-/** The recovery notes of D1885's scenario: the notes unclaimed at the
- *  start, by lane, newest last, and the sessions started after them. */
-interface LeftNotes { main: Array<{ id: number; session: string }>; worktree: { dir: string; id: number; session: string }; starts: Array<{ session: string; packet: string }> }
-export type CompactionWorld = OrchestrationWorld & { u36?: Compaction; leftNotes?: LeftNotes }
+export type CompactionWorld = OrchestrationWorld & { u36?: Compaction }
 type W = CompactionWorld
 
 /** The three events of one compaction, in the client's order. */
@@ -294,53 +291,5 @@ export function subagentCompactionSteps(reg: Registry<W>): void {
     const r = await mcpNote(w, 'the login form posts to /session', { kind: 'finding' })
     const m = JSON.parse(rawAll<{ m: string }>(w, 'SELECT metadata_json AS m FROM nodes WHERE node_id = ?', String(r['node_id']))[0]!.m) as Record<string, unknown>
     expect([m['_writer'], m['_writer_src'], m['_worktree'] ?? null, m['_branch']]).toEqual([u.place!.name === null ? 'main' : `worktree:${u.place!.name}`, 'self', u.place!.name, u.place!.branch])
-  })
-
-  // ── D1885: a claim settles the lane's older notes ──
-  /** A running session of a checkout, compacted: the note it left. */
-  const compacted = (w: W, session: string, dir: string): { id: number; session: string } => {
-    w.sessionId = session
-    preCompact(w, dir)
-    const rows = rawAll<{ id: number; claimed_by: string | null }>(w, 'SELECT id, claimed_by FROM snapshots WHERE session_id = ?', session)
-    expect(rows, `the note of ${session}`).toEqual([{ id: expect.any(Number) as unknown as number, claimed_by: null }])
-    return { id: rows[0]!.id, session }
-  }
-  reg.define(/^three sessions in the main checkout that each compacted, leaving three recovery notes unclaimed$/, async (w: W) => {
-    await openGitWorld(w)
-    // All three run before the first compacts: none starts on another's note.
-    const sessions = [freshStart(w, 'main'), freshStart(w, 'main'), freshStart(w, 'main')].map((s) => s.session)
-    w.sessionId = sessions[0]!
-    await mcpNote(w, 'the current active plan and next steps: wire the login form', { kind: 'finding' })
-    w.leftNotes = { main: sessions.map((s) => compacted(w, s, w.repo!)), worktree: { dir: '', id: 0, session: '' }, starts: [] }
-  })
-  reg.define(/^a session in the worktree "(subproject)" that compacted after them, leaving its own unclaimed$/, (w: W, name: unknown) => {
-    const dir = join(w.repo!, '..', String(name))
-    execFileSync('git', ['worktree', 'add', '-q', '-b', 'sub', dir], { cwd: w.repo!, stdio: 'ignore' })
-    const start = freshStart(w, dir)
-    expect(notesNamedIn(start.packet), 'the main checkout\'s notes are not its lane\'s').toEqual([])
-    w.leftNotes!.worktree = { dir, ...compacted(w, start.session, dir) }
-  })
-  reg.define(/^three new sessions start in the main checkout, one after another, and ingestion runs after each$/, async (w: W) => {
-    for (let i = 0; i < 3; i++) {
-      w.leftNotes!.starts.push(freshStart(w, 'main'))
-      await drainStaging(w)
-    }
-  })
-  reg.define(/^the first is handed the newest of the main checkout's notes, and the other two are handed none$/, (w: W) => {
-    const { main, starts } = w.leftNotes!
-    expect(starts.map((s) => notesNamedIn(s.packet))).toEqual([[main.at(-1)!.session], [], []])
-  })
-  reg.define(/^the store holds one recovery row, the first session's, and all three notes, each claimed at that start$/, (w: W) => {
-    const { main, starts, worktree } = w.leftNotes!
-    expect(rawAll(w, "SELECT session_key, json_extract(metadata_json, '$.original_session_id') AS of FROM nodes WHERE json_extract(metadata_json, '$.source') = ?", RECOVERY_SNAPSHOT_SOURCE))
-      .toEqual([{ session_key: starts[0]!.session, of: main.at(-1)!.session }])
-    const rows = rawAll<{ id: number; claimed_by: string | null; claimed_at: number | null }>(w, 'SELECT id, claimed_by, claimed_at FROM snapshots ORDER BY id')
-    expect(rows.filter((r) => r.id !== worktree.id).map((r) => [r.id, r.claimed_by])).toEqual(main.map((n) => [n.id, starts[0]!.session]))
-    expect(new Set(rows.filter((r) => r.id !== worktree.id).map((r) => r.claimed_at)).size, 'one claim').toBe(1)
-    expect(rows.find((r) => r.id === worktree.id)).toMatchObject({ claimed_by: null, claimed_at: null })
-  })
-  reg.define(/^a session then starting in the worktree "(?:subproject)" is handed the worktree's note$/, (w: W) => {
-    const { worktree } = w.leftNotes!
-    expect(notesNamedIn(freshStart(w, worktree.dir).packet)).toEqual([worktree.session])
   })
 }

@@ -260,10 +260,7 @@ its role. See ARCHITECTURE.md §8.
 A fresh session claims a recovery snapshot only when the session that
 left it ran in the same lane (the main checkout, or the same worktree);
 a snapshot left by another lane is left for that lane, and one whose
-session the registry does not hold is claimed by no one (D375). The
-claim takes the lane's older unclaimed snapshots with it, and the packet
-names the newest alone, so none waits to be told as recent to a later
-start (D1885).
+session the registry does not hold is claimed by no one (D375).
 
 On a fresh start (any source but `clear`), in a linked git worktree or
 the main checkout alike, the payload opens with the lane's own lines

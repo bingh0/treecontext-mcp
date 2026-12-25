@@ -1,5 +1,5 @@
 /**
- * Unit u36-compaction-lane: what the scenarios tagged @D1881 to @D1885
+ * Unit u36-compaction-lane: what the scenarios tagged @D1881 to @D1884
  * (features/journal-orchestration.feature) do not reach.
  *
  * Every event is a recorded one (Claude Code 2.1.358, the fixtures' README),
