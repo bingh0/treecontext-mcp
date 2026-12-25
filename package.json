@@ -58,7 +58,7 @@
     "@bcoe/v8-coverage": "1.0.2",
     "@bingh/docketry": "^0.2.0",
     "@jridgewell/trace-mapping": "0.3.31",
-    "@modelcontextprotocol/client": "^2.4.0",
+    "@modelcontextprotocol/client": "^2.6.0",
     "@types/istanbul-lib-coverage": "2.0.6",
     "@types/istanbul-lib-report": "3.0.3",
     "@types/istanbul-reports": "3.0.4",
