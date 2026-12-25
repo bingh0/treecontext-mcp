@@ -94,11 +94,10 @@ export function statusShapeSteps(reg: Registry<W>): void {
     expect(pointers.map((p) => p['node_id']).sort()).toEqual(Object.keys(s.replaced).sort())
     for (const p of pointers) {
       const id = p['node_id'] as string
-      const content = rawAll<{ created_at: number }>(w, 'SELECT created_at FROM nodes WHERE node_id = ?', id)[0]!
-      // Exactly these keys: a metadata key brought back is one too many.
+      // Exactly these keys: a metadata key, or the moment beside the age
+      // (D1850), is one too many.
       expect(p).toEqual({
         node_id: id, kind: 'chapter summary', lane: 'main', age: expect.stringMatching(/^\d+ minutes? old$/),
-        created_at: new Date(content.created_at * 1000).toISOString(),
         ...(s.replaced[id]!.length > 0 ? { supersedes: s.replaced[id] } : {}),
         preview: expect.stringMatching(/^plan: pointer \d+, with opening words/),
       })

@@ -160,5 +160,23 @@
   "test": "tests/journal/shards/journal-workflow-reading.test.ts",
   "filter": "an open run's lanes from before beta.5 apart",
   "note": "u29-status-shape, 2026-12-25"
+ },
+ {
+  "name": "u29 D1850 [19]: a pointer gives its moment beside its age again",
+  "file": "src/server/server.ts",
+  "find": "          age: `${ageText(p.createdAt, readAt)} old`,\n",
+  "replace": "          age: `${ageText(p.createdAt, readAt)} old`, created_at: isoMoment(p.createdAt),\n",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "without its whole metadata",
+  "note": "u29-status-shape, the fix round, 2026-12-25"
+ },
+ {
+  "name": "u29 D1849 [20]: the count of old lanes is there where the run has none",
+  "file": "src/packet-runs.ts",
+  "find": "...(old > 0 ? { [OUTCOME_NO_END]: old } : {})",
+  "replace": "[OUTCOME_NO_END]: old",
+  "test": "tests/packet-runs.test.ts",
+  "filter": "open runs, from the recorded step A",
+  "note": "u29-status-shape, the fix round, 2026-12-25"
  }
 ]

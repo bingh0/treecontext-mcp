@@ -221,7 +221,8 @@ hand-written models, never the client's word.
 - `src/checkpoints.ts` — chapter summaries and bookmarks, the bookmark
   interval, the /clear session chain, the re-orientation packet, a fresh
   start's self lines for a worktree and the main checkout alike, and its
-  other-lanes line (counted, at most three named, never their text). The
+  other-lanes line (counted, at most three named with their newest
+  pointer's label, D1848, never its text). The
   packet after a /clear alone reads `newestOwn` (D1830): the chain's own
   pointer though only entries outside the chain retired it, unless the
   session has moved past it since (D1832), with the line naming what
@@ -710,9 +711,9 @@ node dist/server/cli.js doctor      # after a build
   Open a connection through `openRaw` or `openNodeSqlite`, never
   `new DatabaseSync`: they read an integer past 2^53 rounded, where
   node:sqlite throws (`roundedRead`, D1887)
-- A pointer in the status reply carries its id, label, lane, age, moment,
-  opening words and what it replaced, never its metadata (D1844): a reader
-  that needs a metadata key exports the entry. The reply is one line of JSON
+- A pointer in the status reply carries its id, label, lane, age,
+  opening words and what it replaced, never its metadata or its moment
+  (D1844, D1850): a reader that needs either exports the entry. The reply is one line of JSON
   and `namespace` stands before `resume_pointers`, which the echo's namespace
   reader needs (`echo-correlation.ts`). Scope "all" lists each lane's newest
   pointer first and says what it left out (D1846); a caller the server cannot

@@ -128,8 +128,11 @@ describe('D1887: an entry dated by any number a file can hold is read by every r
     }
 
     for (const args of [{}, { scope: 'all' }]) {
-      const status = await w.tool('treecontext_status', args) as Record<string, Array<{ node_id?: string; created_at: string }>>
-      expect(status['resume_pointers']!.find((p) => p.node_id === 'kept-chapter-1')?.created_at).toBe(shown)
+      const status = await w.tool('treecontext_status', args) as Record<string, Array<{ node_id?: string; age?: string; created_at?: string }>>
+      // A pointer gives its age, never its moment (D1850).
+      const pointer = status['resume_pointers']!.find((p) => p.node_id === 'kept-chapter-1')
+      expect(pointer?.age).toMatch(/ old$/)
+      expect(pointer).not.toHaveProperty('created_at')
       expect(status['pending_supersessions']!.map((p) => p.created_at)).toEqual([shown])
     }
 

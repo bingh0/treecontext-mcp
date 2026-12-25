@@ -395,6 +395,8 @@ describe('the status lists the runs (D584, D643)', () => {
       run: /Workflow run "([^"]+)"/.exec(packet)![1], state: 'open', label: { text: '"sleep-marker-a"', mark: "the client's words" },
       subagents: 3, ended: 0, not_yet_ended: 3, gave_no_stop: 0,
     })
+    // D1849: the count of lanes from before 0.1.0-beta.5 only where there is one.
+    expect(Object.keys(wr.open[0]!).filter((k) => k.startsWith('no end recorded'))).toEqual([])
     expect(String(wr.open[0]!['last_heard'])).toMatch(/^\d\d:\d\d$/)
     expect(status['workflow_runs']).not.toHaveProperty('stopped_unfinished')
   }, 240_000)

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **`treecontext_status` is much lighter (D1844).** Your agent reads this reply at the start of every session, and on a busy journal it was about 25 KB, most of it the metadata of up to 20 resume pointers. Each pointer now gives its id, label, lane, age, opening words and what it replaced, and the reply is written without indentation: on the journal we measured, 25,190 bytes became 9,439. An agent that needs a pointer's metadata, such as its topic or its references, fetches the pointer by its id, which gives all of it.
+- **`treecontext_status` is much lighter (D1844).** Your agent reads this reply at the start of every session, and on a busy journal it was about 25 KB, most of it the metadata of up to 20 resume pointers. Each pointer now gives its id, label, lane, age, opening words and what it replaced, and the reply is written without indentation: on the two journals we measured, about 25,190 bytes became 8,640 and 9,330. An agent that needs a pointer's metadata, such as its topic or its references, or its exact date, fetches the pointer by its id, which gives all of it.
 
 - **`other_lanes` in the status reply is now `other_lane_pointers`, and the old name is gone (D1845).** It always held a count of pointers, beside `other_lane_count`, which counts lanes. The notes of `0.1.0-beta.3` promised that `other_lanes` would keep its meaning; this release takes that promise back. A script that reads `other_lanes` has to read `other_lane_pointers`.
 

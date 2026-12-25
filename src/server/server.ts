@@ -1989,8 +1989,8 @@ export function createServer(
           kind: pointerLabel(p.metadata),
           // D372: every pointer names its lane, scoped or flat.
           ...(p.lane !== undefined ? { lane: p.lane } : {}),
+          // Its moment is in its export: twenty of them cost 800 bytes (D1850).
           age: `${ageText(p.createdAt, readAt)} old`,
-          created_at: isoMoment(p.createdAt),
           ...(p.supersedes ? { supersedes: p.supersedes } : {}),
           preview: p.preview,
         }))

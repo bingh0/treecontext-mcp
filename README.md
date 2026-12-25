@@ -782,7 +782,8 @@ expect.
   chapters and bookmarks, its helpers' reports (a subagent's summary, a
   worker's return) and the handoffs imported there, never a helper's tool
   calls. Other lanes are counted (`other_lane_count`, their live pointers
-  `other_lane_pointers`) and at most three are named, never their text;
+  `other_lane_pointers`) and at most three are named, with their newest
+  pointer's kind and age, never its text;
   `scope: "all"` widens a search or the status, and the reply says so: a
   status then lists each lane's newest pointer first, then the rest newest
   first, at most 20 in all, and counts the lanes and what it left out.

@@ -1044,8 +1044,8 @@ export function markNudged(db: DatabaseType, chain: string[], localDate: string)
 // addressed to it, an entry whose `brief_for` names the worktree (or
 // `main` for the main checkout), written by the orchestrator, typically
 // before the worktree's first session starts. The other lanes holding
-// live pointers are counted and at most three named, never their text or
-// id (D373).
+// live pointers are counted and at most three named, each with its newest
+// pointer's label and age (D1848), never that pointer's text or id (D373).
 
 /** The metadata key that addresses an entry to a worktree or a subagent
  *  role as its brief. */

@@ -228,7 +228,7 @@ export const SKILL_REFERENCE_BODY: string = [
   '  and what it replaced; its metadata is in its export. treecontext_export',
   '  with writer reads one lane\'s trail. A fresh start is handed your',
   '  lane\'s own newest chapter (or bookmark) and the other lanes\' names,',
-  '  never their text; after a restart your own session\'s newest live pointer',
+  '  each with its newest pointer\'s kind and age, never its text; after a restart your own session\'s newest live pointer',
   '  that is not a bookmark, else your lane\'s, is in the orientation',
   '  search\'s results when it shares a word with that search, not promised',
   '  first. A pointer labeled',
