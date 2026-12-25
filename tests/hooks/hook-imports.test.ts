@@ -51,7 +51,10 @@ const COMMON = [
   'tools/store-name.ts',
 ]
 const BASELINE: Record<string, readonly string[]> = {
-  'post-tool-use': [...COMMON, 'hooks/codex-calls.ts', 'hooks/post-tool-use.ts', 'persistence/echo-index.ts', 'persistence/index-text.ts'],
+  // tool-entry.ts (unit u26): the composer of a tool row, which the tool hook
+  // always ran; moved out of the hook into a leaf so that the store reads it
+  // without loading a hook script. One module, no import of its own that is new.
+  'post-tool-use': [...COMMON, 'hooks/codex-calls.ts', 'hooks/post-tool-use.ts', 'hooks/tool-entry.ts', 'persistence/echo-index.ts', 'persistence/index-text.ts'],
   // prompt-kind.ts (unit u24): the prompt's own kind test, which the prompt
   // hook always ran; moved out of the hook into a leaf of two leaf imports so
   // that migration 056 reads it without the hooks' graph. One small module.
@@ -63,7 +66,7 @@ const BASELINE: Record<string, readonly string[]> = {
  *  background tasks (workflow-runs.ts, D487). */
 const STOP_EXTRA = [
   'characters.ts', 'checkpoints.ts', 'dedup-identity.ts', 'field-check-marks.ts', 'field-check.ts', 'fork-owner.ts', 'handoff.ts',
-  'heard-at.ts', 'hooks/background-tasks.ts', 'hooks/codex-calls.ts', 'hooks/post-tool-use.ts', 'hooks/stop.ts',
+  'heard-at.ts', 'hooks/background-tasks.ts', 'hooks/codex-calls.ts', 'hooks/post-tool-use.ts', 'hooks/stop.ts', 'hooks/tool-entry.ts',
   'persistence/content-codec.ts', 'persistence/curated-index.ts', 'persistence/echo-index.ts', 'persistence/index-text.ts',
   'persistence/json-cut.ts', 'persistence/lane-scope.ts', 'persistence/recovery-snapshot.ts', 'references.ts', 'run-export.ts',
   'run-read.ts', 'subagent-endings.ts', 'worker-starts.ts', 'workflow-handoff.ts', 'workflow-result-line.ts', 'workflow-runs.ts',
@@ -161,4 +164,39 @@ describe('an ordinary hook fire loads only what an ordinary fire needs (#65)', (
       expect(written, 'the call record was written').toHaveLength(1)
     } finally { rmSync(dir, { recursive: true, force: true }) }
   }, 180_000)
+})
+
+describe('what a program that uses the package as a library loads', () => {
+  it('no hook script: each runs itself where the program\'s own file is named as the hook\'s is (shared.ts isDirectInvocation), and would read that program\'s input', () => {
+    const src = join(ROOT, 'src')
+    const RUNS_ITSELF = /isDirectInvocation\(import\.meta\.url\)/
+    const scripts = (readdirSync(src, { recursive: true }) as string[]).map((f) => f.split('\\').join('/'))
+      .filter((f) => f.endsWith('.ts') && RUNS_ITSELF.test(readFileSync(join(src, f), 'utf8')))
+    expect(scripts).toContain('hooks/post-tool-use.ts')
+    const dir = mkdtempSync(join(tmpdir(), 'tc-library-imports-'))
+    try {
+      // The program is named as treecontext's own tool hook is.
+      mkdirSync(join(dir, 'hooks'))
+      writeFileSync(join(dir, 'package.json'), '{"type":"module"}')
+      const program = join(dir, 'hooks', 'post-tool-use.ts')
+      writeFileSync(program, `import { FlatStore } from ${JSON.stringify(pathToFileURL(join(src, 'index.ts')).href)}
+let read = ''
+process.stdin.on('data', (d) => { read += String(d) })
+process.stdin.on('end', () => { console.log(typeof FlatStore, read) })
+`)
+      const recorder = join(dir, 'recorder.mjs')
+      writeFileSync(recorder, RECORDER)
+      const out = join(dir, 'library.txt')
+      const home = join(dir, 'home')
+      mkdirSync(home)
+      const r = spawnSync(process.execPath, ['--import', pathToFileURL(recorder).href, ...nodeTsArgs(program)], {
+        input: 'the program\'s own input', env: sandboxedSpawnEnv(home, { TC_IMPORTS_OUT: out }), cwd: dir, encoding: 'utf8', timeout: 60_000,
+      })
+      expect([r.status, r.stdout.trim()], r.stderr).toEqual([0, 'function the program\'s own input'])
+      const loaded = readFileSync(out, 'utf8').split('\n').filter((u) => u.startsWith('file:'))
+        .map((u) => relative(src, fileURLToPath(u)).split('\\').join('/'))
+      expect(loaded).toContain('flat-store.ts')
+      expect(loaded.filter((f) => scripts.includes(f))).toEqual([])
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  }, 90_000)
 })

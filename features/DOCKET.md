@@ -9736,6 +9736,30 @@ D1833 2026-12-24 [I]
   touches: D1830 D206 D630 D643 D539 D1690 D1767
 # the builder's choice (unit u25-packet-chapter), for the owner's read: the brief asks that the line be counted in the opening lines' budget and that the packet's limit be measured; what gives way in a packet with no section on runs is not in the ruling; the handoffs' step is the fix round's (the review's finding F3: with a label of 36 characters the packet was cut), and it is taken only where a line of `D1830` stands; measured in tests/packet-own-chapter.test.ts, and through the real session-start hook in tests/packet-worst-case.test.ts
 
+D1835 2026-12-25 [V]
+  pre:   a subagent that handed its report back to its caller through a tool call [V]
+  trig:  its lane is read on its own (`treecontext_export` with `writer`) [V]
+  resp:  the read gives its report once: where the lane's summary holds the same report, the row of the hand-back call is shown as a preview with its full length and its id, and how to fetch it; where the summary does not hold the same report, or the lane has no summary, that row is whole; every other tool output in the lane stays whole; the same row read by its id is whole; the cap on a lane read and what it says it left out are as before; every copy stays stored, each the record of a different party [V]
+  sib:   none -- a read of the newest two entries of a lane that returns one report twice, at twice its size, is what this prevents, not a behaviour
+  serves: N20 N5 N23
+  touches: D148 D3 D263 D492 D1717
+# the owner's ruling of 2026-12-02, by a structured question: the option he chose, in the coordinator's wording (recs-reads, Part 1 item 10, "Reading a subagent's lane gives its report once", and Part 2, section C5, finding F10 and the `@D148` scenario of section D), accepted in the group 6 to 12; closes the item of `D1717` on one report stored about five times, as a reading fix: nothing is stored otherwise, and the copies in the main agent's lane are untouched; built in unit u26-trail-preview of beta.6 batch 8 (docs/build/beta.6/u26-trail-preview.md): src/trail-preview.ts, read by flat-store.ts `writerTrail` alone; held by the three `@D1835` scenarios of features/journal-workflow-reading.feature and tests/trail-preview.test.ts; one recorded hand-back is long enough for its row to keep a whole copy (531 characters, Claude Code `2.1.332`) and is replayed as recorded, the 16000 characters of the scenario are that size put into a recording's own words
+
+D1836 2026-12-25 [I]
+  resp:  what `D1835` calls the same report: the hand-back call's row is, character for character, the row the journal writes for a call of that tool that carried the summary's text, a structured reply read back from the summary's JSON, both as the store keeps them; two texts that differ in white space alone are not the same report here, though the store's dedup, by which `D1362` and `D1765` tell a first stop's words from the hand-back's, takes them for one; the summary is looked for among the rows the same read returns, of the same subagent, a row its later stop made history (`D1360`, `D1765`) being no summary; which of the two was written first is not asked, so a summary kept from the subagent's first stop, older than the call (`D1362`), counts, and a read whose cap leaves that summary out gives the call whole; a call the client refused that carried the same report reads the same way; any doubt leaves the call whole: a report cut on its way into the summary, a call that carried a field beside the report, a row an earlier build wrote another way, a row retention shortened, a row brought in by an import or a merge; it holds for both tools a subagent replies through, `SubagentHandback` and `StructuredOutput`, and for a read by role as for one by the subagent's id [I]
+  ->     structural
+  sib:   none -- a preview that points to a summary the reader was not given, or that holds other words, is what this prevents, not a behaviour
+  serves: N20 N5
+  touches: D1835 D1360 D1362 D1765 D492 D655
+# the builder's reading (unit u26-trail-preview), for the owner's read; the coordinator's notes (recs-reads, Part 2, C5 and F10) had another test, a summary "created at or after" the call; it is not used, since it is neither the ruled words ("only when the summary holds the same report") nor equal to them: it would show a preview beside a later summary of other words, and would give the report twice in the recorded case of `D1362`, where the summary is the first stop's row, written before the call
+
+D1837 2026-12-25 [I]
+  resp:  the words of the preview of `D1835`: the row's own preview, as a search shows it, then in square brackets "preview; full content (its length) chars via treecontext_export with node_id (its id); the report this call carried, (the report's length) chars, is whole in this lane's summary, entry (the summary's id)"; a hand-back short enough to be kept once has no preview to cut to and is given as stored [I]
+  ->     structural
+  serves: N20
+  touches: D1835 D4
+# the builder's wording (unit u26-trail-preview), for the owner's read: the ruled words ask for the row's full length and its id; the report's own length and the summary's id are added, since the scenario of the coordinator's notes says "the report's full length" and the row is longer than its report
+
 D1842 2026-12-24 [V]
   resp:  on macOS nothing is built for an import whose `path` differs from the handoff file's own name only in letter case until one probe on the macOS lane of the release matrix has run; only if the probe shows the problem, the import's echo held, does a difference in letter case alone count as the same name there, as on Windows since `D1725`; a path through a linked folder never counts [V]
   ->     structural

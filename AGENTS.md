@@ -165,6 +165,11 @@ hand-written models, never the client's word.
   the result parses to the target and every developer value's own text
   survives in order (`developerTextSurvives`), else null and install
   changes nothing
+- `src/hooks/tool-entry.ts` — a tool call composed as its journal entry
+  (`composeToolEntry`, D270), a leaf the hooks and the store both read. The
+  store never imports a hook script: each runs itself where the program's
+  own file is named as the hook's is (`isDirectInvocation`), so a program
+  using the library would have its input read (tests/hooks/hook-imports.test.ts)
 - `src/hooks/codex-calls.ts` — Codex's calls and turns at the hooks (D408):
   a `PreToolUse` held in staging as a call's account, and at a turn's end
   (Stop, Interrupt, SubagentStop) the calls with no result reported
@@ -326,6 +331,13 @@ hand-written models, never the client's word.
   `key_lookup` mode: the checkpoint(s) in effect, the flag in words, the
   pointer to the writing leg's return, the run's facts, each leg's state
   and the checkpoints it wrote
+- `src/trail-preview.ts` — a lane read gives a subagent's report once
+  (D1835 to D1837): on `writerTrail`'s page alone, the row of the call it
+  handed the report back through is shown as its preview where a summary
+  on the same page, of the same subagent, holds the same report (the row
+  composed again from the summary's text is the stored row). Never look
+  for the summary past the page: no reply may preview a report it does
+  not also give whole
 - `src/ticket.ts` — the ticket a headless worker carries in its
   environment (`TREECONTEXT_TICKET`, one JSON object) and the lane the
   door named (`TREECONTEXT_WORKER_SESSION`): minting, and the one reader

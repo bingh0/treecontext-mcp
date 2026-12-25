@@ -248,7 +248,10 @@ ratification. [ruled: D253] The constraints the build must not cross:
   summary is findable by search and marked as the subagent's; the trail
   is readable on its own by writer. A new subagent starts from its
   role's prior trail and the plan it was spawned under, not the whole
-  history by default. [ruled: D147, D148, D150]
+  history by default. [ruled: D147, D148, D150] The trail gives the
+  subagent's report once: the call it handed the report back through is
+  a preview where the summary returned with it holds the same report;
+  every copy stays stored. [ruled: D1835, D1836, D1837]
 - **Handoff is a file through the repository, pull model.** Summaries by
   default, the whole journal by deliberate choice with a secrets
   warning; the file says in itself who, when, from where, what, and the
@@ -1450,3 +1453,5 @@ newest lines had been prepended out of order.*
   the envelope constraint in the journal's capture section says so, and two lines are added, on the index columns and on
   the three classes; no other constraint changed.
 - **2026-12-24** — a session's packet keeps its own chapter when another session retired it (D1830, the owner's ruling of 2026-12-02; D1831 to D1833 for what the ruling left to the coordinator's note and to the build): the re-orientation constraint says so; no other constraint changed.
+- **2026-12-25** — a subagent's lane gives its report once (D1835, the owner's ruling of 2026-12-02; D1836 and
+  D1837 for what the ruling left to the build): the summary-and-trail constraint in the orchestration section says so; no other constraint changed.

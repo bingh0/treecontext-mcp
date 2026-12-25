@@ -458,3 +458,26 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
     Given a session registered before 0.1.0-beta.5 and resumed with this release, with a subagent at work
     When the main agent lists the lanes with no summary that are not yet ended
     Then that subagent's lane is listed
+
+  # ---- a subagent's lane gives its report once (D1835, the owner's ruling of 2026-12-02)
+
+  @D148 @D1835
+  Scenario: reading a subagent's lane gives its report once, and the hand-back call as a preview
+    Given a subagent that handed back a report of 16000 characters and stopped
+    When the main agent reads that subagent's lane, newest first, two entries
+    Then it gets the report whole once, as the lane's summary, and the hand-back call as a preview that says the report's full length and how to fetch it
+    And a test run in the same lane is returned whole
+
+  @D1835 @D1836
+  Scenario: a hand-back call is returned whole while the lane's summary holds other words
+    Given a subagent that stopped with its closing words, was sent back and handed back a report of 16000 characters, and has not stopped again
+    When the main agent reads that subagent's lane
+    Then it gets the hand-back call whole, with the report of 16000 characters in it
+    And it gets the lane's summary whole, the subagent's closing words
+
+  @D1835 @D1836
+  Scenario: a hand-back replayed from a recording, long enough for its call to keep a whole copy, is read once
+    Given a workflow's subagent whose hand-back of 531 characters and whose stop are replayed from a recording of Claude Code
+    When the main agent reads that subagent's lane
+    Then it gets the 531 characters whole once, as the lane's summary, and the hand-back call as a preview that names that summary
+    And the hand-back call fetched by its id is returned whole, the 531 characters in it

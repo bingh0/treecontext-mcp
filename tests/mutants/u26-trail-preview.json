@@ -1,0 +1,137 @@
+[
+ {
+  "name": "u26 D1835 [1]: the preview is given with no summary in the lane",
+  "file": "src/trail-preview.ts",
+  "find": "    const previewLen = own.length > 0 ? previewLenOf(row, at) : null\n    if (previewLen === null) return row\n    const held = own.find((s) => rowHandedBack(call.tool, row.content, previewLen, s.content))\n    if (held === undefined) return row\n",
+  "replace": "    const previewLen = previewLenOf(row, at)\n    if (previewLen === null) return row\n    const held = own.find((s) => rowHandedBack(call.tool, row.content, previewLen, s.content)) ?? row\n",
+  "test": "tests/trail-preview.test.ts",
+  "filter": "a lane with no summary yet, and another lane",
+  "note": "u26-trail-preview, 2026-12-25"
+ },
+ {
+  "name": "u26 D1836 [2]: the preview is given on a page the cap cut before the summary",
+  "file": "src/trail-preview.ts",
+  "find": "    const previewLen = own.length > 0 ? previewLenOf(row, at) : null\n    if (previewLen === null) return row\n    const held = own.find((s) => rowHandedBack(call.tool, row.content, previewLen, s.content))\n    if (held === undefined) return row\n",
+  "replace": "    const previewLen = previewLenOf(row, at)\n    if (previewLen === null) return row\n    const held = own.find((s) => rowHandedBack(call.tool, row.content, previewLen, s.content)) ?? row\n",
+  "test": "tests/trail-preview.test.ts",
+  "filter": "written before the hand-back and holding the same words",
+  "note": "u26-trail-preview, 2026-12-25"
+ },
+ {
+  "name": "u26 D1835 [3]: any summary of the lane will do, whatever it says",
+  "file": "src/trail-preview.ts",
+  "find": "own.find((s) => rowHandedBack(call.tool, row.content, previewLen, s.content))",
+  "replace": "own[0]",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "returned whole while the lane's summary holds other words",
+  "note": "u26-trail-preview, 2026-12-25"
+ },
+ {
+  "name": "u26 D1835 [4]: every tool row of a lane with a summary is a preview, a test run too",
+  "file": "src/trail-preview.ts",
+  "find": "    const call = handBackRowOf(row)\n    if (call === null) return row\n    const own = summaries.filter((s) => s.metadata!['_writer_agent_id'] === call.agentId)\n    const previewLen = own.length > 0 ? previewLenOf(row, at) : null\n    if (previewLen === null) return row\n    const held = own.find((s) => rowHandedBack(call.tool, row.content, previewLen, s.content))\n    if (held === undefined) return row\n",
+  "replace": "    const call = { agentId: row.metadata?.['_writer_agent_id'] }\n    if (row.metadata?.['tool_name'] === undefined) return row\n    const own = summaries.filter((s) => s.metadata!['_writer_agent_id'] === call.agentId)\n    const previewLen = own.length > 0 ? previewLenOf(row, at) : null\n    if (previewLen === null) return row\n    const held = own[0]!\n",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "gives its report once, and the hand-back call as a preview",
+  "note": "u26-trail-preview, 2026-12-25"
+ },
+ {
+  "name": "u26 D1835 [5]: a row of any tool counts as a hand-back call's",
+  "file": "src/trail-preview.ts",
+  "find": "  if (typeof tool !== 'string' || !REPLY_TOOL_NAMES.includes(tool)) return null\n",
+  "replace": "  if (typeof tool !== 'string') return null\n",
+  "test": "tests/trail-preview.test.ts",
+  "filter": "never a row of another tool: a test run",
+  "note": "u26-trail-preview, 2026-12-25"
+ },
+ {
+  "name": "u26 D1835 [6]: the preview does not say the row's full length",
+  "file": "src/trail-preview.ts",
+  "find": "full content ${content.length} chars via",
+  "replace": "full content via",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a hand-back replayed from a recording, long enough",
+  "note": "u26-trail-preview, 2026-12-25"
+ },
+ {
+  "name": "u26 D1835 [7]: the preview does not say how to fetch the row",
+  "file": "src/trail-preview.ts",
+  "find": " via treecontext_export with node_id \"${o.nodeId}\"",
+  "replace": " in the store",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a hand-back replayed from a recording, long enough",
+  "note": "u26-trail-preview, 2026-12-25"
+ },
+ {
+  "name": "u26 D1835 [8]: an entry read by its id is cut to its preview",
+  "file": "src/flat-store.ts",
+  "find": "(opts?.nodeId ? this.viewed(withWhose(exportNode(r))) : exportNode(r))",
+  "replace": "(opts?.nodeId ? ((n: ExportedNode) => ({ ...n, content: presentStored(n.content, n.metadata) }))(this.viewed(withWhose(exportNode(r)))) : exportNode(r))",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "a hand-back replayed from a recording, long enough",
+  "note": "u26-trail-preview, 2026-12-25"
+ },
+ {
+  "name": "u26 D1836 [9]: a summary written before the call does not count",
+  "file": "src/trail-preview.ts",
+  "find": "    const own = summaries.filter((s) =>",
+  "replace": "    const own = summaries.filter((s) => rows.indexOf(s) > at &&",
+  "test": "tests/trail-preview.test.ts",
+  "filter": "written before the hand-back and holding the same words",
+  "note": "u26-trail-preview, 2026-12-25"
+ },
+ {
+  "name": "u26 D1836 [10]: another subagent's summary counts",
+  "file": "src/trail-preview.ts",
+  "find": "summaries.filter((s) => s.metadata!['_writer_agent_id'] === call.agentId)",
+  "replace": "summaries.filter(() => call.agentId !== null)",
+  "test": "tests/trail-preview.test.ts",
+  "filter": "one of another subagent, or a row of the same words that is no summary",
+  "note": "u26-trail-preview, 2026-12-25"
+ },
+ {
+  "name": "u26 D1836 [11]: the row is not composed again, so a report's opening passes for the report",
+  "file": "src/trail-preview.ts",
+  "find": "  return asStored(composeToolEntry(tool, input, output).content) === content\n",
+  "replace": "  return composeToolEntry(tool, input, output).content !== ''\n",
+  "test": "tests/trail-preview.test.ts",
+  "filter": "only the report's opening",
+  "note": "u26-trail-preview, 2026-12-25"
+ },
+ {
+  "name": "u26 D1836 [12]: a structured reply's call stays whole",
+  "file": "src/trail-preview.ts",
+  "find": "!REPLY_TOOL_NAMES.includes(tool)",
+  "replace": "tool !== 'SubagentHandback'",
+  "test": "tests/trail-preview.test.ts",
+  "filter": "a structured reply: the summary is the reply as JSON, and its call's row is a preview",
+  "note": "u26-trail-preview, 2026-12-25"
+ },
+ {
+  "name": "u26 D1836 [13]: a row of the same words that is no summary counts",
+  "file": "src/trail-preview.ts",
+  "find": "rows.filter((r) => r.metadata?.['kind'] === SUBAGENT_SUMMARY_KIND)",
+  "replace": "rows.filter((r) => r.metadata?.['tool_name'] === undefined || r.metadata['kind'] === SUBAGENT_SUMMARY_KIND)",
+  "test": "tests/trail-preview.test.ts",
+  "filter": "one of another subagent, or a row of the same words that is no summary",
+  "note": "u26-trail-preview, 2026-12-25"
+ },
+ {
+  "name": "u26 [14]: the store loads a hook script, which runs itself in a library user's program",
+  "file": "src/trail-preview.ts",
+  "find": "from './hooks/tool-entry.js'",
+  "replace": "from './hooks/post-tool-use.js'",
+  "test": "tests/hooks/hook-imports.test.ts",
+  "filter": "what a program that uses the package as a library loads",
+  "note": "u26-trail-preview, 2026-12-25"
+ },
+ {
+  "name": "u26 D1836 [15]: the row composed again is compared as composed, not as stored",
+  "file": "src/trail-preview.ts",
+  "find": "asStored(composeToolEntry(tool, input, output).content) === content",
+  "replace": "composeToolEntry(tool, input, output).content === content",
+  "test": "tests/trail-preview.test.ts",
+  "filter": "a report with an emoji where the preview is cut",
+  "note": "u26-trail-preview, the review's note 1, 2026-12-25"
+ }
+]

@@ -55,6 +55,7 @@ import { computeAdaptiveCount } from './adaptive-count.js'
 import { decodeContent, encodeContent } from './persistence/content-codec.js'
 import { demotionTextFor, applyLiftedBoundaries, EXPLICIT_INDEX_LEN_KEY, EXPLICIT_PREVIEW_LEN_KEY } from './persistence/index-text.js'
 import { stampEchoBoundaries, heldEchoView, ECHO_OUTPUT_FENCED_KEY } from './persistence/echo-index.js'
+import { reportsGivenOnce } from './trail-preview.js'
 import { roleWeightVector } from './persistence/fts.js'
 import { BOOKMARK_KIND, checkpointKindOf, placeChaptersAboveBookmarks, searchCheckpointKindOf, sessionChainWith } from './checkpoints.js'
 import { metadataFilterSql, residueNecessarySql, mediaNecessarySql } from './persistence/metadata-filter.js'
@@ -463,7 +464,8 @@ function displayLenOf(meta: Record<string, unknown> | null, contentLength: numbe
 
 /** C4 read side (D1): a hit on a row with a full tail returns the display
  *  preview plus an availability marker. Presentation-only — never stored,
- *  never indexed (JF-9); exports return the raw content.
+ *  never indexed (JF-9); exports return the raw content, but for a
+ *  hand-back call's row of a lane read (D1835, trail-preview.ts).
  *
  *  Demoted rows advertise their loss the same way: the sweep records the
  *  pre-demotion length and archive path in metadata, so the hit says where
@@ -4583,7 +4585,10 @@ export class FlatStore implements MemoryStore {
    * claims it and that carry no stamp, as the lane key reads them), the newest `limit`, returned oldest first, with
    * the total so a capped trail says what it left out. Attribution
    * metadata, not a namespace (D196): the session the writer shared with
-   * its orchestrator is not consulted.
+   * its orchestrator is not consulted. Every row is returned whole but one
+   * (D1835): the row of the call a subagent handed its report back through
+   * is shown as its preview where the lane's summary is returned with it and
+   * holds the same report (trail-preview.ts).
    */
   writerTrail(writer: string, limit: number): { nodes: ExportedNode[]; total: number } {
     this.ensureOpen()
@@ -4608,9 +4613,15 @@ export class FlatStore implements MemoryStore {
     if (!opensFence) where = `${where} AND ${clientFenceSql('metadata_json')}`
     const total = Number((this.db.prepare(`SELECT COUNT(*) AS n FROM nodes WHERE ${where}`).get(...params) as { n: number }).n)
     const rows = (this.db.prepare(
-      `${EXPORT_COLUMNS}, session_key AS _sk FROM nodes WHERE ${where} ORDER BY created_at DESC, rowid DESC LIMIT ?`,
+      `${EXPORT_COLUMNS}, session_key AS _sk, index_len AS _il, preview_len AS _pl FROM nodes WHERE ${where} ORDER BY created_at DESC, rowid DESC LIMIT ?`,
     ).all(...params, limit) as Array<Record<string, unknown>>).reverse()
-    const nodes = rows.map((r) => this.viewed(withWhose(exportNode(r))))
+    // D1835: a subagent's lane gives its report once: the row of the call it
+    // handed the report back through is its preview where this page's
+    // summary of the lane holds the same report. Every other row, whole.
+    const nodes = reportsGivenOnce(
+      rows.map((r) => this.viewed(withWhose(exportNode(r)))),
+      (n, i) => displayLenOf(applyLiftedBoundaries(n.metadata, rows[i]!['_il'] as number | null, rows[i]!['_pl'] as number | null), n.content.length),
+    )
     // D1140: a row of a lane taken back from a /branch, written while the
     // branch held it, says so.
     const marks = branchHeldMarksOf(this.db, rows.map((r, i) => ({ sessionKey: r['_sk'] as string | null, agentId: nodes[i]!.metadata?.['_writer_agent_id'], createdAt: r['created_at'] })))

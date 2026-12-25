@@ -755,7 +755,8 @@ expect.
   (`tester`, yours `main`, `worktree:<name>`); main-agent captures
   carry none. A finished subagent's report is kept as
   its summary; `treecontext_export` with `writer: "tester"` reads its
-  trail. When the store can tell it apart it searches its own role's
+  trail, the report whole once: the call that handed it back is a preview
+  when the summary in the same reply holds the same report. When the store can tell it apart it searches its own role's
   trail; it can answer your chapter, never retire it (fixed at the drain
   if a note's writer was guessed wrong). A subagent's note lands in its
   own lane even when another agent already wrote it word for word.
