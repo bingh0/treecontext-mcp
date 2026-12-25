@@ -197,13 +197,25 @@ every open session**. What an upgrade changes:
   2. Run `npm install -g treecontext-mcp@0.1.0-beta.5` (`@beta` brings
      beta.6 back), then `treecontext install`, since the uninstall left
      nothing wired.
-  3. In the folder of each store beta.6 opened, while nothing has the store
+  3. In each folder of `~/.treecontext/stores/` that holds
+     `treecontext.db.pre-migration-v54.bak`, while nothing has the store
      open, delete `treecontext.db-wal` and `treecontext.db-shm` if they are
      there, then put that copy in the place of `treecontext.db`. A server
      that was killed leaves those two files, and with them beside it no
      version opens the copy.
 
   What was written after the upgrade is not in the copy.
+
+  **Delete a `treecontext.db-wal` only where you put a copy back.** Anywhere
+  else it can hold the journal's newest notes, or all of them. A project you
+  first used under beta.6 has no copy to put back: the one its folder holds,
+  `treecontext.db.pre-migration-v5.bak`, is empty. beta.5 cannot open that
+  journal. Move its whole folder out of `stores/` as it is, and beta.5 starts
+  an empty journal for the project. The notes stay in the folder you moved:
+  under beta.6 again, while nothing has either open, move the new folder out
+  and put this one back. A project beta.5 never opened but an older version
+  did has a copy with another number, such as `-v37`: beta.5 opens that one,
+  and step 3 holds for it.
 - Install adds one hook for Claude Code, `Interrupt`, where `claude
   --version` answers 2.1.335 or later (§3, "The interrupt hook").
 - Install refreshes the reference skill, and the instruction block in the

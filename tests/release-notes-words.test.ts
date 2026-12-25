@@ -63,7 +63,7 @@ describe('the pages say what beta.6 does (u38-docs, the audit of 2026-12-24)', (
     const version = (JSON.parse(read('package.json')) as { version: string }).version
     if (version === '0.1.0-beta.5') expect(maxSupportedVersion).toBe(56)
     expect(upgrade).toContain('moves from 54 to 56 the first time')
-    expect(upgrade).toContain('`treecontext.db.pre-migration-v54.bak`')
+    expect(upgrade).toContain('copy `treecontext.db.pre-migration-v54.bak` beside it')
     for (const v of migrations.map((m) => m.version).filter((n) => n > 54 && n <= 56)) expect(upgrade).toContain(`Migration 0${v}`)
     // A killed server's log beside the restored copy leaves a store no version opens; and the uninstall leaves nothing wired.
     const back = upgrade.slice(upgrade.indexOf('**Going back.**'))
@@ -71,6 +71,10 @@ describe('the pages say what beta.6 does (u38-docs, the audit of 2026-12-24)', (
       'delete `treecontext.db-wal` and `treecontext.db-shm` if they are there', 'then put that copy in the place of `treecontext.db`'].map((s) => back.indexOf(s))
     expect(steps).not.toContain(-1)
     expect(steps).toEqual([...steps].sort((a, b) => a - b))
+    // A project first used under beta.6 has no such copy, and its log can hold every note it has.
+    expect(back).toContain('In each folder of `~/.treecontext/stores/` that holds `treecontext.db.pre-migration-v54.bak`,')
+    expect(back).toContain('**Delete a `treecontext.db-wal` only where you put a copy back.**')
+    expect(back).toContain('beta.5 cannot open that journal. Move its whole folder out of `stores/` as it is')
   })
 
   it('the README\'s two edges of a task notification are the ones the prompt hook\'s reader has', () => {

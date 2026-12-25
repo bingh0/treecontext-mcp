@@ -173,8 +173,8 @@
  {
   "name": "u38 docs [20]: the skill gives the open runs after the developer's turns",
   "file": "src/server/instructions.ts",
-  "find": "the workflow',\n  'runs still open in this session\\'s chain, the newest developer turns',\n  'since the bookmark",
-  "replace": "the newest',\n  'developer turns, the workflow runs still open in this session\\'s chain,',\n  'since the bookmark",
+  "find": "the workflow',\n  'runs still open in this session\\'s chain, the newest developer turns',\n  'since the newer",
+  "replace": "the newest',\n  'developer turns, the workflow runs still open in this session\\'s chain,',\n  'since the newer",
   "test": "tests/pointer-label.test.ts",
   "filter": "status names each pointer",
   "note": "u38-docs, 2026-12-25, fix round"
@@ -187,5 +187,59 @@
   "test": "tests/pointer-label.test.ts",
   "filter": "status names each pointer",
   "note": "u38-docs, 2026-12-25, fix round"
+ },
+ {
+  "name": "u38 docs [22]: going back deletes the log of every store beta.6 opened",
+  "file": "README.md",
+  "find": "In each folder of `~/.treecontext/stores/` that holds\n     `treecontext.db.pre-migration-v54.bak`, while",
+  "replace": "In the folder of each store beta.6 opened, while",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "the README has the upgrade to beta.6",
+  "note": "u38-docs, 2026-12-25, second fix round"
+ },
+ {
+  "name": "u38 docs [23]: going back does not say that a log elsewhere holds notes",
+  "file": "README.md",
+  "find": "**Delete a `treecontext.db-wal` only where you put a copy back.** Anywhere\n  else it can hold",
+  "replace": "It can hold",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "the README has the upgrade to beta.6",
+  "note": "u38-docs, 2026-12-25, second fix round"
+ },
+ {
+  "name": "u38 docs [24]: the skill counts the developer's turns from the bookmark",
+  "file": "src/server/instructions.ts",
+  "find": "since the newer of that pointer and the bookmark (first",
+  "replace": "since the bookmark (first",
+  "test": "tests/pointer-label.test.ts",
+  "filter": "status names each pointer",
+  "note": "u38-docs, 2026-12-25, second fix round"
+ },
+ {
+  "name": "u38 docs [25]: the packet counts from the older checkpoint",
+  "file": "src/checkpoints.ts",
+  "find": ".sort((a, b) => b.createdAt - a.createdAt)[0] ?? null\n  const after = ",
+  "replace": ".sort((a, b) => a.createdAt - b.createdAt)[0] ?? null\n  const after = ",
+  "test": "tests/pointer-label.test.ts",
+  "filter": "status names each pointer",
+  "note": "u38-docs, 2026-12-25, second fix round"
+ },
+ {
+  "name": "u38 docs [26]: an id of nine characters is the shortest read",
+  "file": "src/id-prefix.ts",
+  "find": "PREFIX_MIN_CHARS = 8",
+  "replace": "PREFIX_MIN_CHARS = 9",
+  "test": "tests/server/export-prefix.test.ts",
+  "filter": "the README says the fewest characters",
+  "note": "u38-docs, 2026-12-25, second fix round"
+ },
+ {
+  "name": "u38 docs [27]: the README says six characters are enough",
+  "file": "README.md",
+  "find": "take the first 8 or more\n  characters",
+  "replace": "take the first 6 or more\n  characters",
+  "test": "tests/server/export-prefix.test.ts",
+  "filter": "the README says the fewest characters",
+  "note": "u38-docs, 2026-12-25, second fix round"
  }
 ]

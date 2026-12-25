@@ -425,7 +425,8 @@ Recommendations for consuming agents:
 `treecontext uninstall` removes MCP registrations, hook scripts, the
 installed skill, and what install's record says it wrote into each
 client's files (hooks and tool approvals), but **never touches your
-journals**. Where a client's file refuses the take-back, uninstall says
+journals**. A hook script or the skill that you edited after install wrote
+it is kept, and uninstall names it. Where a client's file refuses the take-back, uninstall says
 what is left and fails rather than leave hooks running with nothing
 draining them. Deletion is
 always explicit and yours:

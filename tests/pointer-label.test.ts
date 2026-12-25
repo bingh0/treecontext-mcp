@@ -89,6 +89,10 @@ describe('the readers of the label (D1788)', () => {
         await server.close()
       }
 
+      // A bookmark and a developer's turn, both older than the decision: the packet counts from the decision.
+      await put('where I am', 'm', { kind: 'bookmark', next_session: undefined }, now - 260)
+      await store.insert('and the footer?', { metadata: { source: 'auto-capture', role: 'user', session_id: 'm' }, createdAt: now - 230 })
+
       // Selection keeps the two-valued term: the packet's chapter is the
       // newest pointer that is not a bookmark, whatever it is labelled.
       const { text } = buildClearPacket(raw, ['m'], now, '2026-12-24')
@@ -110,6 +114,9 @@ describe('the readers of the label (D1788)', () => {
       expect(runsFirst(withRuns, 'THE RUNS', 'No developer turn has arrived')).toBe(true)
       const packet = skill.slice(skill.indexOf('## After a /clear'), skill.indexOf('## Handoff to a teammate'))
       expect(runsFirst(packet, 'the workflow runs still open', 'the newest developer turns')).toBe(true)
+      expect(text).toContain('Bookmark, 4 minutes old')
+      expect(text).toContain('No developer turn has arrived since the chapter summary')
+      expect(packet).toContain('the newest developer turns since the newer of that pointer and the bookmark')
     } finally {
       raw.close()
       await store.close()

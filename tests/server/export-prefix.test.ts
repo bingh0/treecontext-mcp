@@ -8,7 +8,7 @@
  * the hooks write; this file holds the edges.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
@@ -69,6 +69,17 @@ describe('an entry by its first characters', () => {
     expect(whole.resolved_from, 'a whole id adds no key').toBeUndefined()
     expect(whole.nodes[0].referencedBy).toEqual(byPrefix.nodes[0].referencedBy)
     expect(relied(h.raw, target.nodeId)).toBe(2)
+    await h.close()
+  })
+
+  it('the README says the fewest characters read and the key the reply adds', async () => {
+    const h = await harness()
+    const id = (await h.store.insert('one entry', {})).nodeId
+    const fewest = Array.from({ length: id.length }, (_, i) => i + 1).find((n) => isPrefixCandidate(id.slice(0, n)))!
+    const whole = await h.exp({ node_id: id })
+    const added = Object.keys(await h.exp({ node_id: id.slice(0, fewest) })).filter((k) => !(k in whole))
+    expect(readFileSync(join(import.meta.dirname, '..', '..', 'README.md'), 'utf8').replace(/\s+/g, ' '))
+      .toContain(`\`node_id\` and \`session\` take the first ${fewest} or more characters of an id. One match is read and the reply gives \`${added.join()}\`;`)
     await h.close()
   })
 

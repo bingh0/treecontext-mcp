@@ -497,7 +497,9 @@ who is speaking. The store stamps the writer instead
   places in that checkout).
 - **Lanes as checkouts (D372–D379)**: the main checkout is a lane like
   any linked worktree. In either, a fresh start opens with the lane's own
-  newest chapter (or bookmark) and the entry whose `brief_for` names it
+  newest live resume pointer that is not a bookmark, named by its kind
+  (D1788, D1848), its live bookmark where that is newer or the only one
+  (D908), and the entry whose `brief_for` names it
   (`checkpoints.ts` `selfLines`), and counts the other lanes, naming at
   most three, never their text (D373); status lists the lane's own
   pointers and counts the others (`other_lane_count`, D372); the own
@@ -505,8 +507,9 @@ who is speaking. The store stamps the writer instead
   at query time (`QueryOptions.lane`, `lane-scope.ts`): its sessions'
   rows minus helper trails, its helpers' reports by parent link, the
   handoffs imported there, never an `unregistered` row, with the last
-  place of a relevance page kept for the lane's own matching chapter
-  (D374). A ticket-door worker, a caller that cannot be told apart and an
+  place of a relevance page of two or more kept for the newest of the
+  lane's own live pointers that is not a bookmark and that the search
+  matched, the session's own first (D374, D1776, D1777). A ticket-door worker, a caller that cannot be told apart and an
   unplaced caller search the whole store, the reply's `scope` saying
   which. The recovery snapshot is claimed only by a session of its own
   lane, its row written in the claiming session (D375). `scope: "all"`
