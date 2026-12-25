@@ -25,7 +25,7 @@ import { appendLedgerLine, claimLedgerLines, gapRecordWaits, ledgerPaths, untrus
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import {
-  HELD_PENDING_DIR, listPendingFiles, pendingDirExists, pendingFileBytes, publishMovedLine, publishPending, releasePending, removeEmptySessionDirs,
+  HELD_PENDING_DIR, heldNames, heldPlaces, listPendingFiles, pendingDirExists, pendingFileBytes, publishMovedLine, publishPending, releasePending, removeEmptySessionDirs,
   rewritePending, sweepPendingTemps,
 } from './pending-events.js'
 import { heldEventContent } from './json-cut.js'
@@ -37,6 +37,7 @@ import { readTaskNotificationOf } from '../workflow-runs.js'
 import { OUTAGE_RE } from '../hooks/admission.js'
 import { metAfterBegin, inCheckedWrite } from './node-sqlite.js'
 import { SchemaVersionError } from '../errors/index.js'
+import { SCHEMA_HEAD } from './schema-head.js'
 
 export const SESSION_END_KIND = 'session-end'
 export const STOP_FAILURE_KIND = 'stop-failure'
@@ -110,6 +111,11 @@ export interface HeldEvent {
    *  failure (#28), so the drain lands it there; absent on a line kept
    *  before it was kept (the drain reads the session's annotation). */
   namespace?: string | null
+  /** The store's schema this event waits for: that of the build whose hook
+   *  kept it, whose own code is what acts on it (D706, D1865). A drain of a
+   *  build below it leaves the line where it is, and its family behind it.
+   *  Absent on a line kept before beta.6: any drain that reads it may act. */
+  needs?: number
   /** The gap records of temps of this event's writer that the drain took as
    *  cut short while the writer was suspended: the writer published the event
    *  after all (pending-events.ts publishIn), so those gaps are marked as kept
@@ -365,7 +371,7 @@ export function pendingLedgerExists(dbPath: string): boolean {
  *  owner, group or other write): none is read, replayed or written. The
  *  doctor names them. */
 export function untrustedHeldPlaces(dbPath: string): string[] {
-  return untrustedTempPlaces(dbPath, [HELD_PENDING_DIR, HELD_PENDING_FILE, HELD_SET_ASIDE_FILE, WAITING_SESSIONS_DIR, OUTAGE_SESSIONS_DIR, WAITING_TOLD_DIR, GAP_LEDGER_FILE])
+  return untrustedTempPlaces(dbPath, [HELD_PENDING_DIR, HELD_PENDING_FILE, HELD_SET_ASIDE_FILE, WAITING_SESSIONS_DIR, OUTAGE_SESSIONS_DIR, WAITING_TOLD_DIR, GAP_LEDGER_FILE].flatMap(heldNames))
 }
 
 /** Whether an earlier build's pending ledger, live or claimed, is there. */
@@ -398,7 +404,8 @@ export function newHeldLedgerId(receivedAt: number): string {
 
 /** Keep an event pending beside the store, within the bounds above.
  *  `kept` says how: whole, cut, or not at all (the caller's gap). */
-export function pendHeldEvent(dbPath: string, e: HeldEvent, bounds: { soft?: number; hard?: number } = {}): 'whole' | 'cut' | 'not-kept' {
+export function pendHeldEvent(dbPath: string, kept: HeldEvent, bounds: { soft?: number; hard?: number } = {}): 'whole' | 'cut' | 'not-kept' {
+  const e: HeldEvent = { ...kept, needs: kept.needs ?? SCHEMA_HEAD }
   const soft = bounds.soft ?? PENDING_SOFT_BYTES
   const hard = bounds.hard ?? PENDING_HARD_BYTES
   const ledgerId = e.ledgerId ?? newHeldLedgerId(e.receivedAt)
@@ -511,7 +518,7 @@ const waitingNameOf = heldMarkName
 /** A session's outage mark let go (its waiting mark went), by the name its
  *  marks share. */
 function clearSessionOutage(dbPath: string, name: string): void {
-  for (const dir of ledgerPaths(dbPath, OUTAGE_SESSIONS_DIR)) { try { unlinkSync(join(dir, name)) } catch { /* not here */ } }
+  for (const dir of heldPlaces(dbPath, OUTAGE_SESSIONS_DIR)) { try { unlinkSync(join(dir, name)) } catch { /* not here */ } }
 }
 
 /** The drain's last step each tick: a session with nothing pending any
@@ -550,7 +557,7 @@ export function clearWaitingMarks(dbPath: string, seam: { beforeUnlink?: () => v
   for (const name of freedNames) if (!waiting.has(name)) clearSessionOutage(dbPath, name)
   // An outage's mark with nothing of its session pending (an event no place
   // could keep) goes at the drain's tick, as a waiting mark with no line did.
-  for (const dir of ledgerPaths(dbPath, OUTAGE_SESSIONS_DIR)) {
+  for (const dir of heldPlaces(dbPath, OUTAGE_SESSIONS_DIR)) {
     let names: string[] = []
     try { names = readdirSync(dir) } catch { continue }
     for (const name of names) if (!waiting.has(name)) clearSessionOutage(dbPath, name)
@@ -558,7 +565,7 @@ export function clearWaitingMarks(dbPath: string, seam: { beforeUnlink?: () => v
   if (waiting.size === 0) {
     // The window ended: its outage marks and the told marks go, and an
     // earlier build's empty mark directory.
-    for (const dir of [...ledgerPaths(dbPath, OUTAGE_SESSIONS_DIR), ...ledgerPaths(dbPath, WAITING_TOLD_DIR)]) { try { rmSync(dir, { recursive: true, force: true }) } catch { /* next time */ } }
+    for (const dir of [...heldPlaces(dbPath, OUTAGE_SESSIONS_DIR), ...heldPlaces(dbPath, WAITING_TOLD_DIR)]) { try { rmSync(dir, { recursive: true, force: true }) } catch { /* next time */ } }
     for (const dir of ledgerPaths(dbPath, WAITING_SESSIONS_DIR)) { try { rmdirSync(dir) } catch { /* absent, or a mark landed meanwhile */ } }
   }
   return { remaining: waiting.size, freed }
@@ -566,8 +573,9 @@ export function clearWaitingMarks(dbPath: string, seam: { beforeUnlink?: () => v
 
 /** Beside the store: the sessions already told at their start that events
  *  wait for this version's upgrade (session-start.ts), so a session is told
- *  once; cleared when the window ends. */
-export const WAITING_TOLD_DIR = 'held-events-told'
+ *  once; cleared when the window ends. A name of this build's own, as the
+ *  outage's marks (held-marks.ts). */
+export const WAITING_TOLD_DIR = 'held-events-kept-told'
 
 /** Whether this session was told already; marks it told. */
 export function tellOnce(dbPath: string, sessionId: string): boolean {
@@ -716,6 +724,28 @@ export function doorEventName(e: Pick<HeldEvent, 'payload'>): string {
   return typeof p['tool_name'] === 'string' ? `${name} event of its ${p['tool_name']} call` : `${name} event`
 }
 
+/** Whether a line waits for a later build than one at `schema` (D1865):
+ *  left where it is by its drain, untried and no attempt counted. */
+const waitsForLater = (e: HeldEvent, schema: number): boolean => e.needs !== undefined && e.needs > schema
+
+/** Among a store's pending events, those no server of this build will let
+ *  in: kept by a later build's hooks for a store at its schema (this build
+ *  put back over it before its server ever opened the store), and the later
+ *  ones of their families, which wait behind them as the drain has it.
+ *  `schema`: the highest any of them waits for. Doctor, a session's start
+ *  and a merge say so, since nothing else would. `db`: null where the store
+ *  is not open (the /clear links it holds are then not read). */
+export function heldForLaterBuild(db: Prepares | null, events: HeldEvent[]): { events: HeldEvent[]; schema: number } {
+  const blocked = new Set<string>()
+  const later: HeldEvent[] = []
+  for (const { e, family } of inFamilyOrder(db, events)) {
+    if (!blocked.has(family) && !waitsForLater(e, SCHEMA_HEAD)) continue
+    blocked.add(family)
+    later.push(e)
+  }
+  return { events: later, schema: Math.max(0, ...later.map((e) => e.needs ?? 0)) }
+}
+
 /** What settlePendingEvents did in one tick. */
 export interface PendingSettled { moved: number; replayed: number; setAside: number; putBack: number }
 
@@ -737,7 +767,7 @@ const yieldToEventLoop = (): Promise<void> => new Promise((resolve) => setImmedi
  * so its place (X2). Returns the lines in order, each with its family and
  * its index in `events`.
  */
-function inFamilyOrder(db: Prepares, events: HeldEvent[]): Array<{ e: HeldEvent; family: string; i: number }> {
+function inFamilyOrder(db: Prepares | null, events: HeldEvent[]): Array<{ e: HeldEvent; family: string; i: number }> {
   const parent = new Map<string, string>()
   const find = (k: string): string => {
     let r = k
@@ -747,7 +777,7 @@ function inFamilyOrder(db: Prepares, events: HeldEvent[]): Array<{ e: HeldEvent;
   }
   const union = (a: string, b: string): void => { const ra = find(a); const rb = find(b); if (ra !== rb) parent.set(ra, rb) }
   const lookup = (key: string): string | undefined => {
-    try { return (db.prepare('SELECT value FROM store_config WHERE key = ?').get(...([key] as never[])) as { value: string } | undefined)?.value } catch { return undefined }
+    try { return (db?.prepare('SELECT value FROM store_config WHERE key = ?').get(...([key] as never[])) as { value: string } | undefined)?.value } catch { return undefined }
   }
   const chained = new Set<string>()
   for (const e of events) {
@@ -858,11 +888,16 @@ function readTick(dbPath: string): { files: Array<{ path: string; e: HeldEvent }
  * waiting mark, and `onSessionsDone` hears of it (the window's one gap per
  * session for events cut to fit). `graceMs` is an earlier build's ledger's
  * claim grace (moveLedgerLines); events published by this build wait none.
+ * A line a later build's hooks kept for a store at its schema (D1865) is
+ * left as it is, with every later line of its family: that build's drain
+ * replays them, in order, once its server has migrated the store.
  */
 export async function settlePendingEvents(db: Prepares, dbPath: string, opts: {
   graceMs?: number
   /** The tick's moment, ms (tests); now by default. */
   now?: number
+  /** The drain's own schema: this build's by default. */
+  schema?: number
   land: (e: HeldEvent) => boolean | Promise<boolean>
   replay: (e: HeldEvent) => Promise<boolean>
   onSessionsDone?: (sessions: string[]) => void
@@ -883,7 +918,7 @@ export async function settlePendingEvents(db: Prepares, dbPath: string, opts: {
   let storeDown = false
   for (const { e, family, i } of ordered) {
     const file = files[i]!.path
-    if (blocked.has(family)) { out.putBack++; continue }
+    if (blocked.has(family) || waitsForLater(e, opts.schema ?? SCHEMA_HEAD)) { out.putBack++; blocked.add(family); continue }
     if (!first) await yieldToEventLoop()
     first = false
     // X2: a shutdown met between two lines leaves every line not yet tried
@@ -948,15 +983,16 @@ export async function settlePendingEvents(db: Prepares, dbPath: string, opts: {
  *  carried by a merge or an import, so the other store holds no
  *  registration the copy could settle, and a main agent's failed-turn row
  *  is an ordinary row that travels with its session's rows. */
-export function settlePendingHeldEvents(db: Prepares, dbPath: string, opts: { graceMs?: number; land?: (e: HeldEvent) => boolean } = {}): number {
+export function settlePendingHeldEvents(db: Prepares, dbPath: string, opts: { graceMs?: number; schema?: number; land?: (e: HeldEvent) => boolean } = {}): number {
   if (!hasHeldEvents(db)) return 0
   beforeTick(dbPath, opts.graceMs ?? GAP_CLAIM_GRACE_MS, Date.now())
   let moved = 0
   const { files, known } = readTick(dbPath)
   for (const { path, e } of files) {
     // A door event is replayed only by settlePendingEvents (this build's
-    // drain): here it is left as it is, never held unreplayed.
-    if (e.kind === DOOR_EVENT_KIND) continue
+    // drain): here it is left as it is, never held unreplayed; so is a line
+    // a later build kept (D1865).
+    if (e.kind === DOOR_EVENT_KIND || waitsForLater(e, opts.schema ?? SCHEMA_HEAD)) continue
     try {
       if (opts.land) opts.land(e)
       else insertHeldEvent(db, e)

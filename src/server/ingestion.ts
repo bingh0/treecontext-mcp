@@ -737,7 +737,7 @@ export class IngestionLoop {
           // earlier events, landed before its end in family order, read them.
           for (const e of ends) { try { forgetForkMarkers(storePath, e.sessionId) } catch { /* left beside the store */ } }
         }
-        const grace = this.hookGapGraceMs !== undefined ? { graceMs: this.hookGapGraceMs } : {}
+        const grace = { schema: this.schemaCeiling, ...(this.hookGapGraceMs !== undefined ? { graceMs: this.hookGapGraceMs } : {}) }
         const raw = (this.ctx.store.database as { raw?: DatabaseSync }).raw
         if (land && raw && pendingLedgerExists(this.storePath)) {
           // The events that waited through an upgrade for this build's door

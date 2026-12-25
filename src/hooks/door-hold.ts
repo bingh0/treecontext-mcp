@@ -13,7 +13,7 @@ import { SCHEMA_HEAD as maxSupportedVersion } from '../persistence/schema-head.j
 import { leaseHolders } from '../persistence/leases.js'
 import {
   DOOR_EVENT_KIND, PENDING_HARD_BYTES, anyWaiting, eventLedgerId, markSessionWaiting, pendHeldEvent, pendingBytes,
-  doorEventName, readPendingLines, heldEventOfLine, tellOnce, markSessionOutage, type HeldEvent,
+  doorEventName, readPendingLines, heldEventOfLine, heldForLaterBuild, tellOnce, markSessionOutage, type HeldEvent,
 } from '../persistence/held-events.js'
 import { dbg } from '../debug.js'
 import { emptyJournal, type DoorWait } from './door-wait.js'
@@ -119,7 +119,17 @@ export function waitingLine(db: { prepare(sql: string): { get(...a: never[]): un
     const version = pragmaValue(db as never, 'user_version') as number
     const below = version > 0 && version < maxSupportedVersion && !emptyJournal(db as never)
     if (!below && !anyWaiting(dbPath)) return null
-    const events = readPendingLines(dbPath).map((l) => heldEventOfLine(l)).filter((e) => e.kind === DOOR_EVENT_KIND)
+    const all = readPendingLines(dbPath).map((l) => heldEventOfLine(l))
+    // D1865: what a later build's hooks kept, which no server of this one
+    // lets in, is said first: it is the one wait that does not end by itself.
+    const later = heldForLaterBuild(db as never, all)
+    if (later.events.length > 0) {
+      const n = later.events.length
+      return tellOnce(dbPath, sessionId)
+        ? `treecontext: ${n} event${n === 1 ? '' : 's'} kept beside this store ${n === 1 ? 'waits' : 'wait'} for a later treecontext than this one (for store schema ${later.schema}; this one writes ${maxSupportedVersion}), and ${n === 1 ? 'is' : 'are'} not in searches. Install that version again to let ${n === 1 ? 'it' : 'them'} in; treecontext doctor counts them.`
+        : null
+    }
+    const events = all.filter((e) => e.kind === DOOR_EVENT_KIND)
     const waiting = events.length
     if (waiting === 0) return null
     const older = below && heldByServer(db)

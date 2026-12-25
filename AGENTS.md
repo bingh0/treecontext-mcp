@@ -374,9 +374,10 @@ hand-written models, never the client's word.
   D647): never in staging, which every build's drain journals and purges,
   so no drain of any build reads them; a hook that cannot write the table
   (a store below 038, a refused write) keeps the event pending beside the
-  store, one file per event under `held-events-pending.d/<session>/`
-  (pending-events.ts; an earlier build's `held-events-pending.jsonl` is still
-  read), which this build's drain moves in once by its ledger id. A failure
+  store, one file per event under `held-events-kept.d/<session>/`
+  (pending-events.ts; an earlier build's `held-events-pending.d/` and
+  `held-events-pending.jsonl` are still read), which this build's drain moves
+  in once by its ledger id. A failure
   event is acted on by whoever inserted it (subagent-endings.ts
   `actOnFailure`); a session's end is recorded on its self registration and
   an exit settles what it held open (session-ends.ts). The valve
@@ -407,7 +408,15 @@ hand-written models, never the client's word.
   agent's door events (a launch, the Agent tool's result, a task
   notification, a stop's list, a session start's settling) with their row
   staged as today. An event of a session that has one waiting waits too,
-  whatever the schema (`held-events-waiting/` marks, cleared by the drain).
+  whatever the schema (its session's directory is the mark, removed by the
+  drain). 0.1.0-beta.5's drain replays every event it finds under
+  `held-events-pending.d`, so this build keeps none there, and reads both
+  names through the same functions (pending-events.ts `heldPlaces`, D1865);
+  each event says the schema it waits for (`needs`, that of the build whose
+  hook kept it), and a drain below it leaves the line and its family alone.
+  What no build here can take is said (`heldForLaterBuild`: doctor, a
+  session's start, `stores merge`). Never rename the directories again for a
+  later build, and never drop `needs`.
   This build's drain replays them in order through the hooks' own code
   (`handlePostToolUse`, `handleSubagentStart`, `handleSubagentStop`,
   `promptDoor`, `noteBackgroundTasks`, `sessionStartDoor`), each in ONE

@@ -48,7 +48,12 @@
  *  |                                        | `killed` leaves them as a kill does, to run out. Checked by |
  *  |                                        | hand against the published 0.1.0-beta.5's own server, whose |
  *  |                                        | leases read the same. The store is this build's ladder run  |
- *  |                                        | to that schema and no further                               |
+ *  |                                        | to that schema and no further. `drain` ticks this build's   |
+ *  |                                        | own drain held to that schema: it stands in for the rule an |
+ *  |                                        | older drain follows from beta.6 on (D1865), not for         |
+ *  |                                        | 0.1.0-beta.5's, which reads another directory's name and    |
+ *  |                                        | follows no such rule: a step that needs that one says which |
+ *  |                                        | names hold nothing                                          |
  *  | `writeFakeClaude`                      | the `claude` on PATH whose `--version` install and doctor   |
  *  |                                        | read (journal-install, D290, D304, D338)                    |
  *  | `writeFakeCodex`                       | the `codex` on PATH whose `--version` install and doctor    |
@@ -410,7 +415,8 @@ import { runMigrations } from '../../src/persistence/migrations.js'
 import { migrations } from '../../src/persistence/migrations/index.js'
 import { killProbeTree } from '../../src/server/codex-client.js'
 import { spawnWorker, DOOR_LINE_PREFIX, type WorkerRunResult } from '../../src/ticket-door.js'
-import type { FlatStore } from '../../src/flat-store.js'
+import { FlatStore } from '../../src/flat-store.js'
+import { IngestionLoop } from '../../src/server/ingestion.js'
 import { sandboxedSpawnEnv, nodeTsArgs, CLI_TS } from '../helpers/cli-spawn.js'
 import { placeBuiltPackage } from '../helpers/built-package.js'
 import { TS_ROOT } from './proc.js'
@@ -2275,6 +2281,10 @@ export async function storeOfAnEarlierBuild(dbPath: string, version: number = BE
 }
 
 export interface OlderServer {
+  /** Its drain runs `n` ticks over the store and what waits beside it. */
+  drain(n?: number): Promise<void>
+  /** Its journal, as its tools write it (a brief made in the session). */
+  journal(): Promise<FlatStore>
   /** The session that started it ends: its leases given back. */
   quit(): Promise<void>
   /** Killed outright: its leases left to run out. */
@@ -2288,12 +2298,21 @@ export async function olderServerHolds(w: CaptureWorld): Promise<OlderServer> {
   leases.tryAcquire('ns:project', NS_LEASE_TTL_SECS)
   leases.tryAcquire('drain', DRAIN_LEASE_TTL_SECS)
   let open = true
+  let store: FlatStore | null = null
   const end = async (release: boolean): Promise<void> => {
     if (!open) return
     open = false
     if (release) leases.releaseAll()
+    await store?.close()
     db.close()
   }
+  const schema = (db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version
+  const journal = async (): Promise<FlatStore> => (store ??= await onLadderTo(schema, () => FlatStore.open({ database: db, ownsDatabase: false, schemaCeiling: schema })))
+  const drain = async (n = 3): Promise<void> => {
+    const loop = new IngestionLoop(await journal(), { batchSize: 50, schemaCeiling: schema, storePath: w.dbPath!, hookGapGraceMs: 0, drainLease: { client: leases, ttlSecs: DRAIN_LEASE_TTL_SECS } })
+    // Its replay opens the store with its own ladder, too.
+    await onLadderTo(schema, async () => { for (let i = 0; i < n; i++) await loop.ingestBatch() })
+  }
   w.defer(() => end(false))
-  return { quit: () => end(true), killed: () => end(false) }
+  return { drain, journal, quit: () => end(true), killed: () => end(false) }
 }

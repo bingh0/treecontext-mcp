@@ -1,7 +1,7 @@
 /**
  * Where a held event waits beside the store, as files (#22, #6, #26): each
  * event is its own file in a directory of its session,
- * `held-events-pending.d/<session>/`, beside the store, or, where that
+ * `held-events-kept.d/<session>/`, beside the store, or, where that
  * directory takes no file, under the temp directory's name keyed by the
  * store's path (hooks/gap-ledger.ts ledgerPaths).
  *
@@ -50,12 +50,34 @@ import { ledgerPaths, rawLedgerPaths, tempPlaceTrusted, tempStatTrusted } from '
 
 /** The directory beside the store each waiting event's file is kept in,
  *  under a directory of its session. */
-export const HELD_PENDING_DIR = 'held-events-pending.d'
+export const HELD_PENDING_DIR = 'held-events-kept.d'
 
-/** The places a store's pending events may be kept, in the order a hook
- *  tries them. */
+/**
+ * The names an earlier build keeps the same things under (D1865). The drain
+ * of 0.1.0-beta.5, the first that replays, takes every event it finds under
+ * its own name, whatever build kept it, and lets its marks go; so this build
+ * keeps nothing new there, and still reads all that is there. The rule that
+ * makes another change of name needless is in each event: the schema it
+ * waits for (held-events.ts HeldEvent.needs).
+ */
+const EARLIER_NAME: Readonly<Record<string, string>> = {
+  [HELD_PENDING_DIR]: 'held-events-pending.d', 'held-events-kept-outage': 'held-events-outage', 'held-events-kept-told': 'held-events-told',
+}
+
+/** Every name a thing beside the store may be found under: this build's,
+ *  then the earlier one. */
+export const heldNames = (name: string): string[] => (EARLIER_NAME[name] === undefined ? [name] : [name, EARLIER_NAME[name]])
+
+/** The places to read a thing beside the store from, this build's first
+ *  (written to alone: ledgerPaths of its own name). */
+export function heldPlaces(dbPath: string, name: string): string[] {
+  return heldNames(name).flatMap((n) => ledgerPaths(dbPath, n))
+}
+
+/** The places a store's pending events may be found: this build's own, in
+ *  the order a hook tries them, then an earlier build's. */
 export function pendingRoots(dbPath: string): string[] {
-  return ledgerPaths(dbPath, HELD_PENDING_DIR)
+  return heldPlaces(dbPath, HELD_PENDING_DIR)
 }
 
 /** A session's directory name: a hash of its id (an id is the client's,
@@ -167,7 +189,7 @@ const codeOf = (err: unknown): string | undefined => (err as NodeJS.ErrnoExcepti
 const NO_LINKS = new Set(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EMLINK', 'EXDEV'])
 
 /** The next sequence for a session: one more than the highest it has in
- *  either place, a temp name's included (an event being published, or one
+ *  any place, an earlier build's among them, a temp name's included (an event being published, or one
  *  a crashed writer left for the drain to adopt, keeps its place). */
 function nextSeq(dbPath: string, sessionId: string): number {
   let max = 0
@@ -190,7 +212,7 @@ function stillTrusted(root: string, dbPath: string): boolean {
 /** Make a session's directory (its waiting signal) in the first place that
  *  takes it. Returns the place, or null. */
 export function makeSessionDir(dbPath: string, sessionId: string): string | null {
-  for (const root of pendingRoots(dbPath)) {
+  for (const root of ledgerPaths(dbPath, HELD_PENDING_DIR)) {
     try {
       publicationSeams.beforeMkdir?.(root)
       mkdirSync(join(root, sessionDirName(sessionId)), { recursive: true, mode: 0o700 })
@@ -306,7 +328,7 @@ function publishIn(root: string, dbPath: string, sessionId: string, text: string
 
 /** Publish one event of `sessionId` in the first place that takes it. */
 export function publishPending(dbPath: string, sessionId: string, text: string): boolean {
-  for (const root of pendingRoots(dbPath)) if (publishIn(root, dbPath, sessionId, text)) return true
+  for (const root of ledgerPaths(dbPath, HELD_PENDING_DIR)) if (publishIn(root, dbPath, sessionId, text)) return true
   return false
 }
 
@@ -315,7 +337,7 @@ export function publishPending(dbPath: string, sessionId: string, text: string):
  *  a crash, its name is found taken. */
 export function publishMovedLine(dbPath: string, sessionId: string, text: string, claimedAt: number, index: number): boolean {
   const fixed: PendingName = { seq: 0, sub: index, us: Math.max(0, Math.floor(claimedAt * 1000)), pid: 0, tag: createHash('sha1').update(text).digest('hex').slice(0, 12), bytes: Buffer.byteLength(text) }
-  for (const root of pendingRoots(dbPath)) if (publishIn(root, dbPath, sessionId, text, fixed)) return true
+  for (const root of ledgerPaths(dbPath, HELD_PENDING_DIR)) if (publishIn(root, dbPath, sessionId, text, fixed)) return true
   return false
 }
 
@@ -424,13 +446,15 @@ export function pendingFileBytes(dbPath: string): number {
 export function pendingDirExists(dbPath: string): boolean {
   // One look at each place: for the one in the shared temp directory the
   // same lstat gives the trust test (P3-1: no extra call on a hook's fire).
-  const [beside, inTemp] = rawLedgerPaths(dbPath, HELD_PENDING_DIR) as [string, string]
-  try { if (statSync(beside).isDirectory()) return true } catch { /* none */ }
-  try { const st = lstatSync(inTemp); if (st.isDirectory() && tempStatTrusted(st)) return true } catch { /* none */ }
+  for (const name of heldNames(HELD_PENDING_DIR)) {
+    const [beside, inTemp] = rawLedgerPaths(dbPath, name) as [string, string]
+    try { if (statSync(beside).isDirectory()) return true } catch { /* none */ }
+    try { const st = lstatSync(inTemp); if (st.isDirectory() && tempStatTrusted(st)) return true } catch { /* none */ }
+  }
   return false
 }
 
-/** Whether any of these sessions has its directory in either place. */
+/** Whether any of these sessions has its directory in any place. */
 export function sessionDirExists(dbPath: string, sessionIds: readonly string[]): boolean {
   for (const root of pendingRoots(dbPath)) {
     for (const s of sessionIds) { try { if (statSync(join(root, sessionDirName(s))).isDirectory()) return true } catch { /* not here */ } }

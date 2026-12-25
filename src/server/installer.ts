@@ -33,6 +33,7 @@ import {
   withIdleCompactionOff, type IdleCompactionDecision, type IdleCompactionSetting,
 } from './idle-compaction.js'
 import { leaseHolders } from '../persistence/leases.js'
+import { SCHEMA_HEAD } from '../persistence/schema-head.js'
 import {
   APPROVED_TOOLS, APPROVAL_CLIENT_NAMES, CODEX_APPROVE, NO_TOOL_APPROVALS_FLAG, TOOL_APPROVALS_OFF_COMMAND,
   TOOL_APPROVALS_ON_COMMAND, andList, approvalsChoice, claudeApprovalClause, claudeView, clientStateWords, codexHeadlessClause,
@@ -7346,7 +7347,7 @@ export async function doctor(): Promise<DiagnosticResult[]> {
     // land failed (each has its "[capture gap]" entry), and those still
     // waiting from an upgrade's window for this version's drain to replay
     // them (hooks/door-wait.ts). Silent when there are none.
-    const { setAsideLines, readPendingLines, heldEventOfLine, DOOR_EVENT_KIND, untrustedHeldPlaces } = await import('../persistence/held-events.js')
+    const { setAsideLines, readPendingLines, heldEventOfLine, heldForLaterBuild, DOOR_EVENT_KIND, untrustedHeldPlaces } = await import('../persistence/held-events.js')
     const aside = setAsideLines(dbPath)
     // C-3: a place in the shared temp directory that is not this user's own
     // is never read or replayed; say so.
@@ -7364,15 +7365,23 @@ export async function doctor(): Promise<DiagnosticResult[]> {
     // workflow's result that arrived then says "treecontext doctor says why").
     let outage = 0
     let refusal: string | null = null
+    // D1865: kept by a later version's hooks, which no server of this one lets in.
+    let later: { events: unknown[]; schema: number } = { events: [], schema: 0 }
     try {
-      for (const l of readPendingLines(dbPath)) {
-        const e = heldEventOfLine(l)
-        if (e.kind !== DOOR_EVENT_KIND) continue
+      const pending = readPendingLines(dbPath).map((l) => heldEventOfLine(l))
+      later = heldForLaterBuild(null, pending)
+      for (const e of pending) {
+        if (e.kind !== DOOR_EVENT_KIND || later.events.includes(e)) continue
         if (e.door?.outage) { outage++; refusal ??= e.door.outage } else waiting++
       }
     } catch { /* unreadable: not counted */ }
-    if (aside.lines > 0 || waiting > 0 || outage > 0) {
+    if (aside.lines > 0 || waiting > 0 || outage > 0 || later.events.length > 0) {
       const parts: string[] = []
+      const n = later.events.length
+      if (n > 0) {
+        parts.push(`${n} event${n !== 1 ? 's' : ''} wait${n !== 1 ? '' : 's'} beside it for a later treecontext than this one (for store schema ${later.schema}; this one writes ${SCHEMA_HEAD}): `
+          + `kept by that version's hooks before its server opened the store, and nothing of this version lets ${n !== 1 ? 'them' : 'it'} in`)
+      }
       if (aside.lines > 0) {
         parts.push(`${aside.lines} event${aside.lines !== 1 ? 's' : ''} set aside in ${aside.paths.join(' and ')} after repeated attempts to land ${aside.lines !== 1 ? 'them' : 'it'} failed; `
           + `each has a "[capture gap]" entry saying what was not done, and nothing replays ${aside.lines !== 1 ? 'them' : 'it'}`)
@@ -7385,9 +7394,9 @@ export async function doctor(): Promise<DiagnosticResult[]> {
           + `for the drain to write once the store can be written; until then the journal is unavailable to them, and a workflow's result that arrives meanwhile is told so`)
       }
       results.push({
-        check: 'Held events', status: aside.lines > 0 || outage > 0 ? 'warn' : 'ok',
+        check: 'Held events', status: aside.lines > 0 || outage > 0 || n > 0 ? 'warn' : 'ok',
         detail: `${boundStore}: ${parts.join('; ')}`,
-        ...(aside.lines > 0
+        ...(n > 0 ? { fix: `Install the later version again (npm install -g treecontext-mcp@beta), run treecontext install --force, and start a session: its server lets ${n !== 1 ? 'them' : 'it'} in` } : aside.lines > 0
           ? { fix: `Read the "[capture gap]" entries in ${dbPath}; each set-aside line keeps the event whole, as the client sent it, for a reader` }
           : {}),
       })

@@ -2025,7 +2025,10 @@ to say.
   disk space, end the process holding the lock, fix the permissions): the
   server writes them, in order and at their moments, once the store can
   be written. Until then a workflow's result that arrives is told "the
-  journal is unavailable".
+  journal is unavailable". Events that wait "for a later treecontext than
+  this one" were kept by a later version's hooks before you went back to
+  this one, and nothing of this version lets them in: install that version
+  again and start a session (`warn`; a session's start says it too).
 - **`Held events place`.** A place in the shared temp directory, worked
   out from the store's path, that is a link, belongs to another user or is
   writable by group or others: nothing in it is read or replayed (`warn`). What to
