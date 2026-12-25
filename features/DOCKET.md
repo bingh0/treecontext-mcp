@@ -9554,3 +9554,17 @@ D1806 2026-12-24 [V] ratifies D1786
   resp:  the report of a ticket-door worker whose ticket names the role `worker` or no role is not fenced at an import or a merge, as `D1786` has it; with it stands `D1785`: an older note an agent saved with the kind `subagent-summary` and no agent type lands fenced when it is exported and imported, restored or merged, and a compaction summary delivered again after retention shortened or archived the first, or after a restore, can make a second entry [V]
   touches: D1786 D1785 D1784 D360 D165
 # the owner's ruling of 2026-12-24, in chat, the same exchange as `D1804`; he asked whether an imported entry carries a mark by which a suspect set can be found later, and was answered from the import rule: the receiving store stamps every imported row as arrived by import, with the file, the sender the file names, the importer and the moment, keeps it in a lane of its own, moves the file's claims of writer, role and session into a block of claims, and shows it as imported from its file (`D360`, `D165`); not built and noted for after `0.1.0-beta.6`: one door that lists or sets aside everything one import brought, and a count of imports in doctor
+
+D1839 2026-12-25 [V]
+  resp:  the dependency bump that `D1714` left open for `0.1.0-beta.6` is made on a branch of its own, one step to a commit, in this order: gherkin-node-test at `0.13`, pinned exactly, if it is out; the vitest family together; `@types/node`; `oxlint` alone; the full suite and the matrix of three systems run on that branch alone; and the dependency bot's pull requests are closed as replaced, never merged to `main` [V]
+  ->     structural
+  serves: N26
+  touches: D1714 D322
+# the owner's ruling of 2026-12-02, by a structured question: the option he chose, in the coordinator's wording (recs-smalls, Part 1 item 11 and Part 2 C7); written here by unit u27-dependencies
+
+D1840 2026-12-25 [I]
+  resp:  each development dependency the order of `D1839` or the bot's two pull requests name stands at the latest stable version of `2026-12-25`: `vitest` and `@vitest/coverage-v8` `5.1.2`, `@types/node` `26.6.12`, `oxlint` `1.99.0`, `tsx` `4.23.16`, `vite` `8.4.6`, `@modelcontextprotocol/client` `2.6.0`, and `cross-spawn`, which only that test client brings, `7.1.2`, the newest it admits; gherkin-node-test `0.13` was not out, and `0.12.1` stays [I]
+  ->     structural
+  serves: N26
+  touches: D1839 D322
+# the builder's reading: the order after `oxlint` (`tsx`, `vite`, the test client, `cross-spawn`), a commit for each, and the registry's newest over the bot's older numbers are not in the ruling's words; the results are in docs/build/beta.6/u27-dependencies.md
