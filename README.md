@@ -2108,6 +2108,9 @@ treecontext uninstall     # removes MCP entries, hooks and skill from every agen
 npm uninstall -g treecontext-mcp
 ```
 
+It takes out only what treecontext wrote. A hook of yours or of another tool
+stays where it is, whatever its name or its command says (D1877).
+
 Narrower forms, when you want to keep most of the setup:
 
 ```bash
