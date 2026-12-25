@@ -1,10 +1,10 @@
 {
   "client": "Claude Code",
-  "version": "2.1.328",
-  "read_at": "2026-11-19",
+  "version": "2.1.358",
+  "read_at": "2026-12-24",
   "sources": [
-    "hooks reference, code.claude.com/docs/en/hooks, read 2026-11-09 at Claude Code 2.1.319, re-read 2026-11-10 at 2.1.322, 2026-11-18 at 2.1.327 and 2026-11-19 at 2.1.328; the reference's lifecycle table names the same 33 events each time",
-    "live headless runs recorded in 2.1.319/, 2.1.321/, 2.1.327/ and 2.1.328/, and one terminal session recorded in 2.1.327/ (terminal-clear-stop-restart.ndjson); the 2.1.327 and 2.1.328 probes registered a dump hook on all 33 events"
+    "hooks reference, code.claude.com/docs/en/hooks, read 2026-11-09 at Claude Code 2.1.319, re-read 2026-11-10 at 2.1.322, 2026-11-18 at 2.1.327, 2026-11-19 at 2.1.328 and 2026-12-24 at 2.1.358; the reference's lifecycle table named the same 33 events until 2.1.328, and names 35 at 2.1.358: PreSkillShellCommand (from 2.1.332) and Interrupt (from 2.1.335) are new",
+    "live headless runs recorded in 2.1.319/, 2.1.321/, 2.1.327/ and 2.1.328/, and terminal sessions recorded in 2.1.327/ (terminal-clear-stop-restart.ndjson) and 2.1.358/ (esc-during-call-and-reply.ndjson); the 2.1.327 and 2.1.328 probes registered a dump hook on all 33 events, the 2.1.358 one on all 35"
   ],
   "provenance": "Event names come from the client's hooks reference and the recordings; `when`, `disposition` and `lost` are treecontext's own words. Nothing mechanical sees an event the client has that neither this list nor a recording names, so the hooks reference is re-read at every client upgrade (the census's version line is the reminder).",
   "events": [
@@ -28,7 +28,7 @@
     },
     {
       "event": "PostToolUseFailure",
-      "when": "a tool call fails or is interrupted",
+      "when": "a tool call fails; not when the developer interrupts it (recorded at 2.1.358: PreToolUse, then Interrupt, and nothing else)",
       "disposition": "wired",
       "observed": true
     },
@@ -57,6 +57,12 @@
       "observed": true
     },
     {
+      "event": "Interrupt",
+      "when": "an interrupt ends the main conversation's turn (Esc, Ctrl+C, a stop request), in place of a Stop; from 2.1.335. Never while the client is exiting, nor when queued messages are sent with Ctrl+Enter (the hooks reference)",
+      "disposition": "wired",
+      "observed": true
+    },
+    {
       "event": "PreCompact",
       "when": "before the client compacts the context",
       "disposition": "wired",
@@ -73,15 +79,22 @@
       "event": "UserPromptExpansion",
       "when": "a typed command expands into a prompt",
       "disposition": "not-captured",
-      "lost": "the text a typed command expands into; the journal holds the prompt as submitted. Not verified live",
-      "observed": false
+      "lost": "the text a typed command expands into; the journal holds the prompt as submitted",
+      "observed": true
+    },
+    {
+      "event": "PreSkillShellCommand",
+      "when": "before a shell command a skill or a typed command injects runs, while it loads; from 2.1.332",
+      "disposition": "not-captured",
+      "lost": "that such a command ran, and its output: PreToolUse does not fire for it and no event follows it",
+      "observed": true
     },
     {
       "event": "PreToolUse",
       "when": "before a tool call runs",
       "disposition": "wired",
       "scope": "wired for treecontext's own tools only (matcher mcp__.*__treecontext_.*, any server key): the call record of who makes each treecontext call (D1240); for every other tool nothing is captured, as the loss line says",
-      "lost": "a call's start. A call's end is captured through PostToolUse, PostToolUseFailure or the batch's account; a call still running when the client dies, or when its workflow is stopped (recorded at 2.1.327: a workflow subagent's call cut by a stop sends PreToolUse and nothing after it), leaves no entry",
+      "lost": "a call's start. A call's end is captured through PostToolUse, PostToolUseFailure or the batch's account; a call the developer stops is read from the client's transcript at the Interrupt event; a call still running when the client dies, or when its workflow is stopped (recorded at 2.1.327: a workflow subagent's call cut by a stop sends PreToolUse and nothing after it), leaves no entry",
       "observed": true
     },
     {

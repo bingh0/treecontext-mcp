@@ -163,14 +163,16 @@ export const HANDOFF_CLAIMS_KEY = '_handoff_claims'
 export const WORKFLOW_SUMMARY_CLAIM = '_workflow_summary'
 
 /** The journal's own lines written into a lane as captured events (T3):
- *  the mark of a subagent resumed under its id (D608) and the row of the
- *  main agent's failed turn (D647). Captured (`auto-capture`), so the valve
+ *  the mark of a subagent resumed under its id (D608), the row of the main
+ *  agent's failed turn (D647) and the line of a turn interrupted on Claude
+ *  Code (D1819; Codex's is a capture-gap row, D408). Captured (`auto-capture`), so the valve
  *  evicts and demotes them with their session and they dedup in their own
  *  lane; indexed in the tool column (fts-columns.ts attributeColumn), so a
  *  search ranks them as a tool event, never as an agent's note or prose. */
 export const RESUMED_KIND = 'subagent-resumed'
 export const TURN_FAILED_KIND = 'turn-failed'
-export const JOURNAL_LINE_KINDS: readonly string[] = [RESUMED_KIND, TURN_FAILED_KIND]
+export const INTERRUPTED_TURN_KIND = 'interrupted-turn'
+export const JOURNAL_LINE_KINDS: readonly string[] = [RESUMED_KIND, TURN_FAILED_KIND, INTERRUPTED_TURN_KIND]
 
 /** The tombstone of a workflow run's captured tool calls moved out to make
  *  room (D579, D645, FlatStore.archiveRunCallsForRoom): the run it names,

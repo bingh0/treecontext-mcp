@@ -720,7 +720,9 @@ export const installDefiner = (reg: Registry<InstallWorld>): void => {
   reg.define(/^an installation wired before a capture event was added is reported by doctor with the command that wires it$/, async (w: InstallWorld) => {
     // The real CLI under a redirected HOME: a settings file holding
     // treecontext's entries without the two events added by D400 and D401.
+    // A Claude Code that has every event, so Interrupt is wired too (D1821).
     await openInstallWorld(w, ['.claude'])
+    setClaudeVersion(w, '2.1.358')
     expect(tcCli(w, ['install', '--yes']).status).toBe(0)
     const settingsPath = join(w.ihome!, '.claude', 'settings.json')
     // step-lint: allow unearned-absence -- the same step, with two events removed, finds the row by this same text (the findIndex below): the needle fires
@@ -751,6 +753,66 @@ export const installDefiner = (reg: Registry<InstallWorld>): void => {
       // step-lint: allow unearned-absence -- the same loop turn found the row by this same text (the findIndex above): the needle fires
       expect(tcCli(w, ['doctor']).stdout).not.toMatch(/capture events/)
     }
+  })
+
+  // ── D1821: the interrupt event and the client's version ─────────────
+  const INTERRUPT_SCRIPT = /tc-interrupt/
+  /** The developer's own hook for the event, and one of theirs beside it. */
+  const DEVELOPERS_INTERRUPT = { matcher: 'user', hooks: [{ type: 'command', command: 'my-interrupt-log' }] }
+  const claudeSettings = (w: InstallWorld): string => join(w.ihome!, '.claude', 'settings.json')
+  const interruptEntries = (w: InstallWorld): Array<{ matcher?: string; hooks: Array<{ command: string }> }> =>
+    ((JSON.parse(readFileSync(claudeSettings(w), 'utf8')) as { hooks?: Record<string, never> }).hooks?.['Interrupt'] ?? []) as never
+  const interruptSaid = (out: string): string[] => out.split('\n').filter((l) => /^ {2}hooks: Interrupt/.test(l))
+  reg.define(/^a Claude Code whose version (reads \d+\.\d+\.\d+|cannot be read) and whose settings hold (the hooks of an install without the event|treecontext's hook for the event)$/, async (w: InstallWorld, version: unknown, before: unknown) => {
+    await openInstallWorld(w, ['.claude'])
+    mkdirSync(join(w.ihome!, '.claude'), { recursive: true })
+    writeFileSync(claudeSettings(w), JSON.stringify({ model: 'opus', hooks: { Interrupt: [DEVELOPERS_INTERRUPT] } }, null, 2) + '\n')
+    // The settings as this build's own install wrote them for a client that
+    // has the event, or for one that has not.
+    const held = before === "treecontext's hook for the event"
+    setClaudeVersion(w, held ? '2.1.335' : '2.1.300')
+    expect(tcCli(w, ['install', '--yes']).status).toBe(0)
+    expect(INTERRUPT_SCRIPT.test(JSON.stringify(interruptEntries(w)))).toBe(held)
+    setClaudeVersion(w, version === 'cannot be read' ? null : String(version).slice('reads '.length))
+  })
+  reg.define(/^the settings hold treecontext's hook for the interrupt event: (yes|no)$/, (w: InstallWorld, after: unknown) => {
+    const ours = interruptEntries(w).flatMap((m) => m.hooks.map((h) => ({ matcher: m.matcher, command: h.command }))).filter((h) => INTERRUPT_SCRIPT.test(h.command))
+    expect(ours).toHaveLength(after === 'yes' ? 1 : 0)
+    if (after === 'yes') {
+      expect(ours[0]!.matcher, 'a matcher would leave some interrupts out').toBeUndefined()
+      expect(ours[0]!.command).toMatch(/ --client claude-code$/)
+    }
+  })
+  reg.define(/^the developer's own hook for the interrupt event is as it was$/, (w: InstallWorld) => {
+    expect(interruptEntries(w).filter((m) => !m.hooks.some((h) => INTERRUPT_SCRIPT.test(h.command)))).toEqual([DEVELOPERS_INTERRUPT])
+  })
+  reg.define(/^install says of the interrupt event (it is not written, and from which version it comes|it is taken out, and from which version it comes|what it is for|it is not written, the version not being readable|it is left as it was, the version not being readable)$/, (w: InstallWorld, said: unknown) => {
+    const lines = interruptSaid(w.iInstallRun!.stdout)
+    const purpose = '  hooks: Interrupt (a turn you interrupt and the calls it stops)'
+    const want: Record<string, Array<string | RegExp>> = {
+      'it is not written, and from which version it comes': [/^ {2}hooks: Interrupt not written: Claude Code 2\.1\.334 has no such event.*leave nothing in the journal\. It comes with 2\.1\.335/],
+      'it is taken out, and from which version it comes': [/^ {2}hooks: Interrupt taken out: Claude Code 2\.1\.334 has no such event.*It comes with 2\.1\.335/],
+      'what it is for': [purpose],
+      'it is not written, the version not being readable': [/^ {2}hooks: Interrupt not written: Claude Code's version could not be read.*leave nothing in the journal/],
+      'it is left as it was, the version not being readable': [purpose, /^ {2}hooks: Interrupt left as it was: Claude Code's version could not be read/],
+    }
+    const expected = want[String(said)]!
+    expect(lines, w.iInstallRun!.stdout).toHaveLength(expected.length)
+    expected.forEach((e, i) => { expect(lines[i]).toMatch(e instanceof RegExp ? e : new RegExp(`^${e.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`)) })
+  })
+  reg.define(/^doctor says of it (this version has no such event|nothing|the version could not be read and the event is (?:not )?wired)$/, (w: InstallWorld, row: unknown) => {
+    const rows = w.iDoctorRun!.stdout.split('\n').filter((l) => /Interrupted turns:/.test(l) || /capture events: .*Interrupt/.test(l))
+    if (row === 'nothing') { expect(rows).toEqual([]); return }
+    expect(rows, w.iDoctorRun!.stdout).toHaveLength(1)
+    expect(rows[0]).toMatch(/^\[ok\]\s+Interrupted turns:/)
+    expect(rows[0]).toMatch(row === 'this version has no such event' ? /Claude Code 2\.1\.334 has no Interrupt event, so .*it comes with 2\.1\.335/
+      : row === 'the version could not be read and the event is wired' ? /version could not be read.*the event is wired, and install leaves it so/
+        : /version could not be read.*the event is not wired, so .*leave nothing in the journal/)
+  })
+  reg.define(/^running install a second time leaves the settings file as it is, byte for byte$/, (w: InstallWorld) => {
+    const once = readFileSync(claudeSettings(w), 'utf8')
+    expect(tcCli(w, ['install', '--yes']).status).toBe(0)
+    expect(readFileSync(claudeSettings(w), 'utf8')).toBe(once)
   })
 
   // ── doctor ──────────────────────────────────────────────────────────

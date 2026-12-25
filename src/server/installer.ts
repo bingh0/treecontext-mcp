@@ -32,6 +32,7 @@ import {
   installStatePath, parseTolerantJson, readIdleCompaction, readSettingsObject, recordIdleCompactionWrite, removeIdleCompactionWritten,
   withIdleCompactionOff, type IdleCompactionDecision, type IdleCompactionSetting,
 } from './idle-compaction.js'
+import { INTERRUPT_EVENT, interruptInstallLine, interruptRow, interruptSupport, wiresInterrupt } from './claude-event-floors.js'
 import { leaseHolders } from '../persistence/leases.js'
 import {
   APPROVED_TOOLS, APPROVAL_CLIENT_NAMES, CODEX_APPROVE, NO_TOOL_APPROVALS_FLAG, TOOL_APPROVALS_OFF_COMMAND,
@@ -1694,6 +1695,8 @@ export function installClaudeHookScripts(dryRun: boolean, debug = false): Action
     'agy': hookScriptContent('agy', debug),
     // D1240: who makes each treecontext call (PreToolUse).
     'call-record': hookScriptContent('call-record', debug),
+    // D1816: a turn an interrupt ended, and the calls it stopped.
+    'interrupt': hookScriptContent('interrupt', debug),
   }
   const scripts: Array<[string, string]> = claudeHookScriptPaths().map((p) => {
     const stem = basename(p).slice(TC_HOOK_PREFIX.length).replace(/\.cmd$/, '')
@@ -2359,10 +2362,12 @@ export function claudeSessionStartUnwired(settings: Record<string, unknown>): st
  *  installation wired by a build from before an event was added (D402;
  *  PostToolUseFailure and PostToolBatch, D400 and D401). Empty when the
  *  settings hold no treecontext entry at all, which other rows report. */
-export function claudeCaptureEventsUnwired(settings: Record<string, unknown>): string[] {
+export function claudeCaptureEventsUnwired(settings: Record<string, unknown>, claudeVersion: string | null = null): string[] {
   const view = ownedHookView(settings['hooks'])
   if (Object.keys(view).length === 0) return []
-  return Object.keys(claudeHooksBlock()).filter((event) => !(event in view))
+  // D1821: the Interrupt event is missed only by a client known to have it;
+  // for any other its own row speaks (claude-event-floors.ts interruptRow).
+  return Object.keys(claudeHooksBlock()).filter((event) => !(event in view) && (event !== INTERRUPT_EVENT || interruptSupport(claudeVersion) === 'has-it'))
 }
 
 /** The tool name a search is called by under the server key install
@@ -2412,6 +2417,7 @@ const CLAUDE_EVENT_MISSED: Readonly<Record<string, string>> = {
   SessionEnd: "a session's end is not read",
   StopFailure: 'a failed subagent reads live until its workflow finishes',
   PreToolUse: "a subagent's search made while another agent of the session is active cannot be told from the main agent's",
+  Interrupt: 'a turn the developer interrupts, and a call it stops, leave nothing',
 }
 
 /** Doctor's words for the unwired events: each event and what is missed,
@@ -2435,6 +2441,8 @@ function applyClaudeHookBlock(
   // D404: the client each command names, from which the hook takes its
   // client; null writes commands that name none (a copy for another client).
   client: string | null = CLAUDE_CODE_CLIENT,
+  // D1821: whether the Interrupt event is written (claude-event-floors.ts).
+  interrupt = true,
 ): Record<string, ClaudeHookMatcher[]> {
   const hooksDir = join(homedir(), '.claude', HOOK_SCRIPTS_DIR_NAME)
   const ext = process.platform === 'win32' ? '.cmd' : ''
@@ -2455,6 +2463,7 @@ function applyClaudeHookBlock(
   const sessionEndCmd = hookCmd('session-end')
   const stopFailureCmd = hookCmd('stop-failure')
   const callRecordCmd = hookCmd('call-record')
+  const interruptCmd = hookCmd('interrupt')
 
   // A developer's hook of another type (Claude Code's prompt, agent or http
   // hook) carries no `command`: it is never ours, and is kept (D1540); nor is
@@ -2607,6 +2616,18 @@ function applyClaudeHookBlock(
     hooks.PreToolUse = preToolUse
   }
 
+  // Interrupt (D1816, D1821): a turn an interrupt ended, and the calls it
+  // stopped, which no other event reports (hooks/interrupt.ts). Claude Code's
+  // own block alone, and only where the client found has the event; a script
+  // of its own, not `tc-stop` as on Codex, so an older package's dispatcher
+  // meeting this entry knows no such hook and exits 0, instead of taking the
+  // interrupt for a stop.
+  if (client !== null && interrupt) {
+    const onInterrupt = hooks.Interrupt ?? []
+    ensureHookEntries(onInterrupt, undefined, [interruptCmd])
+    hooks.Interrupt = onInterrupt
+  }
+
   return hooks
 }
 
@@ -2632,12 +2653,14 @@ const CLAUDE_HOOK_PURPOSE: Readonly<Record<string, string>> = {
   SessionEnd: "the session's end and the reason the client gave",
   StopFailure: 'a turn that ended on an error, a subagent\'s naming it',
   PreToolUse: 'who makes each treecontext call',
+  Interrupt: 'a turn you interrupt and the calls it stops',
 }
 
 /** The install summary's hook lines, one per event of the block install
- *  writes, read from that block itself (D250). */
-export function claudeHookSummaryLines(): string[] {
-  return Object.keys(claudeHooksBlock()).map((event) => {
+ *  writes, read from that block itself (D250); `interrupt` false where the
+ *  file was given none (D1821). */
+export function claudeHookSummaryLines(interrupt = true): string[] {
+  return Object.keys(applyClaudeHookBlock({}, CLAUDE_CODE_CLIENT, interrupt)).map((event) => {
     const purpose = CLAUDE_HOOK_PURPOSE[event]
     return `  hooks: ${event}${purpose ? ` (${purpose})` : ''}`
   })
@@ -2645,7 +2668,9 @@ export function claudeHookSummaryLines(): string[] {
 
 /**
  * The Claude Code hooks block exactly as install writes it into an empty
- * settings file today: treecontext's own entries and nothing else.
+ * settings file today, for a client that has every event it names (an older
+ * one is given no Interrupt, D1821): treecontext's own entries and nothing
+ * else.
  */
 export function claudeHooksBlock(): Record<string, ClaudeHookMatcher[]> {
   return applyClaudeHookBlock({})
@@ -2687,7 +2712,15 @@ export function applyIdleCompaction(
   return { decision, line: installLine(decision, version, settingsPath, dryRun), written, statePath }
 }
 
-export function upsertClaudeSettingsHooks(path: string, dryRun: boolean): ActionResult {
+/** Whether a Claude settings object holds treecontext's Interrupt entry. */
+export function holdsInterruptHook(settings: Record<string, unknown>): boolean {
+  return INTERRUPT_EVENT in ownedHookView(settings['hooks'])
+}
+
+/** `claudeVersion`: the Claude Code found (readClaudeVersion), which decides
+ *  whether the Interrupt event is written, kept or taken out (D1821); null
+ *  is a version that could not be read. */
+export function upsertClaudeSettingsHooks(path: string, dryRun: boolean, claudeVersion: string | null = null): ActionResult {
   // Read the way Claude Code reads it (comments and trailing commas are the
   // user's valid settings, and every key in them survives); a file that is
   // not a settings object at all is backed up beside itself before it is
@@ -2700,7 +2733,7 @@ export function upsertClaudeSettingsHooks(path: string, dryRun: boolean): Action
     const bak = backupCorrupt(path)
     console.error(`[warn] ${path} is not a settings object — backed up to ${bak}`)
   }
-  data.hooks = applyClaudeHookBlock((data.hooks ?? {}) as Record<string, ClaudeHookMatcher[]>)
+  data.hooks = applyClaudeHookBlock((data.hooks ?? {}) as Record<string, ClaudeHookMatcher[]>, CLAUDE_CODE_CLIENT, wiresInterrupt(claudeVersion, holdsInterruptHook(data)))
 
   if (dryRun) return { type: 'hook-settings', path, status: 'dry-run' }
   atomicWrite(path, JSON.stringify(data, null, 2) + '\n')
@@ -4353,7 +4386,12 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
         agentResult.actions.push(...scriptResults)
         // The user's key, read before the hooks step touches the file (D361).
         const idleBefore = agent.slug === 'claude' ? readIdleCompaction(settingsPath) : null
-        const settingsResult = upsertClaudeSettingsHooks(settingsPath, opts.dryRun)
+        // The Claude Code found decides about the Interrupt event (D1821) and
+        // the idle-compaction key (D304): read once, before the write.
+        const claudeVersion = await readClaudeVersion()
+        const settingsBefore = readSettingsObject(settingsPath)
+        const interruptHeld = settingsBefore.state === 'ok' && holdsInterruptHook(settingsBefore.data)
+        const settingsResult = upsertClaudeSettingsHooks(settingsPath, opts.dryRun, claudeVersion)
         agentResult.actions.push(settingsResult)
         wroteIn(settingsPath, agent.slug, 'hooks-block', claudeProfile(agent.slug), settingsResult.status)
         // Name the files, not just the events. A dry run that lists the
@@ -4367,7 +4405,7 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
         // Also sync to all CCS instance settings (shared + bare instances)
         for (const ccsPath of getCcsHookTargets()) {
           if (ccsPath === settingsPath) continue
-          const ccsResult = upsertClaudeSettingsHooks(ccsPath, opts.dryRun)
+          const ccsResult = upsertClaudeSettingsHooks(ccsPath, opts.dryRun, claudeVersion)
           agentResult.actions.push(ccsResult)
           wroteIn(ccsPath, 'claude', 'hooks-block', dirname(ccsPath), ccsResult.status)
           console.log(`  hooks: synced to CCS (${ccsPath}) [${ccsResult.status}]`)
@@ -4391,7 +4429,7 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
             // fails the agent, which is wired by then: the allow rules, the
             // idle-compaction key and the skill below are still written.
             try {
-              const kept = upsertClaudeSettingsHooks(home.path, opts.dryRun)
+              const kept = upsertClaudeSettingsHooks(home.path, opts.dryRun, claudeVersion)
               agentResult.actions.push(kept)
               wroteIn(home.path, 'claude', 'hooks-block', claudeHomeDir(), kept.status)
               console.log(`  hooks: ${home.hooks ? `treecontext's also in ${home.path}, kept and written as this build writes them` : `also ${home.path}`} [${kept.status}] — ${home.readers.length > 0 ? `${home.readers.join('; ')}; ` : ''}Claude Code reads ${settingsPath} while CLAUDE_CONFIG_DIR is set, and runs a hook that is in both files once`)
@@ -4404,11 +4442,13 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
         }
         // The events listed are the block's own keys, so the summary can
         // never name fewer events than install wrote (D250).
-        for (const line of claudeHookSummaryLines()) console.log(line)
+        for (const line of claudeHookSummaryLines(wiresInterrupt(claudeVersion, interruptHeld))) console.log(line)
+        const interruptLine = interruptInstallLine(claudeVersion, interruptHeld, opts.dryRun)
+        if (interruptLine !== null) console.log(interruptLine)
         // Claude Code's own idle compaction (D290): only Claude Code reads
         // this key, so not the other clients that share the hook format.
         if (agent.slug === 'claude' && idleBefore) {
-          const idle = applyIdleCompaction(settingsPath, await readClaudeVersion(), opts.dryRun, idleBefore)
+          const idle = applyIdleCompaction(settingsPath, claudeVersion, opts.dryRun, idleBefore)
           if (idle.written) agentResult.actions.push({ type: 'hook-settings', path: settingsPath, status: 'updated', detail: `${IDLE_COMPACTION_KEY} off` })
           if (idle.line) console.log(idle.line)
           if (idle.statePath) {
@@ -5837,6 +5877,10 @@ export function claudeHooksBlockState(platform: Platform, file?: string | null):
   // F11: the fork's start alone missing is the fork row's (D895), never a
   // stale block for the clients that read it and send no `fork` start.
   const block = claudeHooksBlock()
+  // D1821: so is the Interrupt event alone missing, where the client found
+  // has none: the capture-events row's, or its own.
+  if (!(INTERRUPT_EVENT in view)) delete block[INTERRUPT_EVENT]
+  if (hookViewDifferences(view, ownedHookView(block)).length === 0) return 'installed'
   block['SessionStart'] = (block['SessionStart'] ?? []).filter((m) => m.matcher !== 'fork')
   return hookViewDifferences(view, ownedHookView(block)).length === 0 ? 'installed' : 'stale'
 }
@@ -7750,6 +7794,9 @@ export async function doctor(): Promise<DiagnosticResult[]> {
   const modeFixes: string[] = []
   // The Codex on PATH, read once if a Codex row needs it.
   let codexVersion: { version: string | null } | undefined
+  // The Claude Code on PATH, read once for the rows that need its version.
+  let claudeRead: Promise<string | null> | undefined
+  const claudeVersionOnce = (): Promise<string | null> => (claudeRead ??= readClaudeVersion())
   let agentsTotal = 0
   /** The install command an approvals clause names as its remedy, per row: the row's fix must name the same one. */
   const approvalRemedies = new Map<DiagnosticResult, string>()
@@ -7959,7 +8006,7 @@ export async function doctor(): Promise<DiagnosticResult[]> {
           // event was added (PostToolUseFailure and PostToolBatch, D400 and
           // D401) keeps the events it had and never hears the new one, so
           // the calls only that event carries are never journaled.
-          const missing = claudeCaptureEventsUnwired(readJsonSafe(settingsPath))
+          const missing = claudeCaptureEventsUnwired(readJsonSafe(settingsPath), await claudeVersionOnce())
           if (missing.length > 0) {
             results.push({
               check: `${agent.name}: capture events`, status: 'warn',
@@ -8256,8 +8303,14 @@ export async function doctor(): Promise<DiagnosticResult[]> {
     if (agent.slug === 'claude') {
       const settingsPath = getHookSettingsPath(agent, platform)
       if (settingsPath) {
-        const row = idleCompactionRow(await readClaudeVersion(), readIdleCompaction(settingsPath), settingsPath)
+        const row = idleCompactionRow(await claudeVersionOnce(), readIdleCompaction(settingsPath), settingsPath)
         results.push({ check: 'Idle compaction', ...row })
+        // D1821: the Interrupt event has a floor of its own; what the client
+        // found makes of it is said where the capture-events row cannot.
+        const settings = readJsonSafe(settingsPath)
+        const interrupt = Object.keys(ownedHookView(settings['hooks'])).length > 0
+          ? interruptRow(await claudeVersionOnce(), holdsInterruptHook(settings), `treecontext install --force --agent ${agent.slug}`) : null
+        if (interrupt !== null) results.push({ check: 'Interrupted turns', ...interrupt })
       }
     }
     // Codex's own sandbox check, on Linux only, where Codex sandboxes with

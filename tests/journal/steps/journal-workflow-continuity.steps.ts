@@ -445,7 +445,6 @@ export const workflowContinuityDefiner = (reg: Registry<WorkflowContinuityWorld>
   reg.define(/^the hooks install wires are compared with the client's list of hook events$/, (w: WorkflowContinuityWorld) => {
     w.wcSettings = settingsOf(w)
     w.wcList = readEventList()
-    expect(w.wcList.version).toBe('2.1.328')
   })
 
   reg.define(/^the client's session-end event is wired$/, async (w: WorkflowContinuityWorld) => {

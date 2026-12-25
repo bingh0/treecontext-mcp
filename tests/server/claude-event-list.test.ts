@@ -21,8 +21,8 @@ const clone = (): EventList => structuredClone(readEventList())
 
 describe('the Claude Code event list', () => {
   it('is green as kept', () => { expect(all(readEventList())).toEqual([]) })
-  it('holds 33 events and every recorded event', () => {
-    expect(readEventList().events).toHaveLength(33)
+  it('holds 35 events and every recorded event', () => {
+    expect(readEventList().events).toHaveLength(35)
     expect(recordedEventNames().size).toBeGreaterThan(5)
   })
   it('goes red when an event is removed from the list', () => {

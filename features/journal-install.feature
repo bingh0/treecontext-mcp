@@ -134,6 +134,30 @@ Feature: Journal install — setup is auditable, reversible, and honest
     # event treecontext does not wire is a decision with a reason on it,
     # never an omission.
 
+  @D1821 @D402
+  Scenario Outline: the interrupt event is wired only for a Claude Code that has it: version <version>, <before>
+    Given a Claude Code whose version <version> and whose settings hold <before>
+    When the developer runs install and then doctor
+    Then the settings hold treecontext's hook for the interrupt event: <after>
+    And the developer's own hook for the interrupt event is as it was
+    And install says of the interrupt event <said>
+    And doctor says of it <row>
+    And running install a second time leaves the settings file as it is, byte for byte
+
+    Examples:
+      | version        | before                                   | after | said                                                    | row                                                       |
+      | reads 2.1.334  | the hooks of an install without the event | no    | it is not written, and from which version it comes      | this version has no such event                            |
+      | reads 2.1.334  | treecontext's hook for the event          | no    | it is taken out, and from which version it comes        | this version has no such event                            |
+      | reads 2.1.335  | the hooks of an install without the event | yes   | what it is for                                          | nothing                                                   |
+      | reads 2.1.358  | treecontext's hook for the event          | yes   | what it is for                                          | nothing                                                   |
+      | cannot be read | the hooks of an install without the event | no    | it is not written, the version not being readable       | the version could not be read and the event is not wired  |
+      | cannot be read | treecontext's hook for the event          | yes   | it is left as it was, the version not being readable    | the version could not be read and the event is wired      |
+    # A settings file that names an event the client does not know opens each
+    # of that client's interactive sessions with a warning dialog. The
+    # version is read as the idle-compaction key's floor is (D304). Where it
+    # cannot be read nothing is written, as there, and nothing taken out: one
+    # slow start must not remove a working hook.
+
   @D409
   Scenario: every hook event Codex CLI has is wired or named as not captured
     Given the list of Codex CLI's hook events, kept with the Codex version it was read from

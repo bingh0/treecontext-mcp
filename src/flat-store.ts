@@ -88,7 +88,8 @@ import {
   type FirstMomentFacts, type HookCut,
 } from './first-moment.js'
 import { trustedWorkerLane, type TicketReading } from './ticket.js'
-import { FIRST_MOMENT_KIND, SEND_BACK_KIND, TICKET_REFUSED_KIND, RUN_META_KEY, LEG_REGISTRATION_KIND, WORKFLOW_RUN_STATE_KIND, LEG_REGISTRATION_KEY, WORKFLOW_SUMMARY_CLAIM, REGISTRATION_DIFFERS_KEY, ARCHIVED_RUN_KEY, ARCHIVED_PART_KEY, ARCHIVED_RUN_CALLS, isDoorCapture, isRunAuthored } from './run-kinds.js'
+import type { InterruptWords, CallsKnown } from './interrupted-turn.js'
+import { INTERRUPTED_TURN_KIND, FIRST_MOMENT_KIND, SEND_BACK_KIND, TICKET_REFUSED_KIND, RUN_META_KEY, LEG_REGISTRATION_KIND, WORKFLOW_RUN_STATE_KIND, LEG_REGISTRATION_KEY, WORKFLOW_SUMMARY_CLAIM, REGISTRATION_DIFFERS_KEY, ARCHIVED_RUN_KEY, ARCHIVED_PART_KEY, ARCHIVED_RUN_CALLS, isDoorCapture, isRunAuthored } from './run-kinds.js'
 import { retireMeta, sessionChainOf } from './persistence/writer-heal.js'
 import {
   agentStampOf, hasWorkflowLanes, joinableWorkflowRunsOf, workflowLaneOf, workflowSubagentWriterOf, joinWorkflowRun, workflowRunOfTask, launchSessionsOf,
@@ -2449,19 +2450,77 @@ export class FlatStore implements MemoryStore {
       // with its session, deduplicated in its own lane, ranked as a tool
       // event, never as the agent's note or prose.
       const error = failureErrorOf(e.payload)
-      const worker = workerLaneOf(this.db, e.sessionId)
-      const self = worker === null ? selfOf(this.db, e.sessionId) : null
-      const lane: Record<string, unknown> = worker !== null
-        ? { session_id: worker.sessionId, ...(worker.sessionId !== e.sessionId ? { _client_session_id: e.sessionId } : {}), _writer: legWriterOf(worker), _writer_agent_id: worker.agentId, _writer_src: 'store' }
-        : self !== null
-          ? { session_id: e.sessionId, _writer: selfWriterOf(self), _writer_src: 'store', ...(self.worktree ? { _worktree: self.worktree } : {}) }
-          : { session_id: e.sessionId, _writer_src: UNREGISTERED_SRC }
+      const lane = this.mainAgentLaneOf(e.sessionId)
       this.insertDoorRowSync(turnFailedLine(error, e.receivedAt), {
         kind: TURN_FAILED_KIND, source: 'auto-capture', created_at: e.receivedAt,
         ...(error !== null ? { client_error: error } : {}),
         ...lane, [DOOR_KEY]: 'hooks', [IDENTITY_KEY]: 'hook',
       }, e.receivedAt)
       return true
+    }, { mode: 'immediate' })
+  }
+
+  /** The lane of an event of a session's own agent, as a captured row the
+   *  store writes for it is stamped: a ticket-door worker's where the
+   *  registry holds one for the session, else the session's self (the main
+   *  checkout or its worktree), else the unknown lane (D647, T4). */
+  private mainAgentLaneOf(sessionId: string): Record<string, unknown> {
+    const worker = workerLaneOf(this.db, sessionId)
+    if (worker !== null) return { session_id: worker.sessionId, ...(worker.sessionId !== sessionId ? { _client_session_id: sessionId } : {}), _writer: legWriterOf(worker), _writer_agent_id: worker.agentId, _writer_src: 'store' }
+    const self = selfOf(this.db, sessionId)
+    return self !== null
+      ? { session_id: sessionId, _writer: selfWriterOf(self), _writer_src: 'store', ...(self.worktree ? { _worktree: self.worktree } : {}) }
+      : { session_id: sessionId, _writer_src: UNREGISTERED_SRC }
+  }
+
+  /**
+   * The line of a turn interrupted on Claude Code (D1819), written by the
+   * hook's own door as a failed turn's row is (D647) and never staged: an
+   * earlier build's server draining this store at the same schema would file
+   * a staged row of a kind it does not know among the developer's words.
+   * Captured, with no role and a kind of its own: ranked as a tool event,
+   * evicted and demoted with its session. It ends nothing and asks nothing.
+   *
+   * One line per turn, told by its lane and prompt id, never by its text: a
+   * second delivery of the event writes no second line. The line is written
+   * before the transcript is read (`read` `not-yet`), and rewritten in place
+   * only by a reading that knows more, so no delivery takes back what an
+   * earlier one said. An event that names no prompt is one with
+   * another of its lane that names none within the capture dedup's window.
+   */
+  recordInterruptedTurn(o: {
+    sessionId: string; agentId: string | null; agentType: string | null; promptId: string | null; at: number
+    text: string; words: InterruptWords; read: CallsKnown['read']; stoppedCalls: readonly string[]
+  }): { nodeId: string; did: 'written' | 'rewritten' | 'kept' } {
+    this.ensureOpen()
+    const RANK: Record<CallsKnown['read'], number> = { 'not-yet': 0, never: 1, partial: 1, whole: 2 }
+    return this.db.transaction(() => {
+      const agent = o.agentId !== null ? agentStampOf(this.db, o.sessionId, o.agentType, o.agentId) : null
+      const lane: Record<string, unknown> = agent === null ? this.mainAgentLaneOf(o.sessionId)
+        : { session_id: o.sessionId, _writer: agent.writer, _writer_agent_id: o.agentId, _writer_src: 'store', ...(agent.run !== null ? { run: agent.run, [WRITER_RUN_KEY]: agent.run } : {}) }
+      const known = { calls_read: o.read, stopped_calls: [...o.stoppedCalls] }
+      // idx_nodes_session_key bounds the read to the session's rows.
+      const held = this.db.prepare(
+        `SELECT node_id, content, json_extract(metadata_json, '$.calls_read') AS read FROM nodes
+          WHERE tree_id = ? AND session_key = ? AND dedup_class = 'auto' AND json_extract(metadata_json, '$.kind') = '${INTERRUPTED_TURN_KIND}'
+            AND json_extract(metadata_json, '$.${DOOR_KEY}') = 'hooks' AND json_extract(metadata_json, '$._writer_agent_id') IS ?
+            AND ${o.promptId !== null ? "json_extract(metadata_json, '$.prompt_id') = ?" : "json_extract(metadata_json, '$.prompt_id') IS NULL AND created_at > ?"}
+          ORDER BY created_at ASC, rowid ASC LIMIT 1`,
+      ).get(this.treeId, sessionOf(lane), (lane['_writer_agent_id'] as string | undefined) ?? null, o.promptId ?? o.at - DEDUP_WINDOW_SECS) as { node_id: string; content: unknown; read: string | null } | undefined
+      if (held === undefined) {
+        const nodeId = this.insertDoorRowSync(o.text, {
+          kind: INTERRUPTED_TURN_KIND, source: 'auto-capture', created_at: o.at,
+          ...(o.promptId !== null ? { prompt_id: o.promptId } : {}),
+          interrupt: o.words, ...known,
+          ...lane, [DOOR_KEY]: 'hooks', [IDENTITY_KEY]: 'hook',
+        }, o.at)
+        return { nodeId, did: 'written' as const }
+      }
+      if (RANK[o.read] <= (RANK[(held.read ?? 'not-yet') as CallsKnown['read']] ?? 0)) return { nodeId: held.node_id, did: 'kept' as const }
+      this.persistence.rewriteContentPrefixInTxn(held.node_id, decodeContent(held.content as string | Buffer | null), o.text)
+      this.db.prepare("UPDATE nodes SET metadata_json = json_set(metadata_json, '$.calls_read', ?, '$.stopped_calls', json(?)), updated_at = ? WHERE node_id = ?")
+        .run(known.calls_read, JSON.stringify(known.stopped_calls), Date.now() / 1000, held.node_id)
+      return { nodeId: held.node_id, did: 'rewritten' as const }
     }, { mode: 'immediate' })
   }
 

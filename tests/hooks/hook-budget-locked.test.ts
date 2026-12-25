@@ -31,7 +31,7 @@ import { sandboxedSpawnEnv } from '../helpers/cli-spawn.js'
 import { HOOK_DB_TIMEOUT_MS, STOP_GUARD_TIMEOUT_MS, openHookDb, writeStaging } from '../../src/hooks/shared.js'
 import { writeCheckpointInterval } from '../../src/checkpoints.js'
 import { buildVscodeHooksConfig } from '../../src/server/installer.js'
-import { recordedSession } from '../journal/standins.js'
+import { clientTranscriptAsItStood, recordedSession } from '../journal/standins.js'
 
 /** The rule: the smallest hook kill treecontext installs (VS Code's
  *  timeoutSec, read from the generated config) less a second to fail
@@ -54,7 +54,7 @@ function mkWorld(): W {
 }
 async function done(w: W): Promise<void> { for (const f of w.cleanups.reverse()) await f() }
 
-type Hook = 'stop' | 'subagent-stop' | 'subagent-start' | 'post-tool-use' | 'user-prompt-submit' | 'pre-compact' | 'session-start' | 'session-end' | 'stop-failure'
+type Hook = 'stop' | 'subagent-stop' | 'subagent-start' | 'post-tool-use' | 'user-prompt-submit' | 'pre-compact' | 'session-start' | 'session-end' | 'stop-failure' | 'interrupt'
 
 /** dist/hooks/<hook>.js when the build is newer than src/hooks/shared.ts
  *  (and every hook source), else the sources under tsx. */
@@ -93,6 +93,8 @@ const BUDGET_OF: Record<Hook, number> = {
   'session-start': HOOK_DB_TIMEOUT_MS,
   'session-end': HOOK_DB_TIMEOUT_MS,
   'stop-failure': HOOK_DB_TIMEOUT_MS,
+  // Its wait for the client's transcript is in the baseline too.
+  'interrupt': HOOK_DB_TIMEOUT_MS,
 }
 
 /** D400, D401: the failure and the batch's account the post-tool-use
@@ -118,6 +120,10 @@ const HOOKS: Array<{ hook: Hook; label?: string; payload: (w: W) => Record<strin
   { hook: 'session-start', label: 'session-start (clear)', payload: () => ({ hook_event_name: 'SessionStart', source: 'clear' }) },
   { hook: 'session-end', payload: () => recordedEvent('SessionEnd') },
   { hook: 'stop-failure', payload: () => recordedEvent('StopFailure') },
+  // D1816: an interrupt as Claude Code 2.1.358 sent it (recorded), its
+  // transcript showing the call and never its end, so the hook waits its
+  // whole bound for the file, then stages the call.
+  { hook: 'interrupt', payload: (w) => ({ ...recordedSession('2.1.358', 'esc-during-call-and-reply.ndjson').find((e) => e['hook_event_name'] === 'Interrupt')!, transcript_path: clientTranscriptAsItStood(w, '2.1.358', 'esc-during-call-and-reply.ndjson', 2) }) },
 ]
 
 describe.skipIf(process.platform === 'win32')('the real hooks against a whole-locked store (wall time)', () => {
