@@ -17,7 +17,7 @@
  */
 import type { SqlHandle as DatabaseType } from './persistence/node-sqlite.js'
 import { decodeContent } from './persistence/content-codec.js'
-import { referencedBy, ageText, plural, laneOfRow, summarizeLanes, pointerKindWords, pointerLabel, MAIN_LANE, OTHER_LANES_NAMED, type LaneSummary } from './references.js'
+import { referencedBy, entryNamed, retirementsOf, ageText, plural, laneOfRow, summarizeLanes, pointerKindWords, pointerLabel, MAIN_LANE, OTHER_LANES_NAMED, type LaneSummary, type Retirement } from './references.js'
 import { MAIN_WRITER, placeInWords, sessionChainWith, clientFenceSql, FENCED_KINDS } from './persistence/session-registry.js'
 import { packetRoom } from './packet-limit.js'
 import { peerMessageShownOf, PEER_MESSAGES_HEADING } from './door-tools.js'
@@ -256,9 +256,13 @@ export interface CheckpointRow {
 
 interface RawRow { node_id: string; created_at: number; metadata_json: string | null; content: unknown }
 
+/** A row's metadata, empty where it is none that reads. */
+function metaOf(json: string | null): Record<string, unknown> {
+  try { return (JSON.parse(json ?? '{}') ?? {}) as Record<string, unknown> } catch { return {} /* metadata is advisory */ }
+}
+
 function toCheckpoint(r: RawRow): CheckpointRow {
-  let meta: Record<string, unknown> = {}
-  try { meta = JSON.parse(r.metadata_json ?? '{}') as Record<string, unknown> } catch { /* metadata is advisory */ }
+  const meta = metaOf(r.metadata_json)
   return {
     nodeId: r.node_id,
     kind: checkpointKindOf(meta),
@@ -269,8 +273,11 @@ function toCheckpoint(r: RawRow): CheckpointRow {
 }
 
 /** The chain's newest checkpoint of either kind, live or superseded. (A
- *  superseded `next_session` chapter loses its flag, but whatever
- *  superseded it is newer, so the newest is never missed.) */
+ *  superseded `next_session` chapter loses its flag. Where the chain's own
+ *  newer checkpoint superseded it, that one is the newest. Where another
+ *  session's entry did, or a plain note, the chapter is missed, and the
+ *  bookmark interval counts from an older checkpoint or from the session's
+ *  start: docs/build/beta.6/u25-packet-chapter.md, "For the owner".) */
 export function newestCheckpoint(db: DatabaseType, chain: string[]): CheckpointRow | null {
   const r = db.prepare(
     `SELECT node_id, created_at, metadata_json, content FROM nodes
@@ -280,17 +287,107 @@ export function newestCheckpoint(db: DatabaseType, chain: string[]): CheckpointR
   return r ? toCheckpoint(r) : null
 }
 
-/** The chain's newest LIVE pointer of one kind, never a subagent's. */
-export function newestLive(db: DatabaseType, chain: string[], kind: CheckpointKind): CheckpointRow | null {
-  const kindClause = kind === 'bookmark'
+/** The rows of one of the two kinds (D158), as a predicate on a row's
+ *  metadata: a retired bookmark keeps its kind. */
+function kindClauseOf(kind: CheckpointKind): string {
+  return kind === 'bookmark'
     ? `json_extract(metadata_json, '$.kind') = '${BOOKMARK_KIND}'`
     : `COALESCE(json_extract(metadata_json, '$.kind'), '') != '${BOOKMARK_KIND}'`
+}
+
+/** The chain's newest LIVE pointer of one kind, never a subagent's. */
+export function newestLive(db: DatabaseType, chain: string[], kind: CheckpointKind): CheckpointRow | null {
+  const kindClause = kindClauseOf(kind)
   const r = db.prepare(
     `SELECT node_id, created_at, metadata_json, content FROM nodes
       WHERE ${IN_TREES} AND session_key IN ${inList(chain.length)} AND ${LIVE_POINTER} AND ${kindClause} AND ${NOT_SUBAGENT}
       ORDER BY created_at DESC, rowid DESC LIMIT 1`,
   ).get(...chain) as RawRow | undefined
   return r ? toCheckpoint(r) : null
+}
+
+// ── A session's own pointer after a /clear (D1830 to D1832) ────────
+//
+// Sessions of one checkout share a lane, so one of them may retire
+// another's chapter or bookmark (it tidies the lane's list, or the server
+// filed a session's own new entry under another session). The packet after
+// a /clear still hands a session its own: the pointer its chain wrote that
+// only entries OUTSIDE the chain retired, with the entry that replaced it
+// named. Read at the read, from the rows as they stand, so a retirement the
+// echo heal later moves or undoes is followed with no second rule. The
+// fresh start (selfLines) and status read the lane's live pointers and none
+// of this.
+
+/** The pointer the packet after a /clear shows a session as its own: a
+ *  live one, or one retired from outside its chain with the id of the
+ *  entry that replaced it in the lane's list. */
+export interface OwnPointer {
+  row: CheckpointRow
+  /** The entry that retired it last, when no entry of the chain had a hand
+   *  in what became of it since it was last live; null for a live pointer. */
+  replacedBy: string | null
+}
+
+/**
+ * The chain's newest pointer of one kind as its own packet shows it
+ * (D1830): the newest live one, or a newer one that only entries of
+ * sessions outside the chain retired, with the entry that retired it last.
+ * A pointer any entry of the chain itself retired stays retired, whoever
+ * retired it again later (D1832), until a write arms it again; so does one
+ * whose retiring entry the store no longer holds, since nothing says then
+ * whose it was. So does one the session has itself moved past: an entry of
+ * the chain has since retired the entry that replaced it, or the entry that
+ * replaced that one in its turn; or, for a bookmark, the chain has written a
+ * newer one, which takes its place whoever retired either (D166: a session
+ * holds one live bookmark). "Outside" is the retiring entry's session as the
+ * store holds it at this read, whatever resolved it: an entry filed under a
+ * guessed session, or under none, is outside (D1831). Never a subagent's
+ * row, never a fenced one.
+ */
+export function newestOwn(db: DatabaseType, chain: string[], kind: CheckpointKind): OwnPointer | null {
+  const live = newestLive(db, chain, kind)
+  // The rows to judge, newest first: only one newer than the live pointer can
+  // take its place, and at the same moment the live one stands. Of bookmarks
+  // the newest alone, live or retired (D166, D1832).
+  const which = kind === 'bookmark'
+    ? { only: '', most: 'LIMIT 1' }
+    : { only: "AND json_extract(metadata_json, '$.superseded_by') IS NOT NULL", most: '' }
+  const rows = db.prepare(
+    `SELECT node_id, created_at, metadata_json, content FROM nodes
+      WHERE ${IN_TREES} AND session_key IN ${inList(chain.length)} AND created_at > ?
+        AND COALESCE(source_label, '') != 'auto-capture' AND ${clientFenceSql('metadata_json')}
+        AND ${kindClauseOf(kind)} AND ${NOT_SUBAGENT} ${which.only}
+      ORDER BY created_at DESC, rowid DESC ${which.most}`,
+  ).all(...chain, live?.createdAt ?? -1e15) as unknown as RawRow[]
+  const entry = db.prepare('SELECT session_key, metadata_json FROM nodes WHERE node_id = ?')
+  const entryOf = (id: string): { session_key: string | null; metadata_json: string | null } | undefined =>
+    entry.get(id) as { session_key: string | null; metadata_json: string | null } | undefined
+  /** Whether the chain had a hand in what became of a pointer: an entry of
+   *  it made one of these retirements, or has since retired the entry that
+   *  made one, or the entry that replaced that one, and so on. A retirement
+   *  counts only when made after the one it follows: an entry the chain had
+   *  put aside before says nothing of what that entry then replaced. */
+  const chainsDoing = (by: readonly Retirement[]): boolean => {
+    const seen = new Set<string>()
+    const todo = [...by]
+    for (let r = todo.pop(); r !== undefined; r = todo.pop()) {
+      const since = r.at
+      const e = seen.has(r.id) ? undefined : entryOf(r.id)
+      seen.add(r.id)
+      if (e === undefined) continue
+      if (chain.includes(e.session_key ?? '')) return true
+      todo.push(...retirementsOf(metaOf(e.metadata_json)).by.filter((n) => !(n.at < since)))
+    }
+    return false
+  }
+  for (const r of rows) {
+    const { by, wasPointer } = retirementsOf(metaOf(r.metadata_json))
+    if (!wasPointer || by.length === 0) continue
+    if (by.some((b) => entryOf(b.id) === undefined)) continue
+    if (chainsDoing(by)) continue
+    return { row: toCheckpoint(r), replacedBy: by[0]!.id }
+  }
+  return live ? { row: live, replacedBy: null } : null
 }
 
 function hasTable(db: DatabaseType, name: string): boolean {
@@ -534,6 +631,13 @@ export const PACKET_PEER_MESSAGES = 3
 // case, every piece at its clip (two referrer lines, five turns, the
 // handoff lines and the reminder) sums to about 2700 characters; the
 // final cut below is a backstop that a passing suite never reaches.
+// D1830, D1833: the two lines naming what replaced a chapter and a bookmark
+// another session retired add up to about 550 characters at their clips,
+// which passes the budget beside every other piece at its clip; there they
+// give way to their id form, about 190 characters for the two, and the
+// packet is whole at 2983 under the shortest label. Under a long one, or
+// beside the one line on other sessions' messages, the handoffs give way to
+// their count (measured, tests/packet-own-chapter.test.ts).
 const CHAPTER_LINE_CHARS = 280
 const BOOKMARK_LINE_CHARS = 200
 const TURN_LINE_CHARS = 100
@@ -587,6 +691,29 @@ function referencedByLine(db: DatabaseType, cp: CheckpointRow, nowSec: number): 
   return `  referenced by: ${top.nodeId}${more}, ${clip(top.writer, HANDOFF_NAME_CHARS)}, ${top.age} old: "${top.firstLine}"`
 }
 
+/** D1830: the line after a chapter or a bookmark another session retired:
+ *  the entry that replaced it in the lane's list, in the form of the
+ *  "referenced by" line (id, writer, age, first line), the writer never a
+ *  session id, and the ask to read it. Where that entry is a pointer, or
+ *  was one, its label stands before its id, the one the packet's opening
+ *  line would give it (D1788, D1831): a plan that took this one's place
+ *  reads apart from a note that tidied the list. One hop: never the entry
+ *  in full, never what replaced IT. */
+function replacedByLine(db: DatabaseType, by: string, nowSec: number): string {
+  const e = entryNamed(db, by, nowSec)
+  // newestOwn read the entry a moment ago; one deleted between the two
+  // reads is named by its id alone.
+  if (!e) return replacedByIdLine(by)
+  const label = e.label === null ? '' : `${clip(e.label, HANDOFF_NAME_CHARS)} `
+  return `  replaced in the lane's list by: ${label}${e.nodeId}, ${clip(e.writer, HANDOFF_NAME_CHARS)}, ${e.age} old: "${e.firstLine}". Read it before you resume.`
+}
+
+/** D1833: the same line at the packet's budget: the entry's id and the ask
+ *  alone, its label, writer, age and first line one fetch away. */
+function replacedByIdLine(by: string): string {
+  return `  replaced in the lane's list by: ${by}. Read it before you resume.`
+}
+
 function turnLines(turns: UserTurn[]): string[] {
   return turns.map((t) => `  - "${clip(firstLine(t.content), TURN_LINE_CHARS)}" (${plural(t.content.length, 'character')})`)
 }
@@ -629,8 +756,9 @@ function peerMessagesOneLine(total: number, label: string | null): string {
  *  chapter summary (its `next_session`, kept among the claims — never a
  *  pointer of this store's, D221) with its
  *  universal time as the sender's clock wrote it. A time ahead of this
- *  machine's clock is disclosed, never corrected (D184). */
-function handoffLines(db: DatabaseType, nowSec: number): string[] {
+ *  machine's clock is disclosed, never corrected (D184). At most `most`
+ *  are named, the rest counted. */
+function handoffLines(db: DatabaseType, nowSec: number, most: number = MAX_HANDOFF_LINES): string[] {
   const groups = db.prepare(
     `SELECT json_extract(metadata_json, '$._handoff_file') AS file,
             MAX(json_extract(metadata_json, '$._handoff_sender')) AS sender,
@@ -639,7 +767,7 @@ function handoffLines(db: DatabaseType, nowSec: number): string[] {
       GROUP BY file ORDER BY MAX(created_at) DESC`,
   ).all() as Array<{ file: string; sender: string | null; n: number }>
   const lines: string[] = []
-  for (const g of groups.slice(0, MAX_HANDOFF_LINES)) {
+  for (const g of groups.slice(0, most)) {
     const chapter = db.prepare(
       `SELECT node_id, created_at, content FROM nodes WHERE json_extract(metadata_json, '$._handoff_file') = ?
           AND json_extract(metadata_json, '$._handoff_claims.next_session') = 1
@@ -659,7 +787,7 @@ function handoffLines(db: DatabaseType, nowSec: number): string[] {
     // The sender is the file's claim (D165), and the line says so.
     lines.push(`Handoff ${g.sender ? `claimed from ${clip(g.sender, HANDOFF_NAME_CHARS)}` : 'from an unnamed sender'} (${clip(g.file, HANDOFF_NAME_CHARS)}): ${plural(g.n, 'entry', 'entries')}, ${chapter ? when : `${when}.`}`)
   }
-  if (groups.length > MAX_HANDOFF_LINES) lines.push(`…and ${groups.length - MAX_HANDOFF_LINES} more handoffs; search for them.`)
+  if (groups.length > most) lines.push(most === 0 ? `${plural(groups.length, 'handoff')}, not named for the packet's room; search for them.` : `…and ${groups.length - most} more handoffs; search for them.`)
   return lines
 }
 
@@ -740,14 +868,27 @@ export function buildClearPacket(
   // found again (D216).
   const root = chain.at(-1)!
   const lines: string[] = []
-  const chapter = newestLive(db, chain, 'chapter')
-  const bookmark = newestLive(db, chain, 'bookmark')
+  // D1830, D1831: the session's own chapter and bookmark, each kept though
+  // another session retired it, with the entry that replaced it named on the line
+  // after it.
+  const ownChapter = newestOwn(db, chain, 'chapter')
+  const ownBookmark = newestOwn(db, chain, 'bookmark')
+  const chapter = ownChapter?.row ?? null
+  const bookmark = ownBookmark?.row ?? null
+  /** Where each such line stands, and the entry it names. */
+  const replaced: Array<{ at: number; by: string }> = []
+  const pushReplaced = (by: string | null): void => {
+    if (by === null) return
+    replaced.push({ at: lines.length, by })
+    lines.push(replacedByLine(db, by, nowSec))
+  }
   let nudged = false
 
   if (chapter) {
     // D1788: the opening line names the pointer by the kind its writer gave it.
     const name = pointerLabel(chapter.metadata)
     lines.push(`${name.charAt(0).toUpperCase()}${name.slice(1)}, ${ageText(chapter.createdAt, nowSec)} old (id ${chapter.nodeId}): ${checkpointBody(chapter)}`)
+    pushReplaced(ownChapter!.replacedBy)
     lines.push(referencedByLine(db, chapter, nowSec))
   }
   if (bookmark) {
@@ -755,6 +896,7 @@ export function buildClearPacket(
       ? `, ${plural(countSessionEntries(db, chain, Math.min(chapter.createdAt, bookmark.createdAt), Math.max(chapter.createdAt, bookmark.createdAt)), 'entry', 'entries')} between it and the chapter summary`
       : ''
     lines.push(`Bookmark, ${ageText(bookmark.createdAt, nowSec)} old (id ${bookmark.nodeId})${between}: ${checkpointBody(bookmark)}`)
+    pushReplaced(ownBookmark!.replacedBy)
     lines.push(referencedByLine(db, bookmark, nowSec))
   }
   if (!chapter && bookmark) lines.push(opts.noChapterLine ?? 'No chapter summary exists for this session.')
@@ -796,7 +938,9 @@ export function buildClearPacket(
   lines.push(...peerMessageLines(newestPeerMessages(db, chain, afterSql, PACKET_PEER_MESSAGES), peerTotal))
   const peerLines = lines.length - peerAt
 
-  lines.push(...handoffLines(db, nowSec))
+  const handoffs = handoffLines(db, nowSec)
+  lines.push(...handoffs)
+  const handoffsEnd = lines.length
   // D1644: the caller's line that a record authorises nothing new, after
   // everything the packet hands the agent and before the closing reminder
   // (session-start.ts passes record-guidance.ts PACKET_RECORD_LINE; this
@@ -813,12 +957,37 @@ export function buildClearPacket(
     }
   }
 
+  const afterHandoffs = lines.length - handoffsEnd
+
   // D1767: the group of messages from other sessions is the one piece that
   // gives way to the budget here: where the packet with it whole (and, with
   // a section on runs, the lines that never give way and the briefs' one
   // line) would pass the budget, it is one line saying how many there are.
   const committed = linesLen(lines) - 1 + (runs !== undefined ? linesLen(oneLiners) + runs.briefs.one : 0)
   if (peerLines > 0 && committed > PACKET_MOST) lines.splice(peerAt, peerLines, peerMessagesOneLine(peerTotal, label))
+  // D1833: next, the lines naming what replaced the chapter and the bookmark
+  // give way, to the entry's id and the ask alone, so that neither they nor
+  // the cut below take a line after them (the line that a record authorises
+  // nothing new, D1690, the way to checkpoint). With a section on runs the
+  // least it takes is counted too: a run's own line with its counts never
+  // gives way (D539). They stand among the opening lines, ahead of the
+  // group above, so its splice moved neither.
+  if (replaced.length > 0) {
+    const besides = runs !== undefined ? linesLen(oneLiners) + linesLen(runs.compose(0)) + runs.briefs.one : 0
+    if (linesLen(lines) - 1 + besides > PACKET_MOST) for (const r of replaced) lines[r.at] = replacedByIdLine(r.by)
+    // Where the cut below would still take the packet's end (a long kind
+    // word on the opening line, the line on other sessions' messages), the
+    // handoffs give way to their count, the older named one first. A packet
+    // with a section on runs is never cut, so there they stay. Only where
+    // one of the two lines stands: what a packet without them does at its
+    // limit is as it was.
+    let named = handoffs.length
+    for (let most = MAX_HANDOFF_LINES - 1; most >= 0 && named > 0 && runs === undefined && linesLen(lines) - 1 > PACKET_MOST; most--) {
+      const fewer = handoffLines(db, nowSec, most)
+      lines.splice(lines.length - afterHandoffs - named, named, ...fewer)
+      named = fewer.length
+    }
+  }
 
   if (runs !== undefined) return { text: placeRuns(lines, head, oneLiners, runs), nudged }
   // The nudge is marked as said only when it is in the packet.

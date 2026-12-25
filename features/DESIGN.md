@@ -194,6 +194,21 @@ ratification. [ruled: D253] The constraints the build must not cross:
   the once-a-day nudge of D198 carries the reminder on the first clear of
   the local day, and later clears that day close with no reminder line
   (`src/checkpoints.ts`, the packet's closing branch). [ruled: D252]
+  Amended 2026-12-24: sessions of one checkout share a lane, so one may
+  retire another's chapter; the packet still gives a session its own,
+  followed by one line naming the entry that replaced it in the lane's
+  list (id, writer, age, first line) and asking the agent to read it
+  before it resumes. Status and a fresh start show the lane's live
+  pointers. [ruled: D1830] A bookmark is kept the same way. The retiring
+  entry's session is read as the store holds it when the packet is built,
+  a guessed one included, and the line names an entry and a writer, never
+  a session id. [ruled: D1831] A pointer the chain itself retired, before
+  or after another session did, stays retired; so does one the session has
+  moved past (it retired the entry that replaced it, or wrote a newer
+  bookmark), and one whose retiring entry the store no longer holds.
+  [ruled: D1832] The two lines stand among the opening lines and give way
+  to the entry's id and the ask where the packet would pass its limit, and
+  the handoffs to their count where it still would. [ruled: D1833]
 - **Scenarios bind on the packet and on the instructions, never on the
   model's reply.** [ruled: D188]
 - **The novice is carried by the instructions.** The handshake text
@@ -1434,3 +1449,4 @@ newest lines had been prepended out of order.*
   owner's rulings of 2026-12-02, closing two of D1668's items; D1827 to D1829 for what the rulings left to the build):
   the envelope constraint in the journal's capture section says so, and two lines are added, on the index columns and on
   the three classes; no other constraint changed.
+- **2026-12-24** — a session's packet keeps its own chapter when another session retired it (D1830, the owner's ruling of 2026-12-02; D1831 to D1833 for what the ruling left to the coordinator's note and to the build): the re-orientation constraint says so; no other constraint changed.

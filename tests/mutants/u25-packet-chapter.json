@@ -1,0 +1,317 @@
+[
+ {
+  "name": "u25 D1830 [1]: the line naming what replaced the chapter is missing (the scenario)",
+  "file": "src/checkpoints.ts",
+  "find": "    pushReplaced(ownChapter!.replacedBy)\n",
+  "replace": "    void ownChapter\n",
+  "test": "tests/journal/shards/journal-reorientation.test.ts",
+  "filter": "another session tidying the lane's list never empties a live session's packet",
+  "note": "u25-packet-chapter, 2026-12-24"
+ },
+ {
+  "name": "u25 D1830 [2]: the line naming what replaced the bookmark is missing",
+  "file": "src/checkpoints.ts",
+  "find": "    pushReplaced(ownBookmark!.replacedBy)\n",
+  "replace": "    void ownBookmark\n",
+  "test": "tests/packet-own-chapter.test.ts",
+  "filter": "a bookmark retired from outside is kept the same way",
+  "note": "u25-packet-chapter, 2026-12-24"
+ },
+ {
+  "name": "u25 D1830 [3]: the packet reads the chain's live pointers alone, as before (the scenario)",
+  "file": "src/checkpoints.ts",
+  "find": "    return { row: toCheckpoint(r), replacedBy: by[0]!.id }\n",
+  "replace": "    void r\n",
+  "test": "tests/journal/shards/journal-reorientation.test.ts",
+  "filter": "another session tidying the lane's list never empties a live session's packet",
+  "note": "u25-packet-chapter, 2026-12-24"
+ },
+ {
+  "name": "u25 D1832 [4]: a pointer the chain itself retired is shown again when another session retired it too",
+  "file": "src/checkpoints.ts",
+  "find": "    if (chainsDoing(by)) continue\n",
+  "replace": "    void chainsDoing\n",
+  "test": "tests/packet-own-chapter.test.ts",
+  "filter": "what the chain itself retired stays retired",
+  "note": "u25-packet-chapter, 2026-12-24"
+ },
+ {
+  "name": "u25 D1832 [5]: a note that never was a pointer is a chapter of the packet once another session superseded it",
+  "file": "src/checkpoints.ts",
+  "find": "    if (!wasPointer || by.length === 0) continue\n",
+  "replace": "    if (by.length === 0) continue\n",
+  "test": "tests/packet-own-chapter.test.ts",
+  "filter": "a note that never was a pointer",
+  "note": "u25-packet-chapter, 2026-12-24"
+ },
+ {
+  "name": "u25 D1831 [6]: the line names the session an entry with no writer stamp is keyed to",
+  "file": "src/references.ts",
+  "find": "    writer: writerNamedOf(meta),\n",
+  "replace": "    writer: writerOf(meta),\n",
+  "test": "tests/packet-own-chapter.test.ts",
+  "filter": "never by the session it is keyed to",
+  "note": "u25-packet-chapter, 2026-12-24"
+ },
+ {
+  "name": "u25 D1830 [7]: the rule applied to the fresh start (a retired pointer among the lane's live ones)",
+  "file": "src/checkpoints.ts",
+  "find": "      WHERE ${IN_TREES} AND ${LIVE_POINTER}\n      ORDER BY created_at DESC, rowid DESC`,\n  ).all() as unknown as Array<RawRow & { session_key: string | null }>",
+  "replace": "      WHERE ${IN_TREES} AND (${LIVE_POINTER} OR json_extract(metadata_json, '$.superseded_by') IS NOT NULL)\n      ORDER BY created_at DESC, rowid DESC`,\n  ).all() as unknown as Array<RawRow & { session_key: string | null }>",
+  "test": "tests/packet-own-chapter.test.ts",
+  "filter": "while the lane has none",
+  "note": "u25-packet-chapter, 2026-12-24"
+ },
+ {
+  "name": "u25 D1830 [8]: the rule applied to status (a retired pointer listed)",
+  "file": "src/flat-store.ts",
+  "find": "`SELECT node_id, content, created_at, metadata_json, session_key FROM nodes\n         WHERE tree_id = ?\n           AND (json_extract(metadata_json, '$.next_session') = 1\n                OR json_extract(metadata_json, '$.status') = 'active')\n",
+  "replace": "`SELECT node_id, content, created_at, metadata_json, session_key FROM nodes\n         WHERE tree_id = ?\n           AND (json_extract(metadata_json, '$.next_session') = 1\n                OR json_extract(metadata_json, '$.status') = 'active' OR json_extract(metadata_json, '$.superseded_by') IS NOT NULL)\n",
+  "test": "tests/journal/shards/journal-reorientation.test.ts",
+  "filter": "another session tidying the lane's list never empties a live session's packet",
+  "note": "u25-packet-chapter, 2026-12-24"
+ },
+ {
+  "name": "u25 D1830 [9]: the same, through status after a tidy that left the lane no pointer",
+  "file": "src/flat-store.ts",
+  "find": "`SELECT node_id, content, created_at, metadata_json, session_key FROM nodes\n         WHERE tree_id = ?\n           AND (json_extract(metadata_json, '$.next_session') = 1\n                OR json_extract(metadata_json, '$.status') = 'active')\n",
+  "replace": "`SELECT node_id, content, created_at, metadata_json, session_key FROM nodes\n         WHERE tree_id = ?\n           AND (json_extract(metadata_json, '$.next_session') = 1\n                OR json_extract(metadata_json, '$.status') = 'active' OR json_extract(metadata_json, '$.superseded_by') IS NOT NULL)\n",
+  "test": "tests/packet-own-chapter.test.ts",
+  "filter": "while the lane has none",
+  "note": "u25-packet-chapter, 2026-12-24"
+ },
+ {
+  "name": "u25 D1832 [10]: an older pointer retired from outside is shown before the chain's newer live one",
+  "file": "src/checkpoints.ts",
+  "find": "AND created_at > ?\n        AND COALESCE(source_label, '') != 'auto-capture' AND ${clientFenceSql('metadata_json')}\n        AND ${kindClauseOf(kind)}",
+  "replace": "AND created_at > ? - 1e15\n        AND COALESCE(source_label, '') != 'auto-capture' AND ${clientFenceSql('metadata_json')}\n        AND ${kindClauseOf(kind)}",
+  "test": "tests/packet-own-chapter.test.ts",
+  "filter": "a newer live pointer of the chain stands before an older one retired from outside",
+  "note": "u25-packet-chapter, 2026-12-24"
+ },
+ {
+  "name": "u25 D1830 [11]: a bookmark retired from outside is taken for the chapter",
+  "file": "src/checkpoints.ts",
+  "find": "        AND ${kindClauseOf(kind)} AND ${NOT_SUBAGENT} ${which.only}\n",
+  "replace": "        AND ${NOT_SUBAGENT} ${which.only}\n",
+  "test": "tests/packet-own-chapter.test.ts",
+  "filter": "a bookmark retired from outside is kept the same way",
+  "note": "u25-packet-chapter, 2026-12-24"
+ },
+ {
+  "name": "u25 D1832 [12]: a subagent's pointer retired from outside is the session's own",
+  "file": "src/checkpoints.ts",
+  "find": "        AND ${kindClauseOf(kind)} AND ${NOT_SUBAGENT} ${which.only}\n",
+  "replace": "        AND ${kindClauseOf(kind)} ${which.only}\n",
+  "test": "tests/packet-own-chapter.test.ts",
+  "filter": "a subagent's pointer is never the session's own",
+  "note": "u25-packet-chapter, 2026-12-24"
+ },
+ {
+  "name": "u25 D1833 [13]: at the packet's budget the two lines stay whole and the packet is cut after them",
+  "file": "src/checkpoints.ts",
+  "find": "    if (linesLen(lines) - 1 + besides > PACKET_MOST) for (const r of replaced) lines[r.at] = replacedByIdLine(r.by)\n",
+  "replace": "    void besides\n",
+  "test": "tests/packet-own-chapter.test.ts",
+  "filter": "both lines give way to the id and the ask, and nothing after them is cut",
+  "note": "u25-packet-chapter, 2026-12-24"
+ },
+ {
+  "name": "u25 D1830 [14]: the line stands after the pointer's referrers, not right after the pointer",
+  "file": "src/checkpoints.ts",
+  "find": "    pushReplaced(ownChapter!.replacedBy)\n    lines.push(referencedByLine(db, chapter, nowSec))\n",
+  "replace": "    lines.push(referencedByLine(db, chapter, nowSec))\n    pushReplaced(ownChapter!.replacedBy)\n",
+  "test": "tests/journal/shards/journal-reorientation.test.ts",
+  "filter": "another session tidying the lane's list never empties a live session's packet",
+  "note": "u25-packet-chapter, 2026-12-24"
+ },
+ {
+  "name": "u25 D1831 [15]: the line says nothing of the kind of a pointer that took the place (the scenario)",
+  "file": "src/checkpoints.ts",
+  "find": "  const label = e.label === null ? '' : `${clip(e.label, HANDOFF_NAME_CHARS)} `\n",
+  "replace": "  const label = ''\n",
+  "test": "tests/journal/shards/journal-reorientation.test.ts",
+  "filter": "another session tidying the lane's list never empties a live session's packet",
+  "note": "u25-packet-chapter, 2026-12-25"
+ },
+ {
+  "name": "u25 D1831 [16]: a plain note that tidied the list is named a chapter summary",
+  "file": "src/references.ts",
+  "find": "    label: !fenced && retirementsOf(meta).wasPointer ? pointerLabel(meta) : null,\n",
+  "replace": "    label: !fenced ? pointerLabel(meta) : null,\n",
+  "test": "tests/packet-own-chapter.test.ts",
+  "filter": "an entry that never was one has none",
+  "note": "u25-packet-chapter, 2026-12-25"
+ },
+ {
+  "name": "u25 D1832 [17]: a plan the chain put aside and wrote again is lost when another session retires it",
+  "file": "src/references.ts",
+  "find": "    if (isLivePointer(r)) return { by, wasPointer: true }\n",
+  "replace": "    if (isLivePointer(r) && (by.length === 0 || typeof r['superseded_by'] !== 'string')) return { by, wasPointer: true }\n",
+  "test": "tests/packet-own-chapter.test.ts",
+  "filter": "then wrote again as its plan",
+  "note": "u25-packet-chapter, 2026-12-25"
+ },
+ {
+  "name": "u25 D1833 [18]: beside an open run's section the least that section takes is not counted, and the packet passes its limit",
+  "file": "src/checkpoints.ts",
+  "find": "linesLen(oneLiners) + linesLen(runs.compose(0)) + runs.briefs.one : 0\n",
+  "replace": "linesLen(oneLiners) + runs.briefs.one : 0\n",
+  "test": "tests/packet-own-chapter.test.ts",
+  "filter": "beside an open run's section",
+  "note": "u25-packet-chapter, 2026-12-25"
+ },
+ {
+  "name": "u25 D1832 [19]: a retiring entry the store no longer holds is taken for another session's",
+  "file": "src/checkpoints.ts",
+  "find": "    if (by.some((b) => entryOf(b.id) === undefined)) continue\n",
+  "replace": "    void entryOf\n",
+  "test": "tests/packet-own-chapter.test.ts",
+  "filter": "an earlier retirement by an entry the store no longer holds",
+  "note": "u25-packet-chapter, 2026-12-25"
+ },
+ {
+  "name": "u25 D1832 [20]: only the session that wrote the pointer counts as its chain, no session of the /clear chain after it",
+  "file": "src/checkpoints.ts",
+  "find": "      if (chain.includes(e.session_key ?? '')) return true\n",
+  "replace": "      if (e.session_key === chain.at(-1)) return true\n",
+  "test": "tests/packet-own-chapter.test.ts",
+  "filter": "closed by a plain note written after a /clear",
+  "note": "u25-packet-chapter, fix round, 2026-12-25"
+ },
+ {
+  "name": "u25 D1832 [21]: a bookmark retired from outside comes back though the session has written a newer one since",
+  "file": "src/checkpoints.ts",
+  "find": "    ? { only: '', most: 'LIMIT 1' }\n",
+  "replace": "    ? { only: '', most: '' }\n",
+  "test": "tests/packet-own-chapter.test.ts",
+  "filter": "gives way to the session's own next bookmark",
+  "note": "u25-packet-chapter, fix round, 2026-12-25"
+ },
+ {
+  "name": "u25 D1832 [22]: a chapter comes back though the session closed the entry that replaced it",
+  "file": "src/checkpoints.ts",
+  "find": "      todo.push(...retirementsOf(metaOf(e.metadata_json)).by.filter((n) => !(n.at < since)))\n",
+  "replace": "      void since\n",
+  "test": "tests/packet-own-chapter.test.ts",
+  "filter": "stays retired: with a note",
+  "note": "u25-packet-chapter, fix round, 2026-12-25"
+ },
+ {
+  "name": "u25 D1832 [23]: the same, though the session went on from that entry with a plan it closed later",
+  "file": "src/checkpoints.ts",
+  "find": "      todo.push(...retirementsOf(metaOf(e.metadata_json)).by.filter((n) => !(n.at < since)))\n",
+  "replace": "      void since\n",
+  "test": "tests/packet-own-chapter.test.ts",
+  "filter": "stays retired: with a plan it closed later",
+  "note": "u25-packet-chapter, fix round, 2026-12-25"
+ },
+ {
+  "name": "u25 D1832 [24]: only the entry that replaced the pointer is asked who retired it, not the one that replaced that entry",
+  "file": "src/checkpoints.ts",
+  "find": "      todo.push(...retirementsOf(metaOf(e.metadata_json)).by.filter((n) => !(n.at < since)))\n",
+  "replace": "      if (by.some((b) => b.id === r!.id)) todo.push(...retirementsOf(metaOf(e.metadata_json)).by.filter((n) => !(n.at < since)))\n",
+  "test": "tests/packet-own-chapter.test.ts",
+  "filter": "had replaced its own entry before the session closed it",
+  "note": "u25-packet-chapter, fix round, 2026-12-25"
+ },
+ {
+  "name": "u25 D1832 [25]: an entry the session had put aside before it replaced the chapter closes the chapter",
+  "file": "src/checkpoints.ts",
+  "find": "      todo.push(...retirementsOf(metaOf(e.metadata_json)).by.filter((n) => !(n.at < since)))\n",
+  "replace": "      todo.push(...retirementsOf(metaOf(e.metadata_json)).by)\n      void since\n",
+  "test": "tests/packet-own-chapter.test.ts",
+  "filter": "closes nothing",
+  "note": "u25-packet-chapter, fix round, 2026-12-25"
+ },
+ {
+  "name": "u25 D1830 [26]: of two entries that retired the pointer the line names the first, not the one that replaced it last",
+  "file": "src/checkpoints.ts",
+  "find": "    return { row: toCheckpoint(r), replacedBy: by[0]!.id }\n",
+  "replace": "    return { row: toCheckpoint(r), replacedBy: by.at(-1)!.id }\n",
+  "test": "tests/packet-own-chapter.test.ts",
+  "filter": "retired twice is followed by the line naming the later entry",
+  "note": "u25-packet-chapter, fix round, 2026-12-25"
+ },
+ {
+  "name": "u25 D1832 [27]: an entry Claude Code wrote by itself is the session's own pointer when a file flagged it as one",
+  "file": "src/checkpoints.ts",
+  "find": "        AND COALESCE(source_label, '') != 'auto-capture' AND ${clientFenceSql('metadata_json')}\n        AND ${kindClauseOf(kind)}",
+  "replace": "        AND COALESCE(source_label, '') != 'auto-capture'\n        AND ${kindClauseOf(kind)}",
+  "test": "tests/packet-own-chapter.test.ts",
+  "filter": "is never the session's own, whatever flag",
+  "note": "u25-packet-chapter, fix round, 2026-12-25"
+ },
+ {
+  "name": "u25 D1833 [28]: with a long label on the opening line the handoffs stay and the packet is cut",
+  "file": "src/checkpoints.ts",
+  "find": "    for (let most = MAX_HANDOFF_LINES - 1; most >= 0 && named > 0 && runs === undefined && linesLen(lines) - 1 > PACKET_MOST; most--) {\n",
+  "replace": "    for (let most = MAX_HANDOFF_LINES - 1; most >= MAX_HANDOFF_LINES && named > 0 && runs === undefined && linesLen(lines) - 1 > PACKET_MOST; most--) {\n",
+  "test": "tests/packet-own-chapter.test.ts",
+  "filter": "a kind word of 19 letters on the opening line",
+  "note": "u25-packet-chapter, fix round, 2026-12-25"
+ },
+ {
+  "name": "u25 D1833 [29]: one handoff is always named, and the packet is cut",
+  "file": "src/checkpoints.ts",
+  "find": "    for (let most = MAX_HANDOFF_LINES - 1; most >= 0 && named > 0 && runs === undefined && linesLen(lines) - 1 > PACKET_MOST; most--) {\n",
+  "replace": "    for (let most = MAX_HANDOFF_LINES - 1; most >= 1 && named > 0 && runs === undefined && linesLen(lines) - 1 > PACKET_MOST; most--) {\n",
+  "test": "tests/packet-own-chapter.test.ts",
+  "filter": "and handoffs stamped ahead of this clock",
+  "note": "u25-packet-chapter, fix round, 2026-12-25"
+ },
+ {
+  "name": "u25 D1833 [30]: beside a section on runs, where nothing is cut, the handoffs give way too",
+  "file": "src/checkpoints.ts",
+  "find": "    for (let most = MAX_HANDOFF_LINES - 1; most >= 0 && named > 0 && runs === undefined && linesLen(lines) - 1 > PACKET_MOST; most--) {\n",
+  "replace": "    for (let most = MAX_HANDOFF_LINES - 1; most >= 0 && named > 0 && linesLen(lines) - 1 > PACKET_MOST; most--) {\n",
+  "test": "tests/packet-own-chapter.test.ts",
+  "filter": "beside an open run's section and two handoffs, under the longest label",
+  "note": "u25-packet-chapter, fix round, 2026-12-25"
+ },
+ {
+  "name": "u25 D1833 [31]: the handoffs of a packet with live pointers give way too",
+  "file": "src/checkpoints.ts",
+  "find": "  if (replaced.length > 0) {\n",
+  "replace": "  if (replaced.length >= 0) {\n",
+  "test": "tests/packet-own-chapter.test.ts",
+  "filter": "a packet with live pointers does at its limit",
+  "note": "u25-packet-chapter, after the second review, 2026-12-25"
+ },
+ {
+  "name": "u25 D1832 [32]: a pointer retired from outside stands before a live one of the same moment",
+  "file": "src/checkpoints.ts",
+  "find": "AND created_at > ?\n        AND COALESCE(source_label, '') != 'auto-capture' AND ${clientFenceSql('metadata_json')}\n        AND ${kindClauseOf(kind)} AND ${NOT_SUBAGENT} ${which.only}",
+  "replace": "AND created_at >= ?\n        AND COALESCE(source_label, '') != 'auto-capture' AND ${clientFenceSql('metadata_json')}\n        AND ${kindClauseOf(kind)} AND ${NOT_SUBAGENT} ${which.only}",
+  "test": "tests/packet-own-chapter.test.ts",
+  "filter": "a live pointer of the same moment",
+  "note": "u25-packet-chapter, after the second review, 2026-12-25"
+ },
+ {
+  "name": "u25 D1833 [33]: the two lines give way before the messages from other sessions",
+  "file": "src/checkpoints.ts",
+  "find": "  const committed = linesLen(lines) - 1 +",
+  "replace": "  if (linesLen(lines) - 1 > PACKET_MOST) for (const r of replaced) lines[r.at] = replacedByIdLine(r.by)\n  const committed = linesLen(lines) - 1 +",
+  "test": "tests/packet-own-chapter.test.ts",
+  "filter": "give way before the two lines",
+  "note": "u25-packet-chapter, after the second review, 2026-12-25"
+ },
+ {
+  "name": "u25 D1833 [34]: the briefs' one line is not counted beside a run",
+  "file": "src/checkpoints.ts",
+  "find": "linesLen(oneLiners) + linesLen(runs.compose(0)) + runs.briefs.one",
+  "replace": "linesLen(oneLiners) + linesLen(runs.compose(0))",
+  "test": "tests/packet-own-chapter.test.ts",
+  "filter": "beside a run, the briefs' one line is counted",
+  "note": "u25-packet-chapter, after the second review, 2026-12-25"
+ },
+ {
+  "name": "u25 D1833 [35]: the lines that never give way are not counted beside a run",
+  "file": "src/checkpoints.ts",
+  "find": "linesLen(oneLiners) + linesLen(runs.compose(0)) + runs.briefs.one",
+  "replace": "linesLen(runs.compose(0)) + runs.briefs.one",
+  "test": "tests/packet-own-chapter.test.ts",
+  "filter": "beside a run, a line that never gives way is counted",
+  "note": "u25-packet-chapter, after the second review, 2026-12-25"
+ }
+]

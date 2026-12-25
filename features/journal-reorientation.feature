@@ -342,3 +342,19 @@ Feature: Re-orientation after a clear — the first reply carries the thread
     When the session's context is compacted and the session starts again
     Then the text the session start adds lists "run the import check" among the messages from other sessions and teammates
     And it lists none of that message among the recent user messages
+
+  # D1830, the owner's ruling of 2026-12-02: sessions of one checkout share a
+  # lane, so one of them may retire another's chapter (it tidies the lane's
+  # list, or takes the work over). The session whose chapter it was still
+  # gets it after its next /clear, with one line naming the entry that
+  # replaced it. Status and a fresh start show the lane's live chapter.
+
+  @D1830 @D169
+  Scenario: another session tidying the lane's list never empties a live session's packet
+    Given two sessions in the main checkout, the first holding a live chapter summary "rework the importer"
+    When the second session's agent writes a chapter summary "take over the importer" that supersedes the first session's chapter
+    And the developer types /clear in the first session and sends the next prompt
+    Then the packet handed to the first session's agent opens with "rework the importer"
+    And the next line names the second session's chapter by its id, age and first line "take over the importer", and asks the agent to read it before resuming
+    And the developer calling status sees "take over the importer" as the lane's live chapter
+    And a session then starting in the main checkout is handed "take over the importer" as the main lane's own chapter summary
