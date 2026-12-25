@@ -97,14 +97,15 @@ export function commandsIn(v: unknown): string[] {
   return out
 }
 
-/** Every hook command in agy's hooks file with the place it stands in: the
- *  file is keyed by hook name, one level above the events a Claude-format
- *  file begins at. None where the file is absent or agy loads none of it. */
-export function agyHookCommands(path: string = agyHooksPath()): Array<{ where: string; command: string }> {
+/** Every hook command in agy's hooks file with the hook's name and the place
+ *  it stands in: the file is keyed by hook name, one level above the events a
+ *  Claude-format file begins at. None where the file is absent or agy loads
+ *  none of it. */
+export function agyHookCommands(path: string = agyHooksPath()): Array<{ name: string; where: string; command: string }> {
   const read = readAgyHooksFile(path)
   if (read.state !== 'ok') return []
   return Object.entries(read.data).flatMap(([name, hook]) => Object.entries(isObject(hook) ? hook : {})
-    .flatMap(([event, handlers]) => commandsIn(handlers).map((command) => ({ where: `the named hook "${name}", ${event}`, command }))))
+    .flatMap(([event, handlers]) => commandsIn(handlers).map((command) => ({ name, where: `the named hook "${name}", ${event}`, command }))))
 }
 
 // ── The version ────────────────────────────────────────────────────────

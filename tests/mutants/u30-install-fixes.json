@@ -56,8 +56,8 @@
  {
   "name": "u30 D1853 [4]: a settings file that does not parse reads as one with no hook of treecontext's",
   "file": "src/server/installer.ts",
-  "find": "    return ownCommandInText(text) ? ",
-  "replace": "    return ownCommandInText(text) && (false as boolean) ? ",
+  "find": "    return ownCommandsInText(text).length > 0 ? ",
+  "replace": "    return ownCommandsInText(text).length > 0 && (false as boolean) ? ",
   "test": "tests/server/install-u30-fixes.test.ts",
   "filter": "no longer parses and names treecontext",
   "note": "u30-install-fixes, 2026-12-25; audit subject 3, W3; the scripts a broken file names"
@@ -862,5 +862,41 @@
   "test": "tests/server/install-u30-fixes.test.ts",
   "filter": "settings copied from another machine",
   "note": "u30-install-fixes, after review round 2, 2026-12-25; note 1; the contradiction in one line"
+ },
+ {
+  "name": "u30 D1853 [13]: a copy of treecontext's command in Antigravity CLI's file is not named, and loses its script",
+  "file": "src/server/installer.ts",
+  "find": "name !== takenBack && hookOwnership(command) !== 'other'",
+  "replace": "name !== takenBack && hookOwnership(command) === 'joined'",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a copy of treecontext's own command",
+  "note": "u30-install-fixes, after review round 2, 2026-12-25; note 3; what the build did before"
+ },
+ {
+  "name": "u30 D1853 [14]: the named hook uninstall takes back is said to be left",
+  "file": "src/server/installer.ts",
+  "find": "name !== takenBack && hookOwnership(command) !== 'other'",
+  "replace": "name !== '' && hookOwnership(command) !== 'other'",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a copy of treecontext's own command",
+  "note": "u30-install-fixes, after review round 2, 2026-12-25; note 3"
+ },
+ {
+  "name": "u30 D1853 [15]: an Antigravity CLI hooks file that does not parse is passed over, and the uninstall is complete",
+  "file": "src/server/installer.ts",
+  "find": "return ownCommandsInText(text).map(command => ({ file, event: 'which agy cannot read now', command }))",
+  "replace": "return ownCommandsInText(text).slice(0, 0).map(command => ({ file, event: '', command }))",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a file that no longer parses and holds treecontext's hook",
+  "note": "u30-install-fixes, after review round 2, 2026-12-25; note 4; what the build did before"
+ },
+ {
+  "name": "u30 D1853 [16]: with its entry gone, Antigravity CLI is not visited for the named hook in a corrected file",
+  "file": "src/server/installer.ts",
+  "find": "        || (a.slug === 'agy' && agyHooksPresent())\n",
+  "replace": "        || (a.slug === 'agy' && false)\n",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a file that no longer parses and holds treecontext's hook",
+  "note": "u30-install-fixes, after review round 2, 2026-12-25; note 4"
  }
 ]

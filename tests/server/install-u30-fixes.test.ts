@@ -923,3 +923,51 @@ describe('D1855: doctor where the settings spell the home another way than this 
     expect(row).not.toMatch(/no hook wired/)
   }, 180_000)
 })
+
+describe('D1853: a script Antigravity CLI\'s hooks file still names stays, and is said', () => {
+  const agyScripts = (h: Home): string[] => scriptsHere(h.home).map((n) => n.replace(/\.cmd$/, ''))
+
+  it('a copy of treecontext\'s own command under a name of the developer\'s: install and uninstall name it, and its script goes once the copy is gone', () => {
+    const h = mkHome()
+    const file = withAgyHere(h)
+    ok(h.run(['install', '--yes']))
+    const [copy] = (readJson(file)['treecontext'] as { Stop: Array<{ command: string }> }).Stop
+    const mine = { Stop: [copy] }
+    writeJson(file, { ...readJson(file), mine })
+    expect(ok(h.run(['install', '--yes'])).out).toContain(`kept as it is in ${file}, the named hook "mine", Stop: ${copy!.command} — `)
+    for (const args of [['uninstall', '--yes', '--dry-run'], ['uninstall', '--yes'], ['uninstall', '--yes']]) {
+      const gone = h.run(args)
+      expect(gone.status, gone.out).not.toBe(0)
+      expect(gone.out).toMatch(/Uninstall incomplete/)
+      expect(gone.out).toContain(`Antigravity CLI: left as it is in ${file}, the named hook "mine", Stop: ${copy!.command} — uninstall takes out only the named hook "treecontext" that install wrote`)
+      // The hook uninstall takes back is not among them, in a dry run either.
+      expect(gone.out.match(/left as it is in/g)).toHaveLength(1)
+    }
+    expect(readJson(file)).toEqual({ mine })
+    expect(agyScripts(h)).toEqual(['tc-agy'])
+    writeJson(file, {})
+    expect(ok(h.run(['uninstall', '--yes'])).out).toMatch(/Uninstall complete\./)
+    expect(agyScripts(h)).toEqual([])
+  }, 240_000)
+
+  it('a file that no longer parses and holds treecontext\'s hook: uninstall is not complete, twice, and finishes once the file is corrected', () => {
+    const h = mkHome()
+    const file = withAgyHere(h)
+    ok(h.run(['install', '--yes']))
+    const good = readFileSync(file, 'utf8')
+    const broken = good.replace(/\}\s*$/, '')
+    writeFileSync(file, broken)
+    for (const args of [['uninstall', '--yes', '--dry-run'], ['uninstall', '--yes'], ['uninstall', '--yes']]) {
+      const gone = h.run(args)
+      expect(gone.status, gone.out).not.toBe(0)
+      expect(gone.out).toMatch(/Uninstall incomplete/)
+      expect(gone.out).toContain(`Antigravity CLI: left as it is in ${file}, which agy cannot read now: `)
+    }
+    expect(readFileSync(file, 'utf8')).toBe(broken)
+    expect(agyScripts(h)).toEqual(['tc-agy'])
+    writeFileSync(file, good)
+    expect(ok(h.run(['uninstall', '--yes'])).out).toMatch(/Uninstall complete\./)
+    expect(existsSync(file) ? readFileSync(file, 'utf8') : '').not.toContain('tc-agy')
+    expect(agyScripts(h)).toEqual([])
+  }, 240_000)
+})

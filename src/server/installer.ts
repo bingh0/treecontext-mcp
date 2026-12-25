@@ -44,7 +44,7 @@ import {
 import {
   CODEX_APPROVALS_FLOOR, codexApprovalSupport, codexOriginFile, readCodexConfig, readCodexVersion, runCodexSandboxCheck, sandboxRow, readCodexHooksTrust,
 } from './codex-client.js'
-import { readAgyVersion, agyCaptureOf, agyToolsOnlyLine, installAgyHooks, takeBackAgyHooks, agyHooksPresent, agyHookCommands, agyHookReport, type AgyHooksOutcome } from './agy-hooks.js'
+import { readAgyVersion, agyCaptureOf, agyToolsOnlyLine, installAgyHooks, takeBackAgyHooks, agyHooksPresent, agyHookCommands, readAgyHooksFile, agyHookReport, AGY_HOOK_NAME, type AgyHooksOutcome } from './agy-hooks.js'
 import {
   codexCaptureOf, installCodexHooks, takeBackCodexHooksFile, readCodexHooksFile,
   codexToolsOnlyLine, codexHooksPath, codexHookReport, codexHooksPresent, writeTarget, unwritableFile, otherWiredCodexLine, CODEX_INSTALL_PROBE_TIMEOUT_MS, type CodexHooksOutcome,
@@ -2849,12 +2849,11 @@ function claudeHooksNotWired(platform: Platform): string | null {
  *  which says nothing of an install here. */
 const ownCommandsIn = (value: unknown): string[] => collectCommandStrings(value).filter(c => hookOwnership(c) !== 'other')
 
-/** Whether a settings file that does not parse has one of treecontext's hook commands written in it. */
-function ownCommandInText(text: string): boolean {
-  for (const m of text.matchAll(/"((?:[^"\\\n]|\\.)*)"/g)) {
-    try { if (hookOwnership(JSON.parse(m[0])) !== 'other') return true } catch { /* no JSON string */ }
-  }
-  return false
+/** The commands that run treecontext's hooks written in the text of a file that does not parse. */
+function ownCommandsInText(text: string): string[] {
+  return [...text.matchAll(/"((?:[^"\\\n]|\\.)*)"/g)].flatMap(m => {
+    try { return ownCommandsIn({ command: JSON.parse(m[0]) as unknown }) } catch { return [] /* no JSON string */ }
+  })
 }
 
 /**
@@ -2872,7 +2871,7 @@ function whyHooksStay(path: string): string | null {
   }
   const read = readSettingsObject(path)
   if (read.state !== 'ok') {
-    return ownCommandInText(text) ? `${path} does not parse as a settings file, and treecontext's hooks are written in it` : null
+    return ownCommandsInText(text).length > 0 ? `${path} does not parse as a settings file, and treecontext's hooks are written in it` : null
   }
   const problem = hooksShapeProblem(read.data['hooks'])
   return problem !== null && ownCommandsIn(read.data['hooks']).length > 0 ? `${path}: ${problem}, and treecontext's hooks are in the file` : null
@@ -2915,6 +2914,26 @@ function commandsLeftIn(file: string, hooks: unknown): LeftCommand[] {
 }
 
 /**
+ * The same in Antigravity CLI's hooks file: every command that names one of
+ * treecontext's hooks, but for the named hook its own step takes back, also a
+ * copy of treecontext's command under another name (D1853). A file agy cannot
+ * read is left as it is by that step, and its hooks run again once it is
+ * corrected, so what its text holds counts too.
+ */
+function agyCommandsLeft(): LeftCommand[] {
+  const file = agyHooksPath()
+  const { state } = readAgyHooksFile(file)
+  if (state === 'unparsed' || state === 'unplaceable') {
+    let text = ''
+    try { text = readFileSync(file, 'utf8') } catch { /* the step's own line says it cannot be read */ }
+    return ownCommandsInText(text).map(command => ({ file, event: 'which agy cannot read now', command }))
+  }
+  const takenBack = agyHooksPresent(file) ? AGY_HOOK_NAME : null
+  return agyHookCommands(file).filter(({ name, command }) => name !== takenBack && hookOwnership(command) !== 'other')
+    .map(({ where, command }) => ({ file, event: where, command }))
+}
+
+/**
  * Every command an uninstall leaves that still runs a script in treecontext's
  * hooks folder, or its `hook` subcommand (D1853, D1854): in Claude Code's
  * settings files, and in the hooks of Codex CLI and Antigravity CLI, whose own
@@ -2925,14 +2944,14 @@ function hookCommandsLeft(platform: Platform, inScope: (slug: string) => boolean
   const joined = (l: LeftCommand): boolean => hookOwnership(l.command) === 'joined'
   const codex = getAgent('codex')
   if (codex && inScope('codex')) out.push(...copiedHookSources(codex, platform).flatMap(({ where, hooks }) => commandsLeftIn(where, hooks)).filter(joined))
-  if (inScope('agy')) out.push(...agyHookCommands().map(({ where, command }) => ({ file: agyHooksPath(), event: where, command })).filter(joined))
+  if (inScope('agy')) out.push(...agyCommandsLeft())
   return out
 }
 
 /** What a run says of a command it leaves (hookCommandsLeft). */
 const leftCommandLine = (l: LeftCommand): string => hookOwnership(l.command) === 'joined'
   ? `left as it is in ${l.file}, ${l.event}: ${l.command} — it names treecontext's hook, but install did not write that line, so uninstall does not take it out: take treecontext's part out of it by hand, then run uninstall again`
-  : `left as it is in ${l.file}, ${l.event}: ${l.command} — uninstall takes nothing out of a group with no list of hooks: take it out by hand, then run uninstall again`
+  : `left as it is in ${l.file}, ${l.event}: ${l.command} — ${l.file === agyHooksPath() ? `uninstall takes out only the named hook "${AGY_HOOK_NAME}" that install wrote, and only from a file it can read` : 'uninstall takes nothing out of a group with no list of hooks'}: take it out by hand, then run uninstall again`
 
 /** What install says of a line of the developer's that names one of treecontext's hooks (D1854). Whether the line runs it is not read, so neither is said. */
 const keptCommandLine = (l: LeftCommand): string =>
@@ -4962,7 +4981,8 @@ export async function uninstall(opts: {
         // D1853: or its settings still hold treecontext's hooks, though its
         // entry and the record are gone: the scripts below go with them.
         || (a.slug === 'claude' && claudeSettingsFiles(platform).some(f => ownCommandsIn(settingsData(f)['hooks']).length > 0))
-        // D1854: or its hooks file still holds a line an earlier uninstall left and named.
+        // D1854: or its hooks file still holds a line an earlier uninstall left and named, or treecontext's named hook in a file corrected since.
+        || (a.slug === 'agy' && agyHooksPresent())
         || (a.slug !== 'claude' && hookCommandsLeft(platform, slug => slug === a.slug).length > 0)
     })
   }
