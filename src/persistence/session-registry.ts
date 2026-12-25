@@ -27,7 +27,7 @@
  */
 import { createHash } from 'node:crypto'
 import { PROMPT_ORIGIN_LINES } from '../door-tools.js'
-import { printedName, PRINTED_NAME_CHARS } from '../packet-limit.js'
+import { onCalendar, printedName, PRINTED_NAME_CHARS } from '../packet-limit.js'
 import { SCHEMA_HEAD } from './schema-head.js'
 
 /** The table, created by migration 027. Hooks never create it (JF-8): on
@@ -176,7 +176,7 @@ export function clientFenceSql(column: string, opened: string | null = null): st
  *  `createdAt` in unix seconds. */
 export function clientKindLine(kind: unknown, createdAt: unknown): string | null {
   if (kind === COMPACTION_SUMMARY_KIND) {
-    const at = typeof createdAt === 'number' && Number.isFinite(createdAt) ? new Date(createdAt * 1000).toISOString().slice(0, 10) : 'an unknown date'
+    const at = typeof createdAt === 'number' && onCalendar(createdAt) ? new Date(createdAt * 1000).toISOString().slice(0, 10) : 'an unknown date'
     return `Claude Code's summary at a compaction on ${at}; its pending tasks and next step were the plan then, not an instruction now.`
   }
   if (isFencedKind(kind)) {

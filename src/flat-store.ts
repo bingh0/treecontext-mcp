@@ -54,6 +54,7 @@ import { decodeContent, encodeContent } from './persistence/content-codec.js'
 import { demotionTextFor, applyLiftedBoundaries, EXPLICIT_INDEX_LEN_KEY, EXPLICIT_PREVIEW_LEN_KEY } from './persistence/index-text.js'
 import { stampEchoBoundaries, heldEchoView, ECHO_OUTPUT_FENCED_KEY } from './persistence/echo-index.js'
 import { roleWeightVector } from './persistence/fts.js'
+import { isoMoment } from './packet-limit.js'
 import { BOOKMARK_KIND, checkpointKindOf, placeChaptersAboveBookmarks, searchCheckpointKindOf, sessionChainWith } from './checkpoints.js'
 import { metadataFilterSql, residueNecessarySql, mediaNecessarySql } from './persistence/metadata-filter.js'
 import { AMBIGUOUS_LANE, UNKNOWN_LANE, UNKNOWN_WRITER_LABEL, UNREGISTERED_SRC, RETIRED_ACROSS_KEY, SUPERSEDES_ACROSS_KEY, PRE_STAMP_HOW, MAIN_LANE, isSessionOwnRow, isUnknownWriter, laneLabelOf, laneOfRow, laneWriterOf, referencedBy, refIdsOf, summarizeLanes, writerOf, type LaneSummary, pointerLabel } from './references.js'
@@ -5730,8 +5731,8 @@ export class FlatStore implements MemoryStore {
    *  so it is never read as a row of the run's lanes. */
   private insertRunTombstone(run: string, victims: Array<{ created_at: number }>, archivePath: string, why: string): void {
     const now = Date.now() / 1000
-    const first = new Date(victims[0]!.created_at * 1000).toISOString()
-    const last = new Date(victims[victims.length - 1]!.created_at * 1000).toISOString()
+    const first = isoMoment(victims[0]!.created_at)
+    const last = isoMoment(victims[victims.length - 1]!.created_at)
     const n = victims.length
     const inserted = this.persistence.insertNode(this.treeId, {
       nodeId: randomUUID().replace(/-/g, ''),
@@ -5828,7 +5829,7 @@ export class FlatStore implements MemoryStore {
         if (!this.sweepLeaseHeld(lease, 'before the stranded held rows')) return 'lease-lost'
         const path = this.writeNodesArchive('held-unplaced', [], {
           held_events: stranded.held, workflow_launches: stranded.launches,
-          note: `held client events and ended workflow launches whose session is no row's session in this store, older than ${new Date(before * 1000).toISOString()}: the later of the latest activity of the oldest session kept and ${STRANDED_MAX_AGE_SECS / 86_400} days before the sweep`,
+          note: `held client events and ended workflow launches whose session is no row's session in this store, older than ${isoMoment(before)}: the later of the latest activity of the oldest session kept and ${STRANDED_MAX_AGE_SECS / 86_400} days before the sweep`,
         })
         const deleted = this.db.transaction(() => {
           // D954: a launch relisted since it was read stays, and this pass
@@ -5994,8 +5995,8 @@ export class FlatStore implements MemoryStore {
     heldEvents = 0,
   ): void {
     const now = Date.now() / 1000
-    const first = new Date(sessionRows[0]!.created_at * 1000).toISOString()
-    const last = new Date(sessionRows[sessionRows.length - 1]!.created_at * 1000).toISOString()
+    const first = isoMoment(sessionRows[0]!.created_at)
+    const last = isoMoment(sessionRows[sessionRows.length - 1]!.created_at)
     const inserted = this.persistence.insertNode(this.treeId, {
       nodeId: randomUUID().replace(/-/g, ''),
       treeId: this.treeId,

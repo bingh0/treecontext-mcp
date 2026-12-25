@@ -9618,3 +9618,11 @@ D1863 2026-12-25 [I]
   serves: N23 N5 N1
   touches: D1860 D1862 D151 D184 D165 D206
 # the builder's reading of the brief of unit u31-packet-lines (batch 10), from finding 2 of the audit of 2026-12-24 (subject 5): the line that authorises nothing survives whatever an entry holds; its probe showed an entry's date take the whole packet: SQLite hands an integer past 2^53 to JavaScript as an error, and a lesser one past the calendar's end cannot be written as a date; the three reads of a date a handoff's entry can reach there (the handoffs, the brief, the entries named beside a pointer) take it as a real number; a search or an export of the whole store that meets such an integer still fails, and is written under "For the owner" in docs/build/beta.6/u31-packet-lines.md; held by tests/developer-turn-forgery.test.ts through the real import tool and hook, tests/packet-printed-fields.test.ts and four rows of tests/mutants/u31-packet-lines.json
+
+D1888 2026-12-25 [I]
+  resp:  wherever treecontext writes a stored entry's moment as text (the status's pointers, the read of a run, a leg's first message, the line beside a workflow's result, the entry that says what the retention sweep moved out), a moment no calendar holds is written as "unknown (no calendar holds <number> seconds)", with the number the entry gives, and never makes the reader fail; the line on Claude Code's summary of a compaction says "an unknown date"; a field that gives the moment as a number (a search's hit, an exported entry) gives the entry's number as it is; an age is counted from the number as before (`D1863`) [I]
+  ->     structural
+  sib:   none -- a status that is one line on an invalid time is what this prevents, not a behaviour
+  serves: N23 N5
+  touches: D1887 D1863 D184
+# the brief of unit u37-odd-dates (batch 10): a moment no calendar holds is shown as unknown, in words, beside the number the file gave; a date below `2^53` but past the calendar's end (`8.64e12` seconds) failed the status although the store handed it over; one helper, src/packet-limit.ts `isoMoment`; held by tests/odd-dates.test.ts and rows of tests/mutants/u37-odd-dates.json

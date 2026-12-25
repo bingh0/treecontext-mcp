@@ -265,7 +265,8 @@ ratification. [ruled: D253] The constraints the build must not cross:
   shows it: a value from a file never adds a line to them.
   [ruled: D1860] The first line they quote of an entry's text ends at any
   line end Unicode names. [ruled: D1861] A date in a file that no calendar
-  holds costs them that date alone. [ruled: D1863]
+  holds costs them that date alone. [ruled: D1863] Where a moment is written as text, such a one is said to be
+  unknown, beside the number. [ruled: D1888]
 - **Other clients: a dated matrix and a doctor that knows each one.**
   Capture is promised only where verified live, Claude Code alone; the
   matrix documents each client's hook support with the documentation's

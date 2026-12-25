@@ -36,7 +36,7 @@ import { FIRST_MOMENT_KIND, SEND_BACK_KIND, RUN_META_KEY, KEY_META_KEY } from '.
 import { activeIndexCap, TOOL_OUTPUT_PREVIEW_CAP, HOOK_CONTEXT_CAP } from './persistence/capture-constants.js'
 import { EXPLICIT_INDEX_LEN_KEY, EXPLICIT_PREVIEW_LEN_KEY } from './persistence/index-text.js'
 import { TICKET_ENV } from './ticket.js'
-import { printedId, printedName, PRINTED_NAME_CHARS } from './packet-limit.js'
+import { isoMoment, printedId, printedName, PRINTED_NAME_CHARS } from './packet-limit.js'
 
 // ── Lines treecontext says in its own words ────────────────────────
 
@@ -108,7 +108,7 @@ export function failedRunLine(o: { code: number; printedNothing: boolean; tail: 
 
 /** A row's moment as a first message states it. */
 export function momentText(at: number): string {
-  return new Date(at * 1000).toISOString()
+  return isoMoment(at)
 }
 
 // ── The facts a first moment is composed from ──────────────────────

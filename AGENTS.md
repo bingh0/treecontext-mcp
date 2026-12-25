@@ -642,6 +642,9 @@ node dist/server/cli.js doctor      # after a build
   its first line, `firstLineOf` (references.ts, D1861). Clean where it is printed,
   never where it is stored. A new printed field gets a row in
   tests/packet-printed-fields.test.ts and a mutant
+- A stored entry's date may be any number a file can hold. Write one as text
+  through `isoMoment` (src/packet-limit.ts, D1888), never
+  `new Date(t * 1000).toISOString()`, which throws past the calendar's end
 - A run's open or close row written through the tools while the writer
   stamp was not exact (provisional, concurrent, ambiguous) names nobody:
   `_by_src` is `pending` until the call's echo heal sets `opened_by` /

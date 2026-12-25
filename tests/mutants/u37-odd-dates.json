@@ -1,0 +1,65 @@
+[
+ {
+  "name": "u37 D1888 [11]: a moment no calendar holds is written as a date",
+  "file": "src/packet-limit.ts",
+  "find": "return onCalendar(sec) ? new Date(sec * 1000)",
+  "replace": "return onCalendar(0) ? new Date(sec * 1000)",
+  "test": "tests/odd-dates.test.ts",
+  "filter": "for any number",
+  "note": "u37-odd-dates, 2026-12-25"
+ },
+ {
+  "name": "u37 D1888 [12]: the number the entry gives is left out",
+  "file": "src/packet-limit.ts",
+  "find": "unknown (no calendar holds ${String(sec)} seconds)",
+  "replace": "unknown",
+  "test": "tests/odd-dates.test.ts",
+  "filter": "for any number",
+  "note": "u37-odd-dates, 2026-12-25"
+ },
+ {
+  "name": "u37 D1888 [16]: the moment a run was opened",
+  "file": "src/run-read.ts",
+  "find": "opened_at: isoMoment(census.open.createdAt)",
+  "replace": "opened_at: new Date(census.open.createdAt * 1000).toISOString()",
+  "test": "tests/odd-dates.test.ts",
+  "filter": "where a first message",
+  "note": "u37-odd-dates, 2026-12-25"
+ },
+ {
+  "name": "u37 D1888 [22]: the moment a first message states",
+  "file": "src/first-moment.ts",
+  "find": "return isoMoment(at)",
+  "replace": "return new Date(at * 1000).toISOString()",
+  "test": "tests/odd-dates.test.ts",
+  "filter": "where a first message",
+  "note": "u37-odd-dates, 2026-12-25"
+ },
+ {
+  "name": "u37 D1888 [23]: the moment a run was last heard from",
+  "file": "src/heard-at.ts",
+  "find": "  if (!onCalendar(t)) return isoMoment(t)\n",
+  "replace": "  if (!onCalendar(0)) return isoMoment(t)\n",
+  "test": "tests/odd-dates.test.ts",
+  "filter": "where a first message",
+  "note": "u37-odd-dates, 2026-12-25"
+ },
+ {
+  "name": "u37 D1888 [24]: the moment on the line beside a workflow's result",
+  "file": "src/workflow-result-line.ts",
+  "find": "isoMoment(run.openedBeforeClearAt)",
+  "replace": "new Date(run.openedBeforeClearAt * 1000).toISOString()",
+  "test": "tests/odd-dates.test.ts",
+  "filter": "where a first message",
+  "note": "u37-odd-dates, 2026-12-25"
+ },
+ {
+  "name": "u37 D1888 [25]: the day of a compaction's summary",
+  "file": "src/persistence/session-registry.ts",
+  "find": "typeof createdAt === 'number' && onCalendar(createdAt) ?",
+  "replace": "typeof createdAt === 'number' && Number.isFinite(createdAt) ?",
+  "test": "tests/odd-dates.test.ts",
+  "filter": "where a first message",
+  "note": "u37-odd-dates, 2026-12-25"
+ }
+]
