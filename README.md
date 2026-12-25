@@ -780,7 +780,11 @@ expect.
   worktree, or with `--worktree`, to work in the worktree's lane. A `cd`
   into another worktree does not change the lane, except for a `/branch` or a
   `/resume` you type while the agent's shell stands there; nor does a subagent
-  working in one.
+  working in one. A session whose own worktree was removed is an exception
+  too: if its first compaction after that comes while the agent's shell stands
+  in another worktree, it takes that worktree's lane, and keeps it through
+  later compactions in the main checkout until you resume or `/clear` the
+  session there, or that worktree is removed as well.
   A caller the server cannot place, such as a client
   without hooks, is stamped `unregistered` and shows as "writer unknown":
   a lane of its own, never main's. While no session has run in the main

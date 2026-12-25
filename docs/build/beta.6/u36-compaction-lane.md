@@ -274,3 +274,69 @@ second case.
 
 **Bindings now.** Hollow 0, half-lit 0, vacuous 0, narrowed 0. Unlit 1 (the Windows script). Mirror 1 (its pattern). Absent 1
 (what a subagent is told on a client below 2.1.323).
+
+## After the third review (2026-12-25, a new agent)
+
+The review is `docs/build/beta.6/review-u36-compaction-lane-3.md` (MERGEABLE WITH NOTES: three notes). No source file changed: one
+test, one mutant row and words.
+
+**1. A compaction in a second worktree, after the session's own was removed: stated as a limit, not fixed.** This is the coordinator's
+ruling. The fix the review tried also changes what happens after `git worktree move`, and no recording shows that.
+
+- **Example.** Claude Code is started in the worktree `feat`. Its agent removes `feat` and goes on in the main checkout. It then
+  changes directory into the worktree `next`, and the conversation is compacted there. The session is now registered in `next`. A later
+  compaction in the main checkout leaves it there, and every release before this unit put it right at that point.
+- **How it ends.** You start, resume or `/clear` the session in the main checkout, or `next` is removed and the conversation is compacted
+  again. A session that was compacted in the main checkout first is not affected.
+- **I ran it** in a throw-away test on the recorded compaction event, with the directories changed: both compactions, then the resume, the
+  removal of `next`, and the session that was compacted at home first. Each did what is said here. I did not run the `/clear`.
+- **Words:** D1884's comment, the changelog, and the README after its sentence on `cd`. I left AGENTS.md, ARCHITECTURE.md, `features/DESIGN.md`
+  and the two hooks documents as they are: they say when a compaction registers a session anew, and that is still true.
+- **No scenario,** for the reason given in the first fix round: it would pin the limit as wanted behaviour.
+
+**2. A registration outside git** names no checkout that could be gone. A test holds it now, "of a session registered outside git", and
+the row "u36 D1884 [15]" is the review's mutation.
+
+**3. "Gone" also means "could not be read".** A worktree whose directory may not be entered, or whose disk is not mounted, counts as gone at
+that moment; the next compaction at home, with the directory readable again, puts the session right.
+
+**One more limit from the review:** a worktree that is removed and made again at the same path still holds its session.
+
+| Run | Result |
+|---|---|
+| `tests/hooks/subagent-compaction.test.ts` | 26 pass (25 before) |
+| D1884's scenario, by name | 4 pass |
+| the README scenarios of `journal-clients` | 8 pass |
+| `tests/server/readme-commands.test.ts` | 30 pass |
+| feature guards, mutation-table guard, release-notes words | 36 pass |
+| typecheck, lint, release-scan | clean |
+| docket lint with the corpus | 162, as before this round |
+| mutants: "u36 D1884 [15]", new, and "[13]" on the same function | both red |
+
+No full suite was run, and no failure needed a second run. The unit's other rows were not run again: no source file changed.
+
+No `[V]` row changed. Part 5 is still left out.
+
+**Bindings now.** Hollow 0, half-lit 0, vacuous 0, narrowed 0. Unlit 1 (the Windows script). Mirror 1 (its pattern). Absent 2 (what a subagent
+is told on a client below 2.1.323; the limit in note 1).
+
+### For the owner
+
+This comes after the three questions above, and is for a later unit.
+
+**4. When a session's worktree is gone, should a compaction register the session in the main checkout, wherever the agent's shell stands?**
+
+- **Situation.** Claude Code goes on in the main checkout when the worktree it was started in is removed. Today the next compaction registers
+  the session where that compaction happens.
+- **Problem.** The agent's shell may stand in another worktree at that moment. In the example of note 1, the session's notes and searches are
+  `next`'s from then on, though it works in the main checkout.
+- **The fix the review tried.** If the registered checkout is gone and the transcript's folder does not name the event's checkout,
+  register the main checkout that the gone worktree belonged to. If that is not there either, register the event's place, as now. The review
+  ran it: both compactions of the example end in the main checkout, and the unit's 25 tests of that round pass. It costs one more read of git, in this
+  case alone.
+- **Case against.** Say you move the worktree with `git worktree move` while Claude Code runs in it, and go on at the new path. The old
+  path is gone, so the fix would register the main checkout, where this build registers the new path. That would be wrong if the client stays
+  with the moved worktree, and nobody has recorded what it does. The case it repairs is also narrow, and ends by itself at the next
+  resume at home.
+- **Recommendation: record a `git worktree move` first.** If Claude Code goes on in the main checkout there too, build the fix. If it follows the
+  move, build it only with a way to tell the two apart, for example by asking git whether the worktree is still listed at a new path.
