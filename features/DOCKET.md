@@ -9568,3 +9568,10 @@ D1840 2026-12-25 [I]
   serves: N26
   touches: D1839 D322
 # the builder's reading: the order after `oxlint` (`tsx`, `vite`, the test client, `cross-spawn`), a commit for each, and the registry's newest over the bot's older numbers are not in the ruling's words; the results are in docs/build/beta.6/u27-dependencies.md
+
+D1841 2026-12-25 [I]
+  resp:  the MCP SDK the package ships, `@modelcontextprotocol/server`, moves from `2.4.0` to `2.6.0`, and with it a user's install gains `@opentelemetry/api`, which the SDK requires since `2.5.0`; treecontext leaves the SDK's telemetry off, and its tool list and replies are as before [I]
+  ->     structural
+  serves: N26 N1
+  touches: D1839 D1840 D322
+# the builder's, in a commit of its own for the owner to keep or drop: `D322` asks for every release dependency at its latest stable, and the brief of u27-dependencies held the shipped packages back for his choice; what was compared on both versions is in docs/build/beta.6/u27-dependencies.md
