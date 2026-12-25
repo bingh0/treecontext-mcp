@@ -1,6 +1,6 @@
 # Where the beta.6 build stands (kept by the coordinator; read this first after a /clear)
 
-Written 2026-12-25 07:05 UTC. The branch is `beta.6/scoping`, ahead of its remote; nothing since 1546e98 is pushed.
+Written 2026-12-25 07:10 UTC. The branch is `beta.6/scoping`, ahead of its remote; nothing since 1546e98 is pushed.
 "The notes folder" is the coordinator's, outside the repository; the journal's newest chapter names it.
 
 ## How to spend the strongest model
@@ -17,7 +17,7 @@ owner, and reading what is hard. Builders, reviewers and fixers stay on Opus. No
 | u28 macOS letter-case probe | merged | its answer is the macOS lane's one line |
 | u33 the tools' words | merged at f3c7b00 | suite: 5 failures, none its own, all green alone (`docs/flake-record.md` rows 5, 8, 9) |
 | u23 interrupted turns | `b6/u23-interrupt` e18036b | **waits for its gate**; three reviews read |
-| u24 columns, retention, migration 056 | `b6/u24-columns-retention` | both reviews read; the second one's notes are being fixed on 125f5ed; then **the gate of batch 8**. At the merge its rows D1823 to D1828 stand above D1869 |
+| u24 columns, retention, migration 056 | `b6/u24-columns-retention` | 383e614; both reviews read, notes fixed; **the gate of batch 8** |
 | u25 the packet keeps its chapter | `b6/u25-packet-chapter` af0c33c | reviews passed, notes fixed; **the gate of batch 8** |
 | u26 a report once in a lane | `b6/u26-trail-preview` c0024ce | review passed, notes fixed; **the gate of batch 8** |
 | u27 dependencies | `b6/u27-dependencies` 46656fb | reviews passed. Merge only while no agent runs: every worktree links the main checkout's `node_modules`, and the merge needs `npm ci`. `DESIGN.md` line 698: 2.6.0 is the lowest version accepted |
@@ -38,7 +38,10 @@ The workflows go on by themselves after a `/clear` and write their reviews to th
    `gate-batch7.md` (its form is the model); append to that file. The merged tree is ready: branch `b6/trial-u23` (e42c9f0), built, with
    typecheck, lint, release-scan, the guards and both units' own tests green, docket lint 159. It must answer whether an unreadable
    client version gets `Interrupt` wired.
-2. **The gate of batch 8**, u24 with u25 and u26: write `gate-batch8.md`. u24 is the one with a migration.
+2. **The gate of batch 8**, u24 with u25 and u26: write `gate-batch8.md`. u24 is the one with a migration. The merged tree is ready: branch
+   `b6/trial-batch8` (f4527a8), on top of `b6/trial-u23`: typecheck, lint, release-scan and build clean, docket lint 169. The full suite on it was
+   started at 07:03 UTC: the log is `suite-trial-batch8.log` in the notes folder; read its end first. Two test files needed more than keeping both
+   sides (the storage shard, `hook-imports.test.ts`). If both gates pass with nothing to fix, that tree is what is merged.
 3. **Framing for the owner, one question at a time**, each with a second agent's attack first:
    - Events sent after the shell moved to another project go to that project's journal and wait there unread
      (`2-capture-verified.md`). Recommendation so far: the project the session started in.
