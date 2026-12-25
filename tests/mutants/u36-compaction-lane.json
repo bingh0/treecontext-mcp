@@ -128,8 +128,8 @@
  {
   "name": "u36 D1884 [1]: a compaction registers the session wherever its event is",
   "file": "src/hooks/session-start.ts",
-  "find": "  if (source === 'compact') {\n    const known = selfOf(db, sessionId)",
-  "replace": "  if (source === 'no-compaction') {\n    const known = selfOf(db, sessionId)",
+  "find": "  if (source === 'compact' && !isCodexHook()) {\n    const known = selfOf(db, sessionId)",
+  "replace": "  if (source === 'no-compaction' && !isCodexHook()) {\n    const known = selfOf(db, sessionId)",
   "test": "tests/journal/shards/journal-orchestration.test.ts",
   "filter": "a compaction leaves a session in the checkout Claude Code itself keeps it in",
   "note": "u36-compaction-lane, 2026-12-25"
@@ -196,6 +196,15 @@
   "test": "tests/hooks/subagent-compaction.test.ts",
   "filter": "and none beside or above it",
   "note": "u36-compaction-lane, 2026-12-25"
+ },
+ {
+  "name": "u36 D1884 [9]: a Codex CLI session is held where it was registered, though its event names the session's own directory",
+  "file": "src/hooks/session-start.ts",
+  "find": "  if (source === 'compact' && !isCodexHook()) {\n",
+  "replace": "  if (source === 'compact') {\n",
+  "test": "tests/hooks/subagent-compaction.test.ts",
+  "filter": "of Codex CLI, registers the session where its event is",
+  "note": "u36-compaction-lane, the fix round, 2026-12-25"
  },
  {
   "name": "u36 D1884 [10]: the folder's name keeps an underscore",

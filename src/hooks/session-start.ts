@@ -77,12 +77,15 @@ const placeOfRow = (row: RegistryRow, cwd: string): GitSelf =>
  * subagent's compaction as the session's). So a compaction registers another
  * checkout than the one registered only where the client moved the session
  * there itself (clientKeepsSessionIn); else the registration stays as it is.
+ * Not Codex CLI's: the directory of its event is the session's own ("Working
+ * directory for the session", its hooks page), it says a compaction of the
+ * root session alone, and its transcript lies in a folder named for a date.
  * In the registered checkout the branch and the directory are read anew, as at
  * every start; a session with no registration is registered where the event
  * is, as at every start. Returns the place the registry now holds.
  */
 function registerAtStart(db: DatabaseType, sessionId: string, self: GitSelf, at: number, source: string, transcriptPath: unknown): GitSelf {
-  if (source === 'compact') {
+  if (source === 'compact' && !isCodexHook()) {
     const known = selfOf(db, sessionId)
     if (known !== null && !sameCheckout(known.toplevel, self.toplevel) && !clientKeepsSessionIn(self, transcriptPath)) {
       dbg('hook:session-start', 'a compaction in another checkout than the session\'s — the registration stays', { registered: known.toplevel, event: self.toplevel })

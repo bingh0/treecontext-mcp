@@ -859,8 +859,9 @@ node dist/server/cli.js doctor      # after a build
   where `clientKeepsSessionIn` says so (D1884, git-self.ts): the folder of
   `transcript_path` named for a directory from the event's own up to its
   checkout's top, compared whole, never by prefix (a worktree's folder name
-  begins with the main checkout's). Never place a session by a compaction's
-  `cwd` alone; every other source registers where it is
+  begins with the main checkout's). Never place a Claude Code session by a
+  compaction's `cwd` alone; every other source registers where it is, and so
+  does a compaction on Codex CLI, whose `cwd` is the session's own
 - A recovery snapshot is claimed only by a session of the lane it was
   written for, and its row is written in the claiming session (D375,
   `recovery-snapshot.ts`); a snapshot whose session the registry does not

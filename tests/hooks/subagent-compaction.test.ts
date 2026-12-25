@@ -14,9 +14,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { drainStaging, hookJson, runHook } from '../journal/capture-harness.js'
-import { clientFolderName, recordedSession, recordedSessionWithout, RECORDED_HOOK_EVENTS, RECORDED_CODEX_EVENTS } from '../journal/standins.js'
+import { clientFolderName, recordedSession, recordedSessionWithout, replayRecordedSession, RECORDED_HOOK_EVENTS, RECORDED_CODEX_EVENTS } from '../journal/standins.js'
 import { parseTool, rawAll } from '../journal/world.js'
 import { mcpNote } from '../journal/steps/journal-reorientation.steps.js'
+import { openGitWorld } from '../journal/steps/journal-orchestration.steps.js'
 import { deliver, freshStart, openRecorded, placeOf, plainly, remind, reminderScriptIn, UNNAMED, type CompactionWorld } from '../journal/steps/journal-orchestration-u36-compaction.steps.js'
 import { sessionReminderContent, SESSION_REMINDER_TEXT } from '../../src/server/installer.js'
 import { mintTicket, TICKET_ENV } from '../../src/ticket.js'
@@ -316,6 +317,26 @@ describe('a compaction in another checkout than the one registered (D1884)', () 
     expect(registered(w, session)).toEqual(before)
     await held(folder(w, w.repo!, session))
     expect(placeOf(w, session)).toMatchObject({ worktree: null, branch: 'main', cwd: w.repo! })
+  }, LONG)
+
+  it('of Codex CLI, registers the session where its event is: the directory in it is the session\'s own, and its transcript\'s folder a date', async () => {
+    const w = world()
+    await openGitWorld(w, { mainStart: false })
+    const recorded = recordedSession('0.167.0', 'interactive.ndjson', 'codex')
+    const start = recorded[0]!
+    const compacted = recorded.find((e) => e['hook_event_name'] === 'SessionStart' && e['source'] === 'compact')!
+    const session = String(start['session_id'])
+    expect(start).toMatchObject({ hook_event_name: 'SessionStart', source: 'startup' })
+    expect(compacted['session_id']).toBe(session)
+    expect(String(compacted['transcript_path'])).toMatch(/\/sessions\/2026\/11\/09\/rollout-[^/]+$/)
+    const worktree = join(w.repo!, '..', 'feature')
+    execFileSync('git', ['worktree', 'add', '-q', '-b', 'of-feature', worktree], { cwd: w.repo!, stdio: 'ignore' })
+    const at = realpathSync.native(worktree)
+    expect(replayRecordedSession(w, [start], { cwd: w.repo! })[0]!.hooks).toEqual(['session-start'])
+    expect(placeOf(w, session)).toMatchObject({ worktree: null, cwd: w.repo! })
+    const [run] = replayRecordedSession(w, [compacted], { cwd: at })
+    expect(placeOf(w, session)).toMatchObject({ worktree: 'feature', branch: 'of-feature', cwd: at, toplevel: at })
+    expect(says(run!.stdout.join(''))).toContain('in the worktree "feature"')
   }, LONG)
 
   describe('the folder the client names for a session, read against a checkout', () => {

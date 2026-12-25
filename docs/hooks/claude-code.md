@@ -238,7 +238,9 @@ its role. See ARCHITECTURE.md §8.
   or leaves a worktree itself, never for a `cd`. The same rule keeps a
   session in place where a client below 2.1.323 sends a subagent's
   compaction without its `agent_id`; such a client's subagent is still
-  handed the session's packet and leaves its recovery note. Where the
+  handed the session's packet and leaves its recovery note. A Codex CLI
+  session is not held by the rule: the directory in its event is the
+  session's own. Where the
   folder's name says nothing (a path so long that the client shortens it,
   a session started in a directory beside the event's), the registration
   stays until the session's next start.
