@@ -324,3 +324,114 @@ The hand-over's four items stand. With what I add:
 - **Noise, not a failure:** every test run printed "real-home guard: new entries under the real ~/.treecontext".
   They were debug logs of other live sessions' hooks on this machine, written while the tests ran.
 - **Not run on the merged head by anyone:** the full suite, the full mutation table, the three-OS matrix.
+
+---
+
+# Gate: beta.6 build batch 7, unit u23-interrupt
+
+Read on 2026-12-25 by the main session on the strongest model, with no agent. Branch tip `b6/u23-interrupt` e18036b
+(three reviews: FIX FIRST, FIX FIRST, MERGEABLE WITH NOTES; note 1 of the third fixed after it). Judged on the merged
+trees the coordinator made: `b6/trial-u23` (e42c9f0, on `beta.6/scoping` as of u33) and `b6/trial-batch8` (f4527a8,
+which holds it).
+
+| Unit | Verdict | In one line |
+|---|---|---|
+| u23-interrupt | MERGE | Built as ruled, with every finding of the attack, and held against the 25 turns really ended with Esc on this machine. Nothing must be fixed before the merge. What an unreadable client version gets is answered below: no entry, as built. Eight questions go to the owner, none of which holds the merge. |
+
+No stored byte is lost by this change, nothing is ended or asked by an interrupt, no migration, and nothing private
+is in the diff. A developer on a client the build cannot place loses nothing he has today: he gets no new hook.
+
+## What I ran, and what I did not
+
+- **Read:** the brief and the batch's rules, the hand-over with its three fix rounds, reviews 2 and 3 whole, the
+  attack on the version-read design (it bears on the question this gate must answer), all of the diff under `src/`,
+  `features/` and the changelog. The tests, the mutant file and the documentation pages: by their diff summary and
+  the reviews' account only.
+- **On `b6/trial-batch8`:** `tests/hooks/interrupt.test.ts`, the shards `journal-capture` and `journal-install`,
+  `tests/mutation-table-guard.test.ts`: 186 of 186. So no mutant row of this unit is stale beside u22, u28, u33,
+  u24, u25 or u26.
+- **The fixture, for private text:** my own search of the three files for names, host, home paths and addresses:
+  the home path is the fixtures' substitute (`/home/dev`), the project `/probe/work`. Nothing else.
+- **Relied on, not run again:** the full suite on `b6/trial-batch8` (the coordinator's: 5760 passed, 2 failed,
+  neither this unit's); typecheck, lint, release-scan and the docket lint on the trial tree (159); the unit's 35
+  mutant rows RED (review 3 and the note-1 round, on the branch alone, not on a merged tree); the 25 real turns
+  (review 3). No client was driven by anyone, and the built package was never installed for a real client.
+
+## What I looked for and did not find
+
+- **A sentence the journal keeps for good that could be false.** Each of the seven wordings of a call says only
+  what the client's mark allows, and the line's "No call was stopped with it." is said only where the closing line
+  was read and the message's beginning was in what was read. The safe side is taken everywhere else ("may be
+  missing").
+- **A row an older server would misfile.** The line goes through the hook's own door; the calls are staged with the
+  `no-result` mark the released drain already knows from Codex.
+- **A call counted as its own event.** The staged rows carry `captured_from`, which every echo gate skips; a result
+  that lands later resolves the entry and does not make a second call.
+- **A lane written wrongly.** `mainAgentLaneOf` is `landHeldEvent`'s code moved, not changed. A ticket-door worker's
+  lane has no test (review 1 ran it by hand): the unit's one absent binding, accepted as said.
+- **Install changing a developer's file where it should not.** The entry is judged once per run by one version; a
+  file that holds the entry keeps it when the version cannot be read; a second install leaves the file byte for
+  byte (the scenario's six rows).
+
+## The question this gate was asked: an unreadable client version
+
+**As built, and that is what merges: no entry is written, one that is there stays, and install and doctor say so.**
+
+- What it costs: a developer with the editor extension alone and no `claude` on PATH never gets the hook. He is
+  where he is today, and is told.
+- What the other answer costs: a terminal client that is there, did not answer in time and is older than 2.1.335
+  warns at every start. Only that client: the warning is a terminal's (the reference, read by the attack on the
+  version-read design), and where no `claude` answers there is most often no terminal client at all.
+- So "write it" would likely help more developers than it harms. I still do not take it in this unit: the built
+  answer is the one D304 already has for the idle-compaction key, it cannot make anything worse than beta.5, and
+  the version-read design answers the case with evidence (a session of the client at or above the floor is proof
+  that it has the event) where both plain answers guess. **The owner's ruling on that design decides this for the
+  release.** If he declines the design, this comes back to him as a plain choice between the two.
+
+## Notes for the merge and after (none blocks)
+
+1. **Install and doctor say "Claude Code 2.1.299 has no such event"** of the `claude` on PATH, which need not be
+   the client in use (the tester's case). The words should name the command on PATH. It is item 3 of the
+   version-read brief as the attack drafted it; if that unit is not built, it is a few words here.
+2. **The mutant rows were RED on the branch alone.** The full mutation table before the release covers the merged
+   tree; nothing in the merge touched a file the rows mutate except by clean merges.
+3. **Recordings asked for** (hand-over, owner item 5): an Esc in a parallel batch and a call declined at its prompt
+   are the two that would turn a model into a recording. Both look drivable with the tmux driver. One Stop in the
+   editor extension's panel is the third (the attack's note 13): that the extension sends the event at all is the
+   reference's word.
+4. **Order:** u23 first, then u30 and u35, as the state file has it.
+
+## For the owner
+
+Each with what is built, the case against, and the gate's recommendation. The recommendations are this gate's own;
+none was put to a second reader.
+
+1. **Where the client's version cannot be read, no hook for interrupts.** Above. *Recommendation:* accept as built;
+   rule on the version-read design.
+2. **The `claude` on PATH may not be the client in use** (hand-over 8; the tester: 2.1.299 on PATH, 2.1.357 in the
+   editor). Install then writes no entry for a client that has the event. *Recommendation:* the version-read
+   design, in its smaller form. *The case against:* 120 lines and a reading of the client's session files, for
+   developers who do not update the command.
+3. **D1817 to D1821 are the builder's rows** and need your word. With them: D400's trigger still names a call the
+   developer interrupts, and only you can amend it. *Recommendation:* ratify the five; amend D400's trigger to say
+   that an interrupted call sends no failure event on Claude Code.
+4. **Seven wordings for a stopped call where the brief named three** (D1818). *Example:* a `Write` declined at its
+   prompt reads "marks this call "user-rejected" and does not say whether it had started". *Recommendation:* accept;
+   each says only what the client's mark allows. *The case against:* more words to keep true as the client changes
+   its marks.
+5. **The partial reply is in the transcript and is not kept.** The line says it is missing. *Recommendation:* leave
+   it out of beta.6, as the fence now says. *The case against:* the hook already reads that part of the file.
+6. **A Codex interrupt warns in doctor for good** (its line is a capture-gap row; not this unit's). *Recommendation:*
+   a later unit gives Codex's line the kind built here.
+7. **An Esc between the package's upgrade and the first server start of the new build** is kept as a capture-gap
+   entry, which doctor counts from then on. *Recommendation:* accept; the changelog says it.
+8. **Going back to an older package leaves the entry in the settings**, and that build's dispatcher exits 0 on a
+   hook it does not know. *Recommendation:* accept; the changelog says to run this build's uninstall first.
+9. **The scenarios:** five added (four in `journal-capture.feature`, one outline of six rows in
+   `journal-install.feature`), the fence entry, one paragraph of `DESIGN.md`. *Recommendation:* accept as written.
+
+## For the coordinator
+
+- Merge `b6/trial-u23`'s resolution as it stands (both sides of the three text conflicts, the docket in id order).
+- The full run changes `run-manifest.ndjson`: five scenarios, eleven rows.
+- Not run on a merged head by anyone: this unit's mutant rows, the three-OS matrix, any client.
