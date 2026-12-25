@@ -420,7 +420,7 @@ This detects your installed agents and wires treecontext into them. Add
 | Path | What it is |
 | --- | --- |
 | `~/.claude.json` | registers the treecontext MCP server at user scope (the file Claude Code actually reads; `$CLAUDE_CONFIG_DIR/.claude.json` when that is set) |
-| `~/.claude/settings.json` (`$CLAUDE_CONFIG_DIR/settings.json` when that is set) | registers 13 hooks: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PostToolBatch`, `Stop`, `PreCompact`, `PostCompact`, `SubagentStart`, `SubagentStop`, `SessionEnd` and `StopFailure` (the three tool events run one script, `tc-post-tool-use`; `PreToolUse` runs `tc-call-record` for treecontext's own tools only, matcher `mcp__.*__treecontext_.*`, with a 10-second `timeout`; `SessionEnd` with a 15-second `timeout`, since Claude Code otherwise gives session-end hooks 1.5 seconds in all); and sets `"idleCompaction": false` when the key is absent (see below) |
+| `~/.claude/settings.json` (`$CLAUDE_CONFIG_DIR/settings.json` when that is set) | registers 14 hooks: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PostToolBatch`, `Stop`, `PreCompact`, `PostCompact`, `SubagentStart`, `SubagentStop`, `SessionEnd`, `StopFailure` and `Interrupt` (the last only where `claude --version` answers 2.1.335 or later, since an older Claude Code warns at every start about an event it does not know; the three tool events run one script, `tc-post-tool-use`; `PreToolUse` runs `tc-call-record` for treecontext's own tools only, matcher `mcp__.*__treecontext_.*`, with a 10-second `timeout`; `SessionEnd` with a 15-second `timeout`, since Claude Code otherwise gives session-end hooks 1.5 seconds in all); and sets `"idleCompaction": false` when the key is absent (see below) |
 | `~/.claude/hooks/tc-*` | the hook wrapper scripts themselves (`.cmd` on Windows); here whatever `CLAUDE_CONFIG_DIR` says, since every hook command names its script by full path |
 | `~/.claude/skills/treecontext-reference/SKILL.md` (`$CLAUDE_CONFIG_DIR/skills/...` when that is set) | the reference skill your agent loads on demand |
 | `~/.claude/settings.json` (again; `$CLAUDE_CONFIG_DIR/settings.json` when that is set) | `permissions.allow` gets `mcp__treecontext__treecontext_status`, `_query`, `_export` and `_insert`, the tool approvals below |
@@ -526,6 +526,16 @@ and an install run after you upgrade writes it then. Install says nothing
 about a key you set, on any run. `treecontext uninstall` takes out the key
 install wrote, only while the file still holds that value. `treecontext doctor`
 carries the setting on its own row, and warns while it is on.
+
+**The interrupt hook.** Claude Code tells hooks about an interrupt (Esc) from
+2.1.335. An older one shows a warning at every start when its settings name
+an event it does not know, so `treecontext install` writes that one hook only
+where `claude --version` answers 2.1.335 or later, takes it out where the
+answer is older, and says so. Where the version cannot be read (no `claude`
+on your PATH, as with the editor extension alone) it writes nothing for the
+event and leaves one that is there. `treecontext doctor` says which on its
+"Interrupted turns" row. After you upgrade Claude Code past 2.1.335, run
+install again.
 
 **Then restart Claude Code** (quit the CLI, or reload the VS Code window).
 Hooks and MCP servers are read at startup. A hook that fires before the
@@ -1387,7 +1397,7 @@ a test result.
 
 | Client | Hook events it offers | Documentation checked | Mode | Status |
 | --- | --- | --- | --- | --- |
-| Claude Code | SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure, PostToolBatch, PermissionRequest, Stop, StopFailure, PreCompact, PostCompact, SubagentStart, SubagentStop, SessionEnd, and more | hooks docs 2026-09-23; live probe 2026-09-25 on release 2.1.282; PostToolUseFailure and PostToolBatch rest on sessions recorded on release 2.1.319, 2026-11-09, SessionEnd and StopFailure on sessions recorded on release 2.1.327, 2026-11-18, PostCompact's summary on sessions recorded on release 2.1.332, 2026-11-29 (tests/fixtures/claude-code-hooks) | reads the Claude settings file as-is (it owns `~/.claude/settings.json`, where install writes the hooks: SessionStart (startup, resume, clear, compact and fork), UserPromptSubmit, PreToolUse (treecontext's own tools: who makes each call), PostToolUse, PostToolUseFailure, PostToolBatch, Stop, PreCompact, PostCompact, SubagentStart, SubagentStop, SessionEnd and StopFailure; re-run install after an upgrade to add the hooks a release adds) | verified live |
+| Claude Code | SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure, PostToolBatch, PermissionRequest, Stop, StopFailure, PreCompact, PostCompact, SubagentStart, SubagentStop, SessionEnd, Interrupt, and more | hooks docs 2026-09-23 and 2026-12-24; live probe 2026-09-25 on release 2.1.282; PostToolUseFailure and PostToolBatch rest on sessions recorded on release 2.1.319, 2026-11-09, SessionEnd and StopFailure on sessions recorded on release 2.1.327, 2026-11-18, PostCompact's summary on sessions recorded on release 2.1.332, 2026-11-29, Interrupt on a session recorded on release 2.1.358, 2026-12-24 (tests/fixtures/claude-code-hooks) | reads the Claude settings file as-is (it owns `~/.claude/settings.json`, where install writes the hooks: SessionStart (startup, resume, clear, compact and fork), UserPromptSubmit, PreToolUse (treecontext's own tools: who makes each call), PostToolUse, PostToolUseFailure, PostToolBatch, Stop, PreCompact, PostCompact, SubagentStart, SubagentStop, SessionEnd, StopFailure and, from 2.1.335, Interrupt; re-run install after an upgrade to add the hooks a release adds) | verified live |
 | Codex CLI | SessionStart, UserPromptSubmit, PreToolUse, PermissionRequest, PostToolUse, PreCompact, PostCompact, SubagentStart, SubagentStop, Stop, Interrupt, PreModelRequest, PostModelRequest, SessionEnd (tests/fixtures/codex-hooks/events.json) | learn.chatgpt.com/docs/hooks (no date shown), checked 2026-11-10; sessions recorded on Codex CLI 0.167.0, 2026-11-09 (tests/fixtures/codex-hooks) | keeps its own hook configuration, where install writes Codex's own block from 0.167.0 (~/.codex/hooks.json beside the developer's hooks; Codex runs a hook only once it is trusted with /hooks) | verified live (Codex CLI 0.167.0, recorded 2026-11-09; from 0.167.0, its own hooks written by install and trusted by the developer with `/hooks`) |
 | VS Code (Copilot agent mode) | SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, PreCompact, SubagentStart, SubagentStop, Stop | code.visualstudio.com/docs/copilot/customization/hooks and /docs/agents/reference/hooks-reference (dated 2026-09-30) | reads the Claude settings file when its Claude-hooks setting is on (`chat.useClaudeHooks`, off by default; read as-is, matcher values ignored; also reads `.github/hooks/*.json`); with it on, the call-record hook (PreToolUse) runs on every tool call, writes nothing for a tool not treecontext's and answers `{}`, VS Code's documented "no decision" | documented only |
 | Cursor | sessionStart, sessionEnd, beforeSubmitPrompt, preToolUse, postToolUse, stop, preCompact, subagentStart, subagentStop, and more | cursor.com/docs/agent/hooks and /docs/reference/third-party-hooks (no date shown), checked 2026-10-05 | reads the Claude settings file by default (as-is, through its Include Third-Party configs setting), and so runs the call-record hook (PreToolUse) where its matcher matches a tool name Cursor gives; it answers `{}` and decides nothing, and what Cursor makes of that answer is not documented, and this hook has not been tested on Cursor | documented only |
@@ -1653,10 +1663,24 @@ their inputs and outputs*, its end-of-turn responses, and any notes it
 writes. Tool output that merely re-reads your repo is stored as a bounded
 preview; execution and external output is kept in full. On Claude Code a
 call that fails is captured with the client's error text as its output
-(marked `outcome` `failed`, or `interrupted`), and a call the client
+(marked `outcome` `failed`), and a call the client
 resolved without running it (its input rejected, permission denied,
 blocked by a hook) is captured from the client's account of the batch
 (marked `captured_from` `batch`, with what the client told the model).
+A call you stop with Esc fires neither event. From Claude Code 2.1.335
+treecontext hears of the interrupt itself and reads the end of Claude
+Code's own transcript for the calls it stopped: each is kept with its
+input and no output, marked `captured_from` `no-result`, and says whether
+Claude Code's transcript shows that it was running, had not run yet, was
+refused before it ran, or nothing. The input is what the model asked for;
+if a `PreToolUse` hook of yours rewrote it, what ran differs. The turn itself gets one line that
+says it was interrupted, by whom in Claude Code's words, which calls that
+stopped, and that a reply it had begun is not kept. Not covered: a Claude
+Code older than 2.1.335 (doctor says so); an interrupt Claude Code sends
+no event for (while it is exiting, or when you send queued messages with
+Ctrl+Enter); a call a subagent was running; and a transcript that does not
+show the call within 2 seconds, or not in its last 4 MiB, where the line
+says a call may be missing.
 Every captured call carries the client's id for it as `tool_use_id`.
 "In full" means in full as the client hands it over: Claude Code 2.1.319
 gives a hook at most the first 30,000 characters of a shell command's

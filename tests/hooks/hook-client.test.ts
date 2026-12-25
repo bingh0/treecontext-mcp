@@ -71,7 +71,7 @@ describe('the block install writes names its client (D404)', () => {
     const restore = redirectHome(home)
     try {
       const settings = join(home, '.claude', 'settings.json')
-      upsertClaudeSettingsHooks(settings, false)
+      upsertClaudeSettingsHooks(settings, false, '2.1.358')
       // The block an earlier build wrote: the same commands, naming no client,
       // beside a hook of the developer's.
       const data = JSON.parse(readFileSync(settings, 'utf8')) as { hooks: Record<string, Array<{ hooks: Array<{ command: string }> }>> }
@@ -81,7 +81,7 @@ describe('the block install writes names its client (D404)', () => {
       const older = claudeHookCommandsNamingNoClient(data as never)
       expect(older.length).toBe(commandsOf(claudeHooksBlock() as never).length)
       expect(older).not.toContain('my-own-hook --client mine')
-      upsertClaudeSettingsHooks(settings, false)
+      upsertClaudeSettingsHooks(settings, false, '2.1.358')
       const after = JSON.parse(readFileSync(settings, 'utf8')) as { hooks: Record<string, Array<{ hooks: Array<{ command: string }> }>> }
       expect(claudeHookCommandsNamingNoClient(after as never)).toEqual([])
       expect(commandsOf(after.hooks)).toContain('my-own-hook --client mine')

@@ -80,6 +80,11 @@ export const PRE_TOOL_USE_MARK = 'pre-tool-use'
  * PostToolUse by its turn's end (Stop, Interrupt, or the subagent's
  * SubagentStop). The entry holds the call's tool name, its input and
  * Codex's id for it, carries no exit class, and says nothing of why.
+ *
+ * D1818: on Claude Code, a call of the message an interrupt ended that no
+ * event of its own captured, read from the client's transcript at the
+ * `Interrupt` event (hooks/interrupt.ts); its line says what the transcript
+ * shows of it (interrupted-turn.ts interruptedCallLine).
  */
 export const NO_RESULT_MARK = 'no-result'
 

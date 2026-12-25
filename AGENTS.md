@@ -117,6 +117,10 @@ hand-written models, never the client's word.
 - `src/server/idle-compaction.ts` — Claude Code's idle-compaction key
   (D290, D304, D338): the version parse and the 2.1.290 / 2.1.302 floors,
   what install does about the key, and doctor's row for it
+- `src/server/claude-event-floors.ts` — the hook event with a version floor
+  (D1821): `Interrupt`, written only for a Claude Code at or above 2.1.335,
+  taken out below it, left as it is where the version cannot be read;
+  install's lines and doctor's row for it
 - `src/server/tool-approvals.ts` — the one approval rule (D381, D390): the
   four tools install approves and the four that keep asking, Claude Code's
   and Antigravity CLI's `permissions.allow` merges (one shape, two rule
@@ -369,6 +373,16 @@ hand-written models, never the client's word.
   registration; `session-end` and `stop-failure` hold Claude Code's
   SessionEnd and StopFailure as sent (`held-event.ts`), the failure acted
   on in the same transaction
+- `src/hooks/interrupt.ts`, `src/interrupted-turn.ts` — a turn interrupted
+  on Claude Code (D1816 to D1820): the turn's line (kind
+  `interrupted-turn`, `FlatStore.recordInterruptedTurn`), written at once
+  by the hook's own door, one per lane and prompt id, never staged and never
+  a capture gap; then, from the client's transcript, one `no-result` entry
+  (staging's `captured_from`, as Codex's at a turn's end) for each call of
+  the interrupted message the session holds no row for. Which calls: by the
+  message, never by the client's denial mark, which a call a rule refused
+  carries too. The client's result text ("rejected") is never copied. It
+  ends nothing and asks nothing
 - `src/persistence/held-events.ts` — the client events held before the
   journal acts on them (migration 038, `held_events`; D519, D607, D637,
   D647): never in staging, which every build's drain journals and purges,

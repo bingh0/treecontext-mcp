@@ -90,6 +90,16 @@
  *  |                                        | events) copied byte for byte to where the replayed          |
  *  |                                        | transcript path points; it writes nothing else and edits    |
  *  |                                        | no file (D611, D572: extra detail nothing depends on)       |
+ *  | `clientTranscriptAsItStood`,           | Claude Code writing its session's transcript (D1816): the   |
+ *  |   `clientFinishesTranscript`           | recorded lines beside a recording (`<name>.transcript.jsonl`|
+ *  |                                        | the client's own, cut down by taking lines out), whole or a |
+ *  |                                        | prefix of them, byte for byte, where the replayed           |
+ *  |                                        | `transcript_path` points; the second writes the rest from a |
+ *  |                                        | process of its own once the journal holds an interrupted    |
+ *  |                                        | turn's line, as a client whose file lags would. No line is  |
+ *  |                                        | written by hand, changed or reordered. WHEN the client's    |
+ *  |                                        | lines reach its file is not recorded: the prefix stands for |
+ *  |                                        | a lag the hooks reference says may be                       |
  *  | `writeFakeGemini`                      | the `gemini` on PATH of a machine with Gemini CLI, which    |
  *  |                                        | install and doctor no longer read (D399): they never run    |
  *  |                                        | it; run, it answers nothing and exits 127, saying so        |
@@ -1279,6 +1289,43 @@ export function clientRunFilesBeside(w: CaptureWorld, version: string, file: str
     },
   })
   return left
+}
+
+/** The client's transcript kept beside a recording, line by line: its own
+ *  lines, byte for byte, some taken out (the fixtures' README). */
+export function recordedTranscriptLines(version: string, file: string): string[] {
+  return readFileSync(join(RECORDED_HOOK_EVENTS, version, file.replace(/\.ndjson$/, '.transcript.jsonl')), 'utf8').split('\n').filter((l) => l !== '')
+}
+
+/** The transcript where the replay points `transcript_path`, as it stood
+ *  with its first `lines` recorded lines (all by default). */
+export function clientTranscriptAsItStood(w: CaptureWorld, version: string, file: string, lines = Infinity): string {
+  const [event] = recordedSession(version, file)
+  const path = replayedTranscriptPath(w, event!, 'transcript_path')
+  writeFileSync(path, recordedTranscriptLines(version, file).slice(0, lines).map((l) => `${l}\n`).join(''))
+  return path
+}
+
+/** Waits for an interrupted turn's line in the store, then appends. */
+const LATE_TRANSCRIPT = `const { DatabaseSync } = require('node:sqlite'); const fs = require('node:fs')
+const [, store, transcript, rest] = process.argv
+const until = Date.now() + 60000
+const t = setInterval(() => {
+  let seen = false
+  try { const db = new DatabaseSync(store, { readOnly: true }); try { seen = db.prepare("SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'interrupted-turn'").get() !== undefined } finally { db.close() } } catch {}
+  if (seen) { fs.appendFileSync(transcript, fs.readFileSync(rest)); process.exit(0) }
+  if (Date.now() > until) process.exit(1)
+}, 10)`
+
+/** The client writing recorded lines `from` to `to` of the transcript only
+ *  once the journal holds an interrupted turn's line. Resolves with whether
+ *  it wrote them: false where the line never came. */
+export function clientFinishesTranscript(w: CaptureWorld, version: string, file: string, path: string, from: number, to: number): Promise<boolean> {
+  const rest = join(w.home!, 'late-transcript.jsonl')
+  writeFileSync(rest, recordedTranscriptLines(version, file).slice(from, to).map((l) => `${l}\n`).join(''))
+  const child = spawn(process.execPath, ['-e', LATE_TRANSCRIPT, w.dbPath!, path, rest], { stdio: 'ignore' })
+  w.defer(() => { child.kill('SIGKILL') })
+  return new Promise((done) => { child.once('exit', (code) => done(code === 0)) })
 }
 
 /** D1754, D1755: the task notifications Claude Code builds that no recording

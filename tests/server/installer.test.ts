@@ -1482,10 +1482,14 @@ describe('upsertClaudeSettingsHooks', () => {
     // the copy is otherwise the block, naming no client (the call record,
     // D1240, is Claude Code's own too)
     expect(Object.keys(expectedHookCopy())).not.toContain('PreToolUse')
+    // nor the interrupt's script (D1816); Codex's own Interrupt runs its stop script (D408)
+    expect(Object.keys(expectedHookCopy())).not.toContain('Interrupt')
+    expect(JSON.stringify(codexHooksBlock())).not.toContain('tc-interrupt')
+    expect(JSON.stringify(codexHooksBlock()['Interrupt'])).toContain('tc-stop')
     // nor the compaction summary (D1640): Claude Code's own event
     expect(Object.keys(expectedHookCopy())).not.toContain('PostCompact')
     expect(Object.keys(codexHooksBlock())).not.toContain('PostCompact')
-    const block = Object.keys(claudeHooksBlock()).filter((e) => e !== 'SessionEnd' && e !== 'StopFailure' && e !== 'PreToolUse' && e !== 'PostCompact')
+    const block = Object.keys(claudeHooksBlock()).filter((e) => e !== 'SessionEnd' && e !== 'StopFailure' && e !== 'PreToolUse' && e !== 'PostCompact' && e !== 'Interrupt')
     expect(Object.keys(expectedHookCopy())).toEqual(block)
   })
   it('doctor\'s clause names the two on an install from before them, with what is missed', () => {
@@ -2114,7 +2118,7 @@ function interpreterToken(command: string): string {
  * throughout the entire time the defect was shipping.
  */
 describe('hook script names: install and doctor agree (win32 .cmd)', () => {
-  const stems = ['session-reminder', 'session-start', 'pre-compact', 'post-tool-use', 'user-prompt-submit', 'stop', 'subagent-start', 'subagent-stop', 'agy', 'session-end', 'stop-failure', 'call-record', 'post-compact']
+  const stems = ['session-reminder', 'session-start', 'pre-compact', 'post-tool-use', 'user-prompt-submit', 'stop', 'subagent-start', 'subagent-stop', 'agy', 'session-end', 'stop-failure', 'call-record', 'post-compact', 'interrupt']
 
   it('win32 names carry .cmd, posix names carry no extension', () => {
     const win = claudeHookScriptPaths('win32').map(p => basename(p))

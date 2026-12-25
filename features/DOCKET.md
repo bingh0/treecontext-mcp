@@ -9600,6 +9600,49 @@ D1815 2026-12-24 [V] reverses D598
   touches: D598 D1799 D1798 D1581 D1810
 # the owner's ruling of 2026-12-24, in chat, on the coordinator's recommendation after the case against it was put to him ("i agree with the recs"); the fence entry of `D598` and `D1799` moves to the roads not taken, and the Declined entry of `D1581` says these reasons; not built, by the same ruling: the hooks' marker keyed by the client's own process number, which would link a `/clear` on Windows, waits for facts from the tester's machine, and the lane without the session is not built; nothing here was seen on a Windows client: the recordings are Linux's (Claude Code `2.1.332`)
 
+D1816 2026-12-24 [V]
+  resp:  Claude Code's `Interrupt` event is wired in `0.1.0-beta.6` at the smallest honest size: a turn an interrupt ends leaves a line in the journal saying that it was interrupted, and each call the client's transcript shows had no result is kept; no hook is added on every tool call, and the interrupt ends nothing and asks nothing: no session, subagent, leg or workflow is marked ended by it, and no bookmark is asked for or recorded as asked [V]
+  ->     structural
+  sib:   none -- a command the developer stopped after it had run for a while, with no entry and no gap in a journal whose charter says no invocation is filtered out, is what this prevents, not a behaviour
+  serves: N3 N2
+  touches: D402 D3 D400 D401 D163 D35
+# the owner's ruling of 2026-12-24, in chat, on the coordinator's recommendation after the case against it was put to him ("i agree with the recs"); recorded that day on Claude Code `2.1.358`, twice: `PreToolUse`, then `Interrupt`, and nothing after; the event exists since `2.1.335`; the clause on what it ends and asks is the design's (section 3), held by a scenario; unit u23-interrupt
+
+D1817 2026-12-24 [I]
+  resp:  a call the developer interrupts on Claude Code is not one of the failures `D400` covers, although its trigger names one: the client sends no failure event for it; the mark `interrupted` stays for a failure event that says so, which no recording holds [I]
+  ->     structural
+  serves: N3
+  touches: D400 D1816
+# recorded 2026-12-24 on `2.1.358`, and the hooks reference re-read that day says that cancelling a running tool does not fire `PostToolUseFailure`; the README, docs/hooks/claude-code.md and the event list said that it did; an amendment of `D400`'s trigger is the owner's to make; unit u23-interrupt
+
+D1818 2026-12-24 [I]
+  resp:  at an interrupt on Claude Code the calls kept are those of the interrupted message that no event of their own captured, whatever mark the client's result line carries, each journaled once with its tool name, its input, the client's id, the existing `no-result` mark and no exit class, at the call's own moment, and worded by what its result line shows: stopped while running; stopped before it ran; refused before it ran, which the interrupt did not do; marked denied without saying whether it had started; an error or an ordinary result whose own event never arrived; or no result on record; the client's own text for the result is never copied, since it says that a call which had run was rejected; a result that lands later resolves the entry as `D408` has it [I]
+  ->     structural
+  serves: N3 N2
+  touches: D1816 D408 D404 D401 D3
+# the attack on the design, finding 1: a denial mark also sits on a call a permission rule or auto mode refused, and a call refused for its input has none, so neither tells what an Esc stopped; which message is read from the transcript's closing line, else the turn's last message with a call, the client also closing a turn with a line that names no message; only a single call is recorded in the repository, so a batch of parallel calls cut by an Esc, a call marked as stopped before it ran and a closing line that names no message, or one with no line, rest on a reading of the client's own transcripts by the unit's second reviewer (25 turns ended with Esc, counts only), and their unit tests on rows written by hand and named a model; the marks are not documented fields, and a client that drops them leaves an entry that says less; src/interrupted-turn.ts; unit u23-interrupt
+
+D1819 2026-12-24 [I]
+  resp:  the interrupted turn's line is a row of its own kind, `interrupted-turn`, in the lane of the session's own agent, written by the hook's own door as a failed turn's row is and never staged; it carries the client's words for the source, the reason and the way, names each call kept with how it ended, lists as stopped (`stopped_calls`) only those the interrupt stopped, never one refused, in error or over without it, and says that a reply the turn had begun is missing, which is not kept; one line per turn, told by its lane and prompt id, a second delivery adding nothing and only a reading that knows more completing it in place, while a call's entry stays as first written, so that it may say less of the call than the line; it stands in for the capture-gap marker Codex's interrupted turn has: a gap row counts as capture debt for good, and Esc is an everyday key [I]
+  ->     structural
+  serves: N2 N3
+  touches: D1816 D647 D408 D2 D314
+# the attack's findings 2, 6 and 14: a server of the released `0.1.0-beta.5` at the same schema would file a staged row of a kind it does not know among the developer's words, for good; the two clients now say an interrupted turn in two shapes, on purpose; src/flat-store.ts `recordInterruptedTurn`; unit u23-interrupt
+
+D1820 2026-12-24 [I]
+  resp:  the turn's line is written before anything is waited for, saying that a stopped call may be missing; then the client's transcript is read, again as it grows, until it shows the turn's end or `2` seconds are over, and never longer once the end is shown, and what never showed stays said, as what it is: the turn's end that was not there, or a message that may begin before the part read (the file's last `4` MiB); a write the store refuses leaves a gap record that names the interrupt, and for a call its id and the start of its input, the event not waiting beside the store as a stop's does [I]
+  ->     structural
+  serves: N2 N3
+  touches: D1816 D314 D564 D1818 D1819
+# the attack's findings 3 and 4; the hooks reference says the transcript may lag, and how long is not measured, so the bound is the design's; an earlier build's drain knows no replay of this event, which is why it does not wait; a client that exits within the bound leaves the line, and may lose the call, which the line says; src/hooks/interrupt.ts; unit u23-interrupt
+
+D1821 2026-12-24 [I]
+  resp:  an event a client must be new enough for is wired only where the client found has it: `Interrupt` from Claude Code `2.1.335`, read as the idle-compaction key's floor is (`D304`); below it install writes no entry and takes an earlier install's out; where the version cannot be read install writes none and leaves one that is there, and says so; doctor says which of these holds; the event list is kept at the client's `35` events, `PreSkillShellCommand` named as not captured [I]
+  ->     structural
+  serves: N1 N3
+  touches: D1816 D402 D304 D1640 D250 D51
+# a settings file naming an event the client does not know opens each interactive session with a warning dialog (the hooks reference, on the sister event, read 2026-12-24); what is done where the version cannot be read is the builder's choice, put to the owner in docs/build/beta.6/u23-interrupt.md with what each answer costs; unit u23-interrupt
+
 D1822 2026-12-24 [I]
   resp:  what `D1810` to `D1814` left to the build: a call's record names its session for `120` seconds, and its word on the agent of a session the server knows exactly has no such bound, as `D1240` has it; why a session is a guess is said in the scope of a status and of a search too (`caller_record`), and only there and in an insert's reply; the sign that a client's calls carry no id is read over several live sessions only for a client that names itself `claude-code`; a session the echo's continues across a `/clear`, or as a branch made while the call ran, is the same conversation and no sign that the record was wrong; a note its echo moves out of another session is put right with it: its `session_id` moves, the caller's own word kept as `claimed_session_id` unless it was right; its checkout and its branch are read from the echo's own registration; what it did in the lane it was first filed in is undone; and where no hook registered the echo's session its writer is unknown, as `D376` has it, its first stamp kept, never `main`; two limits, both of a note filed as sure under the one session seen in the last `15` minutes: a bookmark filed so has retired that session's bookmark at the insert, and where both are of one checkout the echo does not undo it; and a run it opened or closed keeps the name it was given then; the insert tool drops from a caller's metadata what the store alone writes of a session told or displaced (`_cc_session_prev`, `_cc_session_echo_asserts`, `_cc_session_ambiguous`, `_cc_session_candidates`) and says nothing, and keeps a caller's `_cc_session_id` and `_cc_session_src` where the server knows no session [I]
   ->     structural

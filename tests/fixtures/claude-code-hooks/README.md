@@ -1085,3 +1085,50 @@ words; the receiver's replies say the message held no request.
   recording) arrive as two prompts, never joined.
 - Not recorded: a message joined with a task notification or typed text, and
   `teammate-message`.
+
+## 2.1.358 (recorded 2026-12-24, Linux)
+
+One terminal session, typed by a script, on haiku, permission mode auto. The
+client's version, read from its own transcript, is `2.1.358`. Scrubbed as for
+2.1.335 (the probe folder `/probe/work` and `-probe-work`, the configuration
+directory `/home/dev/.claude`). Read in full before committing: the prompts are
+the probe's words, the one text the model wrote is part of a story about a
+bridge, and no tool ran but `sleep 40`. A dump hook was registered on all 35
+events the hooks reference names.
+
+`esc-during-call-and-reply.ndjson`: 16 payloads, the dump files in name order,
+CUT after the second `Interrupt` (what followed was a compaction).
+
+| Lines | What | Events, in order |
+| --- | --- | --- |
+| 1, 2 | the start | `SessionStart`, `InstructionsLoaded` |
+| 3 to 7 | a typed command that injects `echo lantern` | `UserPromptSubmit`, `UserPromptExpansion`, `PreSkillShellCommand`, `MessageDisplay`, `Stop` |
+| 8 to 10 | Esc about 5 s into a foreground `sleep 40` (`toolu_01MrPD7yzxfmjqRHKqDYs27p`) | `UserPromptSubmit`, `PreToolUse`, `Interrupt`, and nothing else for the call: no `PostToolUse`, no `PostToolUseFailure`, no `PostToolBatch`, no `Stop` |
+| 11 to 16 | Esc during a text reply | `UserPromptSubmit`, four `MessageDisplay`, `Interrupt`, no `Stop` |
+
+`Interrupt` carries the common fields, `prompt_id`, `source` (`user`), `reason`
+(`stop`) and `via` (`terminal`), and names no call. `PreSkillShellCommand`
+(from 2.1.332) carries `tool_name`, `tool_input`, a `tool_use_id` that is not a
+`toolu_` id, `command_name`, `command_source` and `invoked_by`; no event
+follows it. `UserPromptSubmit` for the typed command holds the command as
+typed; `UserPromptExpansion` names it.
+
+`esc-during-call-and-reply.transcript.jsonl`: seven lines of the client's own
+transcript of that session, taken by `derive-interrupt-transcript.mjs` (it
+takes lines out and does nothing else), then scrubbed as the payloads are.
+No hook was handed this file; it is where the events' `transcript_path`
+points. In order: the first prompt; the assistant line with the call; the
+call's result, which the client wrote itself (its words say the tool use "was
+rejected", `toolDenialKind` `user-rejected`, `toolCallEnded`
+`stopped_during_run`); the closing line (`interruptedMessageId`, the assistant
+message's id); the second prompt; the partial reply (`isAbortedMidStream`);
+its closing line. The result and closing lines are stamped some 20 to 30 ms
+before the hook's start. WHEN they reached the file is not recorded, so a
+binding that serves a prefix of the file is a test of a lag the reference
+says may be, not of one that was seen.
+
+Not recorded: a batch of parallel calls with an Esc (where a call that never
+ran is marked `toolCallEnded` `stopped_before_run`); Esc at a permission
+prompt, or a call declined there (the closing line that names no message is
+taken for that one's); Esc while a subagent works; a client that exits while
+the hook runs.

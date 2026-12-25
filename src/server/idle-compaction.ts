@@ -44,7 +44,7 @@ export function parseClaudeVersion(text: string | null | undefined): string | nu
 }
 
 /** Compare two x.y.z strings numerically: negative when a is older. */
-function compareTriples(a: string, b: string): number {
+export function compareTriples(a: string, b: string): number {
   const pa = a.split('.').map((n) => Number.parseInt(n, 10))
   const pb = b.split('.').map((n) => Number.parseInt(n, 10))
   for (let i = 0; i < 3; i += 1) {

@@ -27,7 +27,7 @@ agent host (e.g. Claude Code)
  ├─ hooks ───────── tc-<event> wrappers ─── exec → node cli.js hook <event>
  │                  (one process per fire: session-start, pre-compact,
  │                   post-compact, post-tool-use, user-prompt-submit, stop,
- │                   subagent-start, subagent-stop)
+ │                   subagent-start, subagent-stop, interrupt)
  │
  └─ user shell ──── treecontext <cmd>  (install, doctor, backup, stores,
                                         export, import, config, …)
@@ -67,7 +67,9 @@ library consumers ─ FlatStore.open()  (no server, no hooks, same store)
   captured, D401), UserPromptSubmit, Stop, SubagentStart,
   SubagentStop, and SessionEnd and StopFailure (D519, D607: held as the
   client sent them in `held_events`, never staged, nothing acting on them yet;
-  Claude Code's block alone, never the copy for another client). From Codex CLI 0.167.0 install writes Codex its own
+  Claude Code's block alone, never the copy for another client), and Interrupt
+  (D1816: a turn an interrupt ended and the calls it stopped; only where the
+  Claude Code found is 2.1.335 or later, D1821). From Codex CLI 0.167.0 install writes Codex its own
   block into `~/.codex/hooks.json` (src/server/codex-hooks.ts, D406),
   running the same scripts with `--client codex`; the verbatim copy an
   earlier build wrote behind the removed `--experimental-capture` is

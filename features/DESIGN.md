@@ -544,6 +544,17 @@ ratification. [ruled: D253] The constraints the build must not cross:
   install writes into AGENTS.md, say it after opening with "a chapter
   summary or bookmark here is the plan to resume"; never on every reply,
   never in the instructions card. [ruled: D1643, D1644]
+  Amended 2026-12-24: a turn an interrupt ends on Claude Code. Its
+  `Interrupt` event is wired in Claude Code's own block, only for a
+  client at or above 2.1.335, never by a hook on every tool call. The
+  hook's own door writes one line for the turn at once, a kind of its
+  own, never staged and never a capture gap, one per lane and prompt id;
+  then the client's transcript, read for a bounded time, gives the calls
+  of the interrupted message that no event of their own captured, each a
+  `no-result` entry worded by what its result line shows, the client's
+  text for it never copied. It ends nothing and asks nothing, and a
+  refused write is a gap record that says what was lost.
+  [ruled: D1816, D1817, D1818, D1819, D1820, D1821]
   Amended 2026-11-29 (after review 12-1): a recovery row written before
   the fence may quote the client's side calls of its day word for word.
   Its bytes stay as stored; every reader that shows it (a hit, a window,
@@ -1411,3 +1422,5 @@ newest lines had been prepended out of order.*
 - **2026-12-25** — what the tools say of themselves (D1869 to D1872, inferred, from the audit of beta.6): the tool
   surface says what a delete leaves (the record of the call, the entries still retired), and the fence says that a
   refusal is closed; no other constraint changed.
+- **2026-12-24** — a turn an interrupt ends on Claude Code (D1816, the owner's ruling of the day; D1817 to D1821 for
+  what the ruling left to the build): one paragraph beside the PostCompact event's; no other constraint changed.
