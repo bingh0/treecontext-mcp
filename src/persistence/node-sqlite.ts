@@ -24,9 +24,10 @@
  *   and `isCantOpenError` compare, falling back to the message.
  *
  * Known deltas a consumer can observe: rows have a null prototype, a
- * BLOB reads as a Uint8Array (the content codec accepts either), an
- * integer past 2^53 throws instead of rounding, there is no
- * `fileMustExist` (`openRaw` emulates it with an existence check).
+ * BLOB reads as a Uint8Array (the content codec accepts either), there is
+ * no `fileMustExist` (`openRaw` emulates it with an existence check). An
+ * integer past 2^53, which node:sqlite refuses to hand over, is rounded to
+ * the nearest number (`roundedRead`, D1887).
  */
 
 import { DatabaseSync, type StatementSync } from 'node:sqlite'
@@ -200,7 +201,54 @@ export function openRaw(path: string, opts: OpenRawOptions = {}): DatabaseSync {
   const ctor: { readOnly?: boolean; timeout?: number } = {}
   if (opts.readOnly) ctor.readOnly = true
   ctor.timeout = opts.timeoutMs ?? DEFAULT_RAW_TIMEOUT_MS
-  return new DatabaseSync(path, ctor)
+  return new RawConnection(path, ctor)
+}
+
+// ── an integer past 2^53 (D1887) ────────────────────────────────────────
+
+/** The row with every bigint a number again, rounded to the nearest. */
+function inNumbers<T>(row: T): T {
+  const r = row as Record<string, unknown>
+  for (const k in r) if (typeof r[k] === 'bigint') r[k] = Number(r[k])
+  return row
+}
+
+/**
+ * One read, where an integer past 2^53 costs nothing but its last digits.
+ * An imported entry's date, or a number in its metadata, may be one: the
+ * column takes 1e18 as an integer, and node:sqlite then throws at the read,
+ * so one entry failed every search, export and merge that met it. The read
+ * is run again with the integers whole, and they are rounded, which gives
+ * back exactly the number a file held: a number in JSON was one of
+ * JavaScript's to begin with. Only a read is run again: a write that returns
+ * such an integer has been done, and throws as before.
+ */
+function roundedRead<T>(stmt: StatementSync, writes: () => boolean, read: () => T): T {
+  try {
+    return read()
+  } catch (err) {
+    if ((err as SqliteError | null)?.code !== 'ERR_OUT_OF_RANGE' || writes()) throw err
+    stmt.setReadBigInts(true)
+    try {
+      const out = read()
+      if (Array.isArray(out)) for (const row of out) inNumbers(row)
+      return Array.isArray(out) ? out : inNumbers(out)
+    } finally {
+      stmt.setReadBigInts(false)
+    }
+  }
+}
+
+/** What `openRaw` hands out: a DatabaseSync whose reads round. */
+class RawConnection extends DatabaseSync {
+  override prepare(...args: Parameters<DatabaseSync['prepare']>): StatementSync {
+    const stmt = super.prepare(...args)
+    const { get, all } = stmt
+    const writes = (): boolean => WRITES_RE.test(args[0])
+    stmt.get = (...p: unknown[]) => roundedRead(stmt, writes, () => get.apply(stmt, p as never))
+    stmt.all = (...p: unknown[]) => roundedRead(stmt, writes, () => all.apply(stmt, p as never))
+    return stmt
+  }
 }
 
 // ── pragma helpers for raw handles ──────────────────────────────────────
@@ -328,6 +376,8 @@ function openingOf(sql: string): { text: string; rest: string; lock: boolean } |
 class NodeSqliteStatement implements Statement {
   constructor(private readonly stmt: StatementSync, private readonly owner: NodeSqliteDatabase, private readonly writes: boolean, private readonly opens: { lock: boolean } | null) {}
 
+  private readonly isWrite = (): boolean => this.writes
+
   /** A write outside any transaction on a checked connection runs as its
    *  own checked transaction (D928): the autocommit write an upgrade could
    *  slip under is gone. A SAVEPOINT or a BEGIN there opens the transaction
@@ -346,18 +396,29 @@ class NodeSqliteStatement implements Statement {
   }
 
   get(...params: unknown[]): Record<string, unknown> | undefined {
-    return this.guarded(() => this.stmt.get(...(params as never[]))) as Record<string, unknown> | undefined
+    return this.guarded(() => roundedRead(this.stmt, this.isWrite, () => this.stmt.get(...(params as never[])))) as Record<string, unknown> | undefined
   }
 
   all(...params: unknown[]): Array<Record<string, unknown>> {
-    return this.guarded(() => this.stmt.all(...(params as never[]))) as Array<Record<string, unknown>>
+    return this.guarded(() => roundedRead(this.stmt, this.isWrite, () => this.stmt.all(...(params as never[])))) as Array<Record<string, unknown>>
   }
 
   iterate(...params: unknown[]): IterableIterator<Record<string, unknown>> {
     // B-3.5: a write (or a transaction's opening) is run whole inside the
     // check, as run/get/all are; a read stays lazy and unchecked.
     if (this.writes || this.opens !== null) return this.guarded(() => [...this.stmt.iterate(...(params as never[]))])[Symbol.iterator]() as IterableIterator<Record<string, unknown>>
-    return this.stmt.iterate(...(params as never[])) as IterableIterator<Record<string, unknown>>
+    return this.rows(params)
+  }
+
+  /** A read's rows one at a time. A read half done cannot be run again, so
+   *  its integers are read whole from the start (D1887). */
+  private *rows(params: unknown[]): IterableIterator<Record<string, unknown>> {
+    this.stmt.setReadBigInts(true)
+    try {
+      for (const row of this.stmt.iterate(...(params as never[]))) yield inNumbers(row as Record<string, unknown>)
+    } finally {
+      this.stmt.setReadBigInts(false)
+    }
   }
 }
 

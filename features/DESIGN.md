@@ -265,7 +265,9 @@ ratification. [ruled: D253] The constraints the build must not cross:
   shows it: a value from a file never adds a line to them.
   [ruled: D1860] The first line they quote of an entry's text ends at any
   line end Unicode names. [ruled: D1861] A date in a file that no calendar
-  holds costs them that date alone. [ruled: D1863] Where a moment is written as text, such a one is said to be
+  holds costs them that date alone. [ruled: D1863] A search, an export, the
+  status and a merge read past it too, whatever number the file gives.
+  [ruled: D1887] Where a moment is written as text, such a one is said to be
   unknown, beside the number. [ruled: D1888]
 - **Other clients: a dated matrix and a doctor that knows each one.**
   Capture is promised only where verified live, Claude Code alone; the
@@ -1399,3 +1401,4 @@ newest lines had been prepended out of order.*
   the server's word is read on agy, and one line is added on the class of a failed agy call; no other constraint changed.
 - **2026-12-24** — a session's packet keeps its own chapter when another session retired it (D1830, the owner's ruling of 2026-12-02; D1831 to D1833 for what the ruling left to the coordinator's note and to the build): the re-orientation constraint says so; no other constraint changed.
 - **2026-12-25** — a name or an id a handoff file, a merge or a caller sets adds no line to the packet (D1860, a defect the audit of 2026-12-24 found, in every release since 0.1.0-beta.1; D1861, the same through an entry's text; D1862, the packet's cut keeps the line that a record authorises nothing; D1863, a date no calendar holds costs only the date): the handoff constraint and the re-orientation constraint say so; no other constraint changed.
+- **2026-12-25** — an entry with an impossible date stops no search, export, status or merge (D1887, found by the review of D1863, in every release since 0.1.0-beta.1; D1888, such a moment is said to be unknown): the handoff constraint says so; no other constraint changed.

@@ -1,5 +1,104 @@
 [
  {
+  "name": "u37 D1887 [1]: a connection of the raw opener hands an integer past 2^53 over as an error",
+  "file": "src/persistence/node-sqlite.ts",
+  "find": "return new RawConnection(path, ctor)",
+  "replace": "return new DatabaseSync(path, ctor)",
+  "test": "tests/odd-dates.test.ts",
+  "filter": "the raw opener",
+  "note": "u37-odd-dates, 2026-12-25"
+ },
+ {
+  "name": "u37 D1887 [2]: the raw opener reads one row with such an integer as an error",
+  "file": "src/persistence/node-sqlite.ts",
+  "find": "stmt.get = (...p: unknown[]) => roundedRead(stmt, writes, () => get.apply(stmt, p as never))",
+  "replace": "stmt.get = (...p: unknown[]) => get.apply(stmt, p as never)",
+  "test": "tests/odd-dates.test.ts",
+  "filter": "the raw opener",
+  "note": "u37-odd-dates, 2026-12-25"
+ },
+ {
+  "name": "u37 D1887 [27]: the raw opener reads rows with such an integer as an error",
+  "file": "src/persistence/node-sqlite.ts",
+  "find": "stmt.all = (...p: unknown[]) => roundedRead(stmt, writes, () => all.apply(stmt, p as never))",
+  "replace": "stmt.all = (...p: unknown[]) => all.apply(stmt, p as never)",
+  "test": "tests/odd-dates.test.ts",
+  "filter": "the raw opener",
+  "note": "u37-odd-dates, 2026-12-25"
+ },
+ {
+  "name": "u37 D1887 [3]: the wrapper reads one row with such an integer as an error",
+  "file": "src/persistence/node-sqlite.ts",
+  "find": "roundedRead(this.stmt, this.isWrite, () => this.stmt.get(...(params as never[])))",
+  "replace": "this.stmt.get(...(params as never[]))",
+  "test": "tests/odd-dates.test.ts",
+  "filter": "a handle opened by hand",
+  "note": "u37-odd-dates, 2026-12-25"
+ },
+ {
+  "name": "u37 D1887 [4]: the wrapper reads rows with such an integer as an error",
+  "file": "src/persistence/node-sqlite.ts",
+  "find": "roundedRead(this.stmt, this.isWrite, () => this.stmt.all(...(params as never[])))",
+  "replace": "this.stmt.all(...(params as never[]))",
+  "test": "tests/odd-dates.test.ts",
+  "filter": "a handle opened by hand",
+  "note": "u37-odd-dates, 2026-12-25"
+ },
+ {
+  "name": "u37 D1887 [5]: rows read one at a time throw at such an integer",
+  "file": "src/persistence/node-sqlite.ts",
+  "find": "    return this.rows(params)\n",
+  "replace": "    return this.stmt.iterate(...(params as never[])) as IterableIterator<Record<string, unknown>>\n",
+  "test": "tests/odd-dates.test.ts",
+  "filter": "a handle opened by hand",
+  "note": "u37-odd-dates, 2026-12-25"
+ },
+ {
+  "name": "u37 D1887 [6]: a write that returns such an integer is done twice",
+  "file": "src/persistence/node-sqlite.ts",
+  "find": " || writes()) throw err",
+  "replace": ") throw err",
+  "test": "tests/odd-dates.test.ts",
+  "filter": "the raw opener",
+  "note": "u37-odd-dates, 2026-12-25"
+ },
+ {
+  "name": "u37 D1887 [7]: any error of a read runs it again",
+  "file": "src/persistence/node-sqlite.ts",
+  "find": "!== 'ERR_OUT_OF_RANGE'",
+  "replace": "=== 'never'",
+  "test": "tests/odd-dates.test.ts",
+  "filter": "the raw opener",
+  "note": "u37-odd-dates, 2026-12-25"
+ },
+ {
+  "name": "u37 D1887 [8]: a statement read once with its integers whole stays so",
+  "file": "src/persistence/node-sqlite.ts",
+  "find": "      return Array.isArray(out) ? out : inNumbers(out)\n    } finally {\n      stmt.setReadBigInts(false)",
+  "replace": "      return Array.isArray(out) ? out : inNumbers(out)\n    } finally {",
+  "test": "tests/odd-dates.test.ts",
+  "filter": "the raw opener",
+  "note": "u37-odd-dates, 2026-12-25"
+ },
+ {
+  "name": "u37 D1887 [9]: a statement read row by row stays with its integers whole",
+  "file": "src/persistence/node-sqlite.ts",
+  "find": "yield inNumbers(row as Record<string, unknown>)\n    } finally {\n      this.stmt.setReadBigInts(false)",
+  "replace": "yield inNumbers(row as Record<string, unknown>)\n    } finally {",
+  "test": "tests/odd-dates.test.ts",
+  "filter": "a handle opened by hand",
+  "note": "u37-odd-dates, 2026-12-25"
+ },
+ {
+  "name": "u37 D1887 [10]: the wrapper reads no such integer, through the real import tool",
+  "file": "src/persistence/node-sqlite.ts",
+  "find": "    if ((err as SqliteError | null)?.code",
+  "replace": "    if (stmt !== undefined || (err as SqliteError | null)?.code",
+  "test": "tests/journal/shards/journal-handoff.test.ts",
+  "filter": "an entry dated past any calendar stops no search and no export",
+  "note": "u37-odd-dates, 2026-12-25"
+ },
+ {
   "name": "u37 D1888 [11]: a moment no calendar holds is written as a date",
   "file": "src/packet-limit.ts",
   "find": "return onCalendar(sec) ? new Date(sec * 1000)",
@@ -18,12 +117,84 @@
   "note": "u37-odd-dates, 2026-12-25"
  },
  {
+  "name": "u37 D1888 [13]: a pointer of the status",
+  "file": "src/server/server.ts",
+  "find": "          created_at: isoMoment(p.createdAt),\n        }))\n        const total",
+  "replace": "          created_at: new Date(p.createdAt * 1000).toISOString(),\n        }))\n        const total",
+  "test": "tests/odd-dates.test.ts",
+  "filter": "dated 9e15",
+  "note": "u37-odd-dates, 2026-12-25"
+ },
+ {
+  "name": "u37 D1888 [14]: a pending supersession of the status",
+  "file": "src/server/server.ts",
+  "find": "lane: p.lane, created_at: isoMoment(p.createdAt)",
+  "replace": "lane: p.lane, created_at: new Date(p.createdAt * 1000).toISOString()",
+  "test": "tests/odd-dates.test.ts",
+  "filter": "dated 9e15",
+  "note": "u37-odd-dates, 2026-12-25"
+ },
+ {
+  "name": "u37 D1888 [15]: the moment a file's account of a run was held",
+  "file": "src/run-read.ts",
+  "find": "held_at: isoMoment(f.held_at)",
+  "replace": "held_at: new Date(f.held_at * 1000).toISOString()",
+  "test": "tests/odd-dates.test.ts",
+  "filter": "dated 9e15",
+  "note": "u37-odd-dates, 2026-12-25"
+ },
+ {
   "name": "u37 D1888 [16]: the moment a run was opened",
   "file": "src/run-read.ts",
   "find": "opened_at: isoMoment(census.open.createdAt)",
   "replace": "opened_at: new Date(census.open.createdAt * 1000).toISOString()",
   "test": "tests/odd-dates.test.ts",
   "filter": "where a first message",
+  "note": "u37-odd-dates, 2026-12-25"
+ },
+ {
+  "name": "u37 D1888 [17]: the first moment of a session moved out",
+  "file": "src/flat-store.ts",
+  "find": "isoMoment(sessionRows[0]!.created_at)",
+  "replace": "new Date(sessionRows[0]!.created_at * 1000).toISOString()",
+  "test": "tests/odd-dates.test.ts",
+  "filter": "the retention sweep moves out a session",
+  "note": "u37-odd-dates, 2026-12-25"
+ },
+ {
+  "name": "u37 D1888 [18]: the last moment of a session moved out",
+  "file": "src/flat-store.ts",
+  "find": "isoMoment(sessionRows[sessionRows.length - 1]!.created_at)",
+  "replace": "new Date(sessionRows[sessionRows.length - 1]!.created_at * 1000).toISOString()",
+  "test": "tests/odd-dates.test.ts",
+  "filter": "the retention sweep moves out a session",
+  "note": "u37-odd-dates, 2026-12-25"
+ },
+ {
+  "name": "u37 D1888 [19]: the first moment of a run's calls moved out",
+  "file": "src/flat-store.ts",
+  "find": "isoMoment(victims[0]!.created_at)",
+  "replace": "new Date(victims[0]!.created_at * 1000).toISOString()",
+  "test": "tests/odd-dates.test.ts",
+  "filter": "captured calls of a workflow run",
+  "note": "u37-odd-dates, 2026-12-25"
+ },
+ {
+  "name": "u37 D1888 [20]: the last moment of a run's calls moved out",
+  "file": "src/flat-store.ts",
+  "find": "isoMoment(victims[victims.length - 1]!.created_at)",
+  "replace": "new Date(victims[victims.length - 1]!.created_at * 1000).toISOString()",
+  "test": "tests/odd-dates.test.ts",
+  "filter": "captured calls of a workflow run",
+  "note": "u37-odd-dates, 2026-12-25"
+ },
+ {
+  "name": "u37 D1888 [21]: the moment the stranded events are older than",
+  "file": "src/flat-store.ts",
+  "find": "isoMoment(before)",
+  "replace": "new Date(before * 1000).toISOString()",
+  "test": "tests/odd-dates.test.ts",
+  "filter": "the archive of the client events",
   "note": "u37-odd-dates, 2026-12-25"
  },
  {

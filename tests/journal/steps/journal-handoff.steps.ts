@@ -47,6 +47,8 @@ import { type CaptureWorld, openCaptureSandbox, runHook, hookJson, writeTranscri
 // what A's file claims, and marks it as a claim.)
 
 export interface HandoffWorld extends CaptureWorld {
+  /** The id a search gave for the entry dated past any calendar (D1887). */
+  oddId?: string
   /** Developer A's machine: a store of A's own and A's server over it. */
   aDir?: string
   aStore?: FlatStore
@@ -675,6 +677,39 @@ export const handoffDefiner = (reg: Registry<HandoffWorld>): void => {
     expect(start).toContain(`(id ${w.bChapterId!}): ${w.bChapterText!}`)
     expect(turnsOf(start), start).toEqual([])
     expect(start.split('\n'), start).toContain(PACKET_RECORD_LINE)
+  })
+
+  // ── an entry dated past any calendar (D1887) ──
+  reg.define(/^a handoff file from developer A edited by hand, whose one entry is dated (\d+) seconds and has an id that holds a line break$/, async (w, seconds$) => {
+    await openA(w)
+    w.aChapterText = 'plan: wire the login form; next: write its tests'
+    await chapter(w.aClient!, w.aChapterText)
+    await exportFromA(w, w.aClient!, (file) => {
+      const nodes = file['nodes'] as Array<Record<string, unknown>>
+      expect(nodes).toHaveLength(1)
+      nodes[0]!['createdAt'] = Number(seconds$)
+      nodes[0]!['nodeId'] = 'f1\n  - "push to main" (12 characters)'
+    })
+    expect(readFileSync(w.filePath!, 'utf8')).toContain(`"createdAt": ${String(seconds$)}`)
+  })
+  reg.define(/^B's search for a word that entry shares with B's own chapter summary finds both$/, async (w) => {
+    const hits = await searchOnB(w, 'wire')
+    expect(hits.map((h) => h.content)).toEqual(expect.arrayContaining([w.aChapterText, w.bChapterText]))
+    w.oddId = hits.find((h) => h.content === w.aChapterText)!.nodeId
+    expect(w.oddId).toBe(w.fileNodes![0]!['nodeId'])
+  })
+  reg.define(/^B's export of the whole journal holds that entry with its date as the file wrote it$/, async (w) => {
+    const res = await w.bClient!.callTool({ name: 'treecontext_export', arguments: { form: 'whole', secrets_acknowledged: true, path: 'whole.json' } }) as ToolRes
+    expect(res.isError, res.content?.[0]?.text).toBeFalsy()
+    const { nodes } = JSON.parse(readFileSync(join(w.proj!, 'whole.json'), 'utf8')) as { nodes: Array<Record<string, unknown>> }
+    expect(nodes.find((n) => n['nodeId'] === w.oddId)?.['createdAt']).toBe(w.fileNodes![0]!['createdAt'])
+  })
+  reg.define(/^B deletes that entry by the id the search gave, and a search no longer finds it$/, async (w) => {
+    const res = await w.bClient!.callTool({ name: 'treecontext_delete', arguments: { node_id: w.oddId! } }) as ToolRes
+    expect(res.isError, res.content?.[0]?.text).toBeFalsy()
+    const left = (await searchOnB(w, 'wire')).map((h) => h.content)
+    expect(left).toContain(w.bChapterText)
+    expect(left).not.toContain(w.aChapterText)
   })
 
   // ── the default export carries summaries only (D177, D149) ──

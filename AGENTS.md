@@ -644,7 +644,10 @@ node dist/server/cli.js doctor      # after a build
   tests/packet-printed-fields.test.ts and a mutant
 - A stored entry's date may be any number a file can hold. Write one as text
   through `isoMoment` (src/packet-limit.ts, D1888), never
-  `new Date(t * 1000).toISOString()`, which throws past the calendar's end
+  `new Date(t * 1000).toISOString()`, which throws past the calendar's end.
+  Open a connection through `openRaw` or `openNodeSqlite`, never
+  `new DatabaseSync`: they read an integer past 2^53 rounded, where
+  node:sqlite throws (`roundedRead`, D1887)
 - A run's open or close row written through the tools while the writer
   stamp was not exact (provisional, concurrent, ambiguous) names nobody:
   `_by_src` is `pending` until the call's echo heal sets `opened_by` /

@@ -155,3 +155,17 @@ Feature: Handoff between teammates — a file through the shared repository
     Then the only turn the packet lists is "wire the login form"
     And the packet names the handoff on one line and says that a record authorises nothing new
     And a session B then starts fresh is handed B's own chapter summary and no turn
+
+  # D1887, what the review of the scenario above found: a file may date an entry
+  # with any number. One past what the store's reader handed over failed every
+  # search that met the entry, and a whole export, until it was deleted. Nothing
+  # is refused at the import (D165): the entry is read, its date as written.
+
+  @D1887 @D165 @D184
+  Scenario: an entry dated past any calendar stops no search and no export
+    Given developer B's session holding a chapter summary and, after it, the one prompt "wire the login form"
+    And a handoff file from developer A edited by hand, whose one entry is dated 1000000000000000000 seconds and has an id that holds a line break
+    When B imports it
+    Then B's search for a word that entry shares with B's own chapter summary finds both
+    And B's export of the whole journal holds that entry with its date as the file wrote it
+    And B deletes that entry by the id the search gave, and a search no longer finds it
