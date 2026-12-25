@@ -267,7 +267,7 @@
   "replace": "return (meta?.['role'] === 'user' && ",
   "test": "tests/row-columns-by-writer.test.ts",
   "filter": "how the byte budget reads",
-  "note": "D1826: a marked one filed in the user column by an earlier release's library goes with the developer's words (u24-columns-retention)"
+  "note": "D1826, D1828: the hook's mark is not read (u24-columns-retention)"
  },
  {
   "name": "u24 m056: a delivery stored longer than it is indexed is indexed whole",
@@ -349,5 +349,32 @@
   "test": "tests/row-columns-by-writer.test.ts",
   "filter": "what comes into a journal after the upgrade",
   "note": "D1825, D1827: a run an agent closed is a notice on its second import (the first review's note 2) (u24-columns-retention, fix round)"
+ },
+ {
+  "name": "u24 retention: the newest delivery goes first",
+  "file": "src/flat-store.ts",
+  "find": "[...toolBulk, ...deliveries, ...prose]",
+  "replace": "[...toolBulk, ...[...deliveries].reverse(), ...prose]",
+  "test": "tests/journal/shards/journal-storage.test.ts",
+  "filter": "over its byte budget the store archives delivered reports",
+  "note": "D1826: oldest first within the class (the second review's note 5) (u24-columns-retention, after the second review)"
+ },
+ {
+  "name": "u24 words: the tool weight's words leave out the deliveries",
+  "file": "src/server/server.ts",
+  "find": "Weight for tool-event text, for what the client delivered into the conversation (a subagent\\'s report, a task\\'s result) and for the journal\\'s own notices. Default 0.1.",
+  "replace": "Weight for tool-event text. Default 0.1.",
+  "test": "tests/row-columns-by-writer.test.ts",
+  "filter": "what the search tool says of role_weights",
+  "note": "D1829 (u24-columns-retention, after the second review)"
+ },
+ {
+  "name": "u24 words: the assistant weight's words leave out the summaries",
+  "file": "src/server/server.ts",
+  "find": "Weight for assistant prose, a subagent\\'s summary included. Default 0.25.",
+  "replace": "Weight for assistant prose text. Default 0.25.",
+  "test": "tests/row-columns-by-writer.test.ts",
+  "filter": "what the search tool says of role_weights",
+  "note": "D1829 (u24-columns-retention, after the second review)"
  }
 ]

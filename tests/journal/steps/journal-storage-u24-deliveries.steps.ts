@@ -39,15 +39,17 @@ interface Room {
   /** Each report as it was delivered. */
   whole: Map<string, string>
   bytes: number
+  /** The reports oldest first, as the store dates them. */
+  byAge: string[]
   /** The rows shrunk after each run of the valve, the budget lowered between. */
   shrunk: Array<Set<string>>
 }
 type W = StorageWorld & { room?: Room }
 
-interface Row { id: string; content: string; meta: Record<string, unknown>; bytes: number }
+interface Row { id: string; content: string; meta: Record<string, unknown>; bytes: number; at: number }
 const rowsOf = (w: W): Row[] =>
-  rawAll<{ node_id: string; content: string | Uint8Array; metadata_json: string; b: number }>(w, 'SELECT node_id, content, metadata_json, LENGTH(CAST(content AS BLOB)) AS b FROM nodes ORDER BY rowid')
-    .map((r) => ({ id: r.node_id, content: decodeContent(r.content as never), meta: JSON.parse(r.metadata_json) as Record<string, unknown>, bytes: r.b }))
+  rawAll<{ node_id: string; content: string | Uint8Array; metadata_json: string; b: number; created_at: number }>(w, 'SELECT node_id, content, metadata_json, created_at, LENGTH(CAST(content AS BLOB)) AS b FROM nodes ORDER BY rowid')
+    .map((r) => ({ id: r.node_id, content: decodeContent(r.content as never), meta: JSON.parse(r.metadata_json) as Record<string, unknown>, bytes: r.b, at: r.created_at }))
 
 export const deliveriesRetentionDefiner = (reg: Registry<StorageWorld>): void => {
   reg.define(/^a store over its byte budget holding the developer's turns, the agent's replies, captured tool calls, and (\d+) reports Claude Code delivered$/, async (w: W, n$) => {
@@ -76,6 +78,7 @@ export const deliveriesRetentionDefiner = (reg: Registry<StorageWorld>): void =>
     w.room = {
       conversation: conversation.map((r) => r.id), tools: tools.map((r) => r.id), reports: reports.map((r) => r.id),
       whole: new Map(reports.map((r) => [r.id, r.content])), bytes: rows.reduce((a, r) => a + r.bytes, 0), shrunk: [],
+      byAge: [...reports].sort((a, b) => a.at - b.at).map((r) => r.id), // stable: a tie keeps the order of capture
     }
   })
   reg.define(/^the store makes room$/, async (w: W) => {
@@ -97,6 +100,11 @@ export const deliveriesRetentionDefiner = (reg: Registry<StorageWorld>): void =>
     for (const [t, r, c] of steps) {
       if (r > 0) expect(t, `no report before every tool call: ${JSON.stringify(steps)}`).toBe(tools.length)
       if (c > 0) expect(r, `none of the conversation before every report: ${JSON.stringify(steps)}`).toBe(reports.length)
+    }
+    // Among the reports the oldest went first, at every run.
+    for (const at of shrunk) {
+      const gone = w.room!.byAge.map((id) => at.has(id))
+      expect(gone.lastIndexOf(true) + 1, `the reports shrunk so far, by age: ${JSON.stringify(gone)}`).toBe(of(reports, at))
     }
     // Each boundary was crossed by some run, so none of the above is empty.
     expect(steps.some(([t, r]) => t > 0 && r === 0), JSON.stringify(steps)).toBe(true)

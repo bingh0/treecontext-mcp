@@ -9591,11 +9591,19 @@ D1827 2026-12-24 [I]
   sib:   none -- a developer's prompt ranked as tool output because it was cut inside a report it quotes is what this prevents, not a behaviour
   serves: N4 N1
   touches: D1823 D1824 D1825 D1570 D165
-# the builder's choices (unit u24-columns-retention), for the owner's read; the case for the rows that keep the developer's weight is D1570's tie, that ranking the developer's words as the client's is the worse error; a merge carries no column and an export file names none, and both file a row by its metadata, which says nothing of an unmarked report: whether a merge carries the place, and an import re-ranks, is put to him in the unit's hand-over; the insert tool of `0.1.0-beta.1` and `beta.2` stamped no door, so a caller of theirs who also labelled his row as a capture cannot be told from the capture; held by tests/persistence/migration-056.test.ts "what must stay, stays" and tests/row-columns-by-writer.test.ts "the rows a kind alone must not move" and "what comes into a journal after the upgrade"
+# the builder's choices (unit u24-columns-retention), for the owner's read; the case for the rows that keep the developer's weight is D1570's tie, that ranking the developer's words as the client's is the worse error; a merge carries no column and an export file names none, and both file a row by its metadata, which says nothing of an unmarked report: whether a merge carries the place, and an import re-ranks, is put to him in the unit's hand-over; the insert tool of `0.1.0-beta.1` and `beta.2` stamped no door, so a caller of theirs who also labelled his row as a capture cannot be told from the capture; a program that still holds the store open through the library of `0.1.0-beta.3` or `0.1.0-beta.4` can write an unmarked report after the upgrade, which keeps the developer's weight (the library of `0.1.0-beta.5` is refused, `D928`); held by tests/persistence/migration-056.test.ts "what must stay, stays" and tests/row-columns-by-writer.test.ts "the rows a kind alone must not move" and "what comes into a journal after the upgrade"
 
 D1828 2026-12-24 [I]
   resp:  for `D1826` a delivery is a captured prompt marked as the client's, wherever its words are searched, or a prompt with no mark that the upgrade moved to the weight of tool output; an old report the upgrade could not read whole, or that was brought in after it (`D1827`), is shrunk with the conversation, oldest first [I]
   ->     structural
   serves: N7
   touches: D1826 D1823 D1827
-# the builder's choice (unit u24-columns-retention): the mark alone would miss every report an earlier release stored, and the place alone would miss a marked one that a program still holding the store open through an earlier release's library filed among the developer's words after the upgrade (a server of `0.1.0-beta.5` files none: it stops at the upgrade, `D265`, run in the unit's hand-over); built in src/persistence/fts-columns.ts `isDeliveryRow`; held by tests/row-columns-by-writer.test.ts "how the byte budget reads a delivery"
+# the builder's choice (unit u24-columns-retention): the mark is the prompt hook's own word on the row and is believed wherever the row sits, and the place its words are searched at is the only sign a report has that was stored before the mark existed; built in src/persistence/fts-columns.ts `isDeliveryRow`; held by tests/row-columns-by-writer.test.ts "how the byte budget reads a delivery"
+
+D1829 2026-12-25 [I]
+  resp:  the search tool's words on `role_weights` say which rows a weight covers: the tool weight also what the client delivered into the conversation and the journal's own notices, the assistant weight also a subagent's summary; the weights and what a search returns are unchanged [I]
+  ->     structural
+  sib:   none -- an agent that looks for a delivered report and raises the weight of the developer's words is what this prevents, not a behaviour
+  serves: N4
+  touches: D1823 D1824 D1825 D272
+# the unit's choice (u24-columns-retention, after its second review, note 6): the old words, "Weight for tool-event text", were true until D1823 moved the reports; built in src/server/server.ts (the descriptions of `role_weights`); held by tests/row-columns-by-writer.test.ts "what the search tool says of role_weights"

@@ -51,10 +51,8 @@ export function isUnmarkedPrompt(meta: Record<string, unknown> | null | undefine
 
 /** D1826: a delivery as retention reads one: by the hook's mark, or, for a
  *  row no kind marks, by the column migration 056 moved its words to (the
- *  only mark such a row carries, D1823). The mark is read first since a
- *  program that still holds the store open through an earlier release's
- *  library files a marked delivery in the user column (that release's
- *  server stops at the upgrade, D265). */
+ *  only sign such a row carries, D1823). The mark is read wherever the row
+ *  sits, since it is the prompt hook's own word (D1828). */
 export function isDeliveryRow(meta: Record<string, unknown> | null | undefined, indexCol: number | null, sourceLabel?: string | null): boolean {
   return isMarkedDelivery(meta, sourceLabel) || (isUnmarkedPrompt(meta, sourceLabel) && columnForIndex(indexCol) === 'tool_text')
 }

@@ -48,10 +48,8 @@
  *  |                                        | it (frozen here), the kind taken off the rows the caller    |
  *  |                                        | names as written before their kind existed (a prompt staged |
  *  |                                        | before `client-envelope`, an archive notice), and the       |
- *  |                                        | schema set to 55 (or left, for a program still writing      |
- *  |                                        | through that release's library after the upgrade). It       |
- *  |                                        | changes no content byte, boundary or other metadata, and    |
- *  |                                        | removes no row                                              |
+ *  |                                        | schema set to 55. It changes no content byte, boundary or   |
+ *  |                                        | other metadata, and removes no row                          |
  *  | `writeFakeClaude`                      | the `claude` on PATH whose `--version` install and doctor   |
  *  |                                        | read (journal-install, D290, D304, D338)                    |
  *  | `writeFakeCodex`                       | the `codex` on PATH whose `--version` install and doctor    |
@@ -2135,13 +2133,11 @@ function columnBeforeTheMove(meta: Record<string, unknown> | null): FtsColumn {
  * marked the client's envelope, D1570; an archive notice, which no earlier
  * release gave a kind), and the schema is set to 55, so the next open by
  * this build runs migration 056. No content byte, boundary or other
- * metadata changes and no row is removed. With `writtenAfterUpgrade` the
- * schema stays as it is: the rows a program holding the store open through
- * that release's library since before the upgrade wrote afterwards (its
- * server writes none, D265). It stands in for the earlier release alone: never for a write this build makes. Returns how
- * many rows it re-indexed.
+ * metadata changes and no row is removed. It stands in for the earlier
+ * release alone: never for a write this build makes. Returns how many rows
+ * it re-indexed.
  */
-export function indexedAsBeforeTheColumnMove(dbPath: string, o: { unmarked?: readonly string[]; writtenAfterUpgrade?: boolean } = {}): number {
+export function indexedAsBeforeTheColumnMove(dbPath: string, o: { unmarked?: readonly string[] } = {}): number {
   const db = new DatabaseSync(dbPath)
   try {
     const cols = FTS_COLUMNS.join(', ')
@@ -2172,7 +2168,7 @@ export function indexedAsBeforeTheColumnMove(dbPath: string, o: { unmarked?: rea
       set.run(FTS_COLUMNS.indexOf(earlier), r.rowid)
       n++
     }
-    if (o.writtenAfterUpgrade !== true) db.exec('PRAGMA user_version = 55')
+    db.exec('PRAGMA user_version = 55')
     db.exec('COMMIT')
     return n
   } finally { db.close() }

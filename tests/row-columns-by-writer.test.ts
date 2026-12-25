@@ -9,7 +9,6 @@
  * tests/persistence/migration-056.test.ts.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { randomBytes } from 'node:crypto'
 import { mkdirSync, mkdtempSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -48,7 +47,6 @@ function rows(at = path): Row[] {
 }
 const row = (id: string): Row => rows().find((r) => r.id === id)!
 const captured = { source: 'auto-capture', role: 'user', session_id: 's-1' }
-const bulk = (chars: number): string => randomBytes(chars).toString('hex').slice(0, chars)
 
 describe('the store\'s own notices are indexed among tool output (D1825)', () => {
   it('a session the valve archived leaves a notice that a note on the same words outranks, and that is still found', async () => {
@@ -213,21 +211,6 @@ describe('what comes into a journal after the upgrade, from one that was put rig
 })
 
 describe('how the byte budget reads a delivery (D1826)', () => {
-  it('a delivery a program still on an earlier release\'s library filed among the developer\'s words after the upgrade goes before them', async () => {
-    const s = await open()
-    const words = (await s.insert(`the developer asks: ${bulk(12_000)}`, { metadata: captured, createdAt: 1_000 })).nodeId
-    const delivery = (await s.insert(`<agent-message from="a1"> ${bulk(12_000)}`, { metadata: { ...captured, kind: 'client-envelope' }, createdAt: 2_000 })).nodeId
-    await s.close()
-    expect(indexedAsBeforeTheColumnMove(path, { writtenAfterUpgrade: true })).toBe(1)
-    expect(row(delivery).col).toBe('user_text')
-    const total = rows().reduce((n, r) => n + r.content.length, 0)
-    const valve = await open({ maxStoreBytes: Math.floor(total / 2) })
-    expect(valve.retentionSweep().demoted).toBeGreaterThan(0)
-    await valve.close()
-    expect(row(delivery).meta['_demoted'], 'the delivery made the room').toBe(true)
-    expect(row(words).meta['_demoted'], 'the developer\'s words are whole').toBeUndefined()
-  })
-
   it('reads a delivery by its mark, or by the column of a prompt nothing marks; never a tool caller\'s row or another kind\'s', () => {
     const user = 0, tool = 2
     expect(isDeliveryRow({ ...captured, kind: 'client-envelope' }, user)).toBe(true)
@@ -237,5 +220,17 @@ describe('how the byte budget reads a delivery (D1826)', () => {
     expect(isDeliveryRow({ ...captured, kind: 'client-envelope', _door: 'tools' }, tool)).toBe(false)
     expect(isDeliveryRow({ ...captured, kind: 'peer-message' }, tool)).toBe(false)
     expect(isDeliveryRow({ source: 'auto-capture', role: 'assistant', tool_name: 'Bash' }, tool)).toBe(false)
+  })
+})
+
+describe('what the search tool says of role_weights (D1829)', () => {
+  it('names, for the tool and the assistant weight, whose rows each covers', async () => {
+    const w: World = { defer: (f: () => unknown) => { defers.push(f) } } as World
+    w.store = await open()
+    await mcpOver(w)
+    const query = (await w.client!.listTools()).tools.find((t) => t.name === 'treecontext_query')!
+    const weights = (query.inputSchema.properties as Record<string, { properties: Record<string, { description: string }> }>)['role_weights']!.properties
+    expect(weights['tool']!.description).toBe('Weight for tool-event text, for what the client delivered into the conversation (a subagent\'s report, a task\'s result) and for the journal\'s own notices. Default 0.1.')
+    expect(weights['assistant']!.description).toBe('Weight for assistant prose, a subagent\'s summary included. Default 0.25.')
   })
 })
