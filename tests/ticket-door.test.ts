@@ -652,8 +652,10 @@ describe('the error stream is read through a pipe, and what that costs (D384)', 
         })
         strays.push(r.runs[0]!.pid!)
         expect(existsSync(mark), 'the run settled after the late write').toBe(false)
-        for (let i = 0; i < 100 && !existsSync(mark); i++) await new Promise((res) => setTimeout(res, 100))
-        expect(readFileSync(mark, 'utf8').trim()).toBe('status 0')
+        // The shell makes the file before it writes the status in it, so the wait is for the text (flake record, row 12).
+        const status = (): string => (existsSync(mark) ? readFileSync(mark, 'utf8').trim() : '')
+        await waitUntil(() => status() !== '', 10_000)
+        expect(status()).toBe('status 0')
         // The writer's mark can be read before this process's event loop has read the pipe (flake record, row 7).
         const text = (): string => Buffer.concat(heard).toString('utf8')
         if (mode === 'handed on') { await waitUntil(() => text() !== '', 10_000); expect(text()).toBe('late\n') }

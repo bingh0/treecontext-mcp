@@ -170,27 +170,40 @@ export const sidecarDefiner = (reg: Registry<SidecarWorld>): void => {
     expect(w.sPaneAbsentAtStartup, 'a pane existed before any drain had run').toBe(true)
   })
 
-  reg.define(/^staged events waiting to be drained$/, async (w: SidecarWorld) => {
+  reg.define(/^staged events waiting to be drained$/, (w: SidecarWorld) => {
     w.sHome = realpathSync.native(mkdtempSync(join(tmpdir(), 'tc-sidecar-drain-')))
     w.defer(() => rmSync(w.sHome!, { recursive: true, force: true }))
     w.sDir = join(storesDirIn(w.sHome), SIDECAR_STORE)
     w.sDbPath = join(w.sDir, 'treecontext.db')
+    // The events are staged BEFORE the server starts, as a hook stages them
+    // when no server is up, so this process never writes beside the server's
+    // own start (flake record, row 11): 500 ms after the file appeared, a
+    // server on a loaded machine may still be making its schema or migrating
+    // it, and a bare DatabaseSync waits 0 ms for the lock that takes.
+    mkdirSync(w.sDir, { recursive: true })
+    const db = openNodeSqlite(new DatabaseSync(w.sDbPath))
+    try {
+      runMigrations(db, { migrate: true })
+      const ins = db.prepare(
+        'INSERT INTO staging (session_id, role, content, tool_name, timestamp, priority, processed) ' +
+        'VALUES (?,?,?,?,?,?,0)',
+      )
+      const now = Date.now() / 1000
+      for (let i = 0; i < 5; i++) ins.run('pane-session', 'user', `staged message ${i}`, null, now, 1)
+      expect(db.prepare('SELECT COUNT(*) AS n FROM staging WHERE processed = 0').get()).toEqual({ n: 5 })
+    } finally {
+      db.close()
+    }
+    expect(existsSync(join(w.sDir, SIDECAR_FILES.journal)), 'a pane before any drain').toBe(false)
     spawnSidecarServer(w)
-    expect(await waitFor(() => existsSync(w.sDbPath!), 20_000), 'no store').toBe(true)
-    await sleep(500)
-    const raw = new DatabaseSync(w.sDbPath)
-    const ins = raw.prepare(
-      'INSERT INTO staging (session_id, role, content, tool_name, timestamp, priority, processed) ' +
-      'VALUES (?,?,?,?,?,?,0)',
-    )
-    const now = Date.now() / 1000
-    for (let i = 0; i < 5; i++) ins.run('pane-session', 'user', `staged message ${i}`, null, now, 1)
-    raw.close()
   })
 
   reg.define(/^the drain runs$/, async (w: SidecarWorld) => {
-    const ok = await waitFor(() => existsSync(join(w.sDir!, SIDECAR_FILES.threads)), 4 * DRAIN_MS)
-    expect(ok, 'no pane appeared within four drain intervals').toBe(true)
+    // The server is only starting here: its start's own allowance (20 s, as
+    // in the scenario above) and four drain intervals. The trail pane is the
+    // last of the three a drain writes, so with it all three are there.
+    const ok = await waitFor(() => existsSync(join(w.sDir!, SIDECAR_FILES.trail)), 20_000 + 4 * DRAIN_MS)
+    expect(ok, 'no pane appeared within a start and four drain intervals').toBe(true)
     readPanes(w)
   })
 
