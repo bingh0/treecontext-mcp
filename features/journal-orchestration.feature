@@ -556,7 +556,9 @@ Feature: Orchestration inside one store — lanes that stay their own
       | for a subagent in a worktree, which a client below 2.1.323 does not say | the main checkout |
     # The directory of the event says where a shell stood, not where the
     # session is. The client keeps the session's transcript in a folder named
-    # for the session's own directory, and renames nothing for a `cd`.
+    # for the session's own directory, and renames nothing for a `cd`. Nor
+    # does it for a worktree a `WorktreeCreate` hook of the developer's made:
+    # a session moved there reads as the second row's, a known limit.
 
   @D1882
   Scenario Outline: the orientation reminder is not said to a subagent that was compacted

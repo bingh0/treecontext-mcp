@@ -770,9 +770,15 @@ expect.
   main's lane, an unstamped row under a session that ran in no checkout
   (a headless worker's) shows as "writer unknown", and a session run
   outside any git checkout counts as the main checkout. A session's lane is
-  the checkout it was started or resumed in, or the worktree Claude Code
-  itself moved it into, read at its next start or compaction. A `cd` into
-  another worktree does not change it, nor does a subagent working in one.
+  the checkout it was started or resumed in. When Claude Code itself moves
+  the session into another git worktree, or back, the lane follows at the
+  session's next compaction, or when you start Claude Code inside it. One
+  move is not followed: where a `WorktreeCreate` hook of yours made the
+  worktree, a compaction does not say that the session moved, so its lane
+  stays that of the checkout it was started in; start Claude Code inside the
+  worktree, or with `--worktree`, to work in the worktree's lane. A `cd`
+  into another worktree does not change the lane, nor does a subagent
+  working in one.
   A caller the server cannot place, such as a client
   without hooks, is stamped `unregistered` and shows as "writer unknown":
   a lane of its own, never main's. While no session has run in the main

@@ -1137,3 +1137,14 @@ session in: each character that is no ASCII letter or digit a dash. The client
 below 2.1.323 sends the same three events for a subagent's compaction without
 `agent_id` and `agent_type` (its changelog; 2.1.358 is the oldest version
 these events were recorded on).
+
+Seen on the same version by the unit's review, in recordings not kept here:
+the folder also follows into a worktree made by hand and entered with
+`EnterWorktree`, back with `ExitWorktree`, and with `/cd`. It does not follow
+into a worktree a `WorktreeCreate` hook made (`EnterWorktree` with a `name`,
+the hook running `git worktree add` outside the project): `cwd` is the
+worktree from that call's PostToolUse on, whose `tool_response` names it
+(`worktreePath`), and every event's `transcript_path` stays in the main
+checkout's folder, after a resume from there too. The folder of a project
+called `Früh_2.x é日本` ends in `-Fr-h-2-x----`; a path past 200 characters
+is cut there and ends in a short code.

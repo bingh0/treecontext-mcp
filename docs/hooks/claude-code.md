@@ -229,13 +229,21 @@ its role. See ARCHITECTURE.md §8.
   orientation reminder (`tc-session-reminder`) runs before it on all
   five matchers, and says nothing where the event on its stdin names a
   subagent (D1882). A compaction of the session itself registers it in
-  another checkout only where Claude Code moved it there (D1884): the
-  event's directory is where a shell of the agent stands, so it is
+  another checkout only where the client's own files say that it moved
+  the session there (D1884): the event's directory is where a shell of the agent stands, so it is
   believed over the registration only when the folder of
   `transcript_path` is named for a directory of the event's checkout,
   from the event's own up to the top (`clientKeepsSessionIn`,
-  `src/hooks/git-self.ts`). The client renames that folder when it enters
-  or leaves a worktree itself, never for a `cd`. The same rule keeps a
+  `src/hooks/git-self.ts`). The client moves the transcript to that
+  folder when it enters or leaves a git worktree itself, one it made or one
+  made by hand, and with `/cd`; never for a `cd` in a shell. Nor does it for
+  a worktree that a `WorktreeCreate` hook of the developer's made (recorded
+  on 2.1.358; its worktrees page says it of "a worktree that Claude Code
+  created with git"). A session the client moved into such a worktree
+  therefore stays registered in the checkout it was started in, through its
+  compactions and through a resume from that checkout, and its packet says
+  so. Claude Code started inside the worktree, or with `--worktree`, is
+  registered there from its start. The same rule keeps a
   session in place where a client below 2.1.323 sends a subagent's
   compaction without its `agent_id`; such a client's subagent is still
   handed the session's packet and leaves its recovery note. A Codex CLI

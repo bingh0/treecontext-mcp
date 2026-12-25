@@ -200,7 +200,9 @@ never a dependency of the other two hooks on that signal.
   compaction registers it in another checkout only where the folder of its
   transcript is named for that checkout (D1884, `registerAtStart`,
   `clientKeepsSessionIn`): a `cd` moves the event's directory, not the
-  session. Codex CLI's is registered where its event is, the session's own
+  session. The folder does not follow the client into a worktree a
+  `WorktreeCreate` hook made, so such a session stays registered where it
+  started. Codex CLI's is registered where its event is, the session's own
   directory. A session holding a worker's ticket
   (`TREECONTEXT_TICKET`, D295) is a worker, never a self: no beacon, no
   self row, no packet; its Claude Code session id is linked

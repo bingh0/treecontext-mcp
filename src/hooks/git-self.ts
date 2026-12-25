@@ -52,9 +52,16 @@ const realOr = (path: string): string => {
  * read in. The client writes a session's transcript in a folder named for
  * the directory the session is in, each character that is no ASCII letter or
  * digit a dash. The folder follows the session when the client itself moves
- * it (its EnterWorktree and ExitWorktree tools) and stays when a command of
- * the agent's changes directory, or when a subagent works elsewhere. So the
- * folder is read against each directory from the event's own up to its
+ * it (its EnterWorktree and ExitWorktree tools, `/cd`) and stays when a
+ * command of the agent's changes directory, or when a subagent works
+ * elsewhere. One move of the client's it does not follow: into a worktree a
+ * `WorktreeCreate` hook of the developer's made (recorded on 2.1.358; its
+ * worktrees page says the transcript follows into one "that Claude Code
+ * created with git"). That reads here as a `cd` does, so such a session stays
+ * registered where it started until Claude Code is started inside the
+ * worktree; the client names the move in the results of those two tools,
+ * which no hook here reads for a session's place.
+ * The folder is read against each directory from the event's own up to its
  * checkout's top, never above it: a worktree under the main checkout is not
  * the main checkout. No match says nothing of where the session is: a path so
  * long that the client shortens the name, a directory of the checkout beside

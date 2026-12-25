@@ -75,8 +75,10 @@ const placeOfRow = (row: RegistryRow, cwd: string): GitSelf =>
  * going on, and the directory of its event may be one the agent's shell
  * passed through, or a subagent's (Claude Code below 2.1.323 sends a
  * subagent's compaction as the session's). So a compaction registers another
- * checkout than the one registered only where the client moved the session
- * there itself (clientKeepsSessionIn); else the registration stays as it is.
+ * checkout than the one registered only where the folder of the client's
+ * transcript says that the client moved the session there itself
+ * (clientKeepsSessionIn, with the one move the folder does not say); else the
+ * registration stays as it is.
  * Not Codex CLI's: the directory of its event is the session's own ("Working
  * directory for the session", its hooks page), it says a compaction of the
  * root session alone, and its transcript lies in a folder named for a date.

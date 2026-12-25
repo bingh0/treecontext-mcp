@@ -224,8 +224,11 @@ ratification. [ruled: D253] The constraints the build must not cross:
   compaction, which the client announces as a start under the session's id,
   is not the session's start and changes nothing of it. [ruled: D1881] A
   compaction of the session's own moves it to another checkout only where
-  the client itself moved it, which the folder of its transcript says; the
-  directory a shell stands in does not. [ruled: D1884]
+  the folder of its transcript says that the client itself moved it; the
+  directory a shell stands in does not say so. The folder does not follow
+  the client into a worktree that a `WorktreeCreate` hook made, so that
+  session stays where it is registered until a start inside the worktree.
+  [ruled: D1884]
   Namespaces stay
   the process-level boundary; lanes are metadata
   inside them. [ruled: D167, D190, D168, D196] Writer identity on
@@ -1420,6 +1423,6 @@ newest lines had been prepended out of order.*
   refusal is closed; no other constraint changed.
 - **2026-12-25** — a compaction and the session it is of (D1881 to D1884, inferred, from the design note of the day on
   a subagent's compaction and its attack): the constraint on recovering self says that a subagent's compaction is not
-  the session's start and that a compaction moves a session only where the client moved it; the lane-search constraint
+  the session's start and that a compaction moves a session only where its transcript's folder says the client moved it; the lane-search constraint
   says that a subagent's compaction leaves no recovery snapshot; the fence on the compaction lifecycle says whose
   compaction leaves one; no other constraint changed.
