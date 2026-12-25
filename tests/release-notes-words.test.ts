@@ -74,7 +74,8 @@ describe('the pages say what beta.6 does (u38-docs, the audit of 2026-12-24)', (
     // A project first used under beta.6 has no such copy, and its log can hold every note it has.
     expect(back).toContain('In each folder of `~/.treecontext/stores/` that holds `treecontext.db.pre-migration-v54.bak`,')
     expect(back).toContain('**Never delete a `treecontext.db-wal`.** It can hold the journal\'s newest notes, or all of them.')
-    expect(back).toContain('It is in the three files you moved: keep them')
+    expect(back).toContain('It is in the files you moved: keep them. To go forward again, while nothing has the store open: first move the copy\'s `treecontext.db`, and its `treecontext.db-wal` and `treecontext.db-shm` if they are there, into another folder, then copy the files you kept back')
+    expect(back).toContain('Never put a `treecontext.db` beside a `-wal` or `-shm` that another one left')
     expect(back).toContain('beta.5 cannot open that journal. Move its whole folder out of `stores/` as it is')
   })
 

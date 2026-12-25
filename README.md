@@ -191,7 +191,9 @@ every open session**. What an upgrade changes:
   copy `treecontext.db.pre-migration-v54.bak` beside it. On a journal of
   230 MB that first open took 6.6 seconds on the machine it was measured on.
 - **Going back.** `0.1.0-beta.5` refuses a store beta.6 has opened
-  (`SchemaVersionError`). Quit every session, then, in this order:
+  (`SchemaVersionError`). The way back is the copy named above: `treecontext
+  stores sweep`, which doctor suggests after an upgrade, deletes it, so run
+  that only once you will not go back. Quit every session, then, in this order:
   1. Run beta.6's `treecontext uninstall` (beta.5 does not know the new hook
      and leaves it in your settings).
   2. Run `npm install -g treecontext-mcp@0.1.0-beta.5` (`@beta` brings
@@ -205,9 +207,13 @@ every open session**. What an upgrade changes:
      server that was killed leaves those two files, and with them beside it
      no version opens the copy.
 
-  What was written after the upgrade is not in the copy. It is in the three
-  files you moved: keep them, and beta.6 opens them again where you put them
-  back in place of the copy, while nothing has the store open.
+  What was written after the upgrade is not in the copy. It is in the files
+  you moved: keep them. To go forward again, while nothing has the store
+  open: first move the copy's `treecontext.db`, and its `treecontext.db-wal`
+  and `treecontext.db-shm` if they are there, into another folder, then copy
+  the files you kept back into the store's folder. Never put a
+  `treecontext.db` beside a `-wal` or `-shm` that another one left: no
+  version opens it then, and what it held is lost.
 
   **Never delete a `treecontext.db-wal`.** It can hold the journal's newest
   notes, or all of them. A project you
