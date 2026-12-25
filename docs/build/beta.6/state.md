@@ -1,6 +1,6 @@
 # Where the beta.6 build stands (kept by the coordinator; read this first after a /clear)
 
-Written 2026-12-25 07:25 UTC. The branch is `beta.6/scoping`, ahead of its remote; nothing since 1546e98 is pushed.
+Written 2026-12-25 07:35 UTC. The branch is `beta.6/scoping`, ahead of its remote; nothing since 1546e98 is pushed.
 "The notes folder" is the coordinator's, outside the repository; the journal's newest chapter names it.
 The journal's entries of this night: chapter `5c127ba8`, bookmark `edc045b7`. A subagent's compaction may have left the session that wrote them registered
 in a unit's worktree (what u36 repairs); then the main checkout's status and search do not list them: export them by id, or ask with scope `all`.
@@ -23,12 +23,12 @@ owner, and reading what is hard. Builders, reviewers and fixers stay on Opus. No
 | u25 the packet keeps its chapter | `b6/u25-packet-chapter` af0c33c | reviews passed, notes fixed; **the gate of batch 8** |
 | u26 a report once in a lane | `b6/u26-trail-preview` c0024ce | review passed, notes fixed; **the gate of batch 8** |
 | u27 dependencies | `b6/u27-dependencies` 46656fb | reviews passed. Merge only while no agent runs: every worktree links the main checkout's `node_modules`, and the merge needs `npm ci`. `DESIGN.md` line 698: 2.6.0 is the lowest version accepted |
-| u30 install fixes | `b6/u30-install-fixes`, based on `b6/base-u23` | both reviews read; the second one's notes are being fixed on a98dd46; merges after u23 |
+| u30 install fixes | `b6/u30-install-fixes` 1c76f37, based on `b6/base-u23` | both reviews read, notes fixed; merges after u23 |
 | u31 nothing imported adds a line to the packet | `b6/u31-packet-lines` faa381f, based on u25 | review passed, notes fixed; merges after u25 |
-| u37 an entry with an impossible date | `b6/u37-odd-dates`, based on u31 | building |
+| u37 an entry with an impossible date | `b6/u37-odd-dates`, based on u31 | review passed on 39bff98; its notes are being fixed; merges after u31 |
 | u32 the upgrade's words | `b6/u32-upgrade-words` 0bdb880 | review passed, notes 1 to 6 fixed; note 7 (going back to beta.5 in mid-session) is for the gate |
 | u34 test debt | `b6/u34-test-debt` | building |
-| u35 other tools' hooks are left alone | `b6/u35-other-hooks`, based on u30 | starts by itself when u30's notes are fixed; merges after u30 |
+| u35 other tools' hooks are left alone | `b6/u35-other-hooks`, based on u30 | building; merges after u30 |
 | u36 a subagent's compaction never moves the session | `b6/u36-compaction-lane` 24d4e69 | built but for part 5, first review running. Part 5 (a start that claims a recovery note settles the older ones) would change D430, ratified: for the owner, recommended yes; the change is 42db6e5, taken out by c9678e0 |
 | u29 the status reply's shape | brief in `batch9/` | launch when batches 7 and 8 are merged |
 
