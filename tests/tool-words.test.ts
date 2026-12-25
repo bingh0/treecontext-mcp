@@ -55,6 +55,19 @@ const raw = <T>(path: string, sql: string, ...params: Array<string | number>): T
   try { return db.prepare(sql).all(...params) as T[] } finally { db.close() }
 }
 
+describe('what a delete leaves in the records of the calls (D1869)', () => {
+  // The journal-storage scenario tagged @D1869 shows each of these to be so.
+  it('docs/security.md says it under "Data at rest", and promises no way to be rid of the text', () => {
+    const doc = readFileSync(join(import.meta.dirname, '..', 'docs', 'security.md'), 'utf8').replace(/\r\n/g, '\n')
+    const rest = doc.slice(doc.indexOf('\n## 3. Data at rest'), doc.indexOf('\n## 4.'))
+    const said = rest.split('\n\n').find((p) => p.startsWith('**What a delete leaves:**'))?.replace(/\s+/g, ' ')
+    expect(said, 'the section has the paragraph').toBeDefined()
+    expect(said).toContain('the text stays in the record of the `treecontext_insert` call that wrote the entry, and in the record of any later call whose reply showed it')
+    expect(said).toContain('that does not rid the journal of the text: the call that lists them (`treecontext_export` with `writer`) shows it, so its own record holds it again')
+    expect(said).toContain('Backups, archives and handoff files made before the delete keep what they held.')
+  })
+})
+
 describe('a delete names what it leaves retired (D1870)', () => {
   const plan = async (call: Call, content: string, extra: Json = {}): Promise<string> =>
     String((await call('insert', { content, metadata: { next_session: true }, ...extra })).json['node_id'])

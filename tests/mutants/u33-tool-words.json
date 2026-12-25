@@ -2,20 +2,47 @@
  {
   "name": "u33 D1869 [1]: the delete tool says nothing of the record of the call again",
   "file": "src/server/server.ts",
-  "find": "        + 'the record of the call that wrote it, and of any call whose reply showed it, keeps the text: '\n        + 'delete those entries too to remove it (treecontext_export with writer lists them).',\n",
+  "find": "        + 'the record of the call that wrote it, and of any call whose reply showed it, keeps the text; '\n        + 'listing those records with treecontext_export writes the text into one more.',\n",
   "replace": "        ,\n",
   "test": "tests/journal/shards/journal-storage.test.ts",
   "filter": "a deleted note's text stays in the record of the call that wrote it",
   "note": "u33-tool-words, 2026-12-25"
  },
  {
-  "name": "u33 D1869 [2]: the delete tool does not say how to find the records",
+  "name": "u33 D1869 [2]: the delete tool promises again that deleting the records removes the text",
   "file": "src/server/server.ts",
-  "find": "delete those entries too to remove it (treecontext_export with writer lists them).'",
-  "replace": "delete those entries too to remove it.'",
+  "find": "keeps the text; '\n        + 'listing those records with treecontext_export writes the text into one more.',",
+  "replace": "keeps the text; '\n        + 'delete those records too to remove it (treecontext_export with writer lists them).',",
   "test": "tests/journal/shards/journal-storage.test.ts",
   "filter": "a deleted note's text stays in the record of the call that wrote it",
   "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1869 [3]: the delete tool names the record of the write alone, not those of the calls that showed the entry",
+  "file": "src/server/server.ts",
+  "find": "the call that wrote it, and of any call whose reply showed it, keeps",
+  "replace": "the call that wrote it keeps",
+  "test": "tests/journal/shards/journal-storage.test.ts",
+  "filter": "a deleted note's text stays in the record of the call that wrote it",
+  "note": "u33-tool-words, fix round, 2026-12-25; the review's hand mutation, green before"
+ },
+ {
+  "name": "u33 D1869 [4]: docs/security.md says nothing of what a delete leaves",
+  "file": "docs/security.md",
+  "find": "**What a delete leaves:** `treecontext_delete` removes the one entry it\nnames.",
+  "replace": "`treecontext_delete` removes the one entry it\nnames.",
+  "test": "tests/tool-words.test.ts",
+  "filter": "D1869",
+  "note": "u33-tool-words, fix round, 2026-12-25; the review's hand mutation, green before"
+ },
+ {
+  "name": "u33 D1869 [5]: docs/security.md promises again that deleting the records removes the text",
+  "file": "docs/security.md",
+  "find": "Each of these records can be deleted\nby its id, but that does not rid the journal of the text: the call that\nlists them (`treecontext_export` with `writer`) shows it, so its own record\nholds it again.",
+  "replace": "To remove the text, delete those\nentries too.",
+  "test": "tests/tool-words.test.ts",
+  "filter": "D1869",
+  "note": "u33-tool-words, fix round, 2026-12-25"
  },
  {
   "name": "u33 D1870 [1]: the reply of a delete does not name what it leaves retired",

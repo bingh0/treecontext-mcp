@@ -14,62 +14,66 @@ import { mcpOver, openLiveStore, parseTool, rawAll } from '../world.js'
 import { callEchoed, echoTool, ftsNodeIds } from '../../helpers/echo-capture.js'
 import type { StorageWorld } from './journal-storage.steps.js'
 
-interface Deleted { noteId: string; words: string; mark: string; recordId?: string; reply?: Record<string, unknown> }
+interface Deleted { noteId: string; mark: string; reply?: Record<string, unknown> }
 /** D1870: the two plans, the older one's stored row before the delete, and the reply. */
 interface Replaced { older: string; newer: string; rowBefore: string; reply?: Record<string, unknown> }
 type W = StorageWorld & CaptureWorld & { u33?: Deleted; u33Plans?: Replaced }
 
-/** Every row that holds `word` anywhere in its stored text, read raw. */
-const holding = (w: W, word: string): Array<{ nodeId: string; tool: unknown }> =>
-  rawJournal(w).filter((n) => n.content.includes(word)).map((n) => ({ nodeId: n.nodeId, tool: n.metadata['tool_name'] }))
+/** The tool of every row that holds `word` anywhere in its stored text, read
+ *  raw, in name order; a note has none. */
+const holding = (w: W, word: string): string[] =>
+  rawJournal(w).filter((n) => n.content.includes(word)).map((n) => String(n.metadata['tool_name'] ?? 'a note')).sort()
+
+/** A call the agent makes, and the client's hook journaling it: no call of
+ *  the D1869 scenario goes unrecorded, since the client's hooks see each. */
+async function callJournaled(w: W, tool: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const { payload, response } = await callEchoed(w, w.client!, tool, args, w.sessionId!)
+  spawnHook(w, 'post-tool-use', payload)
+  await drainStaging(w)
+  return response
+}
 
 export function deleteWordsDefiner(reg: Registry<W>): void {
-  reg.define(/^a note "(.+)" that an agent wrote with treecontext_insert on a client whose hooks journal its calls$/, async (w: W, words) => {
+  reg.define(/^a note "(.+)" that an agent wrote with treecontext_insert and found again by a search, on a client whose hooks journal its calls$/, async (w: W, words) => {
     await openCaptureWorld(w)
     // The session is registered as the client's own start registers it.
     runHook(w, 'session-start', { hook_event_name: 'SessionStart', source: 'startup' })
-    const client = await mcpOver(w, { ccSessionId: w.sessionId!, claudeCwd: w.proj!, info: { storePath: w.dbPath! } })
-    const { payload, response } = await callEchoed(w, client, 'treecontext_insert', { content: String(words) }, w.sessionId!)
-    spawnHook(w, 'post-tool-use', payload)
-    await drainStaging(w)
-    w.u33 = { noteId: String(response['node_id']), words: String(words), mark: String(words).split(' ').at(-1)! }
-    expect(holding(w, w.u33.mark).map((r) => r.tool).sort(), 'the note and the record of its call').toEqual([echoTool('treecontext_insert'), undefined].sort())
+    await mcpOver(w, { ccSessionId: w.sessionId!, claudeCwd: w.proj!, info: { storePath: w.dbPath! } })
+    const said = String(words).split(' ')
+    const noteId = String((await callJournaled(w, 'treecontext_insert', { content: String(words) }))['node_id'])
+    w.u33 = { noteId, mark: said.at(-1)! }
+    // The search names other words of the note, so its record holds the
+    // mark by what the reply showed and not by what was asked.
+    const found = await callJournaled(w, 'treecontext_query', { query: said.slice(1, 3).join(' ') })
+    expect((found['results'] as Array<{ nodeId: string }>).map((r) => r.nodeId), 'the search showed the note').toContain(noteId)
+    expect(holding(w, w.u33.mark), 'the note and the records of the two calls').toEqual(['a note', echoTool('treecontext_insert'), echoTool('treecontext_query')])
   })
   reg.define(/^the agent deletes the note by its id$/, async (w: W) => {
-    const { payload, response } = await callEchoed(w, w.client!, 'treecontext_delete', { node_id: w.u33!.noteId }, w.sessionId!)
-    spawnHook(w, 'post-tool-use', payload)
-    await drainStaging(w)
-    w.u33!.reply = response
+    w.u33!.reply = await callJournaled(w, 'treecontext_delete', { node_id: w.u33!.noteId })
   })
-  reg.define(/^the note is gone, a search for "(.+)" finds nothing, and the journal's record of the call that wrote it holds the words$/, async (w: W, word) => {
+  reg.define(/^the note is gone, a search for "(.+)" finds nothing, and the journal's records of those two calls hold the words$/, async (w: W, word) => {
     const d = w.u33!
     expect(d.reply!['deleted']).toBe(true)
     expect(rawJournal(w).some((n) => n.nodeId === d.noteId), 'the note is still there').toBe(false)
     expect(ftsNodeIds(w.dbPath!, String(word)), 'the index still finds the words').toEqual([])
-    const left = holding(w, String(word))
-    expect(left.map((r) => r.tool), 'what still holds the words').toEqual([echoTool('treecontext_insert')])
-    d.recordId = left[0]!.nodeId
-    const found = parseTool(await w.client!.callTool({ name: 'treecontext_query', arguments: { query: String(word), scope: 'all', conversation_window: 0 } }))
-    expect(found['results'], 'a search found the words').toEqual([])
+    expect(holding(w, String(word)), 'what still holds the words').toEqual([echoTool('treecontext_insert'), echoTool('treecontext_query')])
+    // The check's own search, through the library: no call for a hook to see.
+    expect(await w.store!.query(String(word), { topK: 20 }), 'a search found the words').toEqual([])
   })
-  reg.define(/^the delete tool's description says that the record of the call keeps the text, and names the way to find it$/, async (w: W) => {
+  reg.define(/^the delete tool's description says that the records of such calls keep the text, and that listing them writes it into one more$/, async (w: W) => {
     const text = (await w.client!.listTools()).tools.find((t) => t.name === 'treecontext_delete')!.description!
-    expect(text).toMatch(/record of the call that wrote it/)
-    expect(text).toMatch(/keeps? (the|its) text/)
-    expect(text).toMatch(/delete (that|those) (entry|entries) too/)
-    expect(text).toContain('treecontext_export')
+    expect(text).toMatch(/the record of the call that wrote it, and of any call whose reply showed it, keeps the text/)
+    // The last word on it: no promise follows that the text can be removed,
+    // which the step after this one shows to be false.
+    expect(text).toMatch(/keeps the text; listing those records with treecontext_export writes the text into one more\.$/)
   })
-  reg.define(/^the agent finds that record in its own trail and deletes it by its id$/, async (w: W) => {
-    // The road the description names, walked as an agent walks it.
-    const trail = parseTool(await w.client!.callTool({ name: 'treecontext_export', arguments: { writer: 'main' } }))
-    const mine = (trail['nodes'] as Array<{ nodeId: string; content: string }>).filter((n) => n.content.includes(w.u33!.mark))
-    expect(mine.map((n) => n.nodeId), 'the trail lists the record').toEqual([w.u33!.recordId])
-    const reply = parseTool(await w.client!.callTool({ name: 'treecontext_delete', arguments: { node_id: mine[0]!.nodeId } }))
-    expect(reply['deleted']).toBe(true)
+  reg.define(/^the agent lists its own records to find them$/, async (w: W) => {
+    const trail = await callJournaled(w, 'treecontext_export', { writer: 'main' })
+    const shown = (trail['nodes'] as Array<{ content: string; metadata: Record<string, unknown> | null }>).filter((n) => n.content.includes(w.u33!.mark))
+    expect(shown.map((n) => n.metadata?.['tool_name']).sort(), 'the trail shows both records with the words').toEqual([echoTool('treecontext_insert'), echoTool('treecontext_query')])
   })
-  reg.define(/^no entry of the journal holds the words$/, (w: W) => {
-    expect(rawJournal(w).length, 'the delete\'s own record is still there, so the read has something to read').toBeGreaterThan(0)
-    expect(holding(w, w.u33!.mark)).toEqual([])
+  reg.define(/^the journal's record of that listing holds the words too$/, (w: W) => {
+    expect(holding(w, w.u33!.mark)).toEqual([echoTool('treecontext_export'), echoTool('treecontext_insert'), echoTool('treecontext_query')])
   })
   const rowOf = (w: W, id: string): string => JSON.stringify(rawAll<Record<string, unknown>>(w, 'SELECT node_id, hex(content) AS content, metadata_json, updated_at FROM nodes WHERE node_id = ?', id))
   const pointersOf = async (w: W): Promise<Array<Record<string, unknown>>> =>

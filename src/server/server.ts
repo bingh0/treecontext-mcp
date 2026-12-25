@@ -2118,10 +2118,12 @@ export function createServer(
   if (policyAllows(policy, 'treecontext_delete')) server.registerTool(
     'treecontext_delete',
     {
-      // D1869: the words say what a delete leaves (D261, D269 keep it).
+      // D1869: the words say what a delete leaves (D261, D269 keep it), and
+      // promise no way to be rid of it: the call that lists the records is
+      // recorded with what it showed.
       description: 'Delete an entry from the journal by its node_id. Where hooks capture your calls, '
-        + 'the record of the call that wrote it, and of any call whose reply showed it, keeps the text: '
-        + 'delete those entries too to remove it (treecontext_export with writer lists them).',
+        + 'the record of the call that wrote it, and of any call whose reply showed it, keeps the text; '
+        + 'listing those records with treecontext_export writes the text into one more.',
       inputSchema: z.object({
       node_id: z.string().min(1).describe(
         'The ID of the node to delete.',
