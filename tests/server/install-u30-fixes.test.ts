@@ -391,6 +391,8 @@ describe('D1855: doctor says when no hook is wired', () => {
       expect(row).not.toMatch(/hooks installed/)
       expect(row).toContain('fix: treecontext install --force --agent claude')
       expect(doctorRow(out, 'Conversation indexer: ')).toMatch(/^\[warn\] .*no capture hook of Claude Code is wired.*\n\s+fix: treecontext install --force --agent claude/)
+      // Said once: no second row for the session start alone.
+      expect(doctorRow(out, 'Claude Code: re-orientation hooks')).toBe('')
     }, 180_000)
   }
 
@@ -970,4 +972,63 @@ describe('D1853: a script Antigravity CLI\'s hooks file still names stays, and i
     expect(existsSync(file) ? readFileSync(file, 'utf8') : '').not.toContain('tc-agy')
     expect(agyScripts(h)).toEqual([])
   }, 240_000)
+
+  it('Claude Code never wired: a line in Codex CLI\'s file that names the script keeps it from the sweep of orphaned scripts', () => {
+    const h = mkHome()
+    withAgyHere(h)
+    ok(h.run(['install', '--yes', '--agent', 'agy']))
+    expect(agyScripts(h)).toContain('tc-agy')
+    // An install from before the record: with one, the scripts it names bring Claude Code's own step in, and no sweep runs.
+    forgetRecord(h.home)
+    const file = join(h.home, '.codex', 'hooks.json')
+    mkdirSync(join(h.home, '.codex'), { recursive: true })
+    const theirs = { hooks: { Stop: [{ hooks: [{ type: 'command', command: `"${scriptIn(h, 'tc-agy')}" Stop --client agy; ~/bin/mine.sh` }] }] } }
+    writeJson(file, theirs)
+    for (let i = 0; i < 2; i++) {
+      const gone = h.run(['uninstall', '--yes'])
+      expect(gone.status, gone.out).not.toBe(0)
+      expect(gone.out).toContain(`Codex CLI: left as it is in ${file}, Stop: `)
+      expect(gone.out).not.toMatch(/^Claude Code: left/m)
+      expect(agyScripts(h)).toEqual(['tc-agy'])
+    }
+    expect(readJson(file)).toEqual(theirs)
+    writeJson(file, { hooks: {} })
+    expect(ok(h.run(['uninstall', '--yes'])).out).toMatch(/Claude Code: orphaned hook scripts removed/)
+    expect(agyScripts(h)).toEqual([])
+  }, 240_000)
+})
+
+describe('D1854: where install says a line of the developer\'s, and where such a line alone holds uninstall back', () => {
+  it.skipIf(!posix || process.getuid?.() === 0)('a line in Antigravity CLI\'s hooks file where install may not write: no run says that treecontext\'s own entry is beside it', () => {
+    const h = mkHome()
+    const file = withAgyHere(h)
+    writeJson(file, { mine: { Stop: [{ type: 'command', command: `"${scriptIn(h, 'tc-agy')}" Stop; ~/bin/mine.sh` }] } })
+    chmodSync(file, 0o444)
+    const r = h.run(['install', '--yes'])
+    expect(r.out).toMatch(/Antigravity CLI stays tools-only/)
+    expect(Object.keys(readJson(file))).toEqual(['mine'])
+    expect(r.out).not.toMatch(/own entry is beside it/)
+  }, 180_000)
+
+  it('a line in a settings file of CCS\'s is named by install, with that file', () => {
+    const h = mkHome()
+    const shared = join(h.home, '.ccs', 'shared', 'settings.json')
+    mkdirSync(join(h.home, '.ccs', 'shared'), { recursive: true })
+    const line = '~/bin/after.sh && treecontext hook stop'
+    writeJson(shared, { hooks: { Stop: [{ hooks: [{ type: 'command', command: line }] }] } })
+    const { out } = ok(h.run(['install', '--yes']))
+    expect(out).toContain(`kept as it is in ${shared}, Stop: ${line} — it names treecontext's hook`)
+    expect(out.match(/kept as it is in/g)).toHaveLength(1)
+  }, 180_000)
+
+  it('a settings file that does not parse and holds such a line alone: uninstall refuses, and every script stays', () => {
+    const h = mkHome()
+    ok(h.run(['install', '--yes']))
+    const scripts = scriptsHere(h.home)
+    writeFileSync(h.settings, `{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "~/bin/after.sh && treecontext hook stop"}]}]}`)
+    const r = h.run(['uninstall', '--yes'])
+    expect(r.status, r.out).not.toBe(0)
+    expect(r.out).toMatch(/Claude Code: refused — .*settings\.json does not parse/)
+    expect(scriptsHere(h.home)).toEqual(scripts)
+  }, 180_000)
 })

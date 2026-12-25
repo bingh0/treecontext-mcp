@@ -898,5 +898,50 @@
   "test": "tests/server/install-u30-fixes.test.ts",
   "filter": "a file that no longer parses and holds treecontext's hook",
   "note": "u30-install-fixes, after review round 2, 2026-12-25; note 4"
+ },
+ {
+  "name": "u30 D1853 [17]: with Claude Code not wired, the sweep deletes a script a line in Codex's file names",
+  "file": "src/server/installer.ts",
+  "find": "const orphaned = removeClaudeHookScripts(opts.dryRun, false, copies.length > 0, launcherUsers.length > 0, hookCommandsLeft(platform, () => true).map(l => l.command))",
+  "replace": "const orphaned = removeClaudeHookScripts(opts.dryRun, false, copies.length > 0, launcherUsers.length > 0)",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "Claude Code never wired",
+  "note": "u30-install-fixes, after review round 2, 2026-12-25; note 5; a mutation that lived"
+ },
+ {
+  "name": "u30 D1854 [31]: install says its own entry is beside a line in Antigravity CLI's file it could not write",
+  "file": "src/server/installer.ts",
+  "find": "if (agyStep?.present) for (const l of hookCommandsLeft",
+  "replace": "if (agyStep) for (const l of hookCommandsLeft",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a line in Antigravity CLI's hooks file where install may not write",
+  "note": "u30-install-fixes, after review round 2, 2026-12-25; note 5; a mutation that lived"
+ },
+ {
+  "name": "u30 D1854 [32]: install does not name a line in a CCS settings file",
+  "file": "src/server/installer.ts",
+  "find": "          sayJoined(ccsPath)\n",
+  "replace": "          void ccsPath\n",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a line in a settings file of CCS's is named by install",
+  "note": "u30-install-fixes, after review round 2, 2026-12-25; note 5; a mutation that lived"
+ },
+ {
+  "name": "u30 D1853 [18]: a developer's line alone in a file that does not parse is no reason to refuse",
+  "file": "src/server/installer.ts",
+  "find": "return ownCommandsInText(text).length > 0 ?",
+  "replace": "return ownCommandsInText(text).some(c => hookOwnership(c) === 'own') ?",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a settings file that does not parse and holds such a line alone",
+  "note": "u30-install-fixes, after review round 2, 2026-12-25; note 5; a mutation that lived"
+ },
+ {
+  "name": "u30 D1855 [15]: the re-orientation row is said again beside no hook wired",
+  "file": "src/server/installer.ts",
+  "find": "if (unwired.length > 0 && notWired === null) {",
+  "replace": "if (unwired.length > 0) {",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "the file holds the developer's hooks alone",
+  "note": "u30-install-fixes, after review round 2, 2026-12-25; note 5; a mutation that lived"
  }
 ]
