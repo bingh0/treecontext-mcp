@@ -624,7 +624,7 @@
   "name": "u30 D1855 [10]: doctor names no unwired event where only a developer's line names a hook",
   "file": "src/server/installer.ts",
   "find": "  for (const { event, entry } of hookEntries(settings['hooks'])) if (hookOwnership(entry.command) === 'joined') view[event] ??= []\n",
-  "replace": "",
+  "replace": "  for (const { event, entry } of hookEntries(settings['hooks'])) if (hookOwnership(entry.command) === 'joined' && view === null) view[event] ??= []\n",
   "test": "tests/server/install-u30-fixes.test.ts",
   "filter": "after.sh && treecontext hook stop\" is the only one",
   "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 1"
@@ -633,7 +633,7 @@
   "name": "u30 D1855 [11]: a developer's line in the place of an entry leaves its event unwired",
   "file": "src/server/installer.ts",
   "find": "  for (const { event, entry } of hookEntries(settings['hooks'])) if (hookOwnership(entry.command) === 'joined') view[event] ??= []\n",
-  "replace": "",
+  "replace": "  for (const { event, entry } of hookEntries(settings['hooks'])) if (hookOwnership(entry.command) === 'joined' && view === null) view[event] ??= []\n",
   "test": "tests/server/install-u30-fixes.test.ts",
   "filter": "in the place of treecontext's own entry for one event",
   "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 1; the false alarm"
@@ -678,7 +678,7 @@
   "name": "u30 D1854 [18]: uninstall keeps the line in Antigravity CLI's file and says nothing, as before",
   "file": "src/server/installer.ts",
   "find": "      sayLeft(agent, agentResult, hookCommandsLeft(platform, slug => slug === 'agy'))\n",
-  "replace": "",
+  "replace": "      sayLeft(agent, agentResult, [] as LeftCommand[] || hookCommandsLeft(platform, slug => slug === 'agy'))\n",
   "test": "tests/server/install-u30-fixes.test.ts",
   "filter": "install names each, uninstall names each and is not complete",
   "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 2"
@@ -723,7 +723,7 @@
   "name": "u30 D1854 [23]: the charter's line in Antigravity CLI's file is not named by uninstall",
   "file": "src/server/installer.ts",
   "find": "      sayLeft(agent, agentResult, hookCommandsLeft(platform, slug => slug === 'agy'))\n",
-  "replace": "",
+  "replace": "      sayLeft(agent, agentResult, [] as LeftCommand[] || hookCommandsLeft(platform, slug => slug === 'agy'))\n",
   "test": "tests/journal/shards/journal-install.test.ts",
   "filter": "in Antigravity CLI's hooks file that runs treecontext's hook is named by install and by uninstall",
   "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 2; the scenario's own binding"
@@ -732,7 +732,7 @@
   "name": "u30 D1854 [24]: an echo of the words runs them",
   "file": "src/server/hook-command-owner.ts",
   "find": "  if (/(?:^|\\/)(?:echo|printf)$/.test(program)) return 'other'\n",
-  "replace": "",
+  "replace": "  if (/(?:^|\\/)(?:nothing)$/.test(program)) return 'other'\n",
   "test": "tests/server/hook-command-owner.test.ts",
   "filter": "whatever its text shares with one of treecontext's",
   "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 3"
@@ -768,7 +768,7 @@
   "name": "u30 D1854 [28]: an uninstall in a home treecontext never saw fails for an echo of its command",
   "file": "src/server/hook-command-owner.ts",
   "find": "  if (/(?:^|\\/)(?:echo|printf)$/.test(program)) return 'other'\n",
-  "replace": "",
+  "replace": "  if (/(?:^|\\/)(?:nothing)$/.test(program)) return 'other'\n",
   "test": "tests/server/install-u30-fixes.test.ts",
   "filter": "in a home treecontext was never installed in",
   "note": "u30-install-fixes, fix round 1, 2026-12-25; review finding 3"
