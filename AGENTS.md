@@ -117,6 +117,10 @@ hand-written models, never the client's word.
 - `src/server/idle-compaction.ts` — Claude Code's idle-compaction key
   (D290, D304, D338): the version parse and the 2.1.290 / 2.1.302 floors,
   what install does about the key, and doctor's row for it
+- `src/server/claude-event-floors.ts` — the hook event with a version floor
+  (D1821): `Interrupt`, written only for a Claude Code at or above 2.1.335,
+  taken out below it, left as it is where the version cannot be read;
+  install's lines and doctor's row for it
 - `src/server/tool-approvals.ts` — the one approval rule (D381, D390): the
   four tools install approves and the four that keep asking, Claude Code's
   and Antigravity CLI's `permissions.allow` merges (one shape, two rule
@@ -161,6 +165,11 @@ hand-written models, never the client's word.
   the result parses to the target and every developer value's own text
   survives in order (`developerTextSurvives`), else null and install
   changes nothing
+- `src/hooks/tool-entry.ts` — a tool call composed as its journal entry
+  (`composeToolEntry`, D270), a leaf the hooks and the store both read. The
+  store never imports a hook script: each runs itself where the program's
+  own file is named as the hook's is (`isDirectInvocation`), so a program
+  using the library would have its input read (tests/hooks/hook-imports.test.ts)
 - `src/hooks/codex-calls.ts` — Codex's calls and turns at the hooks (D408):
   a `PreToolUse` held in staging as a call's account, and at a turn's end
   (Stop, Interrupt, SubagentStop) the calls with no result reported
@@ -199,11 +208,18 @@ hand-written models, never the client's word.
   an entry is shown with, and "referenced by" one hop deep; a live
   pointer's label (`pointerLabel`, D1788: the writer's own kind word in
   status and the packet's opening line; what is selected still reads the
-  two checkpoint kinds)
+  two checkpoint kinds); the retirements a pointer carries since it was
+  last live (`retirementsOf`) and one entry named on a packet's line, never
+  by a session id (`entryNamed`)
 - `src/checkpoints.ts` — chapter summaries and bookmarks, the bookmark
   interval, the /clear session chain, the re-orientation packet, a fresh
   start's self lines for a worktree and the main checkout alike, and its
-  other-lanes line (counted, at most three named, never their text)
+  other-lanes line (counted, at most three named, never their text). The
+  packet after a /clear alone reads `newestOwn` (D1830): the chain's own
+  pointer though only entries outside the chain retired it, unless the
+  session has moved past it since (D1832), with the line naming what
+  replaced it; a fresh start, status and the search read live pointers.
+  Never use `newestOwn` for those, nor `newestLive` for the packet
 - `src/persistence/session-registry.ts` — the session registry (self and
   live subagents) and the writer stamp a tool-written row gets at insert
 - `src/persistence/leg-registry.ts` — legs and workers on the registry
@@ -315,6 +331,13 @@ hand-written models, never the client's word.
   `key_lookup` mode: the checkpoint(s) in effect, the flag in words, the
   pointer to the writing leg's return, the run's facts, each leg's state
   and the checkpoints it wrote
+- `src/trail-preview.ts` — a lane read gives a subagent's report once
+  (D1835 to D1837): on `writerTrail`'s page alone, the row of the call it
+  handed the report back through is shown as its preview where a summary
+  on the same page, of the same subagent, holds the same report (the row
+  composed again from the summary's text is the stored row). Never look
+  for the summary past the page: no reply may preview a report it does
+  not also give whole
 - `src/ticket.ts` — the ticket a headless worker carries in its
   environment (`TREECONTEXT_TICKET`, one JSON object) and the lane the
   door named (`TREECONTEXT_WORKER_SESSION`): minting, and the one reader
@@ -369,6 +392,16 @@ hand-written models, never the client's word.
   registration; `session-end` and `stop-failure` hold Claude Code's
   SessionEnd and StopFailure as sent (`held-event.ts`), the failure acted
   on in the same transaction
+- `src/hooks/interrupt.ts`, `src/interrupted-turn.ts` — a turn interrupted
+  on Claude Code (D1816 to D1820): the turn's line (kind
+  `interrupted-turn`, `FlatStore.recordInterruptedTurn`), written at once
+  by the hook's own door, one per lane and prompt id, never staged and never
+  a capture gap; then, from the client's transcript, one `no-result` entry
+  (staging's `captured_from`, as Codex's at a turn's end) for each call of
+  the interrupted message the session holds no row for. Which calls: by the
+  message, never by the client's denial mark, which a call a rule refused
+  carries too. The client's result text ("rejected") is never copied. It
+  ends nothing and asks nothing
 - `src/persistence/held-events.ts` — the client events held before the
   journal acts on them (migration 038, `held_events`; D519, D607, D637,
   D647): never in staging, which every build's drain journals and purges,
@@ -520,13 +553,24 @@ hand-written models, never the client's word.
   index, 048 the recovery snapshot's tool column, 049 the guessed-note
   reclass, 050 the `/clear` carrier, 051 `list_seen_at`, 052 the `/clear`
   mark's triggers. 053 gives those triggers every subagent but a worker, 054
-  fences the client's own side calls, and 055 re-indexes the treecontext
-  calls Antigravity CLI journaled whole (D1792, `echo-reindex.ts`)
+  fences the client's own side calls, 055 re-indexes the treecontext
+  calls Antigravity CLI journaled whole (D1792, `echo-reindex.ts`), and 056
+  re-indexes what the client delivered as a prompt, subagents' summaries and
+  the store's own notices (D1823 to D1825)
+- `src/persistence/fts-columns.ts` — the four index columns, their weights,
+  and which one a row's words go to by who wrote it (`attributeColumn`);
+  what counts as a delivery of the client's (`isMarkedDelivery`,
+  `isDeliveryRow`), a summary or a notice of the store's
+- `src/prompt-kind.ts` — whose a prompt is (`promptKindOf`,
+  `isClientEnvelope`), read whole; a leaf the prompt hook and migration 056
+  share
 
 ## Design decisions worth not re-litigating
 
 1. **Flat store, lexical retrieval.** FTS5 BM25 with per-role column
-   weights (user/note 1.0, assistant prose 0.25, tool output 0.1; D260 amended by D272). Recency fusion is served at 0.25 (D56 amended by D273). Dense retrieval has
+   weights (user/note 1.0, assistant prose 0.25, tool output 0.1; D260 amended by D272).
+   What the client delivers as a prompt and the store's own notices are
+   searched as tool output, a subagent's summary as prose (D1823 to D1825). Recency fusion is served at 0.25 (D56 amended by D273). Dense retrieval has
    no seat at any tier; if it ever earns one it enters as a fused, opt-in
    second ranked list — see the fence.
 2. **Capture is judged by one question:** if a future agent needed this
@@ -799,6 +843,18 @@ node dist/server/cli.js doctor      # after a build
   the door's capture, evicted with their session and demoted in the
   tool-bulk class (`isDoorCapture`), not with user text, whatever `role`
   they carry
+- Which column a row's words are indexed in is decided once, at its insert
+  (`attributeColumn`), and stored in `nodes.index_col`; a shrink or an update
+  keeps it. A new kind of row the store or a client writes needs its place
+  there. A kind alone makes no summary and no notice: read the door that
+  wrote the row (`writtenThrough`, through every import), since a note may
+  name any kind and the insert tool stamped no door before beta.3. An old
+  unmarked delivery is recognised only by reading its text whole, which
+  migration 056 alone does (an import or a merge files one as the
+  developer's again, D1827): never stamp a kind on it (D1570), and never
+  take the column for whose words they are outside `isDeliveryRow`. Over
+  the byte budget the classes are tool bulk, deliveries, conversation
+  (`demoteOverBudget`, D1826)
 - The curated unique index is partial: `dedup_class = 'curated'` outside
   handoff lanes (`CURATED_INDEX_WHERE`). Inside a handoff lane identity
   decides, not content; any rebuild must reuse the shared DDL. A

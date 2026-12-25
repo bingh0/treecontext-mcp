@@ -194,6 +194,21 @@ ratification. [ruled: D253] The constraints the build must not cross:
   the once-a-day nudge of D198 carries the reminder on the first clear of
   the local day, and later clears that day close with no reminder line
   (`src/checkpoints.ts`, the packet's closing branch). [ruled: D252]
+  Amended 2026-12-24: sessions of one checkout share a lane, so one may
+  retire another's chapter; the packet still gives a session its own,
+  followed by one line naming the entry that replaced it in the lane's
+  list (id, writer, age, first line) and asking the agent to read it
+  before it resumes. Status and a fresh start show the lane's live
+  pointers. [ruled: D1830] A bookmark is kept the same way. The retiring
+  entry's session is read as the store holds it when the packet is built,
+  a guessed one included, and the line names an entry and a writer, never
+  a session id. [ruled: D1831] A pointer the chain itself retired, before
+  or after another session did, stays retired; so does one the session has
+  moved past (it retired the entry that replaced it, or wrote a newer
+  bookmark), and one whose retiring entry the store no longer holds.
+  [ruled: D1832] The two lines stand among the opening lines and give way
+  to the entry's id and the ask where the packet would pass its limit, and
+  the handoffs to their count where it still would. [ruled: D1833]
 - **Scenarios bind on the packet and on the instructions, never on the
   model's reply.** [ruled: D188]
 - **The novice is carried by the instructions.** The handshake text
@@ -233,7 +248,10 @@ ratification. [ruled: D253] The constraints the build must not cross:
   summary is findable by search and marked as the subagent's; the trail
   is readable on its own by writer. A new subagent starts from its
   role's prior trail and the plan it was spawned under, not the whole
-  history by default. [ruled: D147, D148, D150]
+  history by default. [ruled: D147, D148, D150] The trail gives the
+  subagent's report once: the call it handed the report back through is
+  a preview where the summary returned with it holds the same report;
+  every copy stays stored. [ruled: D1835, D1836, D1837]
 - **Handoff is a file through the repository, pull model.** Summaries by
   default, the whole journal by deliberate choice with a secrets
   warning; the file says in itself who, when, from where, what, and the
@@ -544,6 +562,17 @@ ratification. [ruled: D253] The constraints the build must not cross:
   install writes into AGENTS.md, say it after opening with "a chapter
   summary or bookmark here is the plan to resume"; never on every reply,
   never in the instructions card. [ruled: D1643, D1644]
+  Amended 2026-12-24: a turn an interrupt ends on Claude Code. Its
+  `Interrupt` event is wired in Claude Code's own block, only for a
+  client at or above 2.1.335, never by a hook on every tool call. The
+  hook's own door writes one line for the turn at once, a kind of its
+  own, never staged and never a capture gap, one per lane and prompt id;
+  then the client's transcript, read for a bounded time, gives the calls
+  of the interrupted message that no event of their own captured, each a
+  `no-result` entry worded by what its result line shows, the client's
+  text for it never copied. It ends nothing and asks nothing, and a
+  refused write is a gap record that says what was lost.
+  [ruled: D1816, D1817, D1818, D1819, D1820, D1821]
   Amended 2026-11-29 (after review 12-1): a recovery row written before
   the fence may quote the client's side calls of its day word for word.
   Its bytes stay as stored; every reader that shows it (a hit, a window,
@@ -661,9 +690,13 @@ ratification. [ruled: D253] The constraints the build must not cross:
   the client builds with no task id is the client's only in its builder's
   shapes (a task type it gives one, or a log watch's event), and after a
   compaction a message another session sent is listed apart from "Recent
-  user messages". [ruled: D1773, D1774] Open for beta.6, not built:
-  the envelope list by origin and envelope rows out of the user column.
-  [ruled: D1668]
+  user messages". [ruled: D1773, D1774] What the client delivers as a
+  prompt is searched at the weight of captured tool output and, over the
+  byte budget, archived after tool output and before the conversation; an
+  old store's deliveries are re-ranked by what they read as and never
+  relabelled, so a packet that reaches back to them lists them as before.
+  [ruled: D1823, D1826] Open, not built: of the envelope list by origin,
+  a teammate's message. [ruled: D1668]
   Amended 2026-11-30 (the owner's ruling on the read list): text an
   agent pastes into the input of one of treecontext's own read calls is
   outside the fence. The input is the caller's own words and its echo
@@ -1261,6 +1294,8 @@ index is a transcription, not a new decision.
 - a dead peer earns a swallowed write or a shutdown, never a storm; a server serving a client writes its diagnostics to its log file under `~/.treecontext/logs/` only and keeps its stderr for warnings, errors and fatals, because the client records every stderr line as an error; `--debug` stays wired, the log file stays what `doctor --dump-logs` reads, and a hook keeps its diagnostics on stderr [ruled: D258]
 - the design document's canonical home is `features/DESIGN.md`, beside the fence, the ledger and the docket, where the docket lint reads it; the root `DESIGN.md` becomes a one-paragraph pointer to it [ruled: D200]
 - captured tool output ranks like assistant prose: the default role weights are user `1.0`, curated note `1.0`, assistant `0.25`, tool `0.25`, amended 2026-10-10 to `0.1` on the mature-journal arm's sweep (D272), so directives and curated notes outrank the tools' chatter and captured tool output ranks below assistant prose; a weight below one never hides a row, and `role_weights` still tunes each query [ruled: D260, D272]
+- what a row's words are searched at follows who wrote them, not which door stored them: what the client delivered as a prompt, and the store's own notices of what it archived and of a run's open and close, at the weight of captured tool output; a subagent's or a worker's summary at the weight of an agent's prose; a gap warning, and a run's open or close an agent wrote through the tools, at a curated note's; another session's message at the developer's; an additive migration puts right the rows a store already holds, its text untouched, and any doubt about whose words an old prompt is leaves it the developer's, one an import or a merge brings in later among them; a kind a note gives itself ranks nothing; the search tool's words on `role_weights` name the reports, the notices and the summaries each weight covers [ruled: D1823, D1824, D1825, D1827, D1829]
+- over the byte budget room is made in three classes, each oldest first: captured tool output and the doors' own capture, then what the client delivered, then the conversation; curated notes and a run's rows are never shrunk [ruled: D1826, D1828]
 - the store's own capture of a treecontext tool call is stored in full and still serves attribution and the writer heal, but enters the search index by its arguments at most and never by results or inserted content, a query, insert, export or status echo by its tool name alone; nothing is indexed twice, and an additive migration re-indexes the echoes a store already holds [ruled: D261, D269] — 2026-12-24: Antigravity CLI's echoes, journaled under its own tool, follow the same rule by the tool their input names, any doubt at the tool line alone, those a store holds re-indexed [ruled: D1792]; the tool is read from the call's whole input and never from its reply, and a call the size limit shortens later is not judged again [ruled: D1795]
 - a call Antigravity CLI's transcript says failed, in the words agy writes for one, a server's refusal among them, is classed an error by its text [ruled: D1794]
 - the handshake keeps its second session-start step, the orientation query, described as recovering the thread around the resume pointers, and its search paragraph states the ranking order as it is; no orientation parameter is added [ruled: D264]
@@ -1411,3 +1446,12 @@ newest lines had been prepended out of order.*
 - **2026-12-25** — what the tools say of themselves (D1869 to D1872, inferred, from the audit of beta.6): the tool
   surface says what a delete leaves (the record of the call, the entries still retired), and the fence says that a
   refusal is closed; no other constraint changed.
+- **2026-12-24** — a turn an interrupt ends on Claude Code (D1816, the owner's ruling of the day; D1817 to D1821 for
+  what the ruling left to the build): one paragraph beside the PostCompact event's; no other constraint changed.
+- **2026-12-24** — what each row's words are searched at, and what the byte budget archives first (D1823 to D1826, the
+  owner's rulings of 2026-12-02, closing two of D1668's items; D1827 to D1829 for what the rulings left to the build):
+  the envelope constraint in the journal's capture section says so, and two lines are added, on the index columns and on
+  the three classes; no other constraint changed.
+- **2026-12-24** — a session's packet keeps its own chapter when another session retired it (D1830, the owner's ruling of 2026-12-02; D1831 to D1833 for what the ruling left to the coordinator's note and to the build): the re-orientation constraint says so; no other constraint changed.
+- **2026-12-25** — a subagent's lane gives its report once (D1835, the owner's ruling of 2026-12-02; D1836 and
+  D1837 for what the ruling left to the build): the summary-and-trail constraint in the orchestration section says so; no other constraint changed.

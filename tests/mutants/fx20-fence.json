@@ -452,8 +452,8 @@
  {
   "name": "D1621: a writer's trail is shown through the view",
   "file": "src/flat-store.ts",
-  "find": "const nodes = rows.map((r) => this.viewed(withWhose(exportNode(r))))",
-  "replace": "const nodes = rows.map((r) => withWhose(exportNode(r)))",
+  "find": "rows.map((r) => this.viewed(withWhose(exportNode(r)))),",
+  "replace": "rows.map((r) => withWhose(exportNode(r))),",
   "test": "tests/recovery-old-quotes.test.ts",
   "filter": "a default search, its window, an export by id",
   "note": "fx20-fence fix round 1, 2026-11-30"

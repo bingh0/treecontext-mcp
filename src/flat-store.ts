@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto'
 import { closeSync, existsSync, fsyncSync, mkdirSync, linkSync, openSync, readdirSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { TURN_PROMPT_KIND, turnBoundarySql, developerTurnSql, turnOpenerSql, isCapturedRow, isTurnOpener } from './persistence/capture-marks.js'
+import { ARCHIVE_NOTICE_KIND, isDeliveryRow } from './persistence/fts-columns.js'
 import { WorkflowRunCloseRefusedError, isWorkflowRun, isWorkflowRunEnded } from './workflow-run-close.js'
 import { CATCH_ALL_BRIEF_ROLE, BriefRefusedError, builtInReachLine, briefLines as briefLinesOf } from './brief-policy.js'
 import { resolveNodePrefix, resolveSessionPrefix, type IdResolution } from './id-prefix.js'
@@ -54,6 +55,7 @@ import { computeAdaptiveCount } from './adaptive-count.js'
 import { decodeContent, encodeContent } from './persistence/content-codec.js'
 import { demotionTextFor, applyLiftedBoundaries, EXPLICIT_INDEX_LEN_KEY, EXPLICIT_PREVIEW_LEN_KEY } from './persistence/index-text.js'
 import { stampEchoBoundaries, heldEchoView, ECHO_OUTPUT_FENCED_KEY } from './persistence/echo-index.js'
+import { reportsGivenOnce } from './trail-preview.js'
 import { roleWeightVector } from './persistence/fts.js'
 import { BOOKMARK_KIND, checkpointKindOf, placeChaptersAboveBookmarks, searchCheckpointKindOf, sessionChainWith } from './checkpoints.js'
 import { metadataFilterSql, residueNecessarySql, mediaNecessarySql } from './persistence/metadata-filter.js'
@@ -89,7 +91,8 @@ import {
   type FirstMomentFacts, type HookCut,
 } from './first-moment.js'
 import { trustedWorkerLane, type TicketReading } from './ticket.js'
-import { FIRST_MOMENT_KIND, SEND_BACK_KIND, TICKET_REFUSED_KIND, RUN_META_KEY, LEG_REGISTRATION_KIND, WORKFLOW_RUN_STATE_KIND, LEG_REGISTRATION_KEY, WORKFLOW_SUMMARY_CLAIM, REGISTRATION_DIFFERS_KEY, ARCHIVED_RUN_KEY, ARCHIVED_PART_KEY, ARCHIVED_RUN_CALLS, isDoorCapture, isRunAuthored } from './run-kinds.js'
+import type { InterruptWords, CallsKnown } from './interrupted-turn.js'
+import { INTERRUPTED_TURN_KIND, FIRST_MOMENT_KIND, SEND_BACK_KIND, TICKET_REFUSED_KIND, RUN_META_KEY, LEG_REGISTRATION_KIND, WORKFLOW_RUN_STATE_KIND, LEG_REGISTRATION_KEY, WORKFLOW_SUMMARY_CLAIM, REGISTRATION_DIFFERS_KEY, ARCHIVED_RUN_KEY, ARCHIVED_PART_KEY, ARCHIVED_RUN_CALLS, isDoorCapture, isRunAuthored } from './run-kinds.js'
 import { retireMeta, sessionChainOf } from './persistence/writer-heal.js'
 import {
   agentStampOf, hasWorkflowLanes, joinableWorkflowRunsOf, workflowLaneOf, workflowSubagentWriterOf, joinWorkflowRun, workflowRunOfTask, launchSessionsOf,
@@ -461,7 +464,8 @@ function displayLenOf(meta: Record<string, unknown> | null, contentLength: numbe
 
 /** C4 read side (D1): a hit on a row with a full tail returns the display
  *  preview plus an availability marker. Presentation-only — never stored,
- *  never indexed (JF-9); exports return the raw content.
+ *  never indexed (JF-9); exports return the raw content, but for a
+ *  hand-back call's row of a lane read (D1835, trail-preview.ts).
  *
  *  Demoted rows advertise their loss the same way: the sweep records the
  *  pre-demotion length and archive path in metadata, so the hit says where
@@ -2450,19 +2454,77 @@ export class FlatStore implements MemoryStore {
       // with its session, deduplicated in its own lane, ranked as a tool
       // event, never as the agent's note or prose.
       const error = failureErrorOf(e.payload)
-      const worker = workerLaneOf(this.db, e.sessionId)
-      const self = worker === null ? selfOf(this.db, e.sessionId) : null
-      const lane: Record<string, unknown> = worker !== null
-        ? { session_id: worker.sessionId, ...(worker.sessionId !== e.sessionId ? { _client_session_id: e.sessionId } : {}), _writer: legWriterOf(worker), _writer_agent_id: worker.agentId, _writer_src: 'store' }
-        : self !== null
-          ? { session_id: e.sessionId, _writer: selfWriterOf(self), _writer_src: 'store', ...(self.worktree ? { _worktree: self.worktree } : {}) }
-          : { session_id: e.sessionId, _writer_src: UNREGISTERED_SRC }
+      const lane = this.mainAgentLaneOf(e.sessionId)
       this.insertDoorRowSync(turnFailedLine(error, e.receivedAt), {
         kind: TURN_FAILED_KIND, source: 'auto-capture', created_at: e.receivedAt,
         ...(error !== null ? { client_error: error } : {}),
         ...lane, [DOOR_KEY]: 'hooks', [IDENTITY_KEY]: 'hook',
       }, e.receivedAt)
       return true
+    }, { mode: 'immediate' })
+  }
+
+  /** The lane of an event of a session's own agent, as a captured row the
+   *  store writes for it is stamped: a ticket-door worker's where the
+   *  registry holds one for the session, else the session's self (the main
+   *  checkout or its worktree), else the unknown lane (D647, T4). */
+  private mainAgentLaneOf(sessionId: string): Record<string, unknown> {
+    const worker = workerLaneOf(this.db, sessionId)
+    if (worker !== null) return { session_id: worker.sessionId, ...(worker.sessionId !== sessionId ? { _client_session_id: sessionId } : {}), _writer: legWriterOf(worker), _writer_agent_id: worker.agentId, _writer_src: 'store' }
+    const self = selfOf(this.db, sessionId)
+    return self !== null
+      ? { session_id: sessionId, _writer: selfWriterOf(self), _writer_src: 'store', ...(self.worktree ? { _worktree: self.worktree } : {}) }
+      : { session_id: sessionId, _writer_src: UNREGISTERED_SRC }
+  }
+
+  /**
+   * The line of a turn interrupted on Claude Code (D1819), written by the
+   * hook's own door as a failed turn's row is (D647) and never staged: an
+   * earlier build's server draining this store at the same schema would file
+   * a staged row of a kind it does not know among the developer's words.
+   * Captured, with no role and a kind of its own: ranked as a tool event,
+   * evicted and demoted with its session. It ends nothing and asks nothing.
+   *
+   * One line per turn, told by its lane and prompt id, never by its text: a
+   * second delivery of the event writes no second line. The line is written
+   * before the transcript is read (`read` `not-yet`), and rewritten in place
+   * only by a reading that knows more, so no delivery takes back what an
+   * earlier one said. An event that names no prompt is one with
+   * another of its lane that names none within the capture dedup's window.
+   */
+  recordInterruptedTurn(o: {
+    sessionId: string; agentId: string | null; agentType: string | null; promptId: string | null; at: number
+    text: string; words: InterruptWords; read: CallsKnown['read']; stoppedCalls: readonly string[]
+  }): { nodeId: string; did: 'written' | 'rewritten' | 'kept' } {
+    this.ensureOpen()
+    const RANK: Record<CallsKnown['read'], number> = { 'not-yet': 0, never: 1, partial: 1, whole: 2 }
+    return this.db.transaction(() => {
+      const agent = o.agentId !== null ? agentStampOf(this.db, o.sessionId, o.agentType, o.agentId) : null
+      const lane: Record<string, unknown> = agent === null ? this.mainAgentLaneOf(o.sessionId)
+        : { session_id: o.sessionId, _writer: agent.writer, _writer_agent_id: o.agentId, _writer_src: 'store', ...(agent.run !== null ? { run: agent.run, [WRITER_RUN_KEY]: agent.run } : {}) }
+      const known = { calls_read: o.read, stopped_calls: [...o.stoppedCalls] }
+      // idx_nodes_session_key bounds the read to the session's rows.
+      const held = this.db.prepare(
+        `SELECT node_id, content, json_extract(metadata_json, '$.calls_read') AS read FROM nodes
+          WHERE tree_id = ? AND session_key = ? AND dedup_class = 'auto' AND json_extract(metadata_json, '$.kind') = '${INTERRUPTED_TURN_KIND}'
+            AND json_extract(metadata_json, '$.${DOOR_KEY}') = 'hooks' AND json_extract(metadata_json, '$._writer_agent_id') IS ?
+            AND ${o.promptId !== null ? "json_extract(metadata_json, '$.prompt_id') = ?" : "json_extract(metadata_json, '$.prompt_id') IS NULL AND created_at > ?"}
+          ORDER BY created_at ASC, rowid ASC LIMIT 1`,
+      ).get(this.treeId, sessionOf(lane), (lane['_writer_agent_id'] as string | undefined) ?? null, o.promptId ?? o.at - DEDUP_WINDOW_SECS) as { node_id: string; content: unknown; read: string | null } | undefined
+      if (held === undefined) {
+        const nodeId = this.insertDoorRowSync(o.text, {
+          kind: INTERRUPTED_TURN_KIND, source: 'auto-capture', created_at: o.at,
+          ...(o.promptId !== null ? { prompt_id: o.promptId } : {}),
+          interrupt: o.words, ...known,
+          ...lane, [DOOR_KEY]: 'hooks', [IDENTITY_KEY]: 'hook',
+        }, o.at)
+        return { nodeId, did: 'written' as const }
+      }
+      if (RANK[o.read] <= (RANK[(held.read ?? 'not-yet') as CallsKnown['read']] ?? 0)) return { nodeId: held.node_id, did: 'kept' as const }
+      this.persistence.rewriteContentPrefixInTxn(held.node_id, decodeContent(held.content as string | Buffer | null), o.text)
+      this.db.prepare("UPDATE nodes SET metadata_json = json_set(metadata_json, '$.calls_read', ?, '$.stopped_calls', json(?)), updated_at = ? WHERE node_id = ?")
+        .run(known.calls_read, JSON.stringify(known.stopped_calls), Date.now() / 1000, held.node_id)
+      return { nodeId: held.node_id, did: 'rewritten' as const }
     }, { mode: 'immediate' })
   }
 
@@ -4523,7 +4585,10 @@ export class FlatStore implements MemoryStore {
    * claims it and that carry no stamp, as the lane key reads them), the newest `limit`, returned oldest first, with
    * the total so a capped trail says what it left out. Attribution
    * metadata, not a namespace (D196): the session the writer shared with
-   * its orchestrator is not consulted.
+   * its orchestrator is not consulted. Every row is returned whole but one
+   * (D1835): the row of the call a subagent handed its report back through
+   * is shown as its preview where the lane's summary is returned with it and
+   * holds the same report (trail-preview.ts).
    */
   writerTrail(writer: string, limit: number): { nodes: ExportedNode[]; total: number } {
     this.ensureOpen()
@@ -4548,9 +4613,15 @@ export class FlatStore implements MemoryStore {
     if (!opensFence) where = `${where} AND ${clientFenceSql('metadata_json')}`
     const total = Number((this.db.prepare(`SELECT COUNT(*) AS n FROM nodes WHERE ${where}`).get(...params) as { n: number }).n)
     const rows = (this.db.prepare(
-      `${EXPORT_COLUMNS}, session_key AS _sk FROM nodes WHERE ${where} ORDER BY created_at DESC, rowid DESC LIMIT ?`,
+      `${EXPORT_COLUMNS}, session_key AS _sk, index_len AS _il, preview_len AS _pl FROM nodes WHERE ${where} ORDER BY created_at DESC, rowid DESC LIMIT ?`,
     ).all(...params, limit) as Array<Record<string, unknown>>).reverse()
-    const nodes = rows.map((r) => this.viewed(withWhose(exportNode(r))))
+    // D1835: a subagent's lane gives its report once: the row of the call it
+    // handed the report back through is its preview where this page's
+    // summary of the lane holds the same report. Every other row, whole.
+    const nodes = reportsGivenOnce(
+      rows.map((r) => this.viewed(withWhose(exportNode(r)))),
+      (n, i) => displayLenOf(applyLiftedBoundaries(n.metadata, rows[i]!['_il'] as number | null, rows[i]!['_pl'] as number | null), n.content.length),
+    )
     // D1140: a row of a lane taken back from a /branch, written while the
     // branch held it, says so.
     const marks = branchHeldMarksOf(this.db, rows.map((r, i) => ({ sessionKey: r['_sk'] as string | null, agentId: nodes[i]!.metadata?.['_writer_agent_id'], createdAt: r['created_at'] })))
@@ -5771,6 +5842,8 @@ export class FlatStore implements MemoryStore {
       utilityScore: 0.5,
       sourceLabel: null,
       metadata: {
+        // D1825: the store's own notice, ranked as tool output.
+        kind: ARCHIVE_NOTICE_KIND,
         _tombstone: true,
         [ARCHIVED_RUN_KEY]: run,
         _archive_path: archivePath,
@@ -6036,6 +6109,8 @@ export class FlatStore implements MemoryStore {
       utilityScore: 0.5,
       sourceLabel: null,
       metadata: {
+        // D1825: the store's own notice, ranked as tool output.
+        kind: ARCHIVE_NOTICE_KIND,
         _tombstone: true,
         _archived_session: session,
         _archive_path: archivePath,
@@ -6119,8 +6194,9 @@ export class FlatStore implements MemoryStore {
    * `_archive_path`. Without an archive destination the valve refuses to
    * demote — same rule eviction already follows.
    *
-   * Victim order: tool bulk before conversational prose (journal-recall
-   * calls user/assistant text "sacred"), oldest-first within each class.
+   * Victim order: tool bulk, then what Claude Code delivered into the
+   * conversation (D1826), then conversational prose (journal-recall calls
+   * user/assistant text "sacred"), oldest-first within each class.
    *
    * Reuses `Persistence.updateNode` (not a bespoke SQL path) so the
    * FTS recompute goes through the exact same C2 machinery: the old index
@@ -6151,7 +6227,7 @@ export class FlatStore implements MemoryStore {
     const rows = this.db
       .prepare(
         'SELECT node_id, content, summary, created_at, read_only, decay_exempt, decay_rate, ' +
-          'utility_score, source_label, metadata_json, index_len, preview_len, LENGTH(CAST(content AS BLOB)) AS byte_len ' +
+          'utility_score, source_label, metadata_json, index_col, index_len, preview_len, LENGTH(CAST(content AS BLOB)) AS byte_len ' +
           'FROM nodes WHERE tree_id = ? ORDER BY created_at ASC, rowid ASC',
       )
       .all(this.treeId) as unknown as Array<{
@@ -6165,6 +6241,7 @@ export class FlatStore implements MemoryStore {
         utility_score: number
         source_label: string | null
         metadata_json: string | null
+        index_col: number | null
         index_len: number | null
         preview_len: number | null
         byte_len: number
@@ -6180,6 +6257,7 @@ export class FlatStore implements MemoryStore {
       saving: number
     }
     const toolBulk: Victim[] = []
+    const deliveries: Victim[] = []
     const prose: Victim[] = []
     for (const r of rows) {
       if (this.unshrinkable.has(r.node_id)) continue // proved on a prior sweep
@@ -6220,12 +6298,21 @@ export class FlatStore implements MemoryStore {
       // (D313), kept behind a tool-sized preview: D339 has the valve treat
       // them "as it treats captured tool output", so they demote with the
       // tool bulk, first, never with a person's words.
-      const isProse = !isDoorCapture(meta) && (role === 'user' || (role === 'assistant' && meta?.['tool_name'] == null))
-      ;(isProse ? prose : toolBulk).push({ row: r, meta, decoded, idxText, saving })
+      const door = isDoorCapture(meta)
+      // D1826 (the owner's ruling of 2026-12-02): what Claude Code
+      // delivered into the conversation (a subagent's report, a task's
+      // result) is a class of its own between the two: after the tool
+      // bulk, since some deliveries have no other row (a workflow's own
+      // result, a background command's), and before any of the developer's
+      // or the agents' words. Read by the hook's mark, or by where migration
+      // 056 put the words of one staged before the mark existed.
+      const delivered = isDeliveryRow(meta, r.index_col, r.source_label)
+      const isProse = !door && !delivered && (role === 'user' || (role === 'assistant' && meta?.['tool_name'] == null))
+      ;(delivered ? deliveries : isProse ? prose : toolBulk).push({ row: r, meta, decoded, idxText, saving })
     }
 
     const planned: Victim[] = []
-    for (const v of [...toolBulk, ...prose]) {
+    for (const v of [...toolBulk, ...deliveries, ...prose]) {
       if (total <= this.maxStoreBytes) break
       planned.push(v)
       total -= v.saving

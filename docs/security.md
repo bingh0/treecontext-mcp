@@ -104,6 +104,10 @@ journal:
   remarks, and a workflow's run file under the session's transcript
   directory, through one reader that refuses symlinked directories and final
   links and reads regular files within a cap.
+- `interrupt.ts` — that a turn was interrupted, and the calls it stopped,
+  with their input. For these it reads the end (at most 4 MiB) of Claude
+  Code's own transcript of the session, through the same reader, and keeps
+  nothing else of it: not the partial reply, which it says is missing.
 - `session-end.ts` and `stop-failure.ts` — the client's event, kept whole in
   the store's `held_events` table.
 - `post-compact.ts` — Claude Code's own summary of a compaction

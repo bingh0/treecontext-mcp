@@ -42,6 +42,14 @@
  *  |                                        | build's registration, then `started_schema` emptied on      |
  *  |                                        | those rows, which that build did not write. No published    |
  *  |                                        | build's recorded store holds a subagent left live           |
+ *  | `indexedAsBeforeTheColumnMove`         | the releases before 0.1.0-beta.6's column move writing a    |
+ *  |   (D1823 to D1825)                     | store: on rows this build has just written, each row's own  |
+ *  |                                        | index text put in the column 0.1.0-beta.5's rule chose for  |
+ *  |                                        | it (frozen here), the kind taken off the rows the caller    |
+ *  |                                        | names as written before their kind existed (a prompt staged |
+ *  |                                        | before `client-envelope`, an archive notice), and the       |
+ *  |                                        | schema set to 55. It changes no content byte, boundary or   |
+ *  |                                        | other metadata, and removes no row                          |
  *  | `writeFakeClaude`                      | the `claude` on PATH whose `--version` install and doctor   |
  *  |                                        | read (journal-install, D290, D304, D338)                    |
  *  | `writeFakeCodex`                       | the `codex` on PATH whose `--version` install and doctor    |
@@ -90,6 +98,16 @@
  *  |                                        | events) copied byte for byte to where the replayed          |
  *  |                                        | transcript path points; it writes nothing else and edits    |
  *  |                                        | no file (D611, D572: extra detail nothing depends on)       |
+ *  | `clientTranscriptAsItStood`,           | Claude Code writing its session's transcript (D1816): the   |
+ *  |   `clientFinishesTranscript`           | recorded lines beside a recording (`<name>.transcript.jsonl`|
+ *  |                                        | the client's own, cut down by taking lines out), whole or a |
+ *  |                                        | prefix of them, byte for byte, where the replayed           |
+ *  |                                        | `transcript_path` points; the second writes the rest from a |
+ *  |                                        | process of its own once the journal holds an interrupted    |
+ *  |                                        | turn's line, as a client whose file lags would. No line is  |
+ *  |                                        | written by hand, changed or reordered. WHEN the client's    |
+ *  |                                        | lines reach its file is not recorded: the prefix stands for |
+ *  |                                        | a lag the hooks reference says may be                       |
  *  | `writeFakeGemini`                      | the `gemini` on PATH of a machine with Gemini CLI, which    |
  *  |                                        | install and doctor no longer read (D399): they never run    |
  *  |                                        | it; run, it answers nothing and exits 127, saying so        |
@@ -393,6 +411,9 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from 'node:os'
 import { basename, join, relative, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { decodeContent } from '../../src/persistence/content-codec.js'
+import { indexTextFor, applyLiftedBoundaries } from '../../src/persistence/index-text.js'
+import { FTS_COLUMNS, ftsColumnValues, type FtsColumn } from '../../src/persistence/fts-columns.js'
 import { WORKER_AGENT_ID, type LegRef, type LegRegistration } from '../../src/persistence/leg-registry.js'
 import { mintTicket, TICKET_ENV, type TicketFields } from '../../src/ticket.js'
 import { hostProbe, type ProcessProbe } from '../../src/persistence/process-probe.js'
@@ -1279,6 +1300,43 @@ export function clientRunFilesBeside(w: CaptureWorld, version: string, file: str
     },
   })
   return left
+}
+
+/** The client's transcript kept beside a recording, line by line: its own
+ *  lines, byte for byte, some taken out (the fixtures' README). */
+export function recordedTranscriptLines(version: string, file: string): string[] {
+  return readFileSync(join(RECORDED_HOOK_EVENTS, version, file.replace(/\.ndjson$/, '.transcript.jsonl')), 'utf8').split('\n').filter((l) => l !== '')
+}
+
+/** The transcript where the replay points `transcript_path`, as it stood
+ *  with its first `lines` recorded lines (all by default). */
+export function clientTranscriptAsItStood(w: CaptureWorld, version: string, file: string, lines = Infinity): string {
+  const [event] = recordedSession(version, file)
+  const path = replayedTranscriptPath(w, event!, 'transcript_path')
+  writeFileSync(path, recordedTranscriptLines(version, file).slice(0, lines).map((l) => `${l}\n`).join(''))
+  return path
+}
+
+/** Waits for an interrupted turn's line in the store, then appends. */
+const LATE_TRANSCRIPT = `const { DatabaseSync } = require('node:sqlite'); const fs = require('node:fs')
+const [, store, transcript, rest] = process.argv
+const until = Date.now() + 60000
+const t = setInterval(() => {
+  let seen = false
+  try { const db = new DatabaseSync(store, { readOnly: true }); try { seen = db.prepare("SELECT 1 FROM nodes WHERE json_extract(metadata_json, '$.kind') = 'interrupted-turn'").get() !== undefined } finally { db.close() } } catch {}
+  if (seen) { fs.appendFileSync(transcript, fs.readFileSync(rest)); process.exit(0) }
+  if (Date.now() > until) process.exit(1)
+}, 10)`
+
+/** The client writing recorded lines `from` to `to` of the transcript only
+ *  once the journal holds an interrupted turn's line. Resolves with whether
+ *  it wrote them: false where the line never came. */
+export function clientFinishesTranscript(w: CaptureWorld, version: string, file: string, path: string, from: number, to: number): Promise<boolean> {
+  const rest = join(w.home!, 'late-transcript.jsonl')
+  writeFileSync(rest, recordedTranscriptLines(version, file).slice(from, to).map((l) => `${l}\n`).join(''))
+  const child = spawn(process.execPath, ['-e', LATE_TRANSCRIPT, w.dbPath!, path, rest], { stdio: 'ignore' })
+  w.defer(() => { child.kill('SIGKILL') })
+  return new Promise((done) => { child.once('exit', (code) => done(code === 0)) })
 }
 
 /** D1754, D1755: the task notifications Claude Code builds that no recording
@@ -2230,5 +2288,71 @@ export function registeredByAnEarlierBuild(w: { dbPath?: string; proj?: string }
     registerSelf(db as never, sessionId, where, o.at)
     o.subagents.forEach((agentId, i) => registerSubagent(db as never, sessionId, agentId, 'general-purpose', where, o.at + 1 + i))
     db.prepare('UPDATE session_registry SET started_schema = NULL WHERE session_id = ?').run(sessionId)
+  } finally { db.close() }
+}
+
+// ── A store indexed as before the column move (D1823 to D1825) ────────
+
+/** 0.1.0-beta.5's column rule (src/persistence/fts-columns.ts at schema 55),
+ *  frozen: a recovery snapshot and the journal's own captured lines in the
+ *  tool column, anything not captured in the note column, a captured `user`
+ *  row in the user column whatever its kind, an assistant row by its tool. */
+function columnBeforeTheMove(meta: Record<string, unknown> | null): FtsColumn {
+  if (!meta) return 'user_text'
+  if (meta['source'] === 'recovery-snapshot') return 'tool_text'
+  if (meta['source'] !== 'auto-capture') return 'note_text'
+  if (meta['kind'] === 'subagent-resumed' || meta['kind'] === 'turn-failed') return 'tool_text'
+  if (meta['role'] === 'user') return 'user_text'
+  if (meta['role'] === 'assistant') return meta['tool_name'] != null ? 'tool_text' : 'assistant_text'
+  return 'user_text'
+}
+
+/**
+ * A store as a release before 0.1.0-beta.6's column move left it, made from
+ * rows this build has just written (through its own doors): every row whose
+ * index text this build put in another column than 0.1.0-beta.5's rule
+ * chose has that same text put back in the earlier column, the rows in
+ * `unmarked` lose their `kind` (a prompt staged before the prompt hook
+ * marked the client's envelope, D1570; an archive notice, which no earlier
+ * release gave a kind), and the schema is set to 55, so the next open by
+ * this build runs migration 056. No content byte, boundary or other
+ * metadata changes and no row is removed. It stands in for the earlier
+ * release alone: never for a write this build makes. Returns how many rows
+ * it re-indexed.
+ */
+export function indexedAsBeforeTheColumnMove(dbPath: string, o: { unmarked?: readonly string[] } = {}): number {
+  const db = new DatabaseSync(dbPath)
+  try {
+    const cols = FTS_COLUMNS.join(', ')
+    const unmark = db.prepare("UPDATE nodes SET metadata_json = json_remove(metadata_json, '$.kind') WHERE node_id = ?")
+    for (const id of o.unmarked ?? []) {
+      const kind = (db.prepare("SELECT json_extract(metadata_json, '$.kind') AS k FROM nodes WHERE node_id = ?").get(id) as { k: string | null } | undefined)?.k
+      if (kind !== 'client-envelope' && kind !== 'archive-notice') throw new Error(`the stand-in takes off a kind an earlier release did not write; ${id} has ${String(kind)}`)
+      unmark.run(id)
+    }
+    const rows = db.prepare('SELECT rowid, content, metadata_json, index_col, index_len, preview_len FROM nodes ORDER BY rowid').all() as unknown as Array<{
+      rowid: number; content: string | Uint8Array | null; metadata_json: string | null; index_col: number | null; index_len: number | null; preview_len: number | null
+    }>
+    const out = db.prepare(`INSERT INTO nodes_fts(nodes_fts, rowid, ${cols}) VALUES ('delete', ?, ?, ?, ?, ?)`)
+    const into = db.prepare(`INSERT INTO nodes_fts(rowid, ${cols}) VALUES (?, ?, ?, ?, ?)`)
+    const set = db.prepare('UPDATE nodes SET index_col = ? WHERE rowid = ?')
+    let n = 0
+    db.exec('BEGIN IMMEDIATE')
+    for (const r of rows) {
+      const meta = r.metadata_json ? JSON.parse(r.metadata_json) as Record<string, unknown> : null
+      const now = FTS_COLUMNS[r.index_col ?? 0]!
+      const earlier = columnBeforeTheMove(meta)
+      if (earlier === now) continue
+      const text = indexTextFor(decodeContent(r.content as never), applyLiftedBoundaries(meta, r.index_len, r.preview_len))
+      if (text !== '') {
+        out.run(r.rowid, ...ftsColumnValues(now, text))
+        into.run(r.rowid, ...ftsColumnValues(earlier, text))
+      }
+      set.run(FTS_COLUMNS.indexOf(earlier), r.rowid)
+      n++
+    }
+    db.exec('PRAGMA user_version = 55')
+    db.exec('COMMIT')
+    return n
   } finally { db.close() }
 }

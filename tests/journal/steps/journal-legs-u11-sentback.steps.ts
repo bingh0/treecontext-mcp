@@ -75,8 +75,15 @@ export interface SentbackWorld extends RunWorld {
   sb?: Sentback
 }
 
-/** The recording of a case, as replayed (the derived one says so). */
-function eventsOf(c: SentbackCase): { events: Events; said: string; handed: string } {
+/** The recording of a case, as replayed (the derived one says so).
+ *  `handedAs` (unit u26, D1835): DERIVED, the plain recording with the
+ *  reviewer's handed-back text alone replaced by another (a report long
+ *  enough for its call's row to keep a whole copy past its preview). */
+function eventsOf(c: SentbackCase, handedAs?: string): { events: Events; said: string; handed: string } {
+  if (handedAs !== undefined) {
+    if (c !== 'plain') throw new Error('handedAs derives from the plain recording only')
+    return { events: recordedSessionWithText(VERSION, 'sentback-leg-plain.ndjson', [{ from: HANDED, to: handedAs }]), said: SAID, handed: handedAs }
+  }
   if (c === 'plain-equal-text') {
     // DERIVED: only the reviewer's two texts, each to "done" (D1362 for legs).
     return { events: recordedSessionWithText(VERSION, 'sentback-leg-plain.ndjson', [{ from: SAID, to: 'done' }, { from: HANDED, to: 'done' }]), said: 'done', handed: 'done' }
@@ -88,9 +95,9 @@ function eventsOf(c: SentbackCase): { events: Events; said: string; handed: stri
 /** A case opened in a run world with this build's server for its one
  *  insert (the brief); `upTo` replays it to a line, the insert before it
  *  made through the server at its place. */
-export async function openSentback(w: SentbackWorld, c: SentbackCase): Promise<Sentback> {
+export async function openSentback(w: SentbackWorld, c: SentbackCase, handedAs?: string): Promise<Sentback> {
   if (w.sb) return w.sb
-  const { events, said, handed } = eventsOf(c)
+  const { events, said, handed } = eventsOf(c, handedAs)
   const reviewer = String(events.find((e) => e['hook_event_name'] === 'SubagentStart' && e['agent_type'] === 'reviewer')!['agent_id'])
   const stops = events.flatMap((e, i) => (e['hook_event_name'] === 'SubagentStop' && e['agent_id'] === reviewer ? [i] : []))
   const handback = events.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'SubagentHandback' && e['agent_id'] === reviewer)

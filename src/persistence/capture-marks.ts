@@ -9,7 +9,7 @@
  * settle, the staged cap-refusal read) skips a row that carries one.
  */
 
-import { FIRST_MOMENT_KIND, SEND_BACK_KIND } from '../run-kinds.js'
+import { FIRST_MOMENT_KIND, SEND_BACK_KIND, HANDOFF_CLAIMS_KEY } from '../run-kinds.js'
 
 /**
  * D415: the staged kind of a prompt that opens a turn of a client with no
@@ -48,6 +48,36 @@ export const PEER_MESSAGE_KIND = 'peer-message'
  *  one import a leaf's; a test holds them equal). */
 const DOOR_META_KEY = '_door'
 
+/** The door a handoff import stamps on every row it lands (handoff.ts
+ *  IMPORT_DOOR, spelled here as DOOR_META_KEY is; the same test holds them
+ *  equal): how the row reached this store, never what wrote it. */
+const IMPORT_DOOR_VALUE = 'import'
+
+/**
+ * The door a row was written through (`tools`, `hooks`, `ticket`,
+ * `library`): this store's own stamp, or, for a row an import brought, the
+ * stamp of the store that wrote it, which each import puts one level deeper
+ * under `_handoff_claims`. Null where no store recorded one: the drain's
+ * captures outside a worker's lane, and every row from before
+ * 0.1.0-beta.3, whose insert tool stamped none.
+ */
+export function writtenThrough(meta: Record<string, unknown> | null | undefined): string | null {
+  for (let at: unknown = meta; typeof at === 'object' && at !== null; at = (at as Record<string, unknown>)[HANDOFF_CLAIMS_KEY]) {
+    const door = (at as Record<string, unknown>)[DOOR_META_KEY]
+    if (typeof door === 'string' && door !== IMPORT_DOOR_VALUE) return door
+  }
+  return null
+}
+
+/** Whether a row was written through the insert tool: the server's stamp
+ *  `_door` `tools`, which no caller can set, or an imported row's claim of
+ *  it. Such a row is its caller's own write whatever kind or label it
+ *  carries (AGENTS.md), so no rule that ranks a row as the store's or the
+ *  client's reads its kind (fts-columns.ts, D1824, D1825). */
+export function isToolsDoorRow(meta: Record<string, unknown> | null | undefined): boolean {
+  return writtenThrough(meta) === 'tools'
+}
+
 /**
  * D415: Antigravity CLI's PostToolUse, staged as the account of a call held
  * until its result is read from agy's transcript (hooks/agy.ts). The drain
@@ -80,6 +110,11 @@ export const PRE_TOOL_USE_MARK = 'pre-tool-use'
  * PostToolUse by its turn's end (Stop, Interrupt, or the subagent's
  * SubagentStop). The entry holds the call's tool name, its input and
  * Codex's id for it, carries no exit class, and says nothing of why.
+ *
+ * D1818: on Claude Code, a call of the message an interrupt ended that no
+ * event of its own captured, read from the client's transcript at the
+ * `Interrupt` event (hooks/interrupt.ts); its line says what the transcript
+ * shows of it (interrupted-turn.ts interruptedCallLine).
  */
 export const NO_RESULT_MARK = 'no-result'
 

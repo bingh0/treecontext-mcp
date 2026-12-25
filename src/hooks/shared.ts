@@ -562,6 +562,14 @@ export type BatchOutcome =
   | { staged: string[]; captured: string[] }
   | { skipped: 'pre-034' | 'no-calls' }
 
+/** How a caller other than the batch hook names what it could not stage (the
+ *  interrupt's calls, hooks/interrupt.ts): its hook, and the words for a call
+ *  the store was never asked about (`unchecked`) and for one it did not hold
+ *  (`lost`). With these, each call has a gap record of its own that names it
+ *  by the client's id and keeps the start of its input, whichever of the two
+ *  it is: its caller hands no call it knows to be captured. */
+export interface BatchGapWords { hook: string; unchecked: (c: BatchCall) => string; lost: (c: BatchCall) => string }
+
 /** True when the store's staging table has the call id (migration 034).
  *  Asked of the table, never of user_version: a hook runs at whatever
  *  schema the store is at. */
@@ -589,13 +597,15 @@ export function stagingHasCallId(db: DatabaseType): boolean {
  * known, so none is claimed lost by name); a failure after it is one gap
  * record per call the batch was adding, the calls that are in fact lost.
  */
-export function stageBatchAccount(dbPath: string, sessionId: string | null, calls: BatchCall[]): BatchOutcome {
+export function stageBatchAccount(
+  dbPath: string, sessionId: string | null, calls: BatchCall[], opts: { deadlineAt?: number; words?: BatchGapWords } = {},
+): BatchOutcome {
   if (calls.length === 0 || !sessionId) return { skipped: 'no-calls' }
   let db: DatabaseType | null = null
   let missing: BatchCall[] | null = null
   const at = calls[0]!.entry.timestamp
   try {
-    db = openHookDb(dbPath)
+    db = openHookDb(dbPath, opts.deadlineAt !== undefined ? { deadlineAt: opts.deadlineAt } : undefined)
     if (!stagingHasCallId(db)) {
       dbg('hook', 'batch account: staging predates the call id (034), nothing added', { dbPath })
       return { skipped: 'pre-034' }
@@ -643,7 +653,7 @@ export function stageBatchAccount(dbPath: string, sessionId: string | null, call
     // #2: under a replay, the batch's rows are its replay's to land or roll back.
     if (replaying() !== null) throw err
     const msg = err instanceof Error ? err.message : String(err)
-    console.error(`[treecontext hook] Failed to stage the batch's account: ${msg}`)
+    console.error(`[treecontext hook] Failed to stage ${opts.words ? `the ${opts.words.hook} event's calls` : "the batch's account"}: ${msg}`)
     const writer = calls[0]!.entry
     const who = {
       ...(writer.agentId ? { agentId: writer.agentId } : {}), ...(writer.agentType ? { agentType: writer.agentType } : {}),
@@ -652,7 +662,15 @@ export function stageBatchAccount(dbPath: string, sessionId: string | null, call
     // captured is unknown: one record for the batch, naming its calls.
     // After it, each call the batch was adding is lost: one record each.
     const lostCalls = missing as BatchCall[] | null
-    if (lostCalls === null) {
+    if (opts.words !== undefined) {
+      const words = opts.words
+      for (const c of lostCalls ?? calls) {
+        recordHookGap(dbPath, {
+          hook: words.hook, sessionId, ...who, at: c.entry.timestamp, error: msg, toolUseId: c.toolUseId,
+          lost: lostCalls === null ? words.unchecked(c) : words.lost(c), text: c.entry.content,
+        })
+      }
+    } else if (lostCalls === null) {
       recordHookGap(dbPath, {
         hook: 'post-tool-use', sessionId, ...who, at, error: msg,
         lost: `The batch's account of ${calls.length} call${calls.length === 1 ? '' : 's'} was not checked against what was captured, so a call the client resolved without running may be missing: ${calls.map((c) => `${c.entry.toolName ?? 'tool'} ${c.toolUseId}`).join(', ')}.`,

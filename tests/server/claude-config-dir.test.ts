@@ -17,13 +17,13 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { homedir, tmpdir } from 'node:os'
 import { spawnCli, type CliSpawnResult } from '../helpers/cli-spawn.js'
 import { claudeHooksBlock } from '../../src/server/installer.js'
 import { SKILL_REFERENCE_NAME } from '../../src/server/instructions.js'
-import { installedCommandsFor, matcherSubject, recordedSession } from '../journal/standins.js'
+import { installedCommandsFor, matcherSubject, recordedSession, writeFakeClaude } from '../journal/standins.js'
 
 const dirs: string[] = []
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }) })
@@ -36,7 +36,7 @@ const tcCommands = (p: string): string[] => {
   return Object.values(hooks).flatMap((ms) => ms.flatMap((m) => m.hooks.map((h) => h.command))).filter((c) => /tc-[a-z-]+/.test(c))
 }
 
-interface Box { home: string; proj: string; cfg: string }
+interface Box { home: string; proj: string; cfg: string; claudeBin?: string }
 
 /** A scratch home whose Claude Code profile lives in `<home>/profile-a`
  *  (its `projects/` is Claude Code's own artifact there, D51), and a project
@@ -50,7 +50,7 @@ function box(): Box {
 }
 
 function tc(b: Box, args: string[], cfg: string | null = b.cfg): CliSpawnResult {
-  return spawnCli(args, { home: b.home, cwd: b.proj, env: cfg === null ? {} : { CLAUDE_CONFIG_DIR: cfg } })
+  return spawnCli(args, { home: b.home, cwd: b.proj, env: { ...(cfg === null ? {} : { CLAUDE_CONFIG_DIR: cfg }), ...(b.claudeBin !== undefined ? { PATH: `${b.claudeBin}${delimiter}${process.env['PATH'] ?? ''}` } : {}) } })
 }
 
 const homeSettings = (b: Box): string => join(b.home, '.claude', 'settings.json')
@@ -72,6 +72,10 @@ function configRow(out: string): { line: string; fix: string | undefined } | nul
 describe('install with CLAUDE_CONFIG_DIR set', () => {
   it('writes the hooks block, the allow rules and the skill where Claude Code reads them, beside the MCP entry; the scripts stay in ~/.claude/hooks', () => {
     const b = box()
+    // A Claude Code that has every event of the block (D1821).
+    b.claudeBin = join(b.home, 'bin')
+    mkdirSync(b.claudeBin)
+    writeFakeClaude(b.claudeBin, '2.1.358')
     const run = tc(b, ['install', '--yes'])
     expect(run.status, run.out).toBe(0)
     // The MCP entry, as before.

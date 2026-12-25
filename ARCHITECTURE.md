@@ -27,7 +27,7 @@ agent host (e.g. Claude Code)
  ├─ hooks ───────── tc-<event> wrappers ─── exec → node cli.js hook <event>
  │                  (one process per fire: session-start, pre-compact,
  │                   post-compact, post-tool-use, user-prompt-submit, stop,
- │                   subagent-start, subagent-stop)
+ │                   subagent-start, subagent-stop, interrupt)
  │
  └─ user shell ──── treecontext <cmd>  (install, doctor, backup, stores,
                                         export, import, config, …)
@@ -67,7 +67,9 @@ library consumers ─ FlatStore.open()  (no server, no hooks, same store)
   captured, D401), UserPromptSubmit, Stop, SubagentStart,
   SubagentStop, and SessionEnd and StopFailure (D519, D607: held as the
   client sent them in `held_events`, never staged, nothing acting on them yet;
-  Claude Code's block alone, never the copy for another client). From Codex CLI 0.167.0 install writes Codex its own
+  Claude Code's block alone, never the copy for another client), and Interrupt
+  (D1816: a turn an interrupt ended and the calls it stopped; only where the
+  Claude Code found is 2.1.335 or later, D1821). From Codex CLI 0.167.0 install writes Codex its own
   block into `~/.codex/hooks.json` (src/server/codex-hooks.ts, D406),
   running the same scripts with `--client codex`; the verbatim copy an
   earlier build wrote behind the removed `--experimental-capture` is
@@ -216,7 +218,9 @@ Charter promises: `journal-capture.feature`; mechanics:
 `treecontext_query` → FTS5 BM25 over the index column, with:
 
 - **Role weights** (user/assistant/tool/note columns, tunable per
-  query), **temporal filters and orderings**, **adaptive result
+  query; which column a row's words go to follows who wrote them:
+  `attributeColumn` in `src/persistence/fts-columns.ts`, D1823 to
+  D1825), **temporal filters and orderings**, **adaptive result
   counts** (score-distribution break detection, disclosed in the
   response), and **recency fusion** (reciprocal-rank fusion of the
   BM25 ordering with capture-time ordering; serving default 0.25,
@@ -336,8 +340,9 @@ failing mid-write). Highlights:
   bytes (D141, D255; the session cap and the byte budget are set per
   project in the config file's `[retention]` table, §9). Order: archive the victim session
   to disk (fsync) → tombstone → delete, atomically per session; then
-  demote oversized tool bulk back to its index text (archiving tails
-  first); then VACUUM at ≥25% dead space. The valve **refuses to evict
+  demote captured rows back to their index text (archiving tails
+  first), oldest first in each of three classes: tool bulk, what the
+  client delivered as a prompt, the conversation (D1826); then VACUUM at ≥25% dead space. The valve **refuses to evict
   what it cannot archive**, never touches the newest session, and
   never fragments a session. `journal-storage.feature`,
   `retention-demotion.feature`.
@@ -349,7 +354,10 @@ failing mid-write). Highlights:
   the client's internal agents' reports as `internal-summary` (054
   re-marks those and every untyped, unregistered report, handoff lanes
   too, as `client-side-call`, and adds the fence's index, D1618; 055
-  re-indexes Antigravity CLI's echoes as 028 did the others', D1792); 030
+  re-indexes Antigravity CLI's echoes as 028 did the others', D1792; 056
+  re-indexes what the client delivered as a prompt, and the store's own
+  archive and run notices, as tool output, and a subagent's summary as
+  prose, D1823 to D1825); 030
   bounds the recovery snapshot rows a store already holds; 031 and 032
   add legs, workers and runs to the registry; 033 a worker lane's own
   curated index; 034 staging's `tool_use_id`, `outcome` and

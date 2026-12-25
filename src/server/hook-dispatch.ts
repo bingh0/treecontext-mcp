@@ -109,6 +109,13 @@ export async function dispatchHook(event: string): Promise<void> {
         await mod.main(input)
         break
       }
+      case 'interrupt': {
+        // D1816: a turn an interrupt ended (hooks/interrupt.ts).
+        const input = await forkLinkedInput()
+        const mod = await import('../hooks/interrupt.js')
+        await mod.main(input)
+        break
+      }
       default:
         // Ruling 2026-08-15: capture may be lost for a reason, never for
         // a formality. An event this dispatcher does not know still exits
