@@ -139,9 +139,45 @@ Provenance: the files are written by the tests, as someone who edits one would.
    it leaves the journal. Released builds do both. The case against a change: a clock a few minutes ahead is ordinary, and D184
    says a sender's clock is disclosed, never corrected. I recommend that the ranking and the sweep take a date more than
    five minutes ahead (the slack D184's line already uses) as the moment the entry was imported, and that the date shown stays as written.
+   **The lists that give the newest first still take a date no calendar holds as the newest (the review ran it, on base and
+   branch).** Example: a checkout has a real brief, then a file brings a brief and a chapter summary dated `1e18`. A fresh start's
+   packet shows only the file's brief, as "0 minutes old", for good, and the handoff's line names the entry dated `1e18` as the
+   file's newest chapter summary, ahead of one with a real date. The packet's pointers and the status's list order by the same
+   number, so they begin with such an entry too. The case against a change: it touches how the packet picks its lines, item 2 of u31's
+   hand-over already asks about the brief, and D1889 rules on the ranking and the sweep alone. I recommend that these lists take such a
+   date as the oldest, as D1889 does, in one change with the answer to u31's item 2.
 2. **A file whose date is not a number is refused whole, with words nobody can use (found, not changed).** Example, run:
    `"createdAt": "abc"` on one entry of ten, and the import tool says "NOT NULL constraint failed: nodes.created_at"; none of
    the ten lands. The case against: nothing wrong lands, and no exporter writes such a file. I recommend that the entry is
    counted as malformed and the others land, as an entry that is not an object already is (D221).
 3. **D1887 to D1889 as rulings.** The case against: D1889 gives up a date's place in the ranking on this build's word alone. I
    recommend ratifying all three: each only takes effect on a date that cannot be true.
+
+## After the review
+
+Review: `docs/build/beta.6/review-u37-odd-dates.md` (mergeable with notes). By another agent than the builder.
+
+| note | what was done |
+|---|---|
+| 1 | "since `0.1.0-beta.3`" for D1887 in `CHANGELOG.md`, the row's comment in `features/DOCKET.md` and `features/DESIGN.md`. The releases before it read with better-sqlite3, which rounds such an integer. D1889's "since `0.1.0-beta.1`" stands. No row's text changed |
+| 2 | the lists that give the newest first are in item 1 of "For the owner", with the review's example. No code |
+| 3 | `src/field-check.ts` writes its moments with `isoMoment`: one import for the helper it had. A restored archive gives a launch its `unlisted_at`, so the doctor lost its rows "Workflow runs" and "Session ends" |
+| 4 | a third, older entry in the ranking's test, and the review's mutation as a row |
+| 5 | `noticed_at` and `launched_at` of a run's read, through the restore and the real export tool, in the test of note 3 |
+
+**A sentence above is wrong.** "Read and left, since this machine's own clock writes them and no file does" does not hold for
+field checks and for workflow launches: `restoreArchivedHeldRows` takes a launch's moments from the archive. The rest of that list the review
+read and agrees with. No changelog line for note 3: only the library's plain import restores an archive, no tool or command does.
+
+**Found beside it, not this unit's, not changed.** A restored checkpoint whose number is `1e18` makes every later checkpoint under that
+key fail: on the base with "Value is too large", on this branch with "UNIQUE constraint failed", since one past `1e18` is `1e18` again
+(the review ran it). A handoff file cannot do it, its number being a claim, and D1887 promises no insert.
+
+**Run**, at a load of 5 to 10, no failure that looked like load: `tests/odd-dates.test.ts` (32), `field-check`, `release-notes-words`,
+`feature-guards`, `mutation-table-guard`, `import-cycles`, `import-graph-cycles`: passed. Typecheck, lint, release-scan: clean. Docket lint with the corpus: 154, as before.
+Mutants: the four new rows (29 to 32) and D1889's two (26, whose filter follows the test's new name, and 28): 6 RED. Row 30 is note
+3's fix undone, so it is its revert check too. Not run: the built doctor (the test reads the row's own two functions, on a store file
+an archive was restored into), the full suite, the other rows of the changed files.
+
+Counts for the new bindings: hollow 0 / half-lit 0 / vacuous 0 / narrowed 1 (the doctor's row without the doctor's command) / unlit 0 /
+absent 0 / mirror 0. Still unlit from before: `closed_at`, `archived_at`, `imported_at` and the client's words of a run's read.
