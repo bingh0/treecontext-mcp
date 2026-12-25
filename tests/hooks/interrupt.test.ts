@@ -140,6 +140,11 @@ describe('which calls of a turn its interrupt stopped', () => {
     const typed = JSON.parse(declined.at(-1)!) as Record<string, unknown>
     delete typed['rowSource']
     expect(read([...declined.slice(0, -1), JSON.stringify(typed)])).toMatchObject({ closed: false, whole: false, calls })
+    // Nor is a line of the client's own with other words.
+    const other = JSON.parse(declined.at(-1)!) as Record<string, unknown>
+    other['message'] = { role: 'user', content: [{ type: 'text', text: 'other words of the client' }] }
+    expect(other['rowSource']).toBe('harness')
+    expect(read([...declined.slice(0, -1), JSON.stringify(other)])).toMatchObject({ closed: false, whole: false, calls })
     // A tail that begins after the message's calls, with a text line of it.
     const said = JSON.stringify({ type: 'assistant', message: { id: 'msg_1', role: 'assistant', content: [{ type: 'text', text: 'and so' }] } })
     expect(read([said, ...declined.slice(-1)], 'p1', false)).toEqual({ closed: true, whole: false, calls: [] })

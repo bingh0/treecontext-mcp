@@ -304,5 +304,14 @@
   "test": "tests/hooks/interrupt.test.ts",
   "filter": "the end of a long transcript",
   "note": "u23 (D1818, D1820: the second review's finding 2)"
+ },
+ {
+  "name": "interrupt: any line of the client's own closes a turn",
+  "file": "src/interrupted-turn.ts",
+  "find": "String(b['text']).startsWith('[Request interrupted by user')",
+  "replace": "String(b['text']).startsWith('')",
+  "test": "tests/hooks/interrupt.test.ts",
+  "filter": "a closing line that names no message",
+  "note": "u23 (D1818, D1820: the third review's note 1)"
  }
 ]

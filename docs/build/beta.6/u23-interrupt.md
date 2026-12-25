@@ -226,3 +226,9 @@ which then shows its warning dialog at every interactive start.
 
 Recommendation: the second for beta.6, if you want anything there; the fourth is the one that would solve it, later.
 This also bears on question 1 above, the extension with no `claude` on PATH.
+
+## After round 3
+
+By a new agent, on note 1 of `docs/build/beta.6/review-u23-interrupt-3.md` only: a line of the client's own with other
+words is no closing line. One case in "a closing line that names no message" (a hand-written model, as the rest of that
+test) and one mutant row, RED. Nothing under `src/` changed; the unlit count is 0 again.
