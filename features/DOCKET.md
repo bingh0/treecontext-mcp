@@ -9554,3 +9554,48 @@ D1806 2026-12-24 [V] ratifies D1786
   resp:  the report of a ticket-door worker whose ticket names the role `worker` or no role is not fenced at an import or a merge, as `D1786` has it; with it stands `D1785`: an older note an agent saved with the kind `subagent-summary` and no agent type lands fenced when it is exported and imported, restored or merged, and a compaction summary delivered again after retention shortened or archived the first, or after a restore, can make a second entry [V]
   touches: D1786 D1785 D1784 D360 D165
 # the owner's ruling of 2026-12-24, in chat, the same exchange as `D1804`; he asked whether an imported entry carries a mark by which a suspect set can be found later, and was answered from the import rule: the receiving store stamps every imported row as arrived by import, with the file, the sender the file names, the importer and the moment, keeps it in a lane of its own, moves the file's claims of writer, role and session into a block of claims, and shows it as imported from its file (`D360`, `D165`); not built and noted for after `0.1.0-beta.6`: one door that lists or sets aside everything one import brought, and a count of imports in doctor
+
+D1823 2026-12-24 [V] amends D1668
+  resp:  what Claude Code delivers into a conversation as a prompt, a subagent's report or a task's result, is searched at the weight of captured tool output, below the developer's own words and below an agent's prose; a store an earlier release wrote is put right the first time this release opens it, an old report nothing marked included, known by reading it whole as `D1570` does; such a report is re-ranked and not relabelled, so it still counts as a turn in a packet that reaches back that far (`D1570`'s last clause stands); a message another Claude session sent (`D1767`) keeps the developer's weight; no text is changed and nothing is hidden [V]
+  ->     structural
+  sib:   none -- a delivered report leading a search over the words the developer typed, or a turn of the developer's that quotes a report ranked as tool output, is what this prevents, not a behaviour
+  serves: N4 N1 N21
+  touches: D1668 D909 D272 D263 D1570 D1661 D1767 D4
+# the owner's ruling of 2026-12-02, by a structured question: the option he chose, in the coordinator's wording (recs-reads, Part 1 items 6 and 7, and Part 2, sections A F6 to F9, C2, D and E); on his own store what Claude Code delivered was 94 percent of the text searched as his words. D1668's item "moving the client's envelope rows out of the user column" is closed by this row and its item "retention's order of prose for envelopes" by D1826; its catalogue was closed by D1755, its two residuals of a task notification by D1754, and of its envelope list `cross-session-message` by D1767. D1668 keeps open `teammate-message` (no recording yet) and whether a caller the server resolved to one session may supersede another session's chapter. Unit u24-columns-retention: src/persistence/fts-columns.ts `attributeColumn`, src/persistence/migrations/056_delivery_and_notice_columns.ts, src/prompt-kind.ts; held by the two journal-recall scenarios tagged `@D1823`, tests/persistence/migration-056.test.ts and tests/row-columns-by-writer.test.ts
+
+D1824 2026-12-24 [V]
+  resp:  a subagent's or a worker's summary is searched at the weight of an agent's prose, whichever of the journal's doors wrote it, as the drain's summaries always were; those a store holds are re-ranked the first time this release opens it [V]
+  ->     structural
+  serves: N4 N21
+  touches: D1823 D1668 D272
+# the owner's ruling of 2026-12-02, with D1823, the coordinator's wording; before it a summary the drain wrote ranked as prose and one the hooks door or the ticket door wrote ranked as a note, so two reports of one kind led or trailed a search by which code had written them; held by the journal-recall scenario tagged `@D1824` and the two test files of D1823
+
+D1825 2026-12-24 [V]
+  resp:  the notices the store writes about itself, that a session's or a run's entries were archived and that a run opened or closed, are searched at the weight of captured tool output; a gap warning keeps a note's weight, since it is to be heeded; those a store holds are re-ranked the first time this release opens it [V]
+  ->     structural
+  serves: N4 N7
+  touches: D1823 D1668 D909 D48 D592
+# the owner's ruling of 2026-12-02, with D1823, the coordinator's wording; no scenario of the reads note says it, so it is held below the charter (tests/row-columns-by-writer.test.ts "the store's own notices", tests/persistence/migration-056.test.ts) and a scenario is proposed to the owner in the unit's hand-over
+
+D1826 2026-12-24 [V]
+  resp:  over its byte budget the store shrinks and archives what Claude Code delivered after captured tool output and before any of the developer's turns or the agent's replies; the text archived stays readable from the archive the row names [V]
+  ->     structural
+  sib:   none -- the developer's own turns shrunk while the reports delivered between them stay whole is what this prevents, not a behaviour
+  serves: N7 N4
+  touches: D1668 D1823 D579 D735 D339 D48 D55
+# the owner's ruling of 2026-12-02, by a structured question: the option he chose, in the coordinator's wording (recs-reads, Part 1 item 11, and Part 2, section C6): after tool output because some deliveries have no other row in the store (a workflow's own result, a background command's), before the conversation because they are nobody's own words; closes D1668's retention item; built in src/flat-store.ts `demoteOverBudget`; held by the journal-storage scenario tagged `@D1826` and tests/row-columns-by-writer.test.ts
+
+D1827 2026-12-24 [I]
+  resp:  what `D1823` to `D1825` left to the build: the copy of a delivery that an import or a merge brought in is re-ranked with the rest, and a row the insert tool wrote never is, whatever kind it gives itself; a report cut short before the upgrade, by the store's cap on one entry or by its size limit, cannot be read whole and keeps the developer's weight unless it was marked; an old unmarked report brought in after the upgrade, from a handoff file, an archive or another journal, keeps it too; a run's open or close written by the harness through the library is the store's notice, one written by an agent through the insert tool is that agent's words and keeps a note's weight [I]
+  ->     structural
+  sib:   none -- a developer's prompt ranked as tool output because it was cut inside a report it quotes is what this prevents, not a behaviour
+  serves: N4 N1
+  touches: D1823 D1824 D1825 D1570 D165
+# the builder's choices (unit u24-columns-retention), for the owner's read; the case for the rows that keep the developer's weight is D1570's tie, that ranking the developer's words as the client's is the worse error; whether a later unit re-ranks what an import brings is put to him in the unit's hand-over; held by tests/persistence/migration-056.test.ts "what must stay, stays" and tests/row-columns-by-writer.test.ts
+
+D1828 2026-12-24 [I]
+  resp:  for `D1826` a delivery is a captured prompt marked as the client's, wherever its words are searched, or a prompt with no mark that the upgrade moved to the weight of tool output; an old report the upgrade could not read whole is shrunk with the conversation, oldest first [I]
+  ->     structural
+  serves: N7
+  touches: D1826 D1823
+# the builder's choice (unit u24-columns-retention): the mark alone would miss every report an earlier release stored, and the place alone would miss a marked one that a program still holding the store open through an earlier release's library filed among the developer's words after the upgrade (a server of `0.1.0-beta.5` files none: it stops at the upgrade, `D265`, run in the unit's hand-over); built in src/persistence/fts-columns.ts `isDeliveryRow`; held by tests/row-columns-by-writer.test.ts "how the byte budget reads a delivery"

@@ -9,7 +9,7 @@
  * settle, the staged cap-refusal read) skips a row that carries one.
  */
 
-import { FIRST_MOMENT_KIND, SEND_BACK_KIND } from '../run-kinds.js'
+import { FIRST_MOMENT_KIND, SEND_BACK_KIND, HANDOFF_CLAIMS_KEY } from '../run-kinds.js'
 
 /**
  * D415: the staged kind of a prompt that opens a turn of a client with no
@@ -47,6 +47,19 @@ export const PEER_MESSAGE_KIND = 'peer-message'
 /** The row's door (runs.ts DOOR_KEY, spelled here to keep this module's
  *  one import a leaf's; a test holds them equal). */
 const DOOR_META_KEY = '_door'
+
+/** Whether a row was written through the insert tool: the server's stamp
+ *  `_door` `tools`, which no caller can set, or an imported row's claim of
+ *  it (the import's own door is on the row; the sender's is under
+ *  `_handoff_claims`). Such a row is its caller's own write whatever kind or
+ *  label it carries (AGENTS.md), so no rule that ranks a row as the store's
+ *  or the client's reads its kind (fts-columns.ts, D1824, D1825). */
+export function isToolsDoorRow(meta: Record<string, unknown> | null | undefined): boolean {
+  if (!meta) return false
+  if (meta[DOOR_META_KEY] === 'tools') return true
+  const claims = meta[HANDOFF_CLAIMS_KEY]
+  return typeof claims === 'object' && claims !== null && (claims as Record<string, unknown>)[DOOR_META_KEY] === 'tools'
+}
 
 /**
  * D415: Antigravity CLI's PostToolUse, staged as the account of a call held

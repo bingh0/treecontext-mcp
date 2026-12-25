@@ -6,5 +6,6 @@
 import { type Registry } from 'gherkin-node-test/vitest'
 import { runCharterShard } from '../shard.js'
 import { type RecallWorld, recallDefiner, recallNoModelDefiner } from '../steps/journal-recall.steps.js'
+import { columnsDefiner } from '../steps/journal-recall-u24-columns.steps.js'
 
-runCharterShard('journal-recall', (reg: Registry<RecallWorld>) => { recallDefiner(reg); recallNoModelDefiner(reg) })
+runCharterShard('journal-recall', (reg: Registry<RecallWorld>) => { recallDefiner(reg); recallNoModelDefiner(reg); columnsDefiner(reg) })

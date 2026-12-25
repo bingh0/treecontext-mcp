@@ -55,7 +55,7 @@
  },
  {
   "name": "u14 D1774 [1]: a notification with no task id is the developer's again",
-  "file": "src/hooks/user-prompt-submit.ts",
+  "file": "src/prompt-kind.ts",
   "find": "(readNote(piece) !== null || clientNotificationWithoutTaskIdOf(piece) !== null)",
   "replace": "readNote(piece) !== null",
   "test": "tests/client-tag-catalogue.test.ts",
@@ -64,7 +64,7 @@
  },
  {
   "name": "u14 D1774 [2]: a notification with no task id is the developer's again, through the scenario",
-  "file": "src/hooks/user-prompt-submit.ts",
+  "file": "src/prompt-kind.ts",
   "find": "(readNote(piece) !== null || clientNotificationWithoutTaskIdOf(piece) !== null)",
   "replace": "readNote(piece) !== null",
   "test": "tests/journal/shards/journal-reorientation.test.ts",

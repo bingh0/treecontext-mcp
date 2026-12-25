@@ -104,6 +104,16 @@ Feature: Journal storage — the store is durable, bounded, and honest about los
     # the full text stays recoverable from the archive. Without an archive
     # destination demotion refuses outright, exactly like eviction.
 
+  @D1668 @D1826
+  Scenario: over its byte budget the store archives delivered reports after tool output and before the conversation
+    Given a store over its byte budget holding the developer's turns, the agent's replies, captured tool calls, and 40 reports Claude Code delivered
+    When the store makes room
+    Then the tool calls are archived first, then the delivered reports, before any of the developer's turns or the agent's replies
+    And each archived report can still be read from the archive
+    # After tool output because some deliveries have no other row in the
+    # store (a workflow's own result, a background command's); before the
+    # conversation because none of them is anybody's own words.
+
   @D22
   Scenario: curated synthesis outlives auto-captured bulk
     Given a store under budget pressure holding curated notes and auto-captured events
