@@ -118,6 +118,16 @@
  *  |                                        | field, an input, a response, an error or an id, or run a    |
  *  |                                        | hook the block does not name. The session reminder script   |
  *  |                                        | only prints and writes nothing, so it is not run            |
+ *  | `replayRecordedSession` with           | the client's own folder for a session's transcripts (seen   |
+ *  |   `transcriptFolders` (D1884)          | in every recording: `<configuration>/projects/<folder>/`,   |
+ *  |                                        | the folder named for the directory the client keeps the     |
+ *  |                                        | session in, each character that is no ASCII letter or digit |
+ *  |                                        | a dash): the recorded folder's name, which begins with the  |
+ *  |                                        | recorded project's, begins with the world's project's in    |
+ *  |                                        | its place, so the hooks read which directory the client     |
+ *  |                                        | named; the rest of the path stays as recorded. Asked for    |
+ *  |                                        | with `recordedCwd`; by default the folder is the world's    |
+ *  |                                        | project, whose name says nothing                            |
  *  | `replayRecordedSession` with           | the ticket door's own worker id in a recorded starting      |
  *  |   `doorWorkerSessions` (unit 18)       | call's output: a workflow subagent's Bash call that ran     |
  *  |                                        | `treecontext run` reports the door's line naming the        |
@@ -148,7 +158,9 @@
  *  |                                        | is changed, no field renamed, and no derived file is        |
  *  |                                        | committed; it throws where nothing was taken out and says   |
  *  |                                        | how many events and fields went; a control replays the same |
- *  |                                        | recording whole and the journal finds no finding            |
+ *  |                                        | recording whole and the journal finds no finding; or a      |
+ *  |                                        | client from before it sent the thing (D1884: below 2.1.323   |
+ *  |                                        | a compaction's events name no subagent)                     |
  *  | `recordedSessionWithText` (D1765)      | the model's own words in a recording replaced by other      |
  *  |                                        | words, at test time, for a case the recordings hold only    |
  *  |                                        | with other words (a leg's first stop and its hand-back      |
@@ -1566,6 +1578,29 @@ export function replayedTranscriptPath(w: CaptureWorld, recorded: Record<string,
   return join(w.proj!, basename(path))
 }
 
+/** A directory as Claude Code names it in its transcripts' folder: every
+ *  character that is no ASCII letter or digit a dash (seen in every
+ *  recording: `/probe/work/.claude/worktrees/feat` is
+ *  `-probe-work--claude-worktrees-feat`). */
+export function clientFolderName(dir: string): string {
+  return dir.replace(/[^a-zA-Z0-9]/g, '-')
+}
+
+/**
+ * A recorded transcript path under the client's own folder for the session
+ * (`transcriptFolders`, the header's table): the recorded path's folder is
+ * named for a directory under the recorded project `root`, and becomes the
+ * name the client gives the same directory of the test's world, under the
+ * world's home. The rest of the path stays the client's. A folder the
+ * recorded project does not name fails the replay.
+ */
+function transcriptInClientFolder(w: CaptureWorld, path: string, root: string): string {
+  const m = /^.*\/projects\/([^/]+)\/(.+)$/.exec(path)
+  const from = clientFolderName(root)
+  if (m === null || !(m[1] === from || m[1]!.startsWith(`${from}-`))) throw new Error(`the recorded transcript ${JSON.stringify(path)} lies in no folder of the recorded project directory ${JSON.stringify(root)}`)
+  return join(w.home!, '.claude', 'projects', `${clientFolderName(w.proj!)}${m[1]!.slice(from.length)}`, ...m[2]!.split('/'))
+}
+
 /** One recorded event as the replay delivered it. */
 export interface ReplayedEvent {
   /** Its line in the recorded file, from 0. */
@@ -1666,6 +1701,12 @@ export function replayRecordedSession(
      *  (a workflow subagent's temporary worktree, D651). A cwd outside
      *  `root` fails the replay. Claude Code only. */
     recordedCwd?: { root: string }
+    /** With `recordedCwd`: each transcript path lies in the folder the
+     *  client names for the session's directory, the recorded folder's name
+     *  carried over to the world's project (`transcriptInClientFolder`).
+     *  By default the path's folder is the world's project, whose name says
+     *  nothing. Claude Code only. */
+    transcriptFolders?: true
     /** agy only: `unreadable` points every transcriptPath at a path that
      *  cannot be read; by default the recorded transcript as it stood. */
     transcript?: 'recorded' | 'unreadable'
@@ -1730,7 +1771,10 @@ export function replayRecordedSession(
       }
     }
     for (const k of ['transcript_path', 'agent_transcript_path'] as const) {
-      if (typeof recorded[k] === 'string') payload[k] = replayedTranscriptPath(w, recorded, k)
+      if (typeof recorded[k] !== 'string') continue
+      payload[k] = opts.transcriptFolders === true && opts.recordedCwd !== undefined && client === 'claude-code'
+        ? transcriptInClientFolder(w, recorded[k], opts.recordedCwd.root)
+        : replayedTranscriptPath(w, recorded, k)
     }
     if (opts.sessionId !== undefined) payload['session_id'] = opts.sessionId
     if (opts.doorWorkerSessions !== undefined && client === 'claude-code') bridgeDoorWorkers(payload, opts.doorWorkerSessions)

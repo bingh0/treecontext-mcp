@@ -1085,3 +1085,55 @@ words; the receiver's replies say the message held no request.
   recording) arrive as two prompts, never joined.
 - Not recorded: a message joined with a task notification or typed text, and
   `teammate-message`.
+
+## 2.1.358 (recorded 2026-12-25, Linux)
+
+Whose compaction a compaction is (D1881 to D1884). Headless (`claude -p`),
+one session per file, in a throw-away home and a throw-away git repository.
+The model was a small local server that answered from a script, so each file
+is what the client itself does, the compaction (`trigger` auto) and its
+events included, and every word of a model in it is the script's
+(`SUBAGENT-REPORT finished.`, `MAIN-DONE.`, a two-line summary). The client's
+version is read from the files it wrote. Each `.ndjson` is the dump files in
+name order, one payload per line; scrubbed as for 2.1.332 (`/probe/work`, the
+folder name `-probe-work`, the home `/home/dev`). Read in full before
+committing: every prompt, message, `tool_input` and `tool_response`. No run
+files.
+
+`subagent-in-worktree-compacts.ndjson`: the main agent starts one
+`general-purpose` subagent with `isolation: 'worktree'`, which runs two short
+commands, is compacted, runs a third and reports. The three events of its
+compaction (`PreCompact`, `SessionStart` with `source` compact, `PostCompact`,
+lines 13, 15 and 16) carry the session's own `session_id` and
+`transcript_path`, the subagent's `agent_id` and `agent_type`, and the
+subagent's `cwd` (`.claude/worktrees/agent-<id>`). Between the first two, one
+`SubagentStop` of the client's own summarizer, under an id of its own and an
+empty `agent_type`. The main agent's directory never changes.
+
+`subagent-in-main-compacts.ndjson`: the same with no isolation: the same
+events, every `cwd` the main checkout's.
+
+`workflow-subagent-in-worktree-compacts.ndjson`: a dynamic workflow of one
+default subagent with `isolation: 'worktree'`: the same events, `agent_type`
+`workflow-subagent`, `cwd` `.claude/worktrees/<run>-1`.
+
+`enter-worktree-then-compact.ndjson`: no subagent. The main agent moves with
+the client's own `EnterWorktree` tool and is compacted there. From that
+call's PostToolUse on, `cwd` is the worktree and `transcript_path` lies in the
+folder named for the worktree (`-probe-work--claude-worktrees-feat`). The
+compaction's events carry no `agent_id`.
+
+`cd-into-worktree-then-compact.ndjson`: no subagent. The main agent makes a
+worktree and enters it with `cd` in a Bash call, and is compacted there: `cwd`
+follows the `cd` (and `CwdChanged` fires), `transcript_path` stays in the
+folder named for the main checkout.
+
+The last two were recorded with a dump hook on eight events only
+(SessionStart, PreToolUse, PostToolUse, PreCompact, PostCompact, Stop,
+SessionEnd, CwdChanged), so what they lack says nothing of the client.
+
+A transcript's folder is the client's name for the directory it keeps the
+session in: each character that is no ASCII letter or digit a dash. The client
+below 2.1.323 sends the same three events for a subagent's compaction without
+`agent_id` and `agent_type` (its changelog; 2.1.358 is the oldest version
+these events were recorded on).
