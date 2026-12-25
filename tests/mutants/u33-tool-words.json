@@ -169,5 +169,32 @@
   "test": "tests/tool-words.test.ts",
   "filter": "the words on the fence are true",
   "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1872 [1]: the skill gives the order alone for a question of what is recent",
+  "file": "src/server/instructions.ts",
+  "find": "recently\" → time_range: { after: <period_start_ts> } + sort_by",
+  "replace": "recently\" → sort_by",
+  "test": "tests/journal/shards/journal-agent-surface.test.ts",
+  "filter": "an agent that asks what it worked on recently is told to name the period",
+  "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1872 [2]: the order's description says no more than newest first",
+  "file": "src/server/server.ts",
+  "find": "        + '(oldest first), \"reverse_chronological\" (newest first). By time, the '\n        + 'reply still holds the top_k strongest matches, so a newer, weaker '\n        + 'match may be missing: for a period, use time_range.',\n",
+  "replace": "        + '(oldest first), \"reverse_chronological\" (newest first).',\n",
+  "test": "tests/journal/shards/journal-agent-surface.test.ts",
+  "filter": "an agent that asks what it worked on recently is told to name the period",
+  "note": "u33-tool-words, 2026-12-25"
+ },
+ {
+  "name": "u33 D1872 [3]: an order by time chooses the newest matches in place of the strongest",
+  "file": "src/server/server.ts",
+  "find": "        if (timeRange) queryOpts.timeRange = timeRange\n",
+  "replace": "        if (timeRange) queryOpts.timeRange = timeRange\n        if (sort_by) queryOpts.sortBy = sort_by\n",
+  "test": "tests/journal/shards/journal-agent-surface.test.ts",
+  "filter": "an agent that asks what it worked on recently is told to name the period",
+  "note": "u33-tool-words, 2026-12-25; the audit's second reading: the scenario tagged D56 stays green under it"
  }
 ]

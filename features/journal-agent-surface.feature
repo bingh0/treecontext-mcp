@@ -169,6 +169,17 @@ Feature: Journal agent surface — the parts the agent reads are product
     # second step answers from curated rows, and the text says what ranks
     # where rather than teaching a workaround (D264).
 
+  @D1872 @D56 @D264
+  Scenario: an agent that asks what it worked on recently is told to name the period, since an order by time does not
+    Given a journal whose three strongest matches for "rotor" are thirty days old, and one weaker match written two hours ago
+    When the agent searches it for three entries, newest first
+    Then the reply holds the three old entries and not the newer one
+    When the agent searches it as the reference skill says for "what was I working on recently", for the last day
+    Then the reply holds the entry written two hours ago alone
+    And the query tool's description of the order says that a newer, weaker match may be missing, and to name the period for a period
+    # A listing in order of time holds the strongest matches (D56), as
+    # ruled; the skill's line promised the newest.
+
   @D210
   Scenario: the handshake stays a card and the long form lives in the skill reference
     Given an agent connected to the server

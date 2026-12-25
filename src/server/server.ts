@@ -1390,8 +1390,11 @@ export function createServer(
         'Filter results to a time window (Unix seconds).',
       ),
       sort_by: z.enum(['relevance', 'chronological', 'reverse_chronological']).optional().describe(
-        'Result ordering: "relevance" (default), "chronological" (oldest '
-        + 'first), "reverse_chronological" (newest first).',
+        // D1872: an order by time chooses no entry (D56).
+        'Result ordering: "relevance" (default), or by time: "chronological" '
+        + '(oldest first), "reverse_chronological" (newest first). By time, the '
+        + 'reply still holds the top_k strongest matches, so a newer, weaker '
+        + 'match may be missing: for a period, use time_range.',
       ),
       role_weights: z.object({
         user: z.number().min(0).max(10).optional().describe('Weight for user-authored text. Default 1.0.'),

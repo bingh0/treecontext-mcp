@@ -1394,3 +1394,6 @@ newest lines had been prepended out of order.*
 - **2026-12-24** — a call's own record names its session where nothing exact does (D1810 to D1815, amending D1240 and
   D1350, ending D598's deferral, the owner's ruling of 2026-12-24): the constraint on who makes a treecontext call says
   so; no other constraint changed. What the ruling left to the build stands apart as inferred (D1822).
+- **2026-12-25** — what the tools say of themselves (D1869 to D1872, inferred, from the audit of beta.6): the tool
+  surface says what a delete leaves (the record of the call, the entries still retired), and the fence says that a
+  refusal is closed; no other constraint changed.
