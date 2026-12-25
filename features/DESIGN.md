@@ -228,7 +228,10 @@ ratification. [ruled: D253] The constraints the build must not cross:
   summary is findable by search and marked as the subagent's; the trail
   is readable on its own by writer. A new subagent starts from its
   role's prior trail and the plan it was spawned under, not the whole
-  history by default. [ruled: D147, D148, D150]
+  history by default. [ruled: D147, D148, D150] The trail gives the
+  subagent's report once: the call it handed the report back through is
+  a preview where the summary returned with it holds the same report;
+  every copy stays stored. [ruled: D1835, D1836, D1837]
 - **Handoff is a file through the repository, pull model.** Summaries by
   default, the whole journal by deliberate choice with a secrets
   warning; the file says in itself who, when, from where, what, and the
@@ -1373,3 +1376,5 @@ newest lines had been prepended out of order.*
   what the ruling left to the build; D1793 and D1794, defects the recordings of the day found): the line on the index says
   they follow D269's rule and how the tool is read, the fence says how
   the server's word is read on agy, and one line is added on the class of a failed agy call; no other constraint changed.
+- **2026-12-25** — a subagent's lane gives its report once (D1835, the owner's ruling of 2026-12-02; D1836 and
+  D1837 for what the ruling left to the build): the summary-and-trail constraint in the orchestration section says so; no other constraint changed.
