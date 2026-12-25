@@ -18,6 +18,7 @@ import { spawnSync } from 'node:child_process'
 import { spawnCli, type CliSpawnResult } from '../helpers/cli-spawn.js'
 import { writeFakeAgy, writeFakeClaude } from '../journal/standins.js'
 import { forgetRecord, legacyRecordPath, readRecord } from '../helpers/install-record.js'
+import { CBM_COMMANDS } from '../helpers/other-tools-hooks.js'
 
 const posix = process.platform !== 'win32'
 const dirs: string[] = []
@@ -237,8 +238,9 @@ describe('D1853: a settings file with a shape of its own neither stops an instal
 })
 
 /** Other programs' and developers' hook commands that every release up to 0.1.0-beta.5 deleted unsaid, or that share their words
- *  (the audit's matrix, subject 3, finding B2; its five `cbm-` rows are the owner's question and not here). */
+ *  (the audit's matrix, subject 3, finding B2; its `cbm-` rows are D1877's). */
 const NOT_OURS = [
+  ...CBM_COMMANDS,
   'node /opt/othertool/dist/cli.js hook stop',
   'node "/opt/other tool/cli.js" hook session-start --json',
   'node /opt/x/mycli.js hook stop',

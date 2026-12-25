@@ -37,10 +37,10 @@ mkdirSync(join(fakeHome, '.cursor'), { recursive: true })
 writeFileSync(join(fakeHome, '.cursor', 'hooks.json'), JSON.stringify({
   version: 1,
   hooks: {
-    sessionStart: [{ command: '"/nonexistent/cellar/node" "/x/hooks/cursor/session-start.js"' }],
-    beforeSubmitPrompt: [{ command: '"/nonexistent/cellar/node" "/x/hooks/cursor/user-prompt-submit.js"' }],
-    postToolUse: [{ command: '"/nonexistent/cellar/node" "/x/hooks/cursor/post-tool-use.js"' }],
-    preCompact: [{ command: '"/nonexistent/cellar/node" "/x/hooks/cursor/pre-compact.js"' }],
+    sessionStart: [{ command: '"/nonexistent/cellar/node" "/x/node_modules/treecontext/dist/hooks/cursor/session-start.js"' }],
+    beforeSubmitPrompt: [{ command: '"/nonexistent/cellar/node" "/x/node_modules/treecontext/dist/hooks/cursor/user-prompt-submit.js"' }],
+    postToolUse: [{ command: '"/nonexistent/cellar/node" "/x/node_modules/treecontext/dist/hooks/cursor/post-tool-use.js"' }],
+    preCompact: [{ command: '"/nonexistent/cellar/node" "/x/node_modules/treecontext/dist/hooks/cursor/pre-compact.js"' }],
   },
 }))
 

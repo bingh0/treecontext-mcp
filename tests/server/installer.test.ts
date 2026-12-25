@@ -23,7 +23,7 @@ import {
   claudeHookCommand, claudeHookDispatch, claudeHookCommandsWithoutExec, withoutExec, withoutClientArg, expectedHookCopy, hookShellFor,
   removeGeminiHooks,
   claudeHooksBlock, claudeHookSummaryLines, claudeCaptureEventsUnwired, claudeUnwiredEventsDetail, removeCodexHooks, parseJsonc,
-  removeVscodeHooks, removeCursorHooks,
+  removeFlatHooks,
   buildVscodeHooksConfig, vscodeHooksComplete,
   resetManagedLayoutScan,
   buildMcpEntry, configRootKey, mcpCommand, convergeMcpEntry,
@@ -1308,38 +1308,37 @@ describe('upsertClaudeSettingsHooks', () => {
     expect(startup!.hooks.some(h => h.command.includes('tc-'))).toBe(true)
   })
 
-  it('strips legacy cbm-* hooks from all event types', () => {
+  it('keeps the cbm- hooks of codebase-memory-mcp on every event, at their places (D1877)', () => {
     const p = join(dir, 'settings.json')
-    writeFileSync(p, JSON.stringify({
-      hooks: {
-        PreToolUse: [
-          { matcher: 'Grep|Search', hooks: [{ type: 'command', command: '~/.claude/hooks/cbm-code-discovery-gate' }] },
-        ],
-        SessionStart: [
-          {
-            matcher: 'startup',
-            hooks: [
-              { type: 'command', command: '~/.claude/hooks/cbm-session-reminder' },
-              { type: 'command', command: 'other-tool start' },
-            ],
-          },
-        ],
-      },
-    }))
+    const theirs = {
+      PreToolUse: [
+        { matcher: 'Grep|Search', hooks: [{ type: 'command', command: '~/.claude/hooks/cbm-code-discovery-gate' }] },
+      ],
+      SessionStart: [
+        {
+          matcher: 'startup',
+          hooks: [
+            { type: 'command', command: '~/.claude/hooks/cbm-session-reminder' },
+            { type: 'command', command: 'other-tool start' },
+          ],
+        },
+      ],
+    }
+    writeFileSync(p, JSON.stringify({ hooks: theirs }))
     upsertClaudeSettingsHooks(p, false)
     const data = readJson(p)
     const hooks = data.hooks as Record<string, Array<{ matcher?: string; hooks: Array<{ command: string }> }>>
-    // PreToolUse keeps no cbm hook: only treecontext's call record (D1240)
-    expect(hooks.PreToolUse!.flatMap((m) => m.hooks.map((h) => h.command)).some((c) => c.includes('cbm-'))).toBe(false)
-    expect(hooks.PreToolUse!.map((m) => m.matcher)).toEqual(['mcp__.*__treecontext_.*'])
-    // SessionStart startup should have other-tool + tc hooks, no cbm
-    const startup = hooks.SessionStart!.find(m => m.matcher === 'startup')
-    expect(startup!.hooks.some(h => h.command === 'other-tool start')).toBe(true)
-    expect(startup!.hooks.some(h => h.command.includes('cbm-'))).toBe(false)
-    expect(startup!.hooks.some(h => h.command.includes('tc-'))).toBe(true)
+    // PreToolUse: theirs first, then treecontext's call record (D1240)
+    expect(hooks.PreToolUse!.map((m) => m.matcher)).toEqual(['Grep|Search', 'mcp__.*__treecontext_.*'])
+    expect(hooks.PreToolUse![0]).toEqual(theirs.PreToolUse[0])
+    // SessionStart startup: both of theirs, then ours, in the group they share
+    const startup = hooks.SessionStart![0]!
+    expect(startup.matcher).toBe('startup')
+    expect(startup.hooks.slice(0, 2)).toEqual(theirs.SessionStart[0]!.hooks)
+    expect(startup.hooks.slice(2).map(h => h.command.includes('tc-'))).toEqual([true, true])
   })
 
-  it('handles mixed cbm + tc legacy hooks on re-install', () => {
+  it('beside a cbm- hook in the same group, a re-install replaces treecontext\'s own alone (D1877)', () => {
     const p = join(dir, 'settings.json')
     writeFileSync(p, JSON.stringify({
       hooks: {
@@ -1358,9 +1357,22 @@ describe('upsertClaudeSettingsHooks', () => {
     const data = readJson(p)
     const hooks = data.hooks as Record<string, Array<{ matcher?: string; hooks: Array<{ command: string }> }>>
     const startup = hooks.SessionStart!.find(m => m.matcher === 'startup')
-    // Both legacy cbm and old tc paths should be replaced with fresh tc hooks
-    expect(startup!.hooks.every(h => !h.command.includes('cbm-'))).toBe(true)
-    expect(startup!.hooks.filter(h => h.command.includes('tc-')).length).toBe(2)
+    // The old tc path is replaced with fresh tc hooks; the other tool's stays first.
+    expect(startup!.hooks[0]!.command).toBe('~/.claude/hooks/cbm-session-reminder')
+    expect(startup!.hooks.slice(1).map(h => h.command)).toEqual(claudeHooksBlock().SessionStart![0]!.hooks.map(h => h.command))
+  })
+
+  it('a re-install puts right treecontext\'s own hooks standing under another matcher than this build\'s (D1879)', () => {
+    const p = join(dir, 'settings.json')
+    writeFileSync(p, '{}')
+    upsertClaudeSettingsHooks(p, false)
+    const asWritten = readFileSync(p, 'utf8')
+    const renamed = asWritten.replace('"matcher": "startup"', '"matcher": "startup|clear"')
+    expect(renamed).not.toBe(asWritten)
+    writeFileSync(p, renamed)
+    expect(upsertClaudeSettingsHooks(p, false).status).toBe('updated')
+    expect(readFileSync(p, 'utf8')).toBe(asWritten)
+    expect(upsertClaudeSettingsHooks(p, false).status).toBe('unchanged')
   })
 
   it('is idempotent — does not duplicate tc entries', () => {
@@ -1605,13 +1617,13 @@ describe('removeClaudeSettingsHooks', () => {
     expect(hooks.SessionStart).toBeUndefined()
   })
 
-  it('removes legacy cbm-* hooks and cleans empty events', () => {
+  it('keeps the cbm- hooks of codebase-memory-mcp and cleans an event only its own hooks were on (D1877)', () => {
     const p = join(dir, 'settings.json')
+    const gate = { matcher: 'Grep|Search', hooks: [{ type: 'command', command: '~/.claude/hooks/cbm-code-discovery-gate' }] }
     writeFileSync(p, JSON.stringify({
       hooks: {
-        PreToolUse: [
-          { matcher: 'Grep|Search', hooks: [{ type: 'command', command: '~/.claude/hooks/cbm-code-discovery-gate' }] },
-        ],
+        PreToolUse: [gate],
+        Stop: [{ hooks: [{ type: 'command', command: join(homedir(), '.claude', 'hooks', 'tc-stop') }] }],
         SessionStart: [
           {
             matcher: 'startup',
@@ -1628,10 +1640,10 @@ describe('removeClaudeSettingsHooks', () => {
     expect(r).not.toBeNull()
     const data = readJson(p)
     const hooks = data.hooks as Record<string, Array<{ matcher?: string; hooks: Array<{ command: string }> }>>
-    expect(hooks.PreToolUse).toBeUndefined()
+    expect(hooks.PreToolUse).toEqual([gate])
+    expect(hooks.Stop).toBeUndefined()
     const startup = hooks.SessionStart!.find(m => m.matcher === 'startup')
-    expect(startup!.hooks.length).toBe(1)
-    expect(startup!.hooks[0]!.command).toBe('other-tool')
+    expect(startup!.hooks.map(h => h.command)).toEqual(['other-tool', '~/.claude/hooks/cbm-session-reminder'])
   })
 
   it('returns null when no tc hooks present', () => {
@@ -1832,7 +1844,7 @@ describe('removeGeminiHooks (the archived sweep, D399)', () => {
  * upsertCursorHooks MERGES so foreign hooks survive, with a test asserting
  * 'somethingForeign' lives through an install, and then uninstall deleted it.
  */
-describe('removeCursorHooks / removeVscodeHooks: owned entries only', () => {
+describe('removeFlatHooks (Cursor, VS Code): owned entries only', () => {
   let dir: string
 
   beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'tc-inst-')) })
@@ -1845,7 +1857,7 @@ describe('removeCursorHooks / removeVscodeHooks: owned entries only', () => {
       hooks: { somethingForeign: [{ command: 'other-tool run' }] },
     }))
     upsertCursorHooks(p)
-    const r = removeCursorHooks(p, false)
+    const r = removeFlatHooks(p, false)
 
     expect(r).not.toBeNull()
     expect(existsSync(p), 'the file holding a foreign hook was deleted outright').toBe(true)
@@ -1859,7 +1871,7 @@ describe('removeCursorHooks / removeVscodeHooks: owned entries only', () => {
     const p = join(dir, 'hooks.json')
     writeFileSync(p, '{}')
     upsertCursorHooks(p)
-    expect(removeCursorHooks(p, false)).not.toBeNull()
+    expect(removeFlatHooks(p, false)).not.toBeNull()
     expect(existsSync(p), 'an empty husk was left for cursor to keep reading').toBe(false)
   })
 
@@ -1869,7 +1881,7 @@ describe('removeCursorHooks / removeVscodeHooks: owned entries only', () => {
     const p = join(dir, 'treecontext.json')
     writeFileSync(p, '{}')
     upsertVscodeHooks(p)
-    expect(removeVscodeHooks(p, false)).not.toBeNull()
+    expect(removeFlatHooks(p, false)).not.toBeNull()
     expect(existsSync(p)).toBe(false)
   })
 
@@ -1882,7 +1894,7 @@ describe('removeCursorHooks / removeVscodeHooks: owned entries only', () => {
     hooks.sessionStart!.push({ type: 'command', bash: 'other-tool run', timeoutSec: 5 })
     writeFileSync(p, JSON.stringify(seeded))
 
-    expect(removeVscodeHooks(p, false)).not.toBeNull()
+    expect(removeFlatHooks(p, false)).not.toBeNull()
     expect(existsSync(p)).toBe(true)
     const after = (readJson(p).hooks as Record<string, Array<{ bash?: string }>>)
     expect(after.sessionStart!.map(e => e.bash)).toEqual(['other-tool run'])
@@ -1891,30 +1903,30 @@ describe('removeCursorHooks / removeVscodeHooks: owned entries only', () => {
 
   it("an old build's backslash-spelled entry is still ours to take", () => {
     // The windows-latest lane caught this live: a config written by an old
-    // build (or by hand) spells the entry-point path with native backslashes
-    // — `dist\hooks\vscode\session-start.js` — and the forward-slash
-    // `hooks/vscode/` marker looked straight past it, so doctor's own
-    // offered fix (`uninstall --agent vscode --hooks-only`) left the file
-    // in place and the finding never cleared.
+    // build spells the entry-point path with native backslashes —
+    // `dist\hooks\vscode\session-start.js`, in the package's own folder — and
+    // the forward-slash `hooks/vscode/` marker looked straight past it, so
+    // doctor's own offered fix (`uninstall --agent vscode --hooks-only`) left
+    // the file in place and the finding never cleared.
     const p = join(dir, 'treecontext.json')
     writeFileSync(p, JSON.stringify({
       version: 1,
       hooks: {
         sessionStart: [{
           type: 'command',
-          bash: '"node" "C:\\old-build\\dist\\hooks\\vscode\\session-start.js"',
-          powershell: '& "node" "C:\\old-build\\dist\\hooks\\vscode\\session-start.js"',
+          bash: '"node" "C:\\old-build\\node_modules\\treecontext\\dist\\hooks\\vscode\\session-start.js"',
+          powershell: '& "node" "C:\\old-build\\node_modules\\treecontext\\dist\\hooks\\vscode\\session-start.js"',
         }],
       },
     }))
-    expect(removeVscodeHooks(p, false)).not.toBeNull()
+    expect(removeFlatHooks(p, false)).not.toBeNull()
     expect(existsSync(p), 'the backslash spelling was not recognized as owned').toBe(false)
   })
 
   it('returns null when nothing owned is present', () => {
     const p = join(dir, 'hooks.json')
     writeFileSync(p, JSON.stringify({ version: 1, hooks: { somethingForeign: [{ command: 'other-tool run' }] } }))
-    expect(removeCursorHooks(p, false)).toBeNull()
+    expect(removeFlatHooks(p, false)).toBeNull()
     expect(existsSync(p)).toBe(true)
   })
 
@@ -1923,7 +1935,7 @@ describe('removeCursorHooks / removeVscodeHooks: owned entries only', () => {
     writeFileSync(p, '{}')
     upsertCursorHooks(p)
     const before = readFileSync(p, 'utf8')
-    expect(removeCursorHooks(p, true)!.status).toBe('dry-run')
+    expect(removeFlatHooks(p, true)!.status).toBe('dry-run')
     expect(readFileSync(p, 'utf8')).toBe(before)
   })
 })

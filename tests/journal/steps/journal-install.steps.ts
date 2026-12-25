@@ -1143,7 +1143,8 @@ export const installDefiner = (reg: Registry<InstallWorld>): void => {
     writeFileSync(agentConfigPath('vscode', w.ihome!), JSON.stringify({
       servers: { treecontext: { command: process.execPath, args: ['cli.js', '--capture'] } },
     }))
-    const stale = join(w.ihome!, 'old-build', 'dist', 'hooks', 'vscode')
+    // In the package's own folder, which is what tells them from another tool's (D1878).
+    const stale = join(w.ihome!, 'old-build', 'node_modules', 'treecontext', 'dist', 'hooks', 'vscode')
     mkdirSync(stale, { recursive: true })
     writeFileSync(join(stale, 'session-start.js'), '// an older build\n')
     mkdirSync(join(w.ihome!, '.copilot', 'hooks'), { recursive: true })

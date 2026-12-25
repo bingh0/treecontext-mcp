@@ -1072,3 +1072,38 @@ Feature: Journal install — setup is auditable, reversible, and honest
     And the run names both files with what each holds, for the developer to remove by hand, and does not say it is complete
     # Only the record tells install's rules from the developer's, so they stay
     # (D390). The run used to say "Uninstall complete." and name nothing.
+
+  @D1877 @D1544
+  Scenario: install, a reinstall and an uninstall leave every other tool's hooks where they were, byte for byte
+    Given Claude Code and Codex CLI 0.167.0, their hooks files holding other tools' hooks on every event treecontext wires there, codebase-memory-mcp's among them and some of Claude Code's in the very group treecontext's own hook joins
+    When install is run, then run again, and then uninstall
+    Then after each of the three every one of those hooks is where it was, on its event, in its group and at its place there, byte for byte
+    And treecontext's own hooks stood in both files from the first install until the uninstall
+    And after the uninstall both files are byte for byte what they were before the first install
+    # The owner, 2026-12-25: "i think install and uninstall should not affect
+    # other hooks." Every release up to 0.1.0-beta.5 took any hook out of
+    # Claude Code's settings whose command held "cbm-", the prefix of
+    # codebase-memory-mcp's scripts, and said nothing.
+
+  @D1878 @D1877 @D399
+  Scenario Outline: uninstall takes out of <client>'s hooks file what an earlier build wrote there, and no other tool's hook
+    Given <client>'s hooks file as an earlier build left it, with other tools' hooks beside its own whose commands read like its own, codebase-memory-mcp's among them
+    When uninstall runs
+    Then every hook of those tools is in that file as it was and in its order, and none of treecontext's
+
+    Examples:
+      | client     |
+      | Cursor     |
+      | VS Code    |
+      | Gemini CLI |
+    # Cursor's and VS Code's were known by letters: "hooks/cursor/" or
+    # "tc-cursor-" anywhere in a command was enough to delete it, so
+    # "bash ~/bin/etc-cursor-notes.sh" went.
+
+  @D1879 @D1877 @D1858
+  Scenario: a reinstall leaves the hooks another tool added after treecontext's where that tool put them
+    Given Claude Code with treecontext installed by this build, and codebase-memory-mcp's hooks then added to its settings file after treecontext's, some under the matchers treecontext's stand under
+    When install is run on it
+    Then the settings file is byte for byte as that tool left it, and install says it is unchanged
+    # Install used to take its own hooks out and put them back last, into that
+    # tool's own groups, so every hook that stood after them changed its place.

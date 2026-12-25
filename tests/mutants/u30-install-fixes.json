@@ -137,11 +137,11 @@
  {
   "name": "u30 D1854 [3]: an adapter of another program's folder is treecontext's",
   "file": "src/server/hook-command-owner.ts",
-  "find": "`(?:^|/)treecontext(?:-mcp)?/dist/hooks/(?:codex|gemini)/",
-  "replace": "`hooks/(?:codex|gemini)/",
+  "find": "`(?:^|/)treecontext(?:-mcp)?/dist/hooks/(?:${",
+  "replace": "`hooks/(?:${",
   "test": "tests/server/install-u30-fixes.test.ts",
   "filter": "in Claude Code's file",
-  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B2"
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B2; re-aimed 2026-12-25 by u35-other-hooks"
  },
  {
   "name": "u30 D1854 [4]: a joined line is treecontext's and deleted whole",
@@ -245,11 +245,11 @@
  {
   "name": "u30 D1854 [15]: the charter's joined line keeps no script",
   "file": "src/server/installer.ts",
-  "find": "hookCommandsLeft(platform, () => true).map(l => l.command))\n      sayLeft(agent, agentResult, stillNamed)",
+  "find": "stillNamedAnywhere())\n      sayLeft(agent, agentResult, stillNamed)",
   "replace": "[])\n      sayLeft(agent, agentResult, stillNamed)",
   "test": "tests/journal/shards/journal-install.test.ts",
   "filter": "runs treecontext's hook and then a script of their own is kept whole",
-  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B2; the scenario's own binding"
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B2; the scenario's own binding; re-aimed 2026-12-25 by u35-other-hooks"
  },
  {
   "name": "u30 D1855 [1]: doctor reads the scripts alone, as before",
@@ -443,11 +443,11 @@
  {
   "name": "u30 D1858 [4]: settings that say the same are written over",
   "file": "src/server/installer.ts",
-  "find": "  if (canonicalJson(data) === before) return",
-  "replace": "  if (before === '' && canonicalJson(data) === before) return",
+  "find": "ownedHookView(applyClaudeHookBlock({}, CLAUDE_CODE_CLIENT, interrupt))).length === 0) {",
+  "replace": "ownedHookView(applyClaudeHookBlock({}, CLAUDE_CODE_CLIENT, interrupt))).length < 0) {",
   "test": "tests/server/install-u30-fixes.test.ts",
   "filter": "settings that say the same in the developer's own words",
-  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W2, and subject 1, finding 4"
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W2, and subject 1, finding 4; re-aimed 2026-12-25 by u35-other-hooks"
  },
  {
   "name": "u30 D1858 [5]: the copy of .claude.json is taken on every run, as before",
@@ -902,11 +902,11 @@
  {
   "name": "u30 D1853 [17]: with Claude Code not wired, the sweep deletes a script a line in Codex's file names",
   "file": "src/server/installer.ts",
-  "find": "const orphaned = removeClaudeHookScripts(opts.dryRun, false, copies.length > 0, launcherUsers.length > 0, hookCommandsLeft(platform, () => true).map(l => l.command))",
+  "find": "const orphaned = removeClaudeHookScripts(opts.dryRun, false, copies.length > 0, launcherUsers.length > 0, stillNamedAnywhere())",
   "replace": "const orphaned = removeClaudeHookScripts(opts.dryRun, false, copies.length > 0, launcherUsers.length > 0)",
   "test": "tests/server/install-u30-fixes.test.ts",
   "filter": "Claude Code never wired",
-  "note": "u30-install-fixes, after review round 2, 2026-12-25; note 5; a mutation that lived"
+  "note": "u30-install-fixes, after review round 2, 2026-12-25; note 5; a mutation that lived; re-aimed 2026-12-25 by u35-other-hooks"
  },
  {
   "name": "u30 D1854 [31]: install says its own entry is beside a line in Antigravity CLI's file it could not write",
