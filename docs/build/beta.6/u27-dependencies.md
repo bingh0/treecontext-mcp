@@ -143,11 +143,13 @@ or setting changed.
 - **N3, the age of the versions on 2026-12-25.** `vite` 8.4.6 was published on 2026-12-24 and `rolldown` 1.6.0 on
   2026-12-23, one and two days before. `typescript` 7.1.2 and the SDK's 2.6.0 are of 2026-12-17. The first three are
   development only.
-- **N4, dropping a step.** Tried with `git revert` from step 9, in a scratch clone: clean for `@types/node`,
+- **N4, dropping a step.** Tried with `git revert` from step 9 (541aef5), in a scratch clone: clean for `@types/node`,
   `cross-spawn`, the SDK server and `typescript`; a conflict in `package.json` and the lock file for `vitest`, `oxlint`,
   `tsx` and `vite` (neighbouring lines; `tsx` was clean until `typescript` moved beside it), and in the lock file for
   the MCP client. Those need the lock file made again with npm. To drop the SDK server, revert the commit that corrects
-  D1841 and the changelog first, then 6c3e474; this hand-over then still describes it and needs a word.
+  D1841 and the changelog first (796508a), then 6c3e474: tried, the package and lock files revert cleanly, and
+  `features/DOCKET.md` conflicts where D1840's row meets D1841's (keep D1840 as it stands, remove D1841). This hand-over
+  then still describes the SDK step and needs a word.
 - **N5** (conflicts with today's `beta.6/scoping`) is the coordinator's; nothing was merged or rebased.
 
 **Step 9, `typescript` 7.0.2 to 7.1.2**, in a commit of its own, under the owner's standing rule and D322; D1840 now names
