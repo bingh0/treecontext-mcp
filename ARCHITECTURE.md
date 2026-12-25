@@ -50,7 +50,8 @@ library consumers ─ FlatStore.open()  (no server, no hooks, same store)
   installer graph.
 - **The agent surface** install also writes: an eighth script,
   `tc-session-reminder` — a static orientation heredoc on
-  SessionStart, not a dispatcher event (the other seven are) — plus the
+  SessionStart, silent for a compacted subagent (D1882), not a
+  dispatcher event (the other seven are) — plus the
   reference skill and
   the AGENTS.md instruction block. Together they are why a
   cold-starting agent calls `status`/`query` before doing anything
@@ -447,7 +448,12 @@ who is speaking. The store stamps the writer instead
 (`persistence/session-registry.ts`, `session_registry`, migration 027):
 
 - The session-start hook registers the session's **self** on every
-  start — worktree (a linked worktree's directory name, none for the main
+  start of its own (a subagent's compaction, which Claude Code announces
+  under the session's id, is not one, D1881; a compaction in another
+  checkout than the one registered moves the session only where the registered
+  one is gone, or the folder of its transcript says that Claude Code itself
+  moved it, which it does not say of a worktree a `WorktreeCreate` hook made,
+  D1884) — worktree (a linked worktree's directory name, none for the main
   checkout), branch, directory, git top level and common dir, read by
   `hooks/git-self.ts` — and on every source but `compact` retires any
   subagent still live under the session. SubagentStart registers a

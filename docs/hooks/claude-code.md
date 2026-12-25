@@ -231,7 +231,9 @@ its role. See ARCHITECTURE.md §8.
 - **`pre-compact`** — fires on context pressure (auto) or `/compact`
   (manual). Silently writes a snapshot of recovery queries to the store
   (`src/hooks/pre-compact.ts`). No stdout — compaction proceeds and
-  `SessionStart` handles recovery.
+  `SessionStart` handles recovery. A subagent's compaction (the event
+  names its `agent_id`) leaves none: the session still holds its
+  conversation (D1883).
 - **`session-start`** — fires on every start: `startup`, `resume`,
   `clear`, `compact` and `fork` (Claude Code 2.1.330: a `/branch`, a
   `/fork`, `--fork-session` or a move to the background). A fork's start
@@ -249,11 +251,44 @@ its role. See ARCHITECTURE.md §8.
   `systemMessage` naming the store it journals into (or that the session
   is not being journaled, and why) and a source-appropriate payload as
   `additionalContext` (`src/hooks/session-start.ts`). A leg left live is
-  retired as `cut` (D328). A `claude -p` child holding a worker's ticket
+  retired as `cut` (D328). A subagent's compaction is not its session's
+  start (D1881): Claude Code (from 2.1.323) fires this event for it too,
+  `source` `compact`, with the session's id, the subagent's `agent_id` and
+  its directory. Nothing of the session's is touched and nothing is
+  printed, save one line to a workflow's default subagent: it need not run
+  the orientation routine and goes on from its summary. A `claude -p` child holding a worker's ticket
   (`TREECONTEXT_TICKET`) is a worker, never a self: no beacon, no self
   row, no packet (D295). The static
   orientation reminder (`tc-session-reminder`) runs before it on all
-  five matchers.
+  five matchers, and says nothing where the event on its stdin names a
+  subagent (D1882). A compaction of the session itself registers it in
+  another checkout only where the client's own files say that it moved
+  the session there (D1884): the event's directory is where a shell of the agent stands, so it is
+  believed over the registration only when the folder of
+  `transcript_path` is named for a directory of the event's checkout,
+  from the event's own up to the top (`clientKeepsSessionIn`,
+  `src/hooks/git-self.ts`). The client moves the transcript to that
+  folder when it enters or leaves a git worktree itself, one it made or one
+  made by hand, and with `/cd`; never for a `cd` in a shell. Nor does it for
+  a worktree that a `WorktreeCreate` hook of the developer's made (recorded
+  on 2.1.358; its worktrees page says it of "a worktree that Claude Code
+  created with git"). A session the client moved into such a worktree
+  therefore stays registered in the checkout it was started in, through its
+  compactions and through a resume from that checkout, and its packet says
+  so. Claude Code started inside the worktree, or with `--worktree`, is
+  registered there from its start. A registration is kept only while its
+  checkout is there: when the worktree a session was started in is removed,
+  the client goes on in the main checkout and leaves the transcript in the
+  old folder (recorded on 2.1.358), and the next compaction registers the
+  session where the client went on. The same rule keeps a
+  session in place where a client below 2.1.323 sends a subagent's
+  compaction without its `agent_id`; such a client's subagent is still
+  handed the session's packet and leaves its recovery note. A Codex CLI
+  session is not held by the rule: the directory in its event is the
+  session's own. Where the
+  folder's name says nothing (a path so long that the client shortens it,
+  a session started in a directory beside the event's), the registration
+  stays until the session's next start.
 
 ## Source-based rehydration
 

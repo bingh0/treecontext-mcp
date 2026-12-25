@@ -179,7 +179,7 @@ never a dependency of the other two hooks on that signal.
 ## Layer 3 — Compaction lifecycle
 
 - `pre-compact.ts` — writes a recovery-query snapshot on context pressure
-  (no stdout)
+  (no stdout); none for a subagent's compaction (D1883)
 - `post-compact.ts` — Claude Code's `PostCompact` (D1640, D1641): stages
   the payload's `compact_summary` as one row, kind `compaction-summary`,
   role `assistant`, no agent id, at the event's moment; the drain stamps
@@ -206,7 +206,19 @@ never a dependency of the other two hooks on that signal.
   `session_registry` and, on every source but `compact`, retires
   subagents left live: a leg as `cut` (`ended`, `noticed_at`, `noticed_by`
   `session-start hook`, no `stopped_at`, D328), a plain subagent as
-  before (`stopped_at` at the start). A session holding a worker's ticket
+  before (`stopped_at` at the start). A start that names an `agent_id` is a
+  subagent's, sent when the client compacted that subagent's conversation,
+  and leaves the session as it is (D1881, `isSubagentsStart`; the same in the
+  held start's replay): no worker's start, marker, registration or packet;
+  only a workflow's default subagent is told one line. The session's own
+  compaction registers it in another checkout only where the folder of its
+  transcript is named for that checkout (D1884, `registerAtStart`,
+  `clientKeepsSessionIn`): a `cd` moves the event's directory, not the
+  session. So it does where the registered checkout is gone, a worktree that
+  was removed (`checkoutStands`). The folder does not follow the client into a worktree a
+  `WorktreeCreate` hook made, so such a session stays registered where it
+  started. Codex CLI's is registered where its event is, the session's own
+  directory. A session holding a worker's ticket
   (`TREECONTEXT_TICKET`, D295) is a worker, never a self: no beacon, no
   self row, no packet; its Claude Code session id is linked
   (`client_sessions`) to the lane the ticket door registered when the

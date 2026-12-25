@@ -935,6 +935,24 @@ node dist/server/cli.js doctor      # after a build
   a lane from `_writer` alone: a library row with no stamp in a worktree's
   session is the worktree's. The search's own-chapter seat reads the same
   lane; the search's scope does not
+- A session-start event that names an `agent_id` is a subagent's compaction,
+  never the session's start (D1881, `isSubagentsStart`): no registration,
+  marker, packet, told-once line or recovery note, live and at the held
+  start's replay. `agent_type` alone is no sign (`--agent` sets it on the
+  session's own). The reminder script reads the same sign on its stdin
+  (D1882): its Windows pattern holds no quote, since one would change how
+  cmd reads the rest of the line
+- A `compact` start registers a registered session in another checkout only
+  where `clientKeepsSessionIn` says so (D1884, git-self.ts): the folder of
+  `transcript_path` named for a directory from the event's own up to its
+  checkout's top, compared whole, never by prefix (a worktree's folder name
+  begins with the main checkout's), or where the registered checkout is gone
+  (`checkoutStands`: no `.git` at its top; the client goes on elsewhere when
+  a session's worktree is removed, its transcript left behind). The folder does not follow the client into
+  a worktree a `WorktreeCreate` hook made: that session stays registered where
+  it started until a start inside the worktree, a known limit. Never place a Claude Code session by a
+  compaction's `cwd` alone; every other source registers where it is, and so
+  does a compaction on Codex CLI, whose `cwd` is the session's own
 - A recovery snapshot is claimed only by a session of the lane it was
   written for, and its row is written in the claiming session (D375,
   `recovery-snapshot.ts`); a snapshot whose session the registry does not

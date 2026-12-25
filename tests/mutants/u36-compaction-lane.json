@@ -1,0 +1,272 @@
+[
+ {
+  "name": "u36 D1881 [1]: a subagent's compaction is the session's start again",
+  "file": "src/hooks/session-start.ts",
+  "find": "    if (isSubagentsStart(input)) {\n",
+  "replace": "    if (isSubagentsStart(input) && source !== 'compact') {\n",
+  "test": "tests/hooks/subagent-compaction.test.ts",
+  "filter": "leaves the session's marker, its registrations and the line told once as they are",
+  "note": "u36-compaction-lane, 2026-12-25"
+ },
+ {
+  "name": "u36 D1881 [2]: an agent type alone names a subagent",
+  "file": "src/hooks/session-start.ts",
+  "find": "  return payloadWriter(input).agentId !== undefined\n",
+  "replace": "  return payloadWriter(input).agentId !== undefined || payloadWriter(input).agentType !== undefined\n",
+  "test": "tests/hooks/subagent-compaction.test.ts",
+  "filter": "is told by the subagent's id, never by an agent type",
+  "note": "u36-compaction-lane, 2026-12-25"
+ },
+ {
+  "name": "u36 D1881 [3]: every compacted subagent is told the workflow subagent's line",
+  "file": "src/hooks/session-start.ts",
+  "find": "      if (source === 'compact' && payloadWriter(input).agentType === WORKFLOW_SUBAGENT_TYPE) emit(",
+  "replace": "      if (source === 'compact') emit(",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "a compacted subagent is handed nothing of its session's",
+  "note": "u36-compaction-lane, 2026-12-25"
+ },
+ {
+  "name": "u36 D1881 [4]: the workflow subagent's line is said at any start with a subagent's id",
+  "file": "src/hooks/session-start.ts",
+  "find": "      if (source === 'compact' && payloadWriter(input).agentType === WORKFLOW_SUBAGENT_TYPE) emit(",
+  "replace": "      if (payloadWriter(input).agentType === WORKFLOW_SUBAGENT_TYPE) emit(",
+  "test": "tests/hooks/subagent-compaction.test.ts",
+  "filter": "says the workflow subagent's line after a compaction alone",
+  "note": "u36-compaction-lane, 2026-12-25"
+ },
+ {
+  "name": "u36 D1881 [5]: a ticket in the environment comes before the subagent's id",
+  "file": "src/hooks/session-start.ts",
+  "find": "    if (isSubagentsStart(input)) {\n",
+  "replace": "    if (isSubagentsStart(input) && ticketTextIn(process.env) === null) {\n",
+  "test": "tests/hooks/subagent-compaction.test.ts",
+  "filter": "of a session holding a worker's ticket starts no worker",
+  "note": "u36-compaction-lane, 2026-12-25"
+ },
+ {
+  "name": "u36 D1881 [6]: a held start's replay registers the session from a subagent's event",
+  "file": "src/hooks/session-start.ts",
+  "find": "  if (typeof sessionId !== 'string' || sessionId === '' || isSubagentsStart(input)) return\n  const cwd =",
+  "replace": "  if (typeof sessionId !== 'string' || sessionId === '') return\n  const cwd =",
+  "test": "tests/hooks/subagent-compaction.test.ts",
+  "filter": "held beside the store by an earlier build",
+  "note": "u36-compaction-lane, 2026-12-25"
+ },
+ {
+  "name": "u36 D1881 [7]: a start replayed at the door starts the session again from a subagent's event",
+  "file": "src/hooks/session-start.ts",
+  "find": "  if (typeof sessionId !== 'string' || sessionId === '' || isSubagentsStart(input)) return\n  const db = openHookDb(",
+  "replace": "  if (typeof sessionId !== 'string' || sessionId === '') return\n  const db = openHookDb(",
+  "test": "tests/hooks/subagent-compaction.test.ts",
+  "filter": "held beside the store by an earlier build",
+  "note": "u36-compaction-lane, 2026-12-25"
+ },
+ {
+  "name": "u36 D1882 [1]: the reminder script reads no event",
+  "file": "src/server/installer.ts",
+  "find": "if [ ! -t 0 ] && grep -q '${REMINDER_SUBAGENT_GREP}'; then exit 0; fi\n",
+  "replace": "if false; then exit 0; fi\n",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "the orientation reminder is not said to a subagent that was compacted",
+  "note": "u36-compaction-lane, 2026-12-25"
+ },
+ {
+  "name": "u36 D1882 [2]: a space after the colon hides the subagent's id",
+  "file": "src/server/installer.ts",
+  "find": "const REMINDER_SUBAGENT_GREP = '\"agent_id\"[[:space:]]*:[[:space:]]*\"[^\"]'",
+  "replace": "const REMINDER_SUBAGENT_GREP = '\"agent_id\":\"[^\"]'",
+  "test": "tests/hooks/subagent-compaction.test.ts",
+  "filter": "as install writes it on this system",
+  "note": "u36-compaction-lane, 2026-12-25"
+ },
+ {
+  "name": "u36 D1882 [3]: an agent type alone silences the reminder",
+  "file": "src/server/installer.ts",
+  "find": "const REMINDER_SUBAGENT_GREP = '\"agent_id\"",
+  "replace": "const REMINDER_SUBAGENT_GREP = '\"agent_[a-z]*\"",
+  "test": "tests/hooks/subagent-compaction.test.ts",
+  "filter": "as install writes it on this system",
+  "note": "u36-compaction-lane, 2026-12-25"
+ },
+ {
+  "name": "u36 D1882 [4]: the Windows script says the reminder to a subagent",
+  "file": "src/server/installer.ts",
+  "find": "${unlessSubagent}echo ${SESSION_REMINDER_TEXT",
+  "replace": "echo ${SESSION_REMINDER_TEXT",
+  "test": "tests/hooks/subagent-compaction.test.ts",
+  "filter": "in its Windows form",
+  "note": "u36-compaction-lane, 2026-12-25"
+ },
+ {
+  "name": "u36 D1882 [5]: the Windows script knows no space after the colon",
+  "file": "src/server/installer.ts",
+  "find": "'[^a-z_]agent_id[^a-z_] *: *[^ a-z0-9][0-9a-zA-Z]'",
+  "replace": "'[^a-z_]agent_id[^a-z_]:[^ a-z0-9][0-9a-zA-Z]'",
+  "test": "tests/hooks/subagent-compaction.test.ts",
+  "filter": "in its Windows form",
+  "note": "u36-compaction-lane, 2026-12-25"
+ },
+ {
+  "name": "u36 D1883 [1]: a subagent's compaction leaves a recovery note",
+  "file": "src/hooks/pre-compact.ts",
+  "find": "    if (payloadWriter(input).agentId !== undefined) {\n",
+  "replace": "    if (payloadWriter(input).agentId === 'nobody') {\n",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "a subagent's compaction leaves no recovery note",
+  "note": "u36-compaction-lane, 2026-12-25"
+ },
+ {
+  "name": "u36 D1883 [2]: no compaction leaves a recovery note",
+  "file": "src/hooks/pre-compact.ts",
+  "find": "    } else if (sessionId) {\n",
+  "replace": "    } else if (sessionId && input.source === 'manual') {\n",
+  "test": "tests/hooks/pre-compact.test.ts",
+  "filter": "writes a snapshot row to the database",
+  "note": "u36-compaction-lane, 2026-12-25; the control of [1]"
+ },
+ {
+  "name": "u36 D1884 [1]: a compaction registers the session wherever its event is",
+  "file": "src/hooks/session-start.ts",
+  "find": "  if (source === 'compact' && !isCodexHook()) {\n    const known = selfOf(db, sessionId)",
+  "replace": "  if (source === 'no-compaction' && !isCodexHook()) {\n    const known = selfOf(db, sessionId)",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "a compaction leaves a session in the checkout Claude Code itself keeps it in",
+  "note": "u36-compaction-lane, 2026-12-25"
+ },
+ {
+  "name": "u36 D1884 [2]: a compaction never moves a session, though the client did",
+  "file": "src/hooks/session-start.ts",
+  "find": " && !clientKeepsSessionIn(self, transcriptPath)) {",
+  "replace": ") {",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "a compaction leaves a session in the checkout Claude Code itself keeps it in",
+  "note": "u36-compaction-lane, 2026-12-25"
+ },
+ {
+  "name": "u36 D1884 [3]: the packet names the event's place, not the session's",
+  "file": "src/hooks/session-start.ts",
+  "find": "        self = registered\n",
+  "replace": "        self = { ...here, worktree: registered.worktree }\n",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "a compaction leaves a session in the checkout Claude Code itself keeps it in",
+  "note": "u36-compaction-lane, 2026-12-25"
+ },
+ {
+  "name": "u36 D1884 [4]: the replay of a held start places the session by the event's directory",
+  "file": "src/hooks/session-start.ts",
+  "find": "  registerAtStart(db, sessionId, self, at, source, input['transcript_path'])\n",
+  "replace": "  registerAtStart(db, sessionId, self, at, 'resume', input['transcript_path'])\n",
+  "test": "tests/hooks/subagent-compaction.test.ts",
+  "filter": "follows the same rule at its replay",
+  "note": "u36-compaction-lane, 2026-12-25"
+ },
+ {
+  "name": "u36 D1884 [5]: the branch of the registered checkout is read anew only where the transcript names it",
+  "file": "src/hooks/session-start.ts",
+  "find": "if (known !== null && !sameCheckout(known.toplevel, self.toplevel) && ",
+  "replace": "if (known !== null && ",
+  "test": "tests/hooks/subagent-compaction.test.ts",
+  "filter": "reads the branch anew whatever the transcript says",
+  "note": "u36-compaction-lane, 2026-12-25"
+ },
+ {
+  "name": "u36 D1884 [6]: the folder is read by its first characters",
+  "file": "src/hooks/git-self.ts",
+  "find": ": name === folder\n",
+  "replace": ": folder.startsWith(name)\n",
+  "test": "tests/hooks/subagent-compaction.test.ts",
+  "filter": "and none beside or above it",
+  "note": "u36-compaction-lane, 2026-12-25"
+ },
+ {
+  "name": "u36 D1884 [7]: only the event's own directory is read, not those above it",
+  "file": "src/hooks/git-self.ts",
+  "find": "    dir = parent\n",
+  "replace": "    return false\n",
+  "test": "tests/hooks/subagent-compaction.test.ts",
+  "filter": "in a directory below home",
+  "note": "u36-compaction-lane, 2026-12-25"
+ },
+ {
+  "name": "u36 D1884 [8]: a directory above the checkout's top is read too",
+  "file": "src/hooks/git-self.ts",
+  "find": "if (below === '..' || below.startsWith(`..${sep}`) || isAbsolute(below)) return false",
+  "replace": "if (isAbsolute(below)) return false",
+  "test": "tests/hooks/subagent-compaction.test.ts",
+  "filter": "and none beside or above it",
+  "note": "u36-compaction-lane, 2026-12-25"
+ },
+ {
+  "name": "u36 D1884 [9]: a Codex CLI session is held where it was registered, though its event names the session's own directory",
+  "file": "src/hooks/session-start.ts",
+  "find": "  if (source === 'compact' && !isCodexHook()) {\n",
+  "replace": "  if (source === 'compact') {\n",
+  "test": "tests/hooks/subagent-compaction.test.ts",
+  "filter": "of Codex CLI, registers the session where its event is",
+  "note": "u36-compaction-lane, the fix round, 2026-12-25"
+ },
+ {
+  "name": "u36 D1884 [10]: the folder's name keeps an underscore",
+  "file": "src/hooks/git-self.ts",
+  "find": "dir.replace(/[^a-zA-Z0-9]/g, '-')",
+  "replace": "dir.replace(/[^a-zA-Z0-9_]/g, '-')",
+  "test": "tests/hooks/subagent-compaction.test.ts",
+  "filter": "is the name the client itself wrote",
+  "note": "u36-compaction-lane, the fix round, 2026-12-25"
+ },
+ {
+  "name": "u36 D1884 [11]: the folder's name keeps letters outside ASCII",
+  "file": "src/hooks/git-self.ts",
+  "find": "dir.replace(/[^a-zA-Z0-9]/g, '-')",
+  "replace": "dir.replace(/[^\\p{L}\\p{N}]/gu, '-')",
+  "test": "tests/hooks/subagent-compaction.test.ts",
+  "filter": "is the name the client itself wrote",
+  "note": "u36-compaction-lane, the fix round, 2026-12-25"
+ },
+ {
+  "name": "u36 D1883 [3]: a session started with --agent leaves no recovery note",
+  "file": "src/hooks/pre-compact.ts",
+  "find": "    if (payloadWriter(input).agentId !== undefined) {\n",
+  "replace": "    if (payloadWriter(input).agentId !== undefined || input.agent_type) {\n",
+  "test": "tests/hooks/subagent-compaction.test.ts",
+  "filter": "leaves its own recovery note",
+  "note": "u36-compaction-lane, the second fix round, 2026-12-25"
+ },
+ {
+  "name": "u36 D1884 [12]: a session is held in a worktree that was removed",
+  "file": "src/hooks/session-start.ts",
+  "find": " && checkoutStands(known.toplevel)",
+  "replace": " && true",
+  "test": "tests/hooks/subagent-compaction.test.ts",
+  "filter": "of a session whose worktree was removed",
+  "note": "u36-compaction-lane, the second fix round, 2026-12-25"
+ },
+ {
+  "name": "u36 D1884 [13]: a directory left where the worktree was counts as the checkout",
+  "file": "src/hooks/git-self.ts",
+  "find": "existsSync(join(toplevel, '.git'))",
+  "replace": "existsSync(toplevel)",
+  "test": "tests/hooks/subagent-compaction.test.ts",
+  "filter": "though a directory with build output is left",
+  "note": "u36-compaction-lane, the second fix round, 2026-12-25"
+ },
+ {
+  "name": "u36 D1884 [14]: the registered checkout is told by the directory, not by its top",
+  "file": "src/hooks/session-start.ts",
+  "find": "!sameCheckout(known.toplevel, self.toplevel)",
+  "replace": "!sameCheckout(known.cwd, self.cwd)",
+  "test": "tests/hooks/subagent-compaction.test.ts",
+  "filter": "reads the branch anew whatever the transcript says",
+  "note": "u36-compaction-lane, the second fix round, 2026-12-25"
+ },
+ {
+  "name": "u36 D1884 [15]: a session registered outside git counts as one whose checkout is gone",
+  "file": "src/hooks/git-self.ts",
+  "find": "return toplevel === null || existsSync(",
+  "replace": "return toplevel !== null && existsSync(",
+  "test": "tests/hooks/subagent-compaction.test.ts",
+  "filter": "of a session registered outside git",
+  "note": "u36-compaction-lane, after the third review, 2026-12-25"
+ }
+]

@@ -237,7 +237,17 @@ ratification. [ruled: D253] The constraints the build must not cross:
   under the session id; the server stamps tool-written rows by looking
   up that session. A restarted worktree resumes its own thread; a new
   worktree is a new subagent process; a group member orients on self and
-  group (deferred, D209: group orientation is not built). Namespaces stay
+  group (deferred, D209: group orientation is not built). A subagent's
+  compaction, which the client announces as a start under the session's id,
+  is not the session's start and changes nothing of it. [ruled: D1881] A
+  compaction of the session's own moves it to another checkout only where
+  the folder of its transcript says that the client itself moved it, or where
+  the checkout it is registered in is gone, a removed worktree; the
+  directory a shell stands in does not say so. The folder does not follow
+  the client into a worktree that a `WorktreeCreate` hook made, so that
+  session stays where it is registered until a start inside the worktree.
+  [ruled: D1884]
+  Namespaces stay
   the process-level boundary; lanes are metadata
   inside them. [ruled: D167, D190, D168, D196] Writer identity on
   captured rows comes from the payload's agent id, agent type and cwd,
@@ -513,7 +523,8 @@ ratification. [ruled: D253] The constraints the build must not cross:
   its harness feeds it. After a restart the lane's own chapter is found
   by the orientation search and never contradicted; first place is not
   promised. A recovery snapshot is claimed only from the own lane and its
-  row written in the claiming session. A row stamped `unregistered` is
+  row written in the claiming session; a subagent's compaction leaves none.
+  [ruled: D1883] A row stamped `unregistered` is
   "writer unknown", its own lane for supersession, never main's; a row
   with no stamp at all stays main's. Nothing new is stamped and nothing
   stored is rewritten. [ruled: D372, D373, D374, D375, D376, D377]
@@ -1481,3 +1492,8 @@ newest lines had been prepended out of order.*
 - **2026-12-25** — an entry with an impossible date stops no search, export, status or merge (D1887, found by the review of D1863, in every release since 0.1.0-beta.3; D1888, such a moment is said to be unknown; D1889, it is not the newest in a search's ranking or in the retention sweep): the handoff constraint says so; no other constraint changed.
 - **2026-12-25** — install and uninstall never touch a hook that is not treecontext's (D1877, the owner's ruling of the day;
   D1878 for the files only earlier builds wrote into, D1879 for a reinstall): one clause in the same constraint; no other constraint changed.
+- **2026-12-25** — a compaction and the session it is of (D1881 to D1884, inferred, from the design note of the day on
+  a subagent's compaction and its attack): the constraint on recovering self says that a subagent's compaction is not
+  the session's start and that a compaction moves a session only where its transcript's folder says the client moved it; the lane-search constraint
+  says that a subagent's compaction leaves no recovery snapshot; the fence on the compaction lifecycle says whose
+  compaction leaves one; no other constraint changed.

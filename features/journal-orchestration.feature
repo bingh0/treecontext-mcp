@@ -396,6 +396,22 @@ Feature: Orchestration inside one store — lanes that stay their own
     And the recovery row the drain writes for it is the main lane's own and quotes the main lane only
     And a session then starting in the worktree "subproject" is handed the worktree's snapshot, and the recovery row written for it is the worktree's own, never the main lane's
 
+  @D1883 @D375
+  Scenario Outline: a subagent's compaction leaves no recovery note for the next fresh start
+    Given a session of the main checkout as Claude Code sent it, in which a <subagent> was compacted
+    When the hooks install writes receive every event of that session, and ingestion runs
+    And a new session then starts in the main checkout, and ingestion runs again
+    Then the store holds no recovery note, and no recovery row
+    And the new session's packet names no earlier session's recovery note
+
+    Examples:
+      | subagent                                   |
+      | subagent working in a worktree of its own  |
+      | subagent working in the main checkout      |
+      | workflow subagent in a worktree of its own |
+    # The note asks what the session was working on, for a start that has
+    # lost the conversation. The session has not: its subagent was compacted.
+
   @D376
   Scenario: a chapter whose writer could not be identified is set apart as writer unknown in every lane
     Given a chapter summary written through the tools by a session the server could not place, after the store recorded writers
@@ -488,6 +504,76 @@ Feature: Orchestration inside one store — lanes that stay their own
     When the session-start hook fires
     Then the store holds a registration of that session whose worktree and branch equal what git reports for that directory
     And a chapter summary written through the tools from that session is stamped with "feature-login"
+
+  @D1881 @D190 @D374
+  Scenario Outline: a subagent's compaction leaves its session in the checkout it runs in
+    Given a session of the main checkout as Claude Code sent it, in which a <subagent> was compacted
+    And the main lane's live chapter summary "plan: wire the login form; next: write its tests"
+    When the hooks install writes receive every event of that session, and ingestion runs
+    Then the store holds the session registered in the main checkout, exactly as its start registered it
+    And a note the main agent then writes through the tools is stamped as the main checkout's
+    And the main agent's search for "login form" reads the main lane and finds that chapter summary
+
+    Examples:
+      | subagent                                      |
+      | subagent working in a worktree of its own     |
+      | subagent working in the main checkout         |
+      | workflow subagent in a worktree of its own    |
+    # Claude Code (from 2.1.323) announces a subagent's compaction with the
+    # session's own id, the subagent's id beside it and the subagent's
+    # directory. Read as the session's start, it moved the whole session
+    # into the subagent's worktree until the session's next start.
+
+  @D1881 @D593
+  Scenario Outline: a compacted subagent is handed nothing of its session's
+    Given a session of the main checkout as Claude Code sent it, in which a <subagent> was compacted
+    And the main lane's live chapter summary "plan: wire the login form; next: write its tests"
+    When the session-start hook receives the start that follows the subagent's compaction
+    Then the subagent is told <told>
+
+    Examples:
+      | subagent                                   | told                                                                             |
+      | subagent working in a worktree of its own  | nothing                                                                          |
+      | subagent working in the main checkout      | nothing                                                                          |
+      | workflow subagent in a worktree of its own | one line: it need not run the orientation routine, and goes on from its summary  |
+    # The packet is the session's: its chapter, its turns, the lines told
+    # once. A default workflow subagent's own line (D593) went with the text
+    # that was compacted, so it is said again, for this start alone.
+
+  @D1884 @D190
+  Scenario Outline: a compaction leaves a session in the checkout Claude Code itself keeps it in
+    Given a session of the main checkout as Claude Code sent it, compacted <when>
+    When the hooks install writes receive every event of that session, and ingestion runs
+    Then the store holds the session registered in <place>
+    And the packet handed over after the compaction says it runs in <place>
+    And a note the main agent then writes through the tools is stamped as that checkout's
+
+    Examples:
+      | when                                                                    | place             |
+      | while its agent worked in the main checkout                             | the main checkout |
+      | after a command of its agent's changed directory into a worktree        | the main checkout |
+      | after Claude Code moved the session into a worktree                     | the worktree      |
+      | for a subagent in a worktree, which a client below 2.1.323 does not say | the main checkout |
+    # The directory of the event says where a shell stood, not where the
+    # session is. The client keeps the session's transcript in a folder named
+    # for the session's own directory, and renames nothing for a `cd`. Nor
+    # does it for a worktree a `WorktreeCreate` hook of the developer's made:
+    # a session moved there reads as the second row's, a known limit.
+
+  @D1882
+  Scenario Outline: the orientation reminder is not said to a subagent that was compacted
+    Given a session of the main checkout as Claude Code sent it, in which a <subagent> was compacted
+    When the reminder script install writes receives each start of that session
+    Then it says the orientation routine at the session's own start
+    And it says nothing at the start that follows the subagent's compaction
+
+    Examples:
+      | subagent                                   |
+      | subagent working in a worktree of its own  |
+      | subagent working in the main checkout      |
+      | workflow subagent in a worktree of its own |
+    # The reminder's first words are "do this BEFORE responding or calling
+    # any other tool"; a subagent halfway through its task did.
 
   @D410
   Scenario: a Codex CLI main registers itself at its start and the server stamps its rows from it

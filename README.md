@@ -789,7 +789,23 @@ expect.
   session's id included; a program writing with no session writes into
   main's lane, an unstamped row under a session that ran in no checkout
   (a headless worker's) shows as "writer unknown", and a session run
-  outside any git checkout counts as the main checkout. A caller the server cannot place, such as a client
+  outside any git checkout counts as the main checkout. A session's lane is
+  the checkout it was started or resumed in. When Claude Code itself moves
+  the session into another git worktree, or back, or goes on in the main
+  checkout because the session's worktree was removed, the lane follows at the
+  session's next compaction, or when you start Claude Code inside it. One
+  move is not followed: where a `WorktreeCreate` hook of yours made the
+  worktree, a compaction does not say that the session moved, so its lane
+  stays that of the checkout it was started in; start Claude Code inside the
+  worktree, or with `--worktree`, to work in the worktree's lane. A `cd`
+  into another worktree does not change the lane, except for a `/branch` or a
+  `/resume` you type while the agent's shell stands there; nor does a subagent
+  working in one. A session whose own worktree was removed is an exception
+  too: if its first compaction after that comes while the agent's shell stands
+  in another worktree, it takes that worktree's lane, and keeps it through
+  later compactions in the main checkout until you resume or `/clear` the
+  session there, or that worktree is removed as well.
+  A caller the server cannot place, such as a client
   without hooks, is stamped `unregistered` and shows as "writer unknown":
   a lane of its own, never main's. While no session has run in the main
   checkout, such a client may retire a pre-stamp chapter of main: a live

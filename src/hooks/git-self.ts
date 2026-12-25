@@ -13,7 +13,8 @@
  * is null.
  */
 import { execFileSync } from 'node:child_process'
-import { basename } from 'node:path'
+import { existsSync, realpathSync } from 'node:fs'
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { resolvedGitRoots, primaryRepoRoot, identityEnv } from '../server/bindings.js'
 import type { GitSelf } from '../persistence/session-registry.js'
 
@@ -40,4 +41,65 @@ export function gitSelfOf(cwd: string): GitSelf {
     toplevel: roots.toplevel,
     commonDir: roots.commonDir,
   }
+}
+
+const realOr = (path: string): string => {
+  try { return realpathSync.native(path) } catch { return path }
+}
+
+/**
+ * D1884: whether Claude Code keeps the session in the checkout `self` was
+ * read in. The client writes a session's transcript in a folder named for
+ * the directory the session is in, each character that is no ASCII letter or
+ * digit a dash. The folder follows the session when the client itself moves
+ * it (its EnterWorktree and ExitWorktree tools, `/cd`) and stays when a
+ * command of the agent's changes directory, or when a subagent works
+ * elsewhere. One move of the client's it does not follow: into a worktree a
+ * `WorktreeCreate` hook of the developer's made (recorded on 2.1.358; its
+ * worktrees page says the transcript follows into one "that Claude Code
+ * created with git"). That reads here as a `cd` does, so such a session stays
+ * registered where it started until Claude Code is started inside the
+ * worktree; the client names the move in the results of those two tools,
+ * which no hook here reads for a session's place.
+ * The folder is read against each directory from the event's own up to its
+ * checkout's top, never above it: a worktree under the main checkout is not
+ * the main checkout. No match says nothing of where the session is: a path so
+ * long that the client shortens the name, a directory of the checkout beside
+ * the one the session started in, another client's transcript, or a session
+ * whose worktree was removed: the client goes on in the main checkout and
+ * leaves the transcript where it was (recorded on 2.1.358; checkoutStands).
+ */
+export function clientKeepsSessionIn(self: Pick<GitSelf, 'cwd' | 'toplevel'>, transcriptPath: unknown): boolean {
+  if (typeof transcriptPath !== 'string') return false
+  const folder = transcriptPath.split(/[\\/]/).at(-2) ?? ''
+  if (folder === '') return false
+  const named = (dir: string): boolean => {
+    const name = dir.replace(/[^a-zA-Z0-9]/g, '-')
+    return process.platform === 'win32' ? name.toLowerCase() === folder.toLowerCase() : name === folder
+  }
+  const top = realOr(self.toplevel ?? self.cwd)
+  for (let dir = self.cwd; ;) {
+    const real = realOr(dir)
+    const below = relative(top, real)
+    if (below === '..' || below.startsWith(`..${sep}`) || isAbsolute(below)) return false
+    if (named(dir) || named(real)) return true
+    const parent = dirname(dir)
+    if (parent === dir) return false
+    dir = parent
+  }
+}
+
+/** Whether two registrations name one checkout: the same git top level, or
+ *  none for both (outside git). */
+export function sameCheckout(a: string | null, b: string | null): boolean {
+  if (a === null || b === null) return a === b
+  return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b
+}
+
+/** D1884: whether the checkout a session is registered in is still there: its
+ *  top still holds a `.git`, a directory or a worktree's file. A directory
+ *  left behind by a removed worktree (build output) is no checkout. A
+ *  registration outside git names no checkout that could be gone. */
+export function checkoutStands(toplevel: string | null): boolean {
+  return toplevel === null || existsSync(join(toplevel, '.git'))
 }
