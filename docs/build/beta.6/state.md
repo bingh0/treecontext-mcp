@@ -1,6 +1,6 @@
 # Where the beta.6 build stands (kept by the coordinator; read this first after a /clear)
 
-Written 2026-12-25 06:20 UTC. The branch is `beta.6/scoping`, ahead of its remote; nothing since 1546e98 is pushed.
+Written 2026-12-25 06:35 UTC. The branch is `beta.6/scoping`, ahead of its remote; nothing since 1546e98 is pushed.
 "The notes folder" is the coordinator's, outside the repository; the journal's newest chapter names it.
 
 ## How to spend the strongest model
@@ -22,8 +22,9 @@ owner, and reading what is hard. Builders, reviewers and fixers stay on Opus. No
 | u26 a report once in a lane | `b6/u26-trail-preview` c0024ce | review passed, notes fixed; **the gate of batch 8** |
 | u27 dependencies | `b6/u27-dependencies` 46656fb | reviews passed. Merge only while no agent runs: every worktree links the main checkout's `node_modules`, and the merge needs `npm ci`. `DESIGN.md` line 698: 2.6.0 is the lowest version accepted |
 | u30 install fixes | `b6/u30-install-fixes` a98dd46, based on `b6/base-u23` | second review running; merges after u23 |
-| u31 nothing imported adds a line to the packet | `b6/u31-packet-lines` 75147ab, based on u25 | first review running; merges after u25 |
-| u32 the upgrade's words | `b6/u32-upgrade-words` a05ad31 | mergeable with seven notes; note 7 is for the gate |
+| u31 nothing imported adds a line to the packet | `b6/u31-packet-lines` 75147ab, based on u25 | review passed; its notes are being fixed; merges after u25 |
+| u37 an entry with an impossible date | brief `batch10/u37-odd-dates.md` | launch on u31's head when its notes are fixed |
+| u32 the upgrade's words | `b6/u32-upgrade-words` a05ad31 | review passed; notes 1 to 6 are being fixed; note 7 (going back to beta.5 in mid-session) is for the gate |
 | u34 test debt | not started | starts by itself after u30's review |
 | u35 other tools' hooks are left alone | brief `batch10/u35-other-hooks.md` | launch when u30's review has passed, on u30's head |
 | u36 a subagent's compaction never moves the session | `b6/u36-compaction-lane` | building |
@@ -64,7 +65,7 @@ Never push without his yes.
 
 ## Then
 
-Merge in this order as gates and reviews pass: u23, u30, u35; u24, u25, u31, u26; u32, u36, u34. The full suite once for each batch.
+Merge in this order as gates and reviews pass: u23, u30, u35; u24, u25, u31, u37, u26; u32, u36, u34. The full suite once for each batch.
 Then u29, the two designs if ruled, the documentation unit (its brief is the table of `7-docs-verified.md`), u27 when all is quiet, the
 full mutation table, the outside gate, smoke tests, the version, the release. The worker skills' formal scope has not started: remind the
 owner at each batch.
