@@ -771,7 +771,8 @@ expect.
   (a headless worker's) shows as "writer unknown", and a session run
   outside any git checkout counts as the main checkout. A session's lane is
   the checkout it was started or resumed in. When Claude Code itself moves
-  the session into another git worktree, or back, the lane follows at the
+  the session into another git worktree, or back, or goes on in the main
+  checkout because the session's worktree was removed, the lane follows at the
   session's next compaction, or when you start Claude Code inside it. One
   move is not followed: where a `WorktreeCreate` hook of yours made the
   worktree, a compaction does not say that the session moved, so its lane

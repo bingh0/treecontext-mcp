@@ -9,7 +9,7 @@ import { readSessionBeacon } from '../session-beacon.js'
 import { hookNowSec, buildClearPacket, localDateOf, markNudged, sessionChain, selfLines, CHAPTER_HOWTO, SESSION_LINK_PREFIX } from '../checkpoints.js'
 import { hasRegistry, registerSelf, retireAllSubagents, registryChainOf, registryHasColumn, selfOf, type GitSelf, type RegistryRow } from '../persistence/session-registry.js'
 import { retirePhantoms, NOTICED_BY_SESSION_START } from '../persistence/leg-registry.js'
-import { gitSelfOf, clientKeepsSessionIn, sameCheckout } from './git-self.js'
+import { gitSelfOf, clientKeepsSessionIn, sameCheckout, checkoutStands } from './git-self.js'
 import { hookStoreOn, hookTreeOf, hookNamespaceOf } from './hook-store.js'
 import { briefsForPacket, liveBriefLinesWithin, type PacketBriefs } from '../brief-policy.js'
 import { recordHookGap } from './gap-ledger.js'
@@ -77,8 +77,10 @@ const placeOfRow = (row: RegistryRow, cwd: string): GitSelf =>
  * subagent's compaction as the session's). So a compaction registers another
  * checkout than the one registered only where the folder of the client's
  * transcript says that the client moved the session there itself
- * (clientKeepsSessionIn, with the one move the folder does not say); else the
- * registration stays as it is.
+ * (clientKeepsSessionIn, with the one move the folder does not say), or where
+ * the registered checkout is gone (checkoutStands): the client goes on
+ * elsewhere when the worktree a session was started in is removed, and leaves
+ * the transcript in the old folder. Else the registration stays as it is.
  * Not Codex CLI's: the directory of its event is the session's own ("Working
  * directory for the session", its hooks page), it says a compaction of the
  * root session alone, and its transcript lies in a folder named for a date.
@@ -89,7 +91,7 @@ const placeOfRow = (row: RegistryRow, cwd: string): GitSelf =>
 function registerAtStart(db: DatabaseType, sessionId: string, self: GitSelf, at: number, source: string, transcriptPath: unknown): GitSelf {
   if (source === 'compact' && !isCodexHook()) {
     const known = selfOf(db, sessionId)
-    if (known !== null && !sameCheckout(known.toplevel, self.toplevel) && !clientKeepsSessionIn(self, transcriptPath)) {
+    if (known !== null && !sameCheckout(known.toplevel, self.toplevel) && checkoutStands(known.toplevel) && !clientKeepsSessionIn(self, transcriptPath)) {
       dbg('hook:session-start', 'a compaction in another checkout than the session\'s — the registration stays', { registered: known.toplevel, event: self.toplevel })
       return placeOfRow(known, self.cwd)
     }

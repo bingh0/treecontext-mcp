@@ -1128,7 +1128,18 @@ worktree and enters it with `cd` in a Bash call, and is compacted there: `cwd`
 follows the `cd` (and `CwdChanged` fires), `transcript_path` stays in the
 folder named for the main checkout.
 
-The last two were recorded with a dump hook on eight events only
+`worktree-removed-then-compact.ndjson`: no subagent. The session is started
+in a worktree (`.claude/worktrees/feat`, made by hand before the start); the
+main agent's first command goes to the main checkout and removes that worktree.
+From that call's PostToolUse on, `cwd` is the main checkout (and `CwdChanged`
+fires), and the client tells the model that the primary working directory "is
+no longer a git worktree" (in its request, not in an event). Every event's
+`transcript_path`, the compaction's included, stays in the folder named for
+the removed worktree. Recorded with `--dangerously-skip-permissions`
+(`permission_mode` `bypassPermissions`) and a dump hook on eleven events (the
+eight below, PostToolUseFailure, SubagentStart and SubagentStop).
+
+The two before it were recorded with a dump hook on eight events only
 (SessionStart, PreToolUse, PostToolUse, PreCompact, PostCompact, Stop,
 SessionEnd, CwdChanged), so what they lack says nothing of the client.
 

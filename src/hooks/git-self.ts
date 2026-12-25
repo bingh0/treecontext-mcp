@@ -13,8 +13,8 @@
  * is null.
  */
 import { execFileSync } from 'node:child_process'
-import { realpathSync } from 'node:fs'
-import { basename, dirname, isAbsolute, relative, sep } from 'node:path'
+import { existsSync, realpathSync } from 'node:fs'
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { resolvedGitRoots, primaryRepoRoot, identityEnv } from '../server/bindings.js'
 import type { GitSelf } from '../persistence/session-registry.js'
 
@@ -65,7 +65,9 @@ const realOr = (path: string): string => {
  * checkout's top, never above it: a worktree under the main checkout is not
  * the main checkout. No match says nothing of where the session is: a path so
  * long that the client shortens the name, a directory of the checkout beside
- * the one the session started in, another client's transcript.
+ * the one the session started in, another client's transcript, or a session
+ * whose worktree was removed: the client goes on in the main checkout and
+ * leaves the transcript where it was (recorded on 2.1.358; checkoutStands).
  */
 export function clientKeepsSessionIn(self: Pick<GitSelf, 'cwd' | 'toplevel'>, transcriptPath: unknown): boolean {
   if (typeof transcriptPath !== 'string') return false
@@ -92,4 +94,12 @@ export function clientKeepsSessionIn(self: Pick<GitSelf, 'cwd' | 'toplevel'>, tr
 export function sameCheckout(a: string | null, b: string | null): boolean {
   if (a === null || b === null) return a === b
   return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b
+}
+
+/** D1884: whether the checkout a session is registered in is still there: its
+ *  top still holds a `.git`, a directory or a worktree's file. A directory
+ *  left behind by a removed worktree (build output) is no checkout. A
+ *  registration outside git names no checkout that could be gone. */
+export function checkoutStands(toplevel: string | null): boolean {
+  return toplevel === null || existsSync(join(toplevel, '.git'))
 }

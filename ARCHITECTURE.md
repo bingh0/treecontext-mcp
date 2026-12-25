@@ -442,9 +442,10 @@ who is speaking. The store stamps the writer instead
 - The session-start hook registers the session's **self** on every
   start of its own (a subagent's compaction, which Claude Code announces
   under the session's id, is not one, D1881; a compaction in another
-  checkout than the one registered moves the session only where the folder
-  of its transcript says that Claude Code itself moved it, which it does not
-  say of a worktree a `WorktreeCreate` hook made, D1884) — worktree (a linked worktree's directory name, none for the main
+  checkout than the one registered moves the session only where the registered
+  one is gone, or the folder of its transcript says that Claude Code itself
+  moved it, which it does not say of a worktree a `WorktreeCreate` hook made,
+  D1884) — worktree (a linked worktree's directory name, none for the main
   checkout), branch, directory, git top level and common dir, read by
   `hooks/git-self.ts` — and on every source but `compact` retires any
   subagent still live under the session. SubagentStart registers a

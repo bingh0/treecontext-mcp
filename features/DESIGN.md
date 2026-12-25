@@ -224,7 +224,8 @@ ratification. [ruled: D253] The constraints the build must not cross:
   compaction, which the client announces as a start under the session's id,
   is not the session's start and changes nothing of it. [ruled: D1881] A
   compaction of the session's own moves it to another checkout only where
-  the folder of its transcript says that the client itself moved it; the
+  the folder of its transcript says that the client itself moved it, or where
+  the checkout it is registered in is gone, a removed worktree; the
   directory a shell stands in does not say so. The folder does not follow
   the client into a worktree that a `WorktreeCreate` hook made, so that
   session stays where it is registered until a start inside the worktree.

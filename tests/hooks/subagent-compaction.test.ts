@@ -139,7 +139,7 @@ describe('a subagent\'s compaction is not its session\'s start (D1881)', () => {
 })
 
 it('the recordings hold what these tests rest on: a compaction names its subagent, and a session\'s own names none', () => {
-  for (const file of [IN_WORKTREE, OF_WORKFLOW, 'subagent-in-main-compacts.ndjson', 'enter-worktree-then-compact.ndjson', 'cd-into-worktree-then-compact.ndjson']) {
+  for (const file of [IN_WORKTREE, OF_WORKFLOW, 'subagent-in-main-compacts.ndjson', 'enter-worktree-then-compact.ndjson', 'cd-into-worktree-then-compact.ndjson', 'worktree-removed-then-compact.ndjson']) {
     const three = recordedSession('2.1.358', file).filter((e) => ['PreCompact', 'PostCompact'].includes(String(e['hook_event_name'])) || e['source'] === 'compact')
     expect(three.map((e) => e['hook_event_name']), file).toEqual(['PreCompact', 'SessionStart', 'PostCompact'])
     const ids = new Set(three.map((e) => e['agent_id']))
@@ -297,6 +297,41 @@ describe('a compaction in another checkout than the one registered (D1884)', () 
     const run = runHook(w, 'session-start', { ...start, cwd: worktree, transcript_path: folder(w, w.repo!, session) })
     expect(placeOf(w, session)).toMatchObject({ branch: 'renamed', cwd: worktree })
     expect(says(run.stdout)).toContain('on the branch "renamed"')
+  }, LONG)
+
+  it.each([
+    ['', false],
+    [', though a directory with build output is left in its place', true],
+  ])('of a session whose worktree was removed, registers it where Claude Code went on%s', async (_of, leftover) => {
+    const w = world()
+    await openGitWorld(w)
+    const plan = await mcpNote(w, 'plan: wire the login form; next: write its tests', { next_session: true })
+    const events = recordedSession('2.1.358', 'worktree-removed-then-compact.ndjson')
+    const compactStart = events.findIndex((e) => e['source'] === 'compact')
+    // What the recording holds: started in the worktree, compacted in the
+    // main checkout, its transcript left in the worktree's folder.
+    expect(events[0]).toMatchObject({ source: 'startup', cwd: '/probe/work/.claude/worktrees/feat' })
+    expect(events[compactStart]).toMatchObject({ cwd: '/probe/work' })
+    expect(new Set(events.map((e) => String(e['transcript_path']).split('/').at(-2)))).toEqual(new Set(['-probe-work--claude-worktrees-feat']))
+    const session = String(events[0]!['session_id'])
+    w.u36 = { events, session, compactStart }
+    const worktree = join(w.repo!, '.claude', 'worktrees', 'feat')
+    execFileSync('git', ['worktree', 'add', '-q', '-b', 'of-feat', worktree], { cwd: w.repo!, stdio: 'ignore' })
+    deliver(w, (l) => l === 0)
+    expect(placeOf(w, session)).toMatchObject({ worktree: 'feat', cwd: worktree })
+    // The act of the agent's first command.
+    execFileSync('git', ['worktree', 'remove', '--force', worktree], { cwd: w.repo!, stdio: 'ignore' })
+    if (leftover) mkdirSync(join(worktree, 'dist'), { recursive: true })
+    const compacted = deliver(w, (l) => l > 0 && l <= compactStart).at(-1)!
+    expect(placeOf(w, session)).toMatchObject({ worktree: null, branch: 'main', cwd: w.repo!, toplevel: w.repo! })
+    expect(says(compacted.stdout.join(''))).toBe(AT_HOME)
+    // The chapter it then writes is the main lane's, and replaces its plan.
+    w.sessionId = session
+    const chapter = await mcpNote(w, 'chapter: the branch is finished; next: release it', { next_session: true }, { supersedes: [String(plan['node_id'])] })
+    expect(chapter).toMatchObject({ writer: 'main', writer_src: 'self' })
+    const { packet } = freshStart(w, 'main')
+    expect(packet).toContain('chapter: the branch is finished')
+    expect(packet).not.toContain('plan: wire the login form')
   }, LONG)
 
   it('of a session with no registration, registers it where the event is; a start that is no compaction registers wherever it is', async () => {

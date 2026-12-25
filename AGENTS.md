@@ -859,7 +859,9 @@ node dist/server/cli.js doctor      # after a build
   where `clientKeepsSessionIn` says so (D1884, git-self.ts): the folder of
   `transcript_path` named for a directory from the event's own up to its
   checkout's top, compared whole, never by prefix (a worktree's folder name
-  begins with the main checkout's). The folder does not follow the client into
+  begins with the main checkout's), or where the registered checkout is gone
+  (`checkoutStands`: no `.git` at its top; the client goes on elsewhere when
+  a session's worktree is removed, its transcript left behind). The folder does not follow the client into
   a worktree a `WorktreeCreate` hook made: that session stays registered where
   it started until a start inside the worktree, a known limit. Never place a Claude Code session by a
   compaction's `cwd` alone; every other source registers where it is, and so

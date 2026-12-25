@@ -243,7 +243,11 @@ its role. See ARCHITECTURE.md §8.
   therefore stays registered in the checkout it was started in, through its
   compactions and through a resume from that checkout, and its packet says
   so. Claude Code started inside the worktree, or with `--worktree`, is
-  registered there from its start. The same rule keeps a
+  registered there from its start. A registration is kept only while its
+  checkout is there: when the worktree a session was started in is removed,
+  the client goes on in the main checkout and leaves the transcript in the
+  old folder (recorded on 2.1.358), and the next compaction registers the
+  session where the client went on. The same rule keeps a
   session in place where a client below 2.1.323 sends a subagent's
   compaction without its `agent_id`; such a client's subagent is still
   handed the session's packet and leaves its recovery note. A Codex CLI

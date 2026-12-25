@@ -223,5 +223,23 @@
   "test": "tests/hooks/subagent-compaction.test.ts",
   "filter": "is the name the client itself wrote",
   "note": "u36-compaction-lane, the fix round, 2026-12-25"
+ },
+ {
+  "name": "u36 D1884 [12]: a session is held in a worktree that was removed",
+  "file": "src/hooks/session-start.ts",
+  "find": " && checkoutStands(known.toplevel)",
+  "replace": "",
+  "test": "tests/hooks/subagent-compaction.test.ts",
+  "filter": "of a session whose worktree was removed",
+  "note": "u36-compaction-lane, the second fix round, 2026-12-25"
+ },
+ {
+  "name": "u36 D1884 [13]: a directory left where the worktree was counts as the checkout",
+  "file": "src/hooks/git-self.ts",
+  "find": "existsSync(join(toplevel, '.git'))",
+  "replace": "existsSync(toplevel)",
+  "test": "tests/hooks/subagent-compaction.test.ts",
+  "filter": "though a directory with build output is left",
+  "note": "u36-compaction-lane, the second fix round, 2026-12-25"
  }
 ]

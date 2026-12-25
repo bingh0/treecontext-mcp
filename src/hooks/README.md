@@ -200,7 +200,8 @@ never a dependency of the other two hooks on that signal.
   compaction registers it in another checkout only where the folder of its
   transcript is named for that checkout (D1884, `registerAtStart`,
   `clientKeepsSessionIn`): a `cd` moves the event's directory, not the
-  session. The folder does not follow the client into a worktree a
+  session. So it does where the registered checkout is gone, a worktree that
+  was removed (`checkoutStands`). The folder does not follow the client into a worktree a
   `WorktreeCreate` hook made, so such a session stays registered where it
   started. Codex CLI's is registered where its event is, the session's own
   directory. A session holding a worker's ticket
