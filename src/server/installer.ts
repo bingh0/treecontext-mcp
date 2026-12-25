@@ -6962,7 +6962,8 @@ export async function doctor(): Promise<DiagnosticResult[]> {
       results.push({
         check: 'Store schema', status: 'error',
         detail: `${ahead.join('; ')} — newer than this build (max v${maxSupportedVersion})`,
-        fix: 'Upgrade treecontext: npm install -g treecontext@latest',
+        // D1857: the package this build is, on the tag its betas ship under.
+        fix: `Upgrade treecontext: npm install -g ${packageName()}@beta`,
       })
     }
     if (unreadable.length > 0) {
@@ -8767,13 +8768,14 @@ export async function dumpDebugLogs(): Promise<void> {
 
 // ── Helpers ─────────────────────────────────────────────────────────
 
-function getVersion(): string {
+function ownPackageJson(): { name?: string; version?: string } {
   try {
-    const pkg = JSON.parse(
-      readFileSync(join(import.meta.dirname ?? '.', '../../package.json'), 'utf8'),
-    ) as { version: string }
-    return pkg.version
+    return JSON.parse(readFileSync(join(import.meta.dirname ?? '.', '../../package.json'), 'utf8')) as { name?: string; version?: string }
   } catch {
-    return 'unknown'
+    return {}
   }
 }
+
+const getVersion = (): string => ownPackageJson().version ?? 'unknown'
+/** The name this package is installed by. */
+const packageName = (): string => ownPackageJson().name ?? 'treecontext-mcp'

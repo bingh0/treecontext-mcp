@@ -385,5 +385,32 @@
   "test": "tests/journal/shards/journal-install.test.ts",
   "filter": "doctor finds nothing wrong with a hook of the developer's",
   "note": "u30-install-fixes, 2026-12-25; audit subject 3, B4; the scenario's own binding"
+ },
+ {
+  "name": "u30 D1857 [1]: doctor names another package, as before",
+  "file": "src/server/installer.ts",
+  "find": "npm install -g ${packageName()}@beta`",
+  "replace": "npm install -g treecontext@latest`",
+  "test": "tests/server/doctor-store-schema.test.ts",
+  "filter": "the one case that cannot self-heal",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 1, finding 2"
+ },
+ {
+  "name": "u30 D1857 [2]: the right package on the wrong tag",
+  "file": "src/server/installer.ts",
+  "find": "npm install -g ${packageName()}@beta`",
+  "replace": "npm install -g ${packageName()}@latest`",
+  "test": "tests/server/doctor-store-schema.test.ts",
+  "filter": "the one case that cannot self-heal",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 1, finding 2"
+ },
+ {
+  "name": "u30 D1857 [3]: the charter's row names another package",
+  "file": "src/server/installer.ts",
+  "find": "npm install -g ${packageName()}@beta`",
+  "replace": "npm install -g treecontext@beta`",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "doctor names this package where a newer treecontext has opened a store",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 1, finding 2; the scenario's own binding"
  }
 ]

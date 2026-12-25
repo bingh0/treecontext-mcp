@@ -1021,3 +1021,11 @@ Feature: Journal install — setup is auditable, reversible, and honest
     Given treecontext installed, beside hooks of the developer's that run "bash ~/opt/etc-tools/greet.sh" and a script of theirs called tc-notes
     When doctor runs
     Then Claude Code's row says the hooks are installed, and of no hook that it will not run
+
+  @D1857 @D51
+  Scenario: doctor names this package where a newer treecontext has opened a store
+    Given a store a newer treecontext than this one has opened
+    When doctor runs
+    Then the store's row gives the whole command that installs the newest beta of this package, by the name the package carries
+    # It named a package that is not treecontext's, so the one way out doctor
+    # offers failed for everyone.

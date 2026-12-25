@@ -9690,3 +9690,11 @@ D1856 2026-12-25 [I]
   serves: N9
   touches: D1544 D1854 D1855 D51
 # the audit of 2026-12-24, subject 3, finding B4, with its second reader's fix (grading only what `isOwnHookCommand` owns turns five tests of old spellings red); a script of the developer's that has the very name of one of treecontext's, in a folder of their own, is still graded; src/server/hook-command-owner.ts `namesHookScript`; unit u30-install-fixes
+
+D1857 2026-12-25 [I]
+  resp:  `D51`'s fix commands, for a store a newer treecontext has opened: doctor's row gives `npm install -g treecontext-mcp@beta`, the name read from the package's own `package.json` and the tag its betas ship under, as the README and install have it [I]
+  ->     structural
+  sib:   none -- a command that names a package that is not treecontext's is what this prevents, not a behaviour
+  serves: N9
+  touches: D51
+# the audit of 2026-12-24, subject 1, finding 2, in every release up to `0.1.0-beta.5`; its test held the first words of the command, which the wrong name has too; src/server/installer.ts `packageName`; unit u30-install-fixes

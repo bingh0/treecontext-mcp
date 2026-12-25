@@ -9,10 +9,12 @@
  */
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { expect } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { type InstallWorld, openInstallWorld, setClaudeVersion, tcCli } from '../install-harness.js'
 import { claudeHooksBlock } from '../../../src/server/installer.js'
+import { maxSupportedVersion } from '../../../src/persistence/migrations/index.js'
 
 const readJson = (p: string): Record<string, unknown> => JSON.parse(readFileSync(p, 'utf8')) as Record<string, unknown>
 const writeJson = (p: string, v: unknown): void => writeFileSync(p, JSON.stringify(v, null, 2) + '\n')
@@ -263,5 +265,21 @@ export const installU30FixesDefiner = (reg: Registry<InstallWorld>): void => {
     expect(row).toMatch(/^\[ok\]/)
     expect(row).toContain('hooks installed')
     expect(w.irun!.out).not.toMatch(/will not run|capture records nothing/)
+  })
+
+  reg.define(/^a store a newer treecontext than this one has opened$/, async (w: InstallWorld) => {
+    await openInstallWorld(w, ['.claude'])
+    const dir = join(w.ihome!, '.treecontext', 'stores', 'mine')
+    mkdirSync(dir, { recursive: true })
+    const db = new DatabaseSync(join(dir, 'treecontext.db'))
+    db.exec(`CREATE TABLE t (x); PRAGMA user_version = ${maxSupportedVersion + 1}`)
+    db.close()
+  })
+
+  reg.define(/^the store's row gives the whole command that installs the newest beta of this package, by the name the package carries$/, (w: InstallWorld) => {
+    const { name } = readJson(join(import.meta.dirname, '..', '..', '..', 'package.json')) as { name: string }
+    const row = doctorRow(w.irun!.out, 'Store schema: ')
+    expect(row).toMatch(/^\[err\].*newer than this build/)
+    expect(row.split('\n')[1]!.trim()).toBe(`fix: Upgrade treecontext: npm install -g ${name}@beta`)
   })
 }
