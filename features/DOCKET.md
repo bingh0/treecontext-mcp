@@ -9760,6 +9760,27 @@ D1837 2026-12-25 [I]
   touches: D1835 D4
 # the builder's wording (unit u26-trail-preview), for the owner's read: the ruled words ask for the row's full length and its id; the report's own length and the summary's id are added, since the scenario of the coordinator's notes says "the report's full length" and the row is longer than its report
 
+D1839 2026-12-25 [V]
+  resp:  the dependency bump that `D1714` left open for `0.1.0-beta.6` is made on a branch of its own, one step to a commit, in this order: gherkin-node-test at `0.13`, pinned exactly, if it is out; the vitest family together; `@types/node`; `oxlint` alone; the full suite and the matrix of three systems run on that branch alone; and the dependency bot's pull requests are closed as replaced, never merged to `main` [V]
+  ->     structural
+  serves: N26
+  touches: D1714 D322
+# the owner's ruling of 2026-12-02, by a structured question: the option he chose, in the coordinator's wording (recs-smalls, Part 1 item 11 and Part 2 C7); written here by unit u27-dependencies
+
+D1840 2026-12-25 [I]
+  resp:  each development dependency this package declares stands at the latest stable version of `2026-12-25`: `vitest` and `@vitest/coverage-v8` `5.1.2`, `@types/node` `26.6.12`, `oxlint` `1.99.0`, `tsx` `4.23.16`, `vite` `8.4.6`, `@modelcontextprotocol/client` `2.6.0`, `typescript` `7.1.2`, and `cross-spawn`, which only that test client brings, `7.1.2`, the newest it admits; gherkin-node-test `0.13` was not out, and `0.12.1` stays [I]
+  ->     structural
+  serves: N26
+  touches: D1839 D322
+# the builder's reading: the order after `oxlint` (`tsx`, `vite`, the test client, `cross-spawn`, and `typescript`, which neither the ruling nor the bot names but `D322` asks for), a commit for each, and the registry's newest over the bot's older numbers are not in the ruling's words; the results are in docs/build/beta.6/u27-dependencies.md
+
+D1841 2026-12-25 [I]
+  resp:  the MCP SDK the package ships, `@modelcontextprotocol/server`, has `2.6.0` in place of `2.4.0` as the lowest version accepted, which is the version this repository tests; a new install of either already gets `2.6.0`, and with it `@opentelemetry/api`, which the SDK requires since `2.5.0`, because npm takes the newest version the range admits; treecontext leaves the SDK's telemetry off, and its tool list and replies are as before [I]
+  ->     structural
+  serves: N26 N1
+  touches: D1839 D1840 D322
+# the builder's, in a commit of its own for the owner to keep or drop: `D322` asks for every release dependency at its latest stable, and the brief of u27-dependencies held the shipped packages back for his choice; what was compared on both versions is in docs/build/beta.6/u27-dependencies.md
+
 D1842 2026-12-24 [V]
   resp:  on macOS nothing is built for an import whose `path` differs from the handoff file's own name only in letter case until one probe on the macOS lane of the release matrix has run; only if the probe shows the problem, the import's echo held, does a difference in letter case alone count as the same name there, as on Windows since `D1725`; a path through a linked folder never counts [V]
   ->     structural

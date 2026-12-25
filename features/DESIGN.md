@@ -779,6 +779,10 @@ ratification. [ruled: D253] The constraints the build must not cross:
   three of its tool call, and the import's strict arguments held against
   real sessions. [ruled: D1801, D1802] The worker skills are not released
   with beta.6 and are scoped first. [ruled: D1803]
+  Amended 2026-12-25 (beta.6, development only): the dependency bump, a
+  step to a commit on a branch of its own, and the versions it reached.
+  [ruled: D1839, D1840] And the MCP SDK the package ships, at `2.6.0`,
+  its telemetry left off. [ruled: D1841]
   Amended 2026-11-28: on Claude Code a treecontext call's agent is read
   from the call's own record before any time rule. Install wires
   PreToolUse for treecontext's own tools to a hook that writes one file
