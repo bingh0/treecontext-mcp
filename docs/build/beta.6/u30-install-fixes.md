@@ -100,8 +100,10 @@ between two mutants, so it does not keep a second runner out of one tree. Not ch
 
 ## Wrong claims of the notes
 
-- None in the verified reports. My own first dating of D1854 was wrong and is corrected in `e3d9eed`: in `settings.json`
-  the `cli.js hook` form was deleted by beta.5 only; earlier releases deleted anything holding `tc-`.
+- None in the verified reports. My own first dating of D1854 was wrong, and so was its correction in `e3d9eed`. As the second review
+  measured it on all seven releases: in `settings.json`, install deleted the `cli.js hook` form from beta.2.1 on;
+  uninstall deleted it in beta.5, and anything holding `tc-` up to beta.4. No install deleted a `tc-` line in a group
+  of the developer's.
 
 ## Tests run
 
