@@ -9633,7 +9633,7 @@ D1888 2026-12-25 [I]
   sib:   none -- a status that is one line on an invalid time is what this prevents, not a behaviour
   serves: N23 N5
   touches: D1887 D1863 D184
-# the brief of unit u37-odd-dates (batch 10): a moment no calendar holds is shown as unknown, in words, beside the number the file gave; a date below `2^53` but past the calendar's end (`8.64e12` seconds) failed the status although the store handed it over; one helper, src/packet-limit.ts `isoMoment`; held by tests/odd-dates.test.ts and rows of tests/mutants/u37-odd-dates.json
+# the brief of unit u37-odd-dates (batch 10): a moment no calendar holds is shown as unknown, in words, beside the number the file gave; a date below `2^53` but past the calendar's end (`8.64e12` seconds) failed the status although the store handed it over; one helper, src/packet-limit.ts `isoMoment`; the doctor's row on workflow runs goes through it too, since a restored archive gives a launch its moments (note 3 of docs/build/beta.6/review-u37-odd-dates.md); held by tests/odd-dates.test.ts and rows of tests/mutants/u37-odd-dates.json
 
 D1889 2026-12-25 [I]
   resp:  the recency part of a search's ranking (`D273`) takes an entry whose date no calendar holds as the oldest of the entries it ranks, so such a date never gives it the first place by itself, now or later; it is still found by its words, and an order by time (`sort_by`) stays the order of the numbers; the retention sweep takes such an entry of a restored archive as the oldest too, so it never counts as the present session (`D221`), whose place would send the real one to the archive [I]

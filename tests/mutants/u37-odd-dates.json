@@ -239,7 +239,7 @@
   "find": "(onCalendar(h.createdAt) ? h.createdAt : -Number.MAX_VALUE)",
   "replace": "h.createdAt",
   "test": "tests/odd-dates.test.ts",
-  "filter": "of two entries that match a search alike",
+  "filter": "of three entries that match a search alike",
   "note": "u37-odd-dates, 2026-12-25"
  },
  {
@@ -250,5 +250,41 @@
   "test": "tests/odd-dates.test.ts",
   "filter": "nor does it move the present session out",
   "note": "u37-odd-dates, 2026-12-25"
+ },
+ {
+  "name": "u37 D1889 [29]: the ranking sorts an impossible date as the newest and ranks it as the oldest",
+  "file": "src/flat-store.ts",
+  "find": "[...hits].sort((a, b) => newness(b) - newness(a))",
+  "replace": "[...hits].sort((a, b) => b.createdAt - a.createdAt)",
+  "test": "tests/odd-dates.test.ts",
+  "filter": "of three entries that match a search alike",
+  "note": "u37-odd-dates, 2026-12-25, after its review"
+ },
+ {
+  "name": "u37 D1888 [30]: the doctor's row on workflow runs",
+  "file": "src/field-check.ts",
+  "find": "import { isoMoment as iso } from './packet-limit.js'",
+  "replace": "const iso = (sec: number): string => new Date(sec * 1000).toISOString()",
+  "test": "tests/odd-dates.test.ts",
+  "filter": "the moments a restored archive gives",
+  "note": "u37-odd-dates, 2026-12-25, after its review"
+ },
+ {
+  "name": "u37 D1888 [31]: the moment a run's workflow was noticed stopped",
+  "file": "src/run-read.ts",
+  "find": "noticed_at: isoMoment(census.unlistedAt)",
+  "replace": "noticed_at: new Date(census.unlistedAt * 1000).toISOString()",
+  "test": "tests/odd-dates.test.ts",
+  "filter": "the moments a restored archive gives",
+  "note": "u37-odd-dates, 2026-12-25, after its review"
+ },
+ {
+  "name": "u37 D1888 [32]: the moments a run was launched",
+  "file": "src/run-read.ts",
+  "find": "census.launchedAt!.map(isoMoment)",
+  "replace": "census.launchedAt!.map((t) => new Date(t * 1000).toISOString())",
+  "test": "tests/odd-dates.test.ts",
+  "filter": "the moments a restored archive gives",
+  "note": "u37-odd-dates, 2026-12-25, after its review"
  }
 ]

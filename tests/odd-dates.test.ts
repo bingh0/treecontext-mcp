@@ -18,8 +18,9 @@ import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
 import { FlatStore, type FlatStoreOptions } from '../src/flat-store.js'
 import { createServer } from '../src/server/server.js'
 import { openNodeSqlite, openRaw } from '../src/persistence/node-sqlite.js'
+import { readWorkflowRuns, workflowRunsRow } from '../src/field-check.js'
 import { insertHeldEvent } from '../src/persistence/held-events.js'
-import { clientKindLine, registerSelf, type GitSelf } from '../src/persistence/session-registry.js'
+import { clientKindLine, registerSelf, registerSubagent, type GitSelf } from '../src/persistence/session-registry.js'
 import { momentText } from '../src/first-moment.js'
 import { heardAt } from '../src/heard-at.js'
 import { isoMoment } from '../src/packet-limit.js'
@@ -195,6 +196,25 @@ describe('D1887: an entry dated by any number a file can hold is read by every r
   })
 })
 
+describe('D1888: the moments a restored archive gives a workflow\'s launches', () => {
+  it('the read of the run and the doctor\'s row on workflow runs say them as unknown', async () => {
+    const words = 'unknown (no calendar holds 1000000000000000000 seconds)'
+    const w = await world()
+    const launch = (task: string, at: string, unlisted: string): string =>
+      `{"task_id":"${task}","run":"r1","session_id":"x","launched_at":${at},"unlisted_at":${unlisted},"unlisted_by":"stop"}`
+    const open = entry('open', 'wombat open', '1760000000', { kind: 'run-open', run: 'r1', task_id: 't1', opened_via: 'workflow-launch', session_id: 'x' })
+    await w.store.importJson(fileOf(open).replace(/\}$/, `,"workflow_launches":[${launch('t1', '1760000000', '1760000001')},${launch('t2', '1e18', '1e18')}]}`))
+    const db = openRaw(w.path)
+    try {
+      registerSubagent(db, 'x', 'a1', 'workflow-subagent', MAIN, 1760000000)
+      db.prepare("UPDATE session_registry SET workflow_run = 'r1' WHERE agent_id = 'a1'").run()
+      const read = (await w.tool('treecontext_export', { run: 'r1' }))['run_read'] as Reply
+      expect(read['facts']).toMatchObject({ noticed_at: words, launched_at: ['2025-10-09T08:53:20.000Z', words] })
+      expect(workflowRunsRow(readWorkflowRuns(db))!.detail).toContain(`noticed ${words}, no result arrived`)
+    } finally { db.close() }
+  })
+})
+
 describe('D1887: the finding\'s file, through the real import tool and the real hooks', () => {
   it('a search, an export, the status and the packet after a /clear read past the entry dated 1e18', async () => {
     const w: CaptureWorld = { defer: (fn) => { closers.push(fn) } }
@@ -310,12 +330,12 @@ describe('D1888: a moment is written as text, and one no calendar holds as unkno
 })
 
 describe('D1889: an impossible date is not the newest', () => {
-  it.each(['1e18', '1e300', '1e999'])('of two entries that match a search alike, the one dated %s comes second', async (date) => {
+  it.each(['1e18', '1e300', '1e999'])('of three entries that match a search alike, the one dated %s comes last', async (date) => {
     const w = await world()
-    await w.tool('treecontext_import', { data: fileOf(entry('odd', 'wombat plan', date), entry('dated', 'wombat plan', '1760000000')), label: 'plan.json' })
+    await w.tool('treecontext_import', { data: fileOf(entry('odd', 'wombat plan', date), entry('dated', 'wombat plan', '1760000000'), entry('older', 'wombat plan', '1750000000')), label: 'plan.json' })
     const order = async (args: Reply): Promise<string[]> => ((await w.tool('treecontext_query', { query: 'wombat', top_k: 5, ...args }))['results'] as Array<{ nodeId: string }>).map((h) => h.nodeId)
-    expect(await order({})).toEqual(['dated', 'odd'])
-    expect(await order({ sort_by: 'reverse_chronological' }), 'an order by time is the order of the numbers').toEqual(['odd', 'dated'])
+    expect(await order({})).toEqual(['dated', 'older', 'odd'])
+    expect(await order({ sort_by: 'reverse_chronological' }), 'an order by time is the order of the numbers').toEqual(['odd', 'dated', 'older'])
   })
 
   it('nor does it move the present session out in the retention sweep', async () => {
