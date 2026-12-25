@@ -1,0 +1,11 @@
+[
+ {
+  "name": "old lanes: the main agent of a known session is not told of its chain's old lanes",
+  "file": "src/search-aside.ts",
+  "find": "  const without = lanes.filter((l) => l.outcome !== OUTCOME_WITH_SUMMARY)\n  const of =",
+  "replace": "  const without = lanes.filter((l) => l.outcome !== OUTCOME_WITH_SUMMARY && !(scope === 'chain' && l.outcome === OUTCOME_NO_END))\n  const of =",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "lanes from before beta.5 whose end was never recorded",
+  "note": "u34-test-debt, 2026-12-25: the audit's subject 6, finding 2 (a survivor while the scenario asked as a caller the journal does not know); D1780, D748"
+ }
+]
