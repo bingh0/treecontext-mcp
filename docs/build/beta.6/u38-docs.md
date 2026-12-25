@@ -127,3 +127,36 @@ and subagent summaries"**, though a tagged decision goes in too. Example: you co
 next session is in it, unsaid by the file's head. Against changing the words: D177 (`[V]`) rules "summaries only, the chapter summaries
 and subagent summaries", so it may be the export that is to change, not its words. The README and the skill now say what the build
 does. Recommendation: keep the export, and say "and other notes tagged for the next session" in both, after beta.6.
+
+## After the second review
+
+On `docs/build/beta.6/review-u38-docs-2.md`. Run on a clean export of 1ad6ae4, built, and the published `0.1.0-beta.5` and
+`0.1.0-beta.4`, in one throw-away home; notes written through each build's server over stdio, the servers killed with SIGKILL.
+
+| Note | Run, and seen | Done |
+| --- | --- | --- |
+| 1, a project first used under beta.6 | 30 notes, killed: a `-wal` of 1.4 MB, and only `treecontext.db.pre-migration-v5.bak`, with 0 rows. **With the `-wal` and `-shm` deleted, beta.6 opens the store with 0 notes: all 30 are gone.** beta.5 on the untouched folder: `SchemaVersionError`, 56 against 54. The folder moved out of `stores/`: beta.5 starts an empty journal under the same name and takes notes. That one moved out and the first put back, its `-wal` with it: beta.6 has all 30 | README, "Going back": step 3 is now for a folder that holds `...pre-migration-v54.bak` alone, and a paragraph follows it: a `-wal` is deleted only where a copy is put back, what such a project keeps, how to get it back |
+| 1, found on the way | a store beta.4 wrote (37) and beta.6 opened first: its copy is `-v37`, no `-v54`. Put back with the `-wal` deleted, beta.5 opens it with its 3 notes | the paragraph's last sentence |
+| 2 | a bookmark, then a developer's turn, then a decision: "No developer turn has arrived since the chapter summary" | the skill: "since the newer of that pointer and the bookmark" |
+| 3 | read: `src/server/cli.ts`, the help of `export` | added to the owner's item, below; no word of the build changed |
+| 4 | a decision newer than the chapter, and a newer bookmark: the fresh start's lines give both, the decision by its kind. A search with room for one: no pointer; with room for three: the last place is the searching session's own pointer, for each of two sessions | `ARCHITECTURE.md` §8, both phrases |
+| 5 | an edited `tc-stop` and an edited skill: both kept and named by uninstall, the other scripts gone | `docs/security.md` §8, one sentence |
+| 6, short ids | the fewest characters the reader takes, and the key the reply adds, read from the build | a case in `tests/server/export-prefix.test.ts`. The new rows of the README's tables still have no test |
+
+The owner's item on `treecontext_export`'s words (under "Fix round") has **two more places** beside the two it names, all to be
+changed together or not at all: the tool's `form`, and in the command line's own help, `treecontext export <path>`: "this
+project's chapter summaries and subagent summaries". The question and the recommendation stand.
+
+For the owner, one more: **the notes of such a project can be carried to beta.5, and the README does not say so.** Run: beta.6's
+`treecontext export w.json --whole --yes`, then beta.5's `treecontext import w.json`: 30 of 30 landed, as a handoff's entries, not
+as the project's own. Against saying it: a whole export carries captured output with any secret in it, and going back is rare.
+Recommendation: leave it out of the README.
+
+Tests: the README case holds the new step and the paragraph; the packet case has a bookmark and a turn older than the decision, and
+holds the skill's words. Mutant rows 22 to 27 are new, 18 and 20 re-aimed. Row 2 survived once, since the copy's name now stands
+twice in the paragraph: the case reads the sentence that names it. All 27 by name: 27 RED, 12 controls green.
+
+Run after the last change: `release-notes-words`, `pointer-label`, `instructions-drift`, `readme-commands`, `export-prefix`,
+`tool-words`, `mutation-table-guard`: 131 passed; `feature-guards` with the shards `journal-clients` and `journal-agent-surface`: 112
+passed. Typecheck, lint, release-scan clean; docket lint with the corpus 206. The `-v54` road was run again by the new step 3: beta.5
+opened the copy with its 3 notes and took one. Not run: the full suite, Windows, macOS, a live client, the npm line.
