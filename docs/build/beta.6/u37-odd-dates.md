@@ -176,8 +176,9 @@ key fail: on the base with "Value is too large", on this branch with "UNIQUE con
 **Run**, at a load of 5 to 10, no failure that looked like load: `tests/odd-dates.test.ts` (32), `field-check`, `release-notes-words`,
 `feature-guards`, `mutation-table-guard`, `import-cycles`, `import-graph-cycles`: passed. Typecheck, lint, release-scan: clean. Docket lint with the corpus: 154, as before.
 Mutants: the four new rows (29 to 32) and D1889's two (26, whose filter follows the test's new name, and 28): 6 RED. Row 30 is note
-3's fix undone, so it is its revert check too. Not run: the built doctor (the test reads the row's own two functions, on a store file
-an archive was restored into), the full suite, the other rows of the changed files.
+3's fix undone, so it is its revert check too. The built `doctor`, in a throw-away home, after a restore
+whose launch has `unlisted_at` of `1e18`: both rows are there. (`import-cycles` starts the built command: it failed until this worktree was
+built.) Not run: the full suite, the other rows of the changed files.
 
-Counts for the new bindings: hollow 0 / half-lit 0 / vacuous 0 / narrowed 1 (the doctor's row without the doctor's command) / unlit 0 /
+Counts for the new bindings: hollow 0 / half-lit 0 / vacuous 0 / narrowed 1 (the test reads the doctor's row by its own two functions, not by the command) / unlit 0 /
 absent 0 / mirror 0. Still unlit from before: `closed_at`, `archived_at`, `imported_at` and the client's words of a run's read.
