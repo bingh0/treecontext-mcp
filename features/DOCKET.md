@@ -9563,11 +9563,11 @@ D1839 2026-12-25 [V]
 # the owner's ruling of 2026-12-02, by a structured question: the option he chose, in the coordinator's wording (recs-smalls, Part 1 item 11 and Part 2 C7); written here by unit u27-dependencies
 
 D1840 2026-12-25 [I]
-  resp:  each development dependency the order of `D1839` or the bot's two pull requests name stands at the latest stable version of `2026-12-25`: `vitest` and `@vitest/coverage-v8` `5.1.2`, `@types/node` `26.6.12`, `oxlint` `1.99.0`, `tsx` `4.23.16`, `vite` `8.4.6`, `@modelcontextprotocol/client` `2.6.0`, and `cross-spawn`, which only that test client brings, `7.1.2`, the newest it admits; gherkin-node-test `0.13` was not out, and `0.12.1` stays [I]
+  resp:  each development dependency this package declares stands at the latest stable version of `2026-12-25`: `vitest` and `@vitest/coverage-v8` `5.1.2`, `@types/node` `26.6.12`, `oxlint` `1.99.0`, `tsx` `4.23.16`, `vite` `8.4.6`, `@modelcontextprotocol/client` `2.6.0`, `typescript` `7.1.2`, and `cross-spawn`, which only that test client brings, `7.1.2`, the newest it admits; gherkin-node-test `0.13` was not out, and `0.12.1` stays [I]
   ->     structural
   serves: N26
   touches: D1839 D322
-# the builder's reading: the order after `oxlint` (`tsx`, `vite`, the test client, `cross-spawn`), a commit for each, and the registry's newest over the bot's older numbers are not in the ruling's words; the results are in docs/build/beta.6/u27-dependencies.md
+# the builder's reading: the order after `oxlint` (`tsx`, `vite`, the test client, `cross-spawn`, and `typescript`, which neither the ruling nor the bot names but `D322` asks for), a commit for each, and the registry's newest over the bot's older numbers are not in the ruling's words; the results are in docs/build/beta.6/u27-dependencies.md
 
 D1841 2026-12-25 [I]
   resp:  the MCP SDK the package ships, `@modelcontextprotocol/server`, has `2.6.0` in place of `2.4.0` as the lowest version accepted, which is the version this repository tests; a new install of either already gets `2.6.0`, and with it `@opentelemetry/api`, which the SDK requires since `2.5.0`, because npm takes the newest version the range admits; treecontext leaves the SDK's telemetry off, and its tool list and replies are as before [I]

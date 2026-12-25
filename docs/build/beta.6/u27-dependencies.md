@@ -1,8 +1,8 @@
 # u27-dependencies: the development dependencies at their latest versions, and the shipped MCP SDK as a choice
 
-Branch `b6/u27-dependencies`, base `68830e2`. Docket rows D1839 [V], D1840 [I], and D1841 [I] in the last commit
-only. No scenario, no source file, no migration. A second builder finished it: the first made `node_modules` with
-`npm ci`, built `dist` and ran the baseline, and moved no package.
+Branch `b6/u27-dependencies`, base `68830e2`. Docket rows D1839 [V], D1840 [I], and D1841 [I], which came
+with step 8 alone. No scenario, no source file, no migration. A second builder finished it: the first made
+`node_modules` with `npm ci`, built `dist` and ran the baseline, and moved no package.
 
 Versions are the registry's `latest` on 2026-12-25. The bot's pull requests (21 and 19) are older for three packages:
 `oxlint` (1.98.0 there), `vite` (8.4.4) and the MCP SDK (2.5.0). Neither pull request was closed or touched.
@@ -18,9 +18,9 @@ Versions are the registry's `latest` on 2026-12-25. The bot's pull requests (21 
 | 5 | `vite` | 8.3.8 | 8.4.6 | development | a minor, no breaking change named, with rolldown 1.2.19 to 1.6.0; its development server no longer adds `require()` to a file with no import or export | green |
 | 6 | `@modelcontextprotocol/client` | 2.4.0 | 2.6.0 | development (the tests' and the benchmarks' client) | see the server package below; a new dependency, `@opentelemetry/api` | green against the server package still at 2.4.0 |
 | 7 | `cross-spawn` (lock file only) | 7.0.6 | 7.1.2 | development (only the test client brings it) | command-injection fixes on Windows; on Windows a command run through `cmd.exe` must now be one program, its arguments apart | green on Linux, where its Windows path does not run |
-| 8, last commit | `@modelcontextprotocol/server` | 2.4.0 | 2.6.0 | SHIPPED | below | green; the owner's choice |
+| 8 (6c3e474) | `@modelcontextprotocol/server` | 2.4.0 | 2.6.0 | SHIPPED | below | green; the owner's choice |
+| 9, fix round | `typescript` | 7.0.2 | 7.1.2 | development | stricter checks of conditional types and new DOM types; no change of emitted code named | green; see "Fix round" |
 | not moved | `gherkin-node-test` | 0.12.1 | | development | 0.13 is not out; 0.12.1 is the newest | |
-| not moved | `typescript` | 7.0.2 | (7.1.2 is out) | development | not named in the brief or by the bot | tried outside the tree, see "For the owner" |
 
 `cross-spawn` 8.0.0 is out; the test client admits `^7.0.5`, so 7.1.2 is the newest it can have.
 
@@ -67,8 +67,10 @@ What touches this code:
 
 - **A new shipped package.** Since 2.5.0 the server package depends on `@opentelemetry/api` (`~1.9.0`, Apache-2.0,
   no dependency, no install script, no native part) and loads it at start. Telemetry is off unless the server is
-  built with `openTelemetry: true`, which treecontext does not pass. A user's install goes from four
-  packages to five, and those packages from 17.1 MB to 21.9 MB on disk.
+  built with `openTelemetry: true`, which treecontext does not pass. This commit is not what brings it to a user:
+  the range was `^2.4.0` and the package ships no lock file, so npm already gives a new install 2.6.0 and
+  `@opentelemetry/api`, `0.1.0-beta.5` included. An install made before 2.5.0 came out (2026-12-08) has four packages
+  and goes to five at its next install, 17.1 MB to 21.9 MB on disk, with this commit or without it.
 - Large messages over stdio are read in linear time (2.6.0); before, each chunk copied and scanned all that had come.
 - Two endless error loops of the stdio reader are fixed (2.6.0); this server reaches neither (it sets no encoding
   on stdin and no larger buffer).
@@ -78,22 +80,27 @@ What was checked beside the tests: the built server was started in an empty home
 14 requests as raw lines: initialize, the tool list, an insert, a search, a status, a 3 MB insert, and requests that
 are malformed, name no tool, name an unknown tool or call an unknown method. The replies are the same but for ids,
 moments and timings, the tool list included; standard error is empty and the exit is 0 on both. The change to
-`-32602` did not show: the malformed tool calls sent were answered `-32602` on 2.4.0 too.
+`-32602` did not show in those, since malformed tool calls were answered `-32602` on 2.4.0 too. It does show
+elsewhere (the review's run): `tools/list` with `cursor: 7`, or an `initialize` with a wrong `protocolVersion`, is
+answered `-32603` by 2.4.0 and `-32602` by 2.6.0, with "Invalid params for ..." ahead of the text. It is harmless:
+nothing under `src/` or `tests/` reads that code for those methods.
 
 ## For the owner
 
-1. **Keep or drop the last commit (the shipped MCP SDK).**
-   - A. Keep it. Weakness: every user's install gains a package whose code treecontext never turns on, and 2.6.0 is
-     eight days old.
-   - B. Drop it for beta.6. Weakness: D322 says a release with a dependency behind its latest stable is not ready,
-     "every development and release dependency"; beta.6 would need a recorded exception. The test client stays at
-     2.6.0 and speaks to a server at 2.4.0, which step 6 shows green.
-   - Recommended: A. The brief says the shipped package was not ruled; D322 (ruled 2026-10-31) does cover it, so
-     dropping is what would need a new ruling.
-2. **`typescript` 7.1.2 is out (2026-12-17) and is now the one declared package behind.** D322 asks for it before the
-   release; the brief names no such step, so it was not moved. Tried from a folder outside the tree: both projects
-   check with no error, and the build's `.js` and `.d.ts` files are byte for byte the same as with 7.0.2.
-   Recommended: one more step of this kind.
+1. **The shipped MCP SDK: which versions do we accept, and which do we test?** A new user already gets 2.6.0,
+   whatever is chosen here, unless the version is pinned (`0.1.0-beta.5` installed today gets it too).
+   - A. Keep the commit: the lowest version accepted becomes 2.6.0, the one this repository tests. Weakness: 2.6.0 is
+     eight days old, and an install that still holds 2.4.0 gains `@opentelemetry/api`, whose code treecontext never
+     turns on (it gains it at its next install in B too).
+   - B. Drop the commit: this repository tests 2.4.0. Weakness: new users still get 2.6.0, untested here; and
+     D322 ("every development and release dependency" at its latest stable) would need a recorded exception.
+   - C. Pin `2.4.0` exactly, the only way to hold users there. Weakness: it goes against D322, and users get no fix of
+     the SDK until we release.
+   - Recommended: A.
+   The same holds for the other shipped ranges (`smol-toml`, `zod`) at any release: a user gets the newest version
+   the range admits, tested here or not. Whether to pin is the owner's, and not this unit's.
+2. **`npm run test:coverage` and `npm run coverage:merge` call scripts that are in no commit (below): add
+   `scripts/coverage/` to the repository, or remove the two scripts and the provider line of `vitest.config.ts`?**
 
 ## Found on the way, not fixed
 
@@ -106,7 +113,7 @@ one test file: it runs and reports.
 ## What a reviewer is likely to question
 
 - Seven commits where the order names three steps and "the rest": `tsx`, `vite`, the test client and `cross-spawn`
-  each have one, so that any of them can be dropped alone.
+  each have one, so that a step can be dropped. Not every one drops with a plain `git revert`: see "Fix round", N4.
 - The client was moved as a development package: it is in `devDependencies`, and nothing under `src/` imports it.
 - `cross-spawn` was moved with `npm update cross-spawn`, since `npm install cross-spawn` would have declared it as a
   dependency of this package.
@@ -116,3 +123,51 @@ one test file: it runs and reports.
 
 - The brief: what ships "was not ruled". D322 rules it in general (above).
 - The notes (C7) name the bot's pull request 18; the open ones are 19 and 21.
+
+## Fix round
+
+By a new agent, after `docs/build/beta.6/review-u27-dependencies.md` (FIX FIRST: F1, notes N1 to N5). No source, test
+or setting changed.
+
+- **F1, fixed in the three texts.** Confirmed first: `treecontext-mcp@0.1.0-beta.5` installed from the registry into an
+  empty folder gets the SDK's server 2.6.0 and `@opentelemetry/api` 1.9.1. "For the owner" 1 and the section on the
+  shipped package above are rewritten in place; so are the changelog's line and D1841, in a commit of their own.
+- **N1, corrected** in the section on the shipped package.
+- **N2, two release notes that touch the Windows tests.** Neither has run on Windows; if the Windows lane goes red, look
+  here first.
+  - MCP client 2.6.0: on Windows a variable in `StdioClientTransport`'s `env` now replaces the inherited one whatever
+    its letter case, so a `Path` given there becomes the server's whole `PATH`. The tests and their stand-ins pass whole
+    environments. All start `process.execPath`, an absolute path, so the server is still found.
+  - `cross-spawn` 7.1.0: on Windows an argument with a line break throws when the command runs through `cmd.exe`. The
+    same absolute path means `cmd.exe` is not used.
+- **N3, the age of the versions on 2026-12-25.** `vite` 8.4.6 was published on 2026-12-24 and `rolldown` 1.6.0 on
+  2026-12-23, one and two days before. `typescript` 7.1.2 and the SDK's 2.6.0 are of 2026-12-17. The first three are
+  development only.
+- **N4, dropping a step.** Tried with `git revert` from step 9, in a scratch clone: clean for `@types/node`,
+  `cross-spawn`, the SDK server and `typescript`; a conflict in `package.json` and the lock file for `vitest`, `oxlint`,
+  `tsx` and `vite` (neighbouring lines; `tsx` was clean until `typescript` moved beside it), and in the lock file for
+  the MCP client. Those need the lock file made again with npm. To drop the SDK server, revert the commit that corrects
+  D1841 and the changelog first, then 6c3e474; this hand-over then still describes it and needs a word.
+- **N5** (conflicts with today's `beta.6/scoping`) is the coordinator's; nothing was merged or rebased.
+
+**Step 9, `typescript` 7.0.2 to 7.1.2**, in a commit of its own, under the owner's standing rule and D322; D1840 now names
+it. Its announcement names stricter checks of distributed type parameters, new DOM types and options this repository
+does not set. In the lock file only `typescript` and its per-system packages moved, with one new,
+`@typescript/typescript-android-arm64` (optional). No new install script; `npm audit` finds nothing and the registry
+signatures verify.
+
+| check, with 7.1.2 | result |
+| --- | --- |
+| typecheck (both projects and the whole-project ratchet) | green, 0 errors |
+| lint | green |
+| build against the 7.0.2 build of the same commit | all 212 `.js` and 212 `.d.ts` files byte for byte the same; the 424 source maps differ (an empty `sourceRoot` is no longer written, and 55 differ in their mappings), and they are not shipped |
+| `tests/feature-guards.test.ts`, `tests/mutation-table-guard.test.ts` | 20 of 20, 1 of 1 |
+| `tests/scripts/tsc-ratchet.test.ts`, `tests/server/as-is-capture-drain.test.ts` (builds the package) | 11 of 11, 3 of 3 |
+| `tests/release-notes-words.test.ts` | 15 of 15 |
+| docket lint with the corpus | 146, as before |
+
+Nothing declared is behind now: each of the 22 packages of `package.json` was compared with the registry's `latest`, and
+`npm outdated` lists none. `cross-spawn`, which is not declared, stays at 7.1.2 (above).
+
+Not run: the full suite, macOS, Windows, `npm run install-smoke`, and the 114 files of `tests/server/` and `tests/hooks/`
+on step 9 (the built code is the same bytes). New bindings: none; all seven counts are 0.
