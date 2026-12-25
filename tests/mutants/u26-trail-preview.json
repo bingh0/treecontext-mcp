@@ -92,7 +92,7 @@
  {
   "name": "u26 D1836 [11]: the row is not composed again, so a report's opening passes for the report",
   "file": "src/trail-preview.ts",
-  "find": "  return composeToolEntry(tool, input, output).content === content\n",
+  "find": "  return asStored(composeToolEntry(tool, input, output).content) === content\n",
   "replace": "  return composeToolEntry(tool, input, output).content !== ''\n",
   "test": "tests/trail-preview.test.ts",
   "filter": "only the report's opening",
@@ -124,5 +124,14 @@
   "test": "tests/hooks/hook-imports.test.ts",
   "filter": "what a program that uses the package as a library loads",
   "note": "u26-trail-preview, 2026-12-25"
+ },
+ {
+  "name": "u26 D1836 [15]: the row composed again is compared as composed, not as stored",
+  "file": "src/trail-preview.ts",
+  "find": "asStored(composeToolEntry(tool, input, output).content) === content",
+  "replace": "composeToolEntry(tool, input, output).content === content",
+  "test": "tests/trail-preview.test.ts",
+  "filter": "a report with an emoji where the preview is cut",
+  "note": "u26-trail-preview, the review's note 1, 2026-12-25"
  }
 ]

@@ -76,12 +76,17 @@ export function handBackRowOf(row: TrailRow): { tool: string; agentId: string } 
   return typeof agentId === 'string' && agentId !== '' ? { tool, agentId } : null
 }
 
+/** A text as SQLite gives it back: half a character, which the cut of a
+ *  preview can leave (most emoji are two units), is stored as U+FFFD. */
+const asStored = (text: string): string => Buffer.from(text, 'utf8').toString('utf8')
+
 /**
  * Whether `content`, a hand-back call's stored row whose display preview
  * ends at `previewLen`, is the row of a call that handed back `report` (a
  * summary's text): its whole copy opens with the input such a call
  * carries, and the row composed again from that input and the output the
- * whole copy holds after it is the stored row, character for character.
+ * whole copy holds after it is, as the store keeps it, the stored row,
+ * character for character (white space too, which the store's dedup ignores).
  * The split of the whole copy into input and output is a guess the second
  * test checks: a wrong split composes another row.
  */
@@ -93,7 +98,7 @@ export function rowHandedBack(tool: string, content: string, previewLen: number,
   const whole = content.slice(previewLen)
   if (!whole.startsWith(head)) return false
   const output = whole.slice(head.length + 'Output:\n'.length)
-  return composeToolEntry(tool, input, output).content === content
+  return asStored(composeToolEntry(tool, input, output).content) === content
 }
 
 /** The hand-back row as the lane read shows it (D1837): its display preview

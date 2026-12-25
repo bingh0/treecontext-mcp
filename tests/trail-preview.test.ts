@@ -25,6 +25,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { openCaptureWorld, drainStaging, runHook, bashPayload, type CaptureWorld } from './journal/capture-harness.js'
 import { recordedSession, recordedSessionWithText } from './journal/standins.js'
@@ -154,6 +155,29 @@ describe('whether a hand-back call\'s row holds the report a summary holds (rowH
   it('a call whose input carried a field beside the report stays whole', () => {
     const r = rowOf('SubagentHandback', { message: REPORT, status: 'final' }, HANDBACK_OUT)
     expect(rowHandedBack('SubagentHandback', r.content, r.previewLen, REPORT)).toBe(false)
+  })
+
+  it('a report with an emoji where the preview is cut: the row holds half of it as SQLite stores it, and is still that report\'s', () => {
+    const db = new DatabaseSync(':memory:')
+    defers.push(() => { db.close() })
+    const stored = (text: string): string => String((db.prepare('SELECT ? AS t').get(text) as { t: string }).t)
+    // The input's preview is its first 500 units: the field's name and a
+    // line break, then the report up to the emoji's first half.
+    for (const [tool, field] of [['SubagentHandback', 'message'], ['StructuredOutput', 'verdict']] as const) {
+      const at = 499 - `${field}:\n`.length
+      const report = `${REPORT.slice(0, at)}\u{1F600}${REPORT.slice(at)}`
+      const r = rowOf(tool, { [field]: report }, HANDBACK_OUT)
+      const content = stored(r.content)
+      expect(content, `${tool}: the cut fell inside the emoji`).not.toBe(r.content)
+      expect(content.slice(0, r.previewLen)).toContain('\uFFFD')
+      const summary = stored(tool === 'SubagentHandback' ? report : JSON.stringify({ [field]: report }))
+      expect(rowHandedBack(tool, content, r.previewLen, summary), tool).toBe(true)
+    }
+  })
+
+  it('a summary that differs from the report in white space alone is not the same report', () => {
+    const r = rowOf('SubagentHandback', { message: REPORT }, HANDBACK_OUT)
+    expect(rowHandedBack('SubagentHandback', r.content, r.previewLen, REPORT.replace(' ', '  '))).toBe(false)
   })
 
   it('a structured reply: the summary is the reply as JSON, the row its fields as text', () => {
