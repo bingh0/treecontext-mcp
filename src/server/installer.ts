@@ -44,7 +44,7 @@ import {
 import {
   CODEX_APPROVALS_FLOOR, codexApprovalSupport, codexOriginFile, readCodexConfig, readCodexVersion, runCodexSandboxCheck, sandboxRow, readCodexHooksTrust,
 } from './codex-client.js'
-import { readAgyVersion, agyCaptureOf, agyToolsOnlyLine, installAgyHooks, takeBackAgyHooks, agyHooksPresent, agyHookReport, type AgyHooksOutcome } from './agy-hooks.js'
+import { readAgyVersion, agyCaptureOf, agyToolsOnlyLine, installAgyHooks, takeBackAgyHooks, agyHooksPresent, agyHookCommands, agyHookReport, type AgyHooksOutcome } from './agy-hooks.js'
 import {
   codexCaptureOf, installCodexHooks, takeBackCodexHooksFile, readCodexHooksFile,
   codexToolsOnlyLine, codexHooksPath, codexHookReport, codexHooksPresent, writeTarget, unwritableFile, otherWiredCodexLine, CODEX_INSTALL_PROBE_TIMEOUT_MS, type CodexHooksOutcome,
@@ -2927,24 +2927,26 @@ function commandsLeftIn(file: string, hooks: unknown): LeftCommand[] {
  */
 function hookCommandsLeft(platform: Platform, inScope: (slug: string) => boolean): LeftCommand[] {
   const out = inScope('claude') ? claudeSettingsFiles(platform).flatMap(file => commandsLeftIn(file, settingsData(file)['hooks'])) : []
-  for (const slug of ['codex', 'agy']) {
-    const agent = getAgent(slug)
-    if (!agent || !inScope(slug)) continue
-    const sources = slug === 'codex' ? copiedHookSources(agent, platform) : [{ where: agyHooksPath(), hooks: readJsonSafe(agyHooksPath()) }]
-    out.push(...sources.flatMap(({ where, hooks }) => commandsLeftIn(where, hooks)).filter(l => hookOwnership(l.command) === 'joined'))
-  }
+  const joined = (l: LeftCommand): boolean => hookOwnership(l.command) === 'joined'
+  const codex = getAgent('codex')
+  if (codex && inScope('codex')) out.push(...copiedHookSources(codex, platform).flatMap(({ where, hooks }) => commandsLeftIn(where, hooks)).filter(joined))
+  if (inScope('agy')) out.push(...agyHookCommands().map(({ where, command }) => ({ file: agyHooksPath(), event: where, command })).filter(joined))
   return out
 }
 
 /** What a run says of a command it leaves (hookCommandsLeft). */
 const leftCommandLine = (l: LeftCommand): string => hookOwnership(l.command) === 'joined'
-  ? `left as it is in ${l.file}, ${l.event}: ${l.command} — it runs treecontext's hook, but install did not write that line, so uninstall does not take it out: take treecontext's part out of it by hand, then run uninstall again`
+  ? `left as it is in ${l.file}, ${l.event}: ${l.command} — it names treecontext's hook, but install did not write that line, so uninstall does not take it out: take treecontext's part out of it by hand, then run uninstall again`
   : `left as it is in ${l.file}, ${l.event}: ${l.command} — uninstall takes nothing out of a group with no list of hooks: take it out by hand, then run uninstall again`
 
-/** Install's lines for the commands of the developer's in a client's hooks that run one of treecontext's (D1854). */
+/** What install says of a line of the developer's that names one of treecontext's hooks (D1854). Whether the line runs it is not read, so neither is said. */
+const keptCommandLine = (l: LeftCommand): string =>
+  `  hooks: kept as it is in ${l.file}, ${l.event}: ${l.command} — it names treecontext's hook, but install did not write that line; treecontext's own entry is beside it, so that hook may run twice until you take it out of your line`
+
+/** Install's lines for such commands in a client's hooks, where they begin at the events. */
 function joinedCommandLines(file: string, hooks: unknown): string[] {
   return hookEntries(hooks).flatMap(({ event, entry }) => hookOwnership(entry.command) !== 'joined' ? [] : [
-    `  hooks: kept as it is in ${file}, ${event}: ${String(entry.command)} — it runs treecontext's hook, but install did not write that line; treecontext's own entry is beside it, so that hook runs twice until you take it out of your line`,
+    keptCommandLine({ file, event, command: String(entry.command) }),
   ])
 }
 
@@ -4555,7 +4557,7 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
         for (const l of codexScriptLines) console.log(l)
         if (codexHooks.action) agentResult.actions.push(codexHooks.action)
         for (const l of codexHooks.lines) console.log(l)
-        for (const src of copiedHookSources(agent, platform)) for (const l of joinedCommandLines(src.where, src.hooks)) console.log(l)
+        if (codexHooks.present) for (const src of copiedHookSources(agent, platform)) for (const l of joinedCommandLines(src.where, src.hooks)) console.log(l)
         if (codexHooks.refused) {
           failed.push({ agent: agent.name, message: `Codex's hooks file: ${codexHooks.refused}; install changed nothing in it, and Codex CLI stays tools-only` })
           agentResult.actions.push({ type: 'hook-settings', path: codexHooksPath(), status: 'error', detail: codexHooks.refused })
@@ -4687,6 +4689,8 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
         console.log(`  hooks: none written — ${agyToolsOnlyLine(agyCapture)}`)
       } else {
         for (const l of agyStep?.lines ?? []) console.log(l)
+        // D1854: a line of the developer's in another named hook of theirs, beside treecontext's own.
+        if (agyStep?.present) for (const l of hookCommandsLeft(platform, slug => slug === 'agy')) console.log(keptCommandLine(l))
       }
     } else {
       console.log(`  hooks: not supported by ${agent.name}`)
@@ -4963,6 +4967,8 @@ export async function uninstall(opts: {
         // D1853: or its settings still hold treecontext's hooks, though its
         // entry and the record are gone: the scripts below go with them.
         || (a.slug === 'claude' && claudeSettingsFiles(platform).some(f => ownCommandsIn(settingsData(f)['hooks']).length > 0))
+        // D1854: or its hooks file still holds a line an earlier uninstall left and named.
+        || (a.slug !== 'claude' && hookCommandsLeft(platform, slug => slug === a.slug).length > 0)
     })
   }
   // A run that names no agent is a FULL uninstall, and a full uninstall owns
@@ -5044,6 +5050,11 @@ export async function uninstall(opts: {
   // D1758: what install's record says it wrote for Claude Code, in any profile:
   // uninstall visits these as well as the places it computes from this shell.
   const recordedClaude = readWritten().filter(w => w.client === 'claude')
+  // The commands a client's hooks keep (D1853, D1854), each named; its uninstall is then not complete.
+  const sayLeft = (agent: AgentDefinition, result: AgentInstallResult, left: LeftCommand[]): void => {
+    for (const l of left) console.log(`${agent.name}: ${leftCommandLine(l)}`)
+    if (left.length > 0) result.refused ??= `treecontext's hooks are still named in ${andList([...new Set(left.map(l => l.file))])}`
+  }
   // The skills visited so far, by real path, so a skill folder two profiles share is one file.
   const skillsVisited = new Set<string>()
 
@@ -5069,6 +5080,7 @@ export async function uninstall(opts: {
       if (agyOut.action) agentResult.actions.push(agyOut.action)
       for (const l of agyOut.lines) console.log(`${agent.name}:${l.replace(/^ {2}hooks:/, ' hooks:')}`)
       if (agyOut.refused) agentResult.refused = agyOut.refused
+      sayLeft(agent, agentResult, hookCommandsLeft(platform, slug => slug === 'agy'))
     }
     if (configPath && !opts.hooksOnly && agent.slug === 'agy' && agyKept) {
       const mode = setEntryCapture(agent, configPath, true, opts.dryRun)
@@ -5195,9 +5207,12 @@ export async function uninstall(opts: {
       // A command uninstall takes nothing out of (a line of the developer's
       // that runs a hook of treecontext's, a group with no list of hooks)
       // stays, and so does the script it runs (D1853, D1854).
-      const stillNamed = hookCommandsLeft(platform, slug => slug === 'claude')
+      // One in another client's file is said by that client's own step, or here
+      // where this run has none for it and leaves it no hook of treecontext's.
+      const saidElsewhere = new Set([...agents, ...copies].map(a => a.slug))
+      const stillNamed = hookCommandsLeft(platform, slug => slug === 'claude' || !saidElsewhere.has(slug))
       const scriptResults = removeClaudeHookScripts(opts.dryRun, opts.hooksOnly, copies.length > 0, launcherUsers.length > 0, hookCommandsLeft(platform, () => true).map(l => l.command))
-      for (const l of stillNamed) console.log(`${agent.name}: ${leftCommandLine(l)}`)
+      sayLeft(agent, agentResult, stillNamed)
       if (launcherUsers.length > 0 && !opts.hooksOnly) {
         console.log(`${agent.name}: kept the MCP launcher ${mcpLauncherPath()}: ${launcherUsers.map(a => a.name).join(', ')} still start${launcherUsers.length === 1 ? 's' : ''} treecontext through it`)
       }
@@ -5209,7 +5224,6 @@ export async function uninstall(opts: {
           + `remove those hooks first: ${cmds}, then uninstall Claude Code again`
         console.log(`${agent.name}: refused — ${agentResult.refused}`)
       }
-      if (stillNamed.length > 0 && !agentResult.refused) agentResult.refused = `treecontext's hooks are still named in ${andList([...new Set(stillNamed.map(l => l.file))])}`
       if (scriptResults.some(r => r.status !== 'skipped')) console.log(`${agent.name}: hooks removed`)
     } else if (agent.hooks?.format === 'vscode-hooks') {
       // Wrapper removal sits outside the settingsPath gate: the wrappers
@@ -5243,9 +5257,7 @@ export async function uninstall(opts: {
       }
       // D1854: a line of the developer's that runs treecontext's hook stays, is
       // said, and keeps the uninstall from calling itself complete.
-      const lines = hookCommandsLeft(platform, slug => slug === 'codex')
-      for (const l of lines) console.log(`${agent.name}: ${leftCommandLine(l)}`)
-      if (lines.length > 0 && !agentResult.refused) agentResult.refused = `treecontext's hooks are still named in ${andList([...new Set(lines.map(l => l.file))])}`
+      sayLeft(agent, agentResult, hookCommandsLeft(platform, slug => slug === 'codex'))
       // A take-back the file refused is not a finished uninstall: the hooks
       // remain and still run, so the run says so and exits non-zero, as
       // install does for the same refusal (D53).

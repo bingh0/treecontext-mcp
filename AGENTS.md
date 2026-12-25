@@ -117,8 +117,10 @@ hand-written models, never the client's word.
 - `src/server/hook-command-owner.ts` — whose a hook command is
   (`hookOwnership`, D1544, D1854), the one reading install, uninstall, doctor
   and the Codex and agy removers share: `own` by the program it runs (never by
-  words its text holds), `joined` a developer's line that also runs a hook of
-  treecontext's (kept whole and said, its script kept), `other` theirs
+  words its text holds), `joined` a developer's line that runs or names a hook
+  of treecontext's (kept whole and said, its script kept, in every client's
+  file: `hookCommandsLeft`), `other` theirs. Say "names", never "runs", of a
+  joined line: which it does is not read
 - `src/server/idle-compaction.ts` — Claude Code's idle-compaction key
   (D290, D304, D338): the version parse and the 2.1.290 / 2.1.302 floors,
   what install does about the key, and doctor's row for it
@@ -1037,4 +1039,5 @@ node dist/server/cli.js doctor      # after a build
   removal through `stripOwnedHooks` (D1853): a developer's file holds null
   groups, groups with no `hooks` list and entries with no command. Whose a
   command is is `hookOwnership`'s answer alone (D1854), in doctor's rows too
-  (`wiresScript`)
+  (`wiresScript`). Antigravity CLI's hooks file is keyed by hook name, one
+  level above the events: read it with `agyHookCommands`, never `hookEntries`

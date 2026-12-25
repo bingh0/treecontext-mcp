@@ -1000,6 +1000,14 @@ Feature: Journal install — setup is auditable, reversible, and honest
     Then uninstall names that line, leaves it as it was, and says it is not complete
     And the script that line runs is still there, and treecontext's other scripts are gone
 
+  @D1854 @D413
+  Scenario: a line of the developer's in Antigravity CLI's hooks file that runs treecontext's hook is named by install and by uninstall
+    Given Claude Code and Antigravity CLI 1.5.3 without treecontext, and a hook of the developer's in Antigravity CLI's hooks file that runs treecontext's script for it and then a script of their own
+    When install is run on it, and then uninstall
+    Then install names that line and says that the hook may run twice
+    And uninstall names that line, leaves it as it was, and says it is not complete
+    And the script that line runs is still there, and treecontext's other scripts are gone
+
   @D1855 @D51
   Scenario: doctor says that no hook is wired where Claude Code's settings hold none of treecontext's
     Given treecontext installed, and its hooks then taken out of Claude Code's settings file, their scripts still there

@@ -5,8 +5,8 @@
  * scrubbed, the machine's own `claude` and `agy` hidden from PATH), and read
  * back off disk and off what the command printed.
  *
- * The far side is Claude Code and Codex CLI, which read these files; neither
- * is run here. Where a case needs Claude Code's version (the idle-compaction
+ * The far side is Claude Code, Codex CLI and Antigravity CLI, which read these
+ * files; none runs a session here. Where a case needs Claude Code's version (the idle-compaction
  * key, the Interrupt event) a stand-in `claude` prints it, `2.1.358`
  * (tests/journal/standins.ts writeFakeClaude).
  */
@@ -16,7 +16,7 @@ import { delimiter, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
 import { spawnCli, type CliSpawnResult } from '../helpers/cli-spawn.js'
-import { writeFakeClaude } from '../journal/standins.js'
+import { writeFakeAgy, writeFakeClaude } from '../journal/standins.js'
 import { forgetRecord, legacyRecordPath, readRecord } from '../helpers/install-record.js'
 
 const posix = process.platform !== 'win32'
@@ -308,13 +308,29 @@ describe('D1854: install and uninstall take only treecontext\'s own hook command
     const line = `"${join(h.home, '.claude', 'hooks', posix ? 'tc-post-tool-use' : 'tc-post-tool-use.cmd').replace(/\\/g, '/')}" --client codex; ~/bin/mine.sh`
     const theirs = { PostToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: line }] }] }
     writeJson(file, { hooks: theirs })
-    expect(ok(h.run(['install', '--yes'])).out).toContain(`PostToolUse: ${line} — it runs treecontext's hook, but install did not write that line`)
-    const gone = h.run(['uninstall', '--yes'])
-    expect(gone.status, gone.out).not.toBe(0)
-    expect(gone.out).toContain(`Codex CLI: left as it is in ${file}, PostToolUse: ${line}`)
-    expect(readJson(file)).toEqual({ hooks: theirs })
+    expect(ok(h.run(['install', '--yes'])).out).toContain(`PostToolUse: ${line} — it names treecontext's hook, but install did not write that line`)
+    // A second run finds the line where the first left it, though nothing else of treecontext's names Codex.
+    for (const again of [false, true]) {
+      if (again) rmSync(join(h.home, '.codex', 'config.toml'), { force: true })
+      const gone = h.run(['uninstall', '--yes'])
+      expect(gone.status, gone.out).not.toBe(0)
+      expect(gone.out).toContain(`Codex CLI: left as it is in ${file}, PostToolUse: ${line}`)
+      expect(readJson(file)).toEqual({ hooks: theirs })
+    }
     expect(scriptsHere(h.home).map((n) => n.replace(/\.cmd$/, ''))).toEqual(['tc-post-tool-use'])
     expect(readJson(h.settings)['hooks']).toEqual({})
+  }, 180_000)
+
+  it.skipIf(!posix || process.getuid?.() === 0 || codex === null || (codex[1] === '0' && Number(codex[2]) < 167))('such a line where install may not write Codex\'s hooks file: no run says that treecontext\'s own entry is beside it', () => {
+    const h = mkHome()
+    const file = join(h.home, '.codex', 'hooks.json')
+    mkdirSync(join(h.home, '.codex'), { recursive: true })
+    writeJson(file, { hooks: { Stop: [{ hooks: [{ type: 'command', command: '~/bin/after.sh && treecontext hook stop' }] }] } })
+    chmodSync(file, 0o444)
+    const r = h.run(['install', '--yes', '--agent', 'codex'])
+    expect(r.status, r.out).not.toBe(0)
+    expect(scriptsNamed(file)).toBe(0)
+    expect(r.out).not.toMatch(/own entry is beside it/)
   }, 180_000)
 
   it('a line of the developer\'s that runs treecontext\'s hook beside a command of theirs is kept whole and said, and its script stays', () => {
@@ -332,12 +348,12 @@ describe('D1854: install and uninstall take only treecontext\'s own hook command
     expect(commands.filter((c) => lines.includes(c))).toEqual(lines)
     expect(commands).toHaveLength(lines.length + 1)
     expect(scriptsNamed(h.settings)).toBe(BLOCK_COMMANDS + 1)
-    for (const l of lines) expect(again.out).toContain(`Stop: ${l} — it runs treecontext's hook, but install did not write that line; treecontext's own entry is beside it, so that hook runs twice`)
+    for (const l of lines) expect(again.out).toContain(`Stop: ${l} — it names treecontext's hook, but install did not write that line; treecontext's own entry is beside it, so that hook may run twice`)
 
     const gone = h.run(['uninstall', '--yes'])
     expect(gone.status, gone.out).not.toBe(0)
     expect(gone.out).toMatch(/Uninstall incomplete/)
-    for (const l of lines) expect(gone.out).toContain(`Stop: ${l} — it runs treecontext's hook, but install did not write that line, so uninstall does not take it out`)
+    for (const l of lines) expect(gone.out).toContain(`Stop: ${l} — it names treecontext's hook, but install did not write that line, so uninstall does not take it out`)
     expect(readJson(h.settings)['hooks']).toEqual({ Stop: theirs })
     expect(scriptsHere(h.home).map((n) => n.replace(/\.cmd$/, ''))).toEqual(['tc-stop'])
     expect(mcpHere(h.home)).toBe(false)
@@ -671,8 +687,84 @@ describe("D1758 beside D1853: install's record alone still names a profile to un
 
 // ── Round 1 of the unit's review (docs/build/beta.6/review-u30-install-fixes.md) ──
 
+/** Antigravity CLI 1.5.3 beside the home's Claude Code: its hooks file, and its `agy` (a stand-in for `--version` alone). */
+function withAgyHere(h: Home): string {
+  writeFakeAgy(join(h.home, 'client-bin'), '1.5.3')
+  mkdirSync(join(h.home, '.gemini', 'config'), { recursive: true })
+  return join(h.home, '.gemini', 'config', 'hooks.json')
+}
 /** The command of one of treecontext's scripts in this home, as a developer may write it into a line of their own. */
 const scriptIn = (h: Home, name: string): string => join(h.home, '.claude', 'hooks', posix ? name : `${name}.cmd`).replace(/\\/g, '/')
+
+describe('D1854: a line of the developer\'s in Antigravity CLI\'s hooks file that names a hook of treecontext\'s', () => {
+  /** The developer's own named hook, a line on an event agy keeps flat and one on the event it groups by a matcher. */
+  function theirs(h: Home): { mine: Record<string, unknown[]>; lines: Array<[string, string]> } {
+    const stop = `"${scriptIn(h, 'tc-agy')}" Stop --client agy; ~/bin/mine.sh`
+    const tool = `~/bin/before.sh && "${scriptIn(h, 'tc-agy')}" PostToolUse --client agy`
+    return {
+      mine: { Stop: [{ type: 'command', command: stop }, { type: 'command', command: '~/bin/other.sh' }], PostToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: tool }] }] },
+      lines: [['Stop', stop], ['PostToolUse', tool]],
+    }
+  }
+
+  it('install names each, uninstall names each and is not complete until they are gone, a second run too, and the script stays as long', () => {
+    const h = mkHome()
+    const file = withAgyHere(h)
+    const { mine, lines } = theirs(h)
+    writeJson(file, { mine })
+    for (const args of [['install', '--yes', '--dry-run'], ['install', '--yes'], ['install', '--yes']]) {
+      const { out } = ok(h.run(args))
+      for (const [event, line] of lines) expect(out, args.join(' ')).toContain(`  hooks: kept as it is in ${file}, the named hook "mine", ${event}: ${line} — it names treecontext's hook, but install did not write that line; treecontext's own entry is beside it, so that hook may run twice`)
+      expect(out.match(/kept as it is in/g)).toHaveLength(2)
+    }
+    expect(Object.keys(readJson(file))).toEqual(['mine', 'treecontext'])
+
+    for (const args of [['uninstall', '--yes', '--dry-run'], ['uninstall', '--yes'], ['uninstall', '--yes']]) {
+      const gone = h.run(args)
+      expect(gone.status, gone.out).not.toBe(0)
+      expect(gone.out).toMatch(/Uninstall incomplete/)
+      for (const [event, line] of lines) expect(gone.out, args.join(' ')).toContain(`Antigravity CLI: left as it is in ${file}, the named hook "mine", ${event}: ${line} — it names treecontext's hook, but install did not write that line, so uninstall does not take it out`)
+    }
+    expect(readJson(file)).toEqual({ mine })
+    expect(scriptsHere(h.home).map((n) => n.replace(/\.cmd$/, ''))).toEqual(['tc-agy'])
+
+    // Their part taken out by hand, as the line asks: the next uninstall finishes.
+    writeJson(file, { mine: { Stop: [{ type: 'command', command: '~/bin/mine.sh' }] } })
+    expect(ok(h.run(['uninstall', '--yes'])).out).toMatch(/Uninstall complete\./)
+    expect(scriptsHere(h.home)).toEqual([])
+    expect(ok(h.run(['uninstall', '--yes'])).out).toMatch(/Nothing to uninstall\./)
+  }, 240_000)
+
+  it('uninstall naming Claude Code alone says why the script such a line names stays', () => {
+    const h = mkHome()
+    const file = withAgyHere(h)
+    const { mine, lines } = theirs(h)
+    writeJson(file, { mine })
+    ok(h.run(['install', '--yes']))
+    // With treecontext's own named hook still there every script stays, and that refusal says so by itself.
+    const kept = h.run(['uninstall', '--yes', '--agent', 'claude', '--dry-run'])
+    expect(kept.out).toMatch(/refused — kept the Claude Code hook scripts/)
+    expect(kept.out).not.toMatch(/left as it is in/)
+    expect(h.run(['uninstall', '--yes', '--agent', 'agy']).status).not.toBe(0)
+    const gone = h.run(['uninstall', '--yes', '--agent', 'claude'])
+    expect(gone.status, gone.out).not.toBe(0)
+    expect(gone.out).toContain(`Claude Code: left as it is in ${file}, the named hook "mine", Stop: ${lines[0]![1]}`)
+    expect(scriptsHere(h.home).map((n) => n.replace(/\.cmd$/, ''))).toEqual(['tc-agy'])
+  }, 240_000)
+})
+
+describe('D1854: a line that only says the words', () => {
+  it('in a home treecontext was never installed in, an echo and a comment that say its command are no reason for an uninstall to fail', () => {
+    const h = mkHome()
+    const hooks = { Stop: ['echo treecontext hook stop', '~/bin/mine.sh # treecontext hook stop'].map((command) => ({ hooks: [{ type: 'command', command }] })) }
+    writeJson(h.settings, { hooks })
+    expect(ok(h.run(['uninstall', '--yes'])).out).toMatch(/Nothing to uninstall\./)
+    const out = ok(h.run(['install', '--yes'])).out
+    expect(out).not.toMatch(/kept as it is in/)
+    ok(h.run(['uninstall', '--yes']))
+    expect(readJson(h.settings)['hooks']).toEqual(hooks)
+  }, 180_000)
+})
 
 describe('D1855: doctor over a line of the developer\'s that names a hook of treecontext\'s', () => {
   for (const line of ['~/bin/after.sh && treecontext hook stop', 'cat ~/.claude/hooks/tc-stop']) {

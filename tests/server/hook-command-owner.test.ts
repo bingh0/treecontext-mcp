@@ -122,6 +122,12 @@ const KEPT = [
   'node /opt/not-treecontext/dist/server/cli.js hook stop',
   'treecontext hook stop-all',
   '/srv/app/.git/hooks/tc-stop',
+  // Words printed, and a comment, run nothing.
+  'echo treecontext hook stop',
+  '/bin/echo treecontext hook stop >> ~/log',
+  'printf treecontext hook stop',
+  '~/bin/mine.sh # treecontext hook stop',
+  "~/bin/mine.sh # it's done; treecontext hook stop",
 ]
 
 describe('D1854: another program\'s command, and a developer\'s, is theirs', () => {
@@ -145,6 +151,11 @@ describe('D1854: another program\'s command, and a developer\'s, is theirs', () 
       '~/.claude/hooks/tc-stop',
       '"$HOME/.claude/hooks/tc-stop"',
       '${HOME}/.claude/hooks/tc-stop',
+      // What prints the words does not run them; what stands beside it, or in it, does.
+      'echo done; treecontext hook stop',
+      'echo $(treecontext hook stop)',
+      '~/bin/mine.sh # mine\ntreecontext hook stop',
+      '~/bin/mine.sh a#b && treecontext hook stop',
     ]) {
       expect(hookOwnership(cmd), cmd).toBe('joined')
       expect(isOwnHookCommand(cmd), cmd).toBe(false)

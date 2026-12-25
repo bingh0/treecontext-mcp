@@ -3,16 +3,17 @@
  * 2026-12-24 found install, uninstall and doctor to do or say wrongly.
  *
  * Every run is the real CLI in the world's scratch home, real files and real
- * symbolic links. The foreign parties are Claude Code and Codex CLI, which
- * read the files; neither is run here. The Claude Code version install reads
- * is the stand-in `claude`'s (setClaudeVersion).
+ * symbolic links. The foreign parties are Claude Code, Codex CLI and
+ * Antigravity CLI, which read the files; none runs a session here. The Claude
+ * Code version install reads is the stand-in `claude`'s (setClaudeVersion),
+ * Antigravity CLI's its own or, where that moved on, a stand-in's (agyReading).
  */
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { expect } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
-import { type InstallWorld, openInstallWorld, setClaudeVersion, tcCli } from '../install-harness.js'
+import { type InstallWorld, agyReading, openInstallWorld, setClaudeVersion, tcCli } from '../install-harness.js'
 import { forgetRecord } from '../../helpers/install-record.js'
 import { claudeHooksBlock } from '../../../src/server/installer.js'
 import { maxSupportedVersion } from '../../../src/persistence/migrations/index.js'
@@ -21,7 +22,7 @@ const readJson = (p: string): Record<string, unknown> => JSON.parse(readFileSync
 const writeJson = (p: string, v: unknown): void => writeFileSync(p, JSON.stringify(v, null, 2) + '\n')
 
 /** What a scenario's Given laid down, for its Thens. */
-interface U30 { shared?: string; links?: string[]; mode?: number; group?: unknown; afterInstall?: Record<string, unknown>; hooks?: Record<string, unknown[]>; line?: string; fix?: string; files?: string[]; identity?: Map<string, string>; log?: string; bytes?: Map<string, string> }
+interface U30 { shared?: string; links?: string[]; mode?: number; group?: unknown; afterInstall?: Record<string, unknown>; hooks?: Record<string, unknown[]>; line?: string; agyHooks?: Record<string, unknown>; fix?: string; files?: string[]; identity?: Map<string, string>; log?: string; bytes?: Map<string, string> }
 const facts = new WeakMap<object, U30>()
 const factsOf = (w: InstallWorld): U30 => { const f = facts.get(w) ?? {}; facts.set(w, f); return f }
 
@@ -198,16 +199,36 @@ export const installU30FixesDefiner = (reg: Registry<InstallWorld>): void => {
     writeJson(homeSettings(w), data)
   })
 
+  const agyHooksFile = (w: InstallWorld): string => join(w.ihome!, '.gemini', 'config', 'hooks.json')
+  reg.define(/^Claude Code and Antigravity CLI 1\.5\.3 without treecontext, and a hook of the developer's in Antigravity CLI's hooks file that runs treecontext's script for it and then a script of their own$/, async (w: InstallWorld) => {
+    await openInstallWorld(w, ['.claude'])
+    setClaudeVersion(w, '2.1.358')
+    agyReading(w, '1.5.3')
+    const script = join(hooksDir(w), process.platform === 'win32' ? 'tc-agy.cmd' : 'tc-agy').replace(/\\/g, '/')
+    const f = factsOf(w)
+    f.line = `"${script}" Stop --client agy; ~/bin/mine.sh`
+    f.agyHooks = { mine: { Stop: [{ type: 'command', command: f.line }] } }
+    mkdirSync(join(w.ihome!, '.gemini', 'config'), { recursive: true })
+    writeJson(agyHooksFile(w), f.agyHooks)
+  })
+
+  reg.define(/^install names that line and says that the hook may run twice$/, (w: InstallWorld) => {
+    expect(w.iInstallRun!.status, w.iInstallRun!.out).toBe(0)
+    expect(w.iInstallRun!.out).toContain(`  hooks: kept as it is in ${agyHooksFile(w)}, the named hook "mine", Stop: ${factsOf(w).line!} — it names treecontext's hook, but install did not write that line; treecontext's own entry is beside it, so that hook may run twice`)
+  })
+
   reg.define(/^uninstall names that line, leaves it as it was, and says it is not complete$/, (w: InstallWorld) => {
-    const line = factsOf(w).line!
+    const { line, agyHooks } = factsOf(w)
+    const where = agyHooks ? `Antigravity CLI: left as it is in ${agyHooksFile(w)}, the named hook "mine", Stop: ` : `Claude Code: left as it is in ${homeSettings(w)}, Stop: `
     expect(w.irun!.status, w.irun!.out).not.toBe(0)
-    expect(w.irun!.out).toContain(line)
+    expect(w.irun!.out).toContain(where + line!)
     expect(w.irun!.out).toMatch(/Uninstall incomplete/)
-    expect(readJson(homeSettings(w))['hooks']).toEqual({ Stop: [{ hooks: [{ type: 'command', command: line }] }] })
+    if (agyHooks) expect(readJson(agyHooksFile(w))).toEqual(agyHooks)
+    else expect(readJson(homeSettings(w))['hooks']).toEqual({ Stop: [{ hooks: [{ type: 'command', command: line }] }] })
   })
 
   reg.define(/^the script that line runs is still there, and treecontext's other scripts are gone$/, (w: InstallWorld) => {
-    expect(readdirSync(hooksDir(w)).map((n) => n.replace(/\.cmd$/, '')).filter((n) => n.startsWith('tc-'))).toEqual(['tc-stop'])
+    expect(readdirSync(hooksDir(w)).map((n) => n.replace(/\.cmd$/, '')).filter((n) => n.startsWith('tc-'))).toEqual([factsOf(w).agyHooks ? 'tc-agy' : 'tc-stop'])
   })
 
   reg.define(/^treecontext installed, and its hooks then taken out of Claude Code's settings file, their scripts still there$/, async (w: InstallWorld) => {

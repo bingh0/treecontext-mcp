@@ -66,9 +66,10 @@ const TREECONTEXT_BIN_RE = /(?:^|\/)treecontext(?:\.cmd|\.exe|\.ps1)?$/
  * A command line cut into its simple commands, each its words with the quotes
  * taken off, at the operators that stand outside quotes (`&&`, `||`, `;`,
  * `|`, `&`, parentheses, a new line). A redirection and its file are left
- * out. A backslash escapes only what a shell would read as something else, so
- * a Windows path keeps its own; PowerShell's call operator is an operator
- * before an empty command, which is dropped.
+ * out, and so is a comment, to the end of its line. A backslash escapes only
+ * what a shell would read as something else, so a Windows path keeps its own;
+ * PowerShell's call operator is an operator before an empty command, which is
+ * dropped.
  */
 function simpleCommands(line: string): string[][] {
   const out: string[][] = []
@@ -90,6 +91,8 @@ function simpleCommands(line: string): string[][] {
       if (c === quote) quote = null
       else if (c === '\\' && quote === '"' && next === '"') { word += next; i++ }
       else word += c
+    } else if (c === '#' && word === null) {
+      while (i + 1 < line.length && line[i + 1] !== '\n') i++
     } else if (c === '"' || c === "'") {
       quote = c
       word ??= ''
@@ -134,6 +137,8 @@ function ownershipOfWords(words: string[]): 'own' | 'joined' | 'other' | 'nothin
   if (runsHook(0)) return 'own'
   // `true`, `:` and `exit 0` do nothing of anybody's: `... || true`.
   if (w[0] === 'true' || w[0] === ':' || (w[0] === 'exit' && w.length <= 2)) return 'nothing'
+  // What prints its words runs none of them, quoted or not.
+  if (/(?:^|\/)(?:echo|printf)$/.test(program)) return 'other'
   return w.some((_, i) => i > 0 && runsHook(i)) ? 'joined' : 'other'
 }
 
@@ -162,8 +167,10 @@ function isOwnScriptPath(path: string): boolean {
  *   uninstall may take it out.
  * - `joined`: it runs or names one of those, but is no line treecontext wrote:
  *   a command of the developer's before or after it, a wrapper round it, the
- *   home spelled `~` or `$HOME`. It is the developer's line: kept whole, said,
- *   and the script it names kept with it.
+ *   home spelled `~` or `$HOME`. Whether a command that names one in its
+ *   arguments also runs it (`timeout 10 ...` does, `cat ...` does not) is not
+ *   read. It is the developer's line: kept whole, said, and the script it
+ *   names kept with it.
  * - `other`: the developer's or another program's, whatever its text holds.
  */
 export function hookOwnership(cmd: unknown): 'own' | 'joined' | 'other' {
