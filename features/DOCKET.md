@@ -9634,3 +9634,11 @@ D1888 2026-12-25 [I]
   serves: N23 N5
   touches: D1887 D1863 D184
 # the brief of unit u37-odd-dates (batch 10): a moment no calendar holds is shown as unknown, in words, beside the number the file gave; a date below `2^53` but past the calendar's end (`8.64e12` seconds) failed the status although the store handed it over; one helper, src/packet-limit.ts `isoMoment`; held by tests/odd-dates.test.ts and rows of tests/mutants/u37-odd-dates.json
+
+D1889 2026-12-25 [I]
+  resp:  the recency part of a search's ranking (`D273`) takes an entry whose date no calendar holds as the oldest of the entries it ranks, so such a date never gives it the first place by itself, now or later; it is still found by its words, and an order by time (`sort_by`) stays the order of the numbers; the retention sweep takes such an entry of a restored archive as the oldest too, so it never counts as the present session (`D221`), whose place would send the real one to the archive [I]
+  ->     structural
+  sib:   none -- an imported entry dated past every calendar that ranks as the newest for ever is what this prevents, not a behaviour
+  serves: N4 N23
+  touches: D1887 D273 D56 D184 D221
+# the brief of unit u37-odd-dates (batch 10): bound what such an entry does to the ranking only if that is a few lines; `D273`'s weight and its rank fusion are unchanged; a date a calendar holds that is ahead of this clock (a year `2096`) still ranks as the newest, and the lists that give the newest first still begin with such an entry: both are under "For the owner" in docs/build/beta.6/u37-odd-dates.md; the sweep's part is the builder's: before `D1887` such an entry made the sweep fail, and mended, the sweep moved the present session out (run); held by tests/odd-dates.test.ts and two rows of tests/mutants/u37-odd-dates.json

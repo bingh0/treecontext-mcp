@@ -308,3 +308,21 @@ describe('D1888: a moment is written as text, and one no calendar holds as unkno
     expect(clientKindLine('compaction-summary', 1760000000)).toMatch(/^Claude Code's summary at a compaction on 2025-10-09;/)
   })
 })
+
+describe('D1889: an impossible date is not the newest', () => {
+  it.each(['1e18', '1e300', '1e999'])('of two entries that match a search alike, the one dated %s comes second', async (date) => {
+    const w = await world()
+    await w.tool('treecontext_import', { data: fileOf(entry('odd', 'wombat plan', date), entry('dated', 'wombat plan', '1760000000')), label: 'plan.json' })
+    const order = async (args: Reply): Promise<string[]> => ((await w.tool('treecontext_query', { query: 'wombat', top_k: 5, ...args }))['results'] as Array<{ nodeId: string }>).map((h) => h.nodeId)
+    expect(await order({})).toEqual(['dated', 'odd'])
+    expect(await order({ sort_by: 'reverse_chronological' }), 'an order by time is the order of the numbers').toEqual(['odd', 'dated'])
+  })
+
+  it('nor does it move the present session out in the retention sweep', async () => {
+    const w = await world({ maxSessions: 1 })
+    await w.store.insert('wombat now', { metadata: { source: 'auto-capture', role: 'user', session_id: 'present' } })
+    await w.store.importJson(fileOf(captured('a', '1e18', { role: 'user', session_id: 'restored' })))
+    expect(w.store.retentionSweep().evicted).toBe(1)
+    expect((await w.store.query('wombat', { topK: 5 })).map((r) => r.metadata?.['session_id'])).toEqual(['present'])
+  })
+})

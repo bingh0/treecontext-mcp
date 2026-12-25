@@ -54,7 +54,7 @@ import { decodeContent, encodeContent } from './persistence/content-codec.js'
 import { demotionTextFor, applyLiftedBoundaries, EXPLICIT_INDEX_LEN_KEY, EXPLICIT_PREVIEW_LEN_KEY } from './persistence/index-text.js'
 import { stampEchoBoundaries, heldEchoView, ECHO_OUTPUT_FENCED_KEY } from './persistence/echo-index.js'
 import { roleWeightVector } from './persistence/fts.js'
-import { isoMoment } from './packet-limit.js'
+import { isoMoment, onCalendar } from './packet-limit.js'
 import { BOOKMARK_KIND, checkpointKindOf, placeChaptersAboveBookmarks, searchCheckpointKindOf, sessionChainWith } from './checkpoints.js'
 import { metadataFilterSql, residueNecessarySql, mediaNecessarySql } from './persistence/metadata-filter.js'
 import { AMBIGUOUS_LANE, UNKNOWN_LANE, UNKNOWN_WRITER_LABEL, UNREGISTERED_SRC, RETIRED_ACROSS_KEY, SUPERSEDES_ACROSS_KEY, PRE_STAMP_HOW, MAIN_LANE, isSessionOwnRow, isUnknownWriter, laneLabelOf, laneOfRow, laneWriterOf, referencedBy, refIdsOf, summarizeLanes, writerOf, type LaneSummary, pointerLabel } from './references.js'
@@ -3663,10 +3663,13 @@ export class FlatStore implements MemoryStore {
         if (i > 0 && hits[i]!.similarity < hits[i - 1]!.similarity - 1e-9) rank = i
         lexRank.set(hits[i]!.nodeId, rank)
       }
-      const recOrder = [...hits].sort((a, b) => b.createdAt - a.createdAt)
+      // D1889: a date no calendar holds says nothing of how new an entry is,
+      // so it ranks as the oldest there is, never as the newest for ever.
+      const newness = (h: { createdAt: number }): number => (onCalendar(h.createdAt) ? h.createdAt : -Number.MAX_VALUE)
+      const recOrder = [...hits].sort((a, b) => newness(b) - newness(a))
       const recRank = new Map<string, number>()
       for (let i = 0, rank = 0; i < recOrder.length; i++) {
-        if (i > 0 && recOrder[i]!.createdAt < recOrder[i - 1]!.createdAt - 1e-9) rank = i
+        if (i > 0 && newness(recOrder[i]!) < newness(recOrder[i - 1]!) - 1e-9) rank = i
         recRank.set(recOrder[i]!.nodeId, rank)
       }
       hits = [...hits].sort((a, b) => {
@@ -5501,10 +5504,12 @@ export class FlatStore implements MemoryStore {
       bySession.set(s, list)
       // A handoff lane's created_at is the SENDER's clock (D184), which
       // may run ahead of this machine's: it is ordered by when this store
-      // imported it, the one moment this store's own clock wrote.
+      // imported it, the one moment this store's own clock wrote. A date no
+      // calendar holds, in a restored archive, orders nothing (D1889): as the
+      // newest it would move this machine's present session out.
       const at = s.startsWith(HANDOFF_LANE_PREFIX)
         ? Number(parseMeta(r.metadata_json)?.['_handoff_imported_at'] ?? r.created_at)
-        : r.created_at
+        : onCalendar(r.created_at) ? r.created_at : 0
       sessionLatest.set(s, Math.max(sessionLatest.get(s) ?? 0, at))
     }
     const sessionsNewestFirst = [...sessionLatest.entries()].sort((a, b) => b[1] - a[1]).map((e) => e[0])

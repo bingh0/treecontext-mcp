@@ -232,5 +232,23 @@
   "test": "tests/odd-dates.test.ts",
   "filter": "where a first message",
   "note": "u37-odd-dates, 2026-12-25"
+ },
+ {
+  "name": "u37 D1889 [26]: an impossible date ranks as the newest",
+  "file": "src/flat-store.ts",
+  "find": "(onCalendar(h.createdAt) ? h.createdAt : -Number.MAX_VALUE)",
+  "replace": "h.createdAt",
+  "test": "tests/odd-dates.test.ts",
+  "filter": "of two entries that match a search alike",
+  "note": "u37-odd-dates, 2026-12-25"
+ },
+ {
+  "name": "u37 D1889 [28]: a restored entry with an impossible date is the present session",
+  "file": "src/flat-store.ts",
+  "find": ": onCalendar(r.created_at) ? r.created_at : 0",
+  "replace": ": r.created_at",
+  "test": "tests/odd-dates.test.ts",
+  "filter": "nor does it move the present session out",
+  "note": "u37-odd-dates, 2026-12-25"
  }
 ]
