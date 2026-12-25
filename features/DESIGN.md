@@ -603,6 +603,16 @@ ratification. [ruled: D253] The constraints the build must not cross:
   the project or absolute; a path spelled any other way (a ./, a ..
   segment, a doubled slash) still imports, and its echo is held, so a
   pasted handoff ahead of .. segments is never shown. [ruled: D1629]
+  Amended 2026-12-24 (beta.6, a probe and nothing built): on macOS a
+  path that differs from the file's own name only in letter case is
+  left as it is until one probe on the macOS lane of the release matrix
+  has run; only if the probe shows its echo held does letter case alone
+  count as the same name there, as on Windows, and never through a
+  linked folder. [ruled: D1842] The probe is a test that runs on every
+  system and prints one line saying what it saw; it holds Linux to "no
+  such file", Windows to its word, and macOS to no outcome of that
+  import; only the probe itself (its setup, its line, its control) can
+  fail there. [ruled: D1843]
   Amended 2026-12-24: on Antigravity CLI the server's word is read after
   the two lines agy writes ahead of every reply, those two alone, whole
   and in order, and in agy's own rows only. [ruled: D1793]

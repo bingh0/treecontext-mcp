@@ -1,0 +1,83 @@
+[
+ {
+  "name": "u28 D1843 [1]: macOS is held to Linux's outcome, so the probe could fail the macOS lane",
+  "file": "tests/helpers/import-case-probe.ts",
+  "find": "  if (platform === 'linux') {\n",
+  "replace": "  if (platform === 'linux' || platform === 'darwin') {\n",
+  "test": "tests/server/import-letter-case-probe.test.ts",
+  "filter": "holds macOS, and any system it does not name, to nothing",
+  "note": "u28-macos-probe, 2026-12-24"
+ },
+ {
+  "name": "u28 D1843 [2]: Linux is held to nothing",
+  "file": "tests/helpers/import-case-probe.ts",
+  "find": "  if (platform === 'linux') {\n",
+  "replace": "  if (platform === 'linux-off') {\n",
+  "test": "tests/server/import-letter-case-probe.test.ts",
+  "filter": "holds Linux to",
+  "note": "u28-macos-probe, 2026-12-24"
+ },
+ {
+  "name": "u28 D1843 [3]: Windows is held to nothing",
+  "file": "tests/helpers/import-case-probe.ts",
+  "find": "  } else if (platform === 'win32') {\n",
+  "replace": "  } else if (platform === 'win32-off') {\n",
+  "test": "tests/server/import-letter-case-probe.test.ts",
+  "filter": "holds Windows to the file found",
+  "note": "u28-macos-probe, 2026-12-24"
+ },
+ {
+  "name": "u28 D1843 [4]: the line's answer says the problem where the word was given",
+  "file": "tests/helpers/import-case-probe.ts",
+  "find": "  return seen.fromFile ? 'no-problem' : 'problem-shown'\n",
+  "replace": "  return seen.fromFile ? 'problem-shown' : 'no-problem'\n",
+  "test": "tests/server/import-letter-case-probe.test.ts",
+  "filter": "says each run in one line that starts with the marker",
+  "note": "u28-macos-probe, 2026-12-24"
+ },
+ {
+  "name": "u28 D1843 [5]: the line is a notice on every system's job",
+  "file": "tests/helpers/import-case-probe.ts",
+  "find": "  if (platform !== 'darwin' || env['GITHUB_ACTIONS'] !== 'true') return line\n",
+  "replace": "  if (env['GITHUB_ACTIONS'] !== 'true') return line\n",
+  "test": "tests/server/import-letter-case-probe.test.ts",
+  "filter": "prints the line as a notice on the macOS job",
+  "note": "u28-macos-probe, 2026-12-24"
+ },
+ {
+  "name": "u28 D1843 [6]: the server never gives the word, and the run's control sees it through the real door",
+  "file": "src/handoff.ts",
+  "find": "  const asked = fold(path)\n",
+  "replace": "  const asked = fold(`${path}\\u0000`)\n",
+  "test": "tests/server/import-letter-case-probe.test.ts",
+  "filter": "on this system",
+  "note": "u28-macos-probe, 2026-12-24"
+ },
+ {
+  "name": "u28 D1843 [7]: every import echo is held, and the run's control sees it",
+  "file": "src/persistence/echo-index.ts",
+  "find": "  if (tool === 'treecontext_import' || agy) return replyTopOf(meta['tool_name'], content)?.[REPLY_FROM_FILE_KEY] !== true\n",
+  "replace": "  if (tool === 'treecontext_import' || agy) return true\n",
+  "test": "tests/server/import-letter-case-probe.test.ts",
+  "filter": "on this system",
+  "note": "u28-macos-probe, 2026-12-24"
+ },
+ {
+  "name": "u28 D1843 [8]: no import echo is held, and the Linux run sees its refused import's echo shown",
+  "file": "src/persistence/echo-index.ts",
+  "find": "  if (tool === 'treecontext_import' || agy) return replyTopOf(meta['tool_name'], content)?.[REPLY_FROM_FILE_KEY] !== true\n",
+  "replace": "  if (tool === 'treecontext_import' || agy) return false\n",
+  "test": "tests/server/import-letter-case-probe.test.ts",
+  "filter": "on this system",
+  "note": "u28-macos-probe, 2026-12-24"
+ },
+ {
+  "name": "u28 D1843 [9]: the run prints nothing, so the macOS job would be green and say nothing",
+  "file": "tests/helpers/import-case-probe.ts",
+  "find": "  console.log(importCaseProbeOutput(importCaseProbeLine(seen), platform, env))\n",
+  "replace": "  void importCaseProbeOutput(importCaseProbeLine(seen), platform, env)\n",
+  "test": "tests/server/import-letter-case-probe.test.ts",
+  "filter": "on this system",
+  "note": "u28-macos-probe, fix round, 2026-12-25"
+ }
+]
