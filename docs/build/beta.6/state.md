@@ -29,8 +29,8 @@ owner, and reading what is hard. Builders, reviewers and fixers stay on Opus. No
 | u37 an entry with an impossible date | `b6/u37-odd-dates` 5e0d8fc, based on u31 | review passed, notes fixed; in the trial merge `b6/trial-batch10` |
 | u32 the upgrade's words | `b6/u32-upgrade-words` 0bdb880 | review passed, notes 1 to 6 fixed; note 7 (going back to beta.5 in mid-session) is for the gate; in the trial merge `b6/trial-batch10` |
 | u34 test debt | `b6/u34-test-debt` 4261a4a | review: MERGEABLE WITH NOTES; its notes are being fixed (wf_c906b007-739) |
-| u35 other tools' hooks are left alone | `b6/u35-other-hooks` ee0c2df, based on u30 | built; its review is running (wf_c906b007-739), one fix round where needed; merges after u30 |
-| u36 a subagent's compaction never moves the session | `b6/u36-compaction-lane` e83e259 | second review: FIX FIRST (a session whose worktree was removed stays held in it; the fix was tried); fix round 2 and a third review are running (wf_a5f87179-e4c). Part 5 (a start that claims a recovery note settles the older ones) would change D430, ratified: for the owner, recommended yes; the change is 42db6e5, taken out by c9678e0 |
+| u35 other tools' hooks are left alone | `b6/u35-other-hooks` ee0c2df, based on u30 | review: MERGEABLE WITH NOTES; its notes are being fixed (wf_7b5a6b94-04d); merges after u30 |
+| u36 a subagent's compaction never moves the session | `b6/u36-compaction-lane` 0912e06 | third review: MERGEABLE WITH NOTES, notes done (one narrow case is a stated limit, its tried fix a question for the owner); ready for a trial merge and its gate. Part 5 (a start that claims a recovery note settles the older ones) would change D430, ratified: for the owner, recommended yes; the change is 42db6e5, taken out by c9678e0 |
 | u29 the status reply's shape | brief in `batch9/` | launch when batches 7 and 8 are merged |
 
 The workflows go on by themselves after a `/clear` and write their reviews to this folder, uncommitted: commit them as they come.
