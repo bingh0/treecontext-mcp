@@ -20,7 +20,7 @@ owner, and reading what is hard. Builders, reviewers and fixers stay on Opus. No
 | u23, u24, u25, u26 | merged at 728894f | gates: `gate-batch7.md` (second part), `gate-batch8.md`. The schema head is 56 |
 | u30, u31, u32, u34, u35, u36, u37 | merged at 86776d4 | gate: `gate-batch10.md`. Suite on the trial tree: 6025 passed, 1 failed (flake row 10, new: a packet test that reads the clock twice). u36's part 5 waits for the owner (D430): the change is 42db6e5, taken out by c9678e0 |
 | u27 dependencies | merged | `npm ci` done in the main checkout. Suite on the merged head: 6025 passed, 1 failed (`tests/ticket-door.test.ts`, the sibling of flake row 7, green alone). `DESIGN.md`: 2.6.0 is the lowest MCP SDK version accepted |
-| u29 the status reply's shape | brief in `batch9/` | not launched |
+| u29 the status reply's shape | merged | gate: `gate-batch9.md`. Suite on the merged head: 6036 passed, 1 failed (flake row 11, new: the sidecar shard's first drain, `database is locked`, green alone; to trace before the release) |
 
 The workflows go on by themselves after a `/clear` and write their reviews to this folder, uncommitted: commit them as they come.
 
@@ -28,7 +28,8 @@ The workflows go on by themselves after a `/clear` and write their reviews to th
 
 1. Done: the gates of u23, of batch 8 and of batch 10, all MERGE, all merged (86776d4). Every unit built so far is in
    `beta.6/scoping`, u27 too.
-2. Next: u29 on Opus (build, review, one fix round) and its gate.
+2. Next: nothing is left to build without a ruling but the documentation unit (its brief is to write). Then the full mutation
+   table, the matrix when the owner allows the push, and flake row 11 traced.
 3. **Framing for the owner, one question at a time**, each with a second agent's attack first:
    - Events sent after the shell moved to another project go to that project's journal and wait there unread
      (`2-capture-verified.md`). Recommendation so far: the project the session started in.
@@ -43,7 +44,7 @@ The workflows go on by themselves after a `/clear` and write their reviews to th
      `treecontext`.
 4. **The read lists owed to the owner:** `gate-batch6.md` (13 items), `gate-batch7.md` (11 questions on u22, 9 on u23) and
    `gate-batch8.md` (19, the first three to be seen before the release: a subagent's report off a short page, the missed pass
-   mark, the packet's line naming an entry itself replaced). And `gate-batch10.md` (13; the first four to rule: the recovery
+   mark, the packet's line naming an entry itself replaced). And `gate-batch9.md` (7), `gate-batch10.md` (13; the first four to rule: the recovery
    notes of D430, a `settings.json` that does not parse, Codex's trust of another tool's hook at an uninstall, the second
    sentence of the hooks ruling).
 
@@ -60,6 +61,6 @@ Never push without his yes.
 
 ## Then
 
-Merged: every unit but u29. Then u29, the two designs if ruled, the documentation unit (its brief is the table of `7-docs-verified.md`), the
+Merged: every unit. Then the two designs if ruled, the documentation unit (its brief is the table of `7-docs-verified.md`), the
 full mutation table, the outside gate, smoke tests, the version, the release. The worker skills' formal scope has not started: remind the
 owner at each batch.
