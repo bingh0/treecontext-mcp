@@ -6,14 +6,14 @@
  * `npm run dogfood:census`.
  */
 import { afterEach, describe, it, expect } from 'vitest'
-import { mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { FlatStore } from '../src/flat-store.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import {
-  callsOf, transcriptFiles, parseTranscript, classify, tabulate, renderLost, storeViewOf, inputNeedle, inputSectionOf, exitCodeOf, parseArgs, projectsDirName,
+  callsOf, transcriptFiles, parseTranscript, classify, tabulate, renderLost, renderReport, storeViewOf, inputNeedle, inputSectionOf, exitCodeOf, parseArgs, projectsDirName,
   scriptedCallsMissing, INFER_WINDOW_SECS,
 } from '../scripts/capture-census.js'
 import { DEDUP_WINDOW_SECS } from '../src/persistence/capture-constants.js'
@@ -263,6 +263,15 @@ describe('a session with workflow subagents, and calls retention archived', () =
     }
     return { store, path, archive }
   }
+  /** Retention keeps one session: a newer one sends every other session into its archive. */
+  const archiveAllBut = async (store: FlatStore): Promise<void> => {
+    await store.insert('a newer session', { createdAt: T0 + 9_000, metadata: { source: 'auto-capture', role: 'user', session_id: 'newer' } })
+    store.retentionSweep()
+  }
+  const reportOf = (path: string, calls: ReturnType<typeof callsOf>, verbose = false): string => {
+    const db = new DatabaseSync(path, { readOnly: true })
+    try { return renderReport(classify(calls, storeViewOf(db)), { name: 's' }, verbose) } finally { db.close() }
+  }
   const census = (path: string, calls: ReturnType<typeof callsOf>): { status: Record<string, string>; exit: number } => {
     const db = new DatabaseSync(path, { readOnly: true })
     try {
@@ -312,5 +321,75 @@ describe('a session with workflow subagents, and calls retention archived', () =
     expect(store.retentionSweep().evicted).toBe(calls.length)
     const newer = { ...calls[0]!, id: 'c_newer', session: 'newer', input: { command: 'echo newer' } }
     expect(census(path, [...calls, newer])).toEqual({ status: { c_main: 'archived', c_agent: 'archived', c_wf1: 'archived', c_wf2: 'archived', c_other: 'archived', c_newer: 'LOST' }, exit: 1 })
+  })
+
+  it('says apart how many calls were matched by their text and how many may be in an archive that cannot be read', async () => {
+    const calls = callsOf(sessionFolder().file)
+    const { store, path, archive } = await storeOf({ maxSessions: 1 }, calls)
+    await archiveAllBut(store)
+    // Two calls of a session the store holds, journaled with no id: matched by their text.
+    const old = [1, 2].map((n) => ({ ...calls[0]!, id: `c_old${n}`, session: 'newer', input: { command: `echo old${n}` }, at: T0 + 9_000 + 100 * n }))
+    for (const c of old) {
+      await store.insert(`Tool: Bash\nInput:\ncommand:\n${String(c.input['command'])}\nOutput:\nx`, {
+        createdAt: c.at, metadata: { source: 'auto-capture', role: 'tool', session_id: 'newer', tool_name: 'Bash' },
+      })
+    }
+    const matched = '2 call(s) are INFERRED, unverified: matched by session, tool, time and input text'
+    const gone = '5 call(s) may be in an archive that cannot be read'
+    expect(reportOf(path, old)).toContain(matched)
+    expect(reportOf(path, [...calls, ...old])).not.toContain('cannot be read')
+    renameSync(archive, `${archive}-moved`)
+    const both = reportOf(path, [...calls, ...old])
+    expect(both).toContain(matched)
+    expect(both).toContain(gone)
+    expect(both).not.toContain('LOST:')
+    // Nothing was matched here, and the report does not say that anything was.
+    const only = reportOf(path, calls, true)
+    expect(only).toContain(gone)
+    expect(only).not.toContain('matched by')
+    expect(only).toContain('  archive-gone Bash c_main')
+  })
+
+  it('a call journaled under a later session is found in that session\'s archive, and is LOST once that archive is gone', async () => {
+    const calls = callsOf(sessionFolder().file)
+    // The subagent worked on across a /clear: its transcript names the first session, its entries the one after it.
+    const { store, path, archive } = await storeOf({ maxSessions: 1 }, calls.map((c) => (c.id === 'c_agent' ? { ...c, session: 'after-clear' } : c)))
+    await archiveAllBut(store)
+    expect(census(path, calls)).toEqual({ status: { c_main: 'archived', c_agent: 'archived', c_wf1: 'archived', c_wf2: 'archived', c_other: 'archived' }, exit: 0 })
+    // Nothing names that archive for this call, so its loss is not told from a real one (--help says which archives count).
+    const file = readdirSync(archive).filter((f) => f.includes('after-clear'))
+    expect(file).toHaveLength(1)
+    rmSync(join(archive, file[0]!))
+    expect(census(path, calls)).toEqual({ status: { c_main: 'archived', c_agent: 'LOST', c_wf1: 'archived', c_wf2: 'archived', c_other: 'archived' }, exit: 1 })
+  })
+
+  it('an archive that is no longer where its tombstone says is found in the archive folder beside the store', async () => {
+    const calls = callsOf(sessionFolder().file)
+    const elsewhere = mkdtempSync(join(tmpdir(), 'tc-census-elsewhere-'))
+    defers.push(() => rmSync(elsewhere, { recursive: true, force: true }))
+    const { store, path, archive } = await storeOf({ maxSessions: 1, archiveDir: elsewhere }, calls)
+    await archiveAllBut(store)
+    renameSync(elsewhere, archive)
+    expect(census(path, calls)).toEqual({ status: { c_main: 'archived', c_agent: 'archived', c_wf1: 'archived', c_wf2: 'archived', c_other: 'archived' }, exit: 0 })
+  })
+
+  it('an archived entry that is no captured call does not count as the call whose id it carries', async () => {
+    const calls = callsOf(sessionFolder().file)
+    const { store, path, archive } = await storeOf({ maxSessions: 1 }, calls.filter((c) => c.id !== 'c_wf2'))
+    // An entry with the id and no tool name, as the store's own read of a call has it (D400, D401).
+    await store.insert('a note about the call', { createdAt: T0 + 60, metadata: { source: 'auto-capture', role: 'user', session_id: S, tool_use_id: 'c_wf2' } })
+    await archiveAllBut(store)
+    expect(readdirSync(archive).some((f) => readFileSync(join(archive, f), 'utf8').includes('a note about the call')), 'the note was archived').toBe(true)
+    expect(census(path, calls)).toEqual({ status: { c_main: 'archived', c_agent: 'archived', c_wf1: 'archived', c_wf2: 'LOST', c_other: 'archived' }, exit: 1 })
+  })
+
+  it('an archived call journaled with no id is matched by its text, as one the store holds is', async () => {
+    const [main] = callsOf(sessionFolder().file)
+    const { store, path } = await storeOf({ maxSessions: 1 }, [])
+    await store.insert('Tool: Bash\nInput:\ncommand:\necho main\nOutput:\nx', {
+      createdAt: main!.at!, metadata: { source: 'auto-capture', role: 'tool', session_id: S, tool_name: 'Bash' },
+    })
+    await archiveAllBut(store)
+    expect(census(path, [main!])).toEqual({ status: { c_main: 'before-id' }, exit: 3 })
   })
 })

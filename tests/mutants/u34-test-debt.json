@@ -268,5 +268,59 @@
   "test": "tests/server/install-state.test.ts",
   "filter": "every update lands, and the record is one a serial order of them gives",
   "note": "u34-test-debt, 2026-12-25: flake record, row 9 (the test prints the error stream of a process that failed); D976, D1875"
+ },
+ {
+  "name": "u34 D1874 [8]: calls whose archive is gone are said to be matched by their text",
+  "file": "scripts/capture-census.ts",
+  "find": "INFERRED.includes(s) && s !== 'archive-gone')",
+  "replace": "INFERRED.includes(s))",
+  "test": "tests/capture-census.test.ts",
+  "filter": "says apart how many calls",
+  "note": "u34-test-debt, 2026-12-25: its review's note 1; D1874"
+ },
+ {
+  "name": "u34 D1874 [9]: calls whose archive is gone are not said",
+  "file": "scripts/capture-census.ts",
+  "find": "  if (gone > 0) lines.push(",
+  "replace": "  if (gone < 0) lines.push(",
+  "test": "tests/capture-census.test.ts",
+  "filter": "says apart how many calls",
+  "note": "u34-test-debt, 2026-12-25: its review's note 1; D1874"
+ },
+ {
+  "name": "u34 D1874 [10]: only an archive that names the call's own session or run is read",
+  "file": "scripts/capture-census.ts",
+  "find": "[...named(session, run), ...tombstones].some(",
+  "replace": "[...named(session, run)].some(",
+  "test": "tests/capture-census.test.ts",
+  "filter": "journaled under a later session",
+  "note": "u34-test-debt, 2026-12-25: its review's note 2; D1874"
+ },
+ {
+  "name": "u34 D1874 [11]: an archive moved beside the store is not looked for",
+  "file": "scripts/capture-census.ts",
+  "find": "[t.path, ...(at ? [join(dirname(at), 'archive', basename(t.path))] : [])]",
+  "replace": "[t.path]",
+  "test": "tests/capture-census.test.ts",
+  "filter": "in the archive folder beside the store",
+  "note": "u34-test-debt, 2026-12-25: its review's note 2; D1874"
+ },
+ {
+  "name": "u34 D1874 [12]: any archived entry with the id counts as the call",
+  "file": "scripts/capture-census.ts",
+  "find": "nodes.filter((n) => n.sourceLabel === 'auto-capture' && typeof n.metadata?.['tool_name'] === 'string').map(",
+  "replace": "nodes.map(",
+  "test": "tests/capture-census.test.ts",
+  "filter": "that is no captured call",
+  "note": "u34-test-debt, 2026-12-25: its review's note 2; D1874"
+ },
+ {
+  "name": "u34 D1874 [13]: an archived call with no id is not matched by its text",
+  "file": "scripts/capture-census.ts",
+  "find": "          .concat(archives().nodesOf(session, tool))\n",
+  "replace": "",
+  "test": "tests/capture-census.test.ts",
+  "filter": "an archived call journaled with no id",
+  "note": "u34-test-debt, 2026-12-25: its review's note 2; D1874"
  }
 ]

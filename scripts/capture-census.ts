@@ -647,18 +647,18 @@ function firstCwd(file: string): string | null {
   return null
 }
 
-function report(rows: CensusRow[], store: { name: string }, verbose: boolean): void {
-  console.log(`store: ${store.name}`)
-  console.log(`calls: ${rows.length}\n`)
-  console.log(renderTable(rows))
-  const inferred = rows.filter((r) => INFERRED.includes(r.status))
-  if (inferred.length > 0) {
-    console.log(`\n${inferred.length} call(s) are INFERRED, unverified: matched by session, tool, time and input text, not by id (output equality is not checked).`)
-    if (verbose) console.log(renderInferred(rows))
-    else console.log('  (--verbose lists them)')
-  }
+/** What the census prints of its rows. A call whose archive cannot be read was matched with nothing: it has a sentence of its own. */
+export function renderReport(rows: CensusRow[], store: { name: string }, verbose: boolean): string {
+  const count = (is: (s: Status) => boolean): number => rows.filter((r) => is(r.status)).length
+  const lines = [`store: ${store.name}`, `calls: ${rows.length}\n`, renderTable(rows)]
+  const matched = count((s) => INFERRED.includes(s) && s !== 'archive-gone')
+  const gone = count((s) => s === 'archive-gone')
+  if (matched > 0) lines.push(`\n${matched} call(s) are INFERRED, unverified: matched by session, tool, time and input text, not by id (output equality is not checked).`)
+  if (gone > 0) lines.push(`\n${gone} call(s) may be in an archive that cannot be read: retention archived their session or their workflow run, and the archive is missing or damaged.`)
+  if (matched + gone > 0) lines.push(verbose ? renderInferred(rows) : '  (--verbose lists them)')
   const lost = renderLost(rows)
-  if (lost) console.log(`\n${rows.filter((r) => r.status === 'LOST').length} call(s) LOST:\n${lost}`)
+  if (lost) lines.push(`\n${count((s) => s === 'LOST')} call(s) LOST:\n${lost}`)
+  return lines.join('\n')
 }
 
 function censusTranscripts(a: Args): number {
@@ -675,7 +675,7 @@ function censusTranscripts(a: Args): number {
   const store = openProjectStore(dir)
   try {
     const rows = classify(calls, storeViewOf(store.db))
-    report(rows, store, a.verbose)
+    console.log(renderReport(rows, store, a.verbose))
     return exitCodeOf(rows)
   } finally { store.db.close() }
 }
@@ -793,7 +793,7 @@ async function censusLive(): Promise<number> {
     try {
       const rows = classify(calls, storeViewOf(store.db))
       console.log('')
-      report(rows, store, true)
+      console.log(renderReport(rows, store, true))
       exit = exitCodeOf(rows, false)
       const staged = rows.filter((x) => x.status === 'staged')
       if (staged.length > 0) console.log(`\nstill staged after the drain (a failure in --live): ${staged.map((x) => `${x.call.name} ${x.call.id}`).join(', ')}`)
@@ -823,7 +823,7 @@ function censusCodex(a: Args): number {
     : openProjectStore(a.project ?? process.cwd())
   try {
     const rows = classify(calls, storeViewOf(store.db))
-    report(rows, store, a.verbose)
+    console.log(renderReport(rows, store, a.verbose))
     console.log(`\n${codexCounts(rows).lines.join('\n')}`)
     return exitCodeOf(rows)
   } finally { store.db.close() }
