@@ -1690,7 +1690,7 @@ describe('the hook copy writer (upsertCodexHooks)', () => {
     writeFileSync(p, JSON.stringify({
       hooks: {
         SessionStart: [
-          { hooks: [{ command: 'node "/old/dist/hooks/codex/session-start.js"' }] },
+          { hooks: [{ command: 'node "/old/node_modules/treecontext/dist/hooks/codex/session-start.js"' }] },
           { hooks: [{ command: 'treecontext hook session-start' }] },
         ],
       },
@@ -1747,7 +1747,7 @@ describe('Codex CLI copy of the Claude Code block (D154, D208)', () => {
   it('uninstall takes the copy and any earlier top-level copy, and nothing else', () => {
     const p = join(dir, 'hooks.json')
     writeFileSync(p, JSON.stringify({
-      SessionStart: [{ hooks: [{ type: 'command', command: 'node "/old/hooks/codex/session-start.js"' }] }],
+      SessionStart: [{ hooks: [{ type: 'command', command: 'node "/old/node_modules/treecontext/dist/hooks/codex/session-start.js"' }] }],
       hooks: { Stop: [{ hooks: [{ type: 'command', command: 'notify-me' }] }] },
     }))
     upsertCodexHooks(p)
@@ -1800,7 +1800,7 @@ describe('removeGeminiHooks (the archived sweep, D399)', () => {
       mcpServers: { other: { command: 'x' } },
       hooks: {
         SessionStart: [{ matcher: 'startup', hooks: [{ type: 'command', command: script }] }],
-        AfterTool: [{ hooks: [{ type: 'command', command: 'node "/old/dist/hooks/gemini/after-tool.js"' }] }],
+        AfterTool: [{ hooks: [{ type: 'command', command: 'node "/old/node_modules/treecontext/dist/hooks/gemini/after-tool.js"' }] }],
         BeforeAgent: [{ hooks: [{ type: 'command', command: `"${join(homedir(), '.claude', 'hooks', 'tc-gemini-before-agent')}"` }] }],
       },
     }))

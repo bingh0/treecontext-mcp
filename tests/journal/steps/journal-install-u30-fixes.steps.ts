@@ -18,7 +18,7 @@ const readJson = (p: string): Record<string, unknown> => JSON.parse(readFileSync
 const writeJson = (p: string, v: unknown): void => writeFileSync(p, JSON.stringify(v, null, 2) + '\n')
 
 /** What a scenario's Given laid down, for its Thens. */
-interface U30 { shared?: string; links?: string[]; mode?: number; group?: unknown; afterInstall?: Record<string, unknown>; bytes?: Map<string, string> }
+interface U30 { shared?: string; links?: string[]; mode?: number; group?: unknown; afterInstall?: Record<string, unknown>; hooks?: Record<string, unknown[]>; line?: string; bytes?: Map<string, string> }
 const facts = new WeakMap<object, U30>()
 const factsOf = (w: InstallWorld): U30 => { const f = facts.get(w) ?? {}; facts.set(w, f); return f }
 
@@ -144,5 +144,55 @@ export const installU30FixesDefiner = (reg: Registry<InstallWorld>): void => {
     expect([...claudeBytes(w)]).toEqual([...before])
     expect(before.has(homeSettings(w))).toBe(true)
     for (const script of scriptsNamedIn(homeSettings(w))) expect(existsSync(join(hooksDir(w), script)), `${script} is named and gone`).toBe(true)
+  })
+
+  reg.define(/^a Claude Code settings file holding other programs' hooks whose commands read like treecontext's, an empty group and an event with no group$/, async (w: InstallWorld) => {
+    await openInstallWorld(w, ['.claude'])
+    setClaudeVersion(w, '2.1.358')
+    const commands = [
+      'node /opt/othertool/dist/cli.js hook stop', 'my-treecontext hook stop', 'echo "see treecontext hook stop"',
+      'node ~/.claude/hooks/codex/session-start.js', 'node /opt/mytool/hooks/gemini/after-tool.js',
+    ]
+    factsOf(w).hooks = {
+      PreToolUse: [...commands.map((command) => ({ matcher: 'Bash', hooks: [{ type: 'command', command }] })), { matcher: 'git', hooks: [] }],
+      Notification: [],
+    }
+    mkdirSync(join(w.ihome!, '.claude'), { recursive: true })
+    writeJson(homeSettings(w), { hooks: factsOf(w).hooks })
+  })
+
+  reg.define(/^install wrote its own hooks beside them, and after uninstall they are all as they were$/, (w: InstallWorld) => {
+    const f = factsOf(w)
+    expect(w.iInstallRun!.status, w.iInstallRun!.out).toBe(0)
+    const wired = f.afterInstall!['hooks'] as Record<string, unknown[]>
+    expect(scriptsNamed(JSON.stringify(wired))).toEqual(scriptsNamed(JSON.stringify({ ...f.hooks, ...claudeHooksBlock() })))
+    expect(wired['PreToolUse']!.slice(0, f.hooks!['PreToolUse']!.length)).toEqual(f.hooks!['PreToolUse'])
+    expect(w.irun!.status, w.irun!.out).toBe(0)
+    expect(readJson(homeSettings(w))['hooks']).toEqual(f.hooks)
+  })
+
+  reg.define(/^treecontext installed, and a Stop hook of the developer's that runs treecontext's stop script and then a script of their own$/, async (w: InstallWorld) => {
+    await openInstallWorld(w, ['.claude'])
+    setClaudeVersion(w, '2.1.358')
+    const run = tcCli(w, ['install', '--yes'])
+    expect(run.status, run.out).toBe(0)
+    const script = readdirSync(hooksDir(w)).find((n) => /^tc-stop(\.cmd)?$/.test(n))
+    expect(script, 'install wrote no stop script').toBeDefined()
+    factsOf(w).line = `"${join(hooksDir(w), script!).replace(/\\/g, '/')}"; ~/bin/mine.sh`
+    const data = readJson(homeSettings(w)) as { hooks: Record<string, unknown[]> }
+    data.hooks['Stop']!.push({ hooks: [{ type: 'command', command: factsOf(w).line }] })
+    writeJson(homeSettings(w), data)
+  })
+
+  reg.define(/^uninstall names that line, leaves it as it was, and says it is not complete$/, (w: InstallWorld) => {
+    const line = factsOf(w).line!
+    expect(w.irun!.status, w.irun!.out).not.toBe(0)
+    expect(w.irun!.out).toContain(line)
+    expect(w.irun!.out).toMatch(/Uninstall incomplete/)
+    expect(readJson(homeSettings(w))['hooks']).toEqual({ Stop: [{ hooks: [{ type: 'command', command: line }] }] })
+  })
+
+  reg.define(/^the script that line runs is still there, and treecontext's other scripts are gone$/, (w: InstallWorld) => {
+    expect(readdirSync(hooksDir(w)).map((n) => n.replace(/\.cmd$/, '')).filter((n) => n.startsWith('tc-'))).toEqual(['tc-stop'])
   })
 }

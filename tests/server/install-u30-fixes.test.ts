@@ -14,6 +14,7 @@ import { afterAll, afterEach, describe, expect, it } from 'vitest'
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { spawnSync } from 'node:child_process'
 import { spawnCli, type CliSpawnResult } from '../helpers/cli-spawn.js'
 import { writeFakeClaude } from '../journal/standins.js'
 import { forgetRecord } from '../helpers/install-record.js'
@@ -211,7 +212,7 @@ describe('D1853: a settings file with a shape of its own neither stops an instal
     writeJson(h.settings, data)
     const r = h.run(['uninstall', '--yes'])
     expect(r.status, r.out).not.toBe(0)
-    expect(r.out).toMatch(/Claude Code: left in .*settings\.json: .*tc-stop/)
+    expect(r.out).toMatch(/Claude Code: left as it is in .*settings\.json, Stop: .*tc-stop/)
     expect(r.out).toMatch(/Uninstall incomplete/)
     expect(scriptsHere(h.home).map((n) => n.replace(/\.cmd$/, ''))).toEqual(['tc-stop'])
     expect(readJson(h.settings)['hooks']).toEqual({ Stop: [{ hooks: stop }] })
@@ -232,5 +233,118 @@ describe('D1853: a settings file with a shape of its own neither stops an instal
       expect(scriptsNamed(file)).toBe(named)
       expect(scriptsHere(h.home).length).toBeGreaterThan(10)
     } finally { chmodSync(cfg, 0o755) }
+  }, 180_000)
+})
+
+/** Other programs' and developers' hook commands that every release up to 0.1.0-beta.5 deleted unsaid, or that share their words
+ *  (the audit's matrix, subject 3, finding B2; its five `cbm-` rows are the owner's question and not here). */
+const NOT_OURS = [
+  'node /opt/othertool/dist/cli.js hook stop',
+  'node "/opt/other tool/cli.js" hook session-start --json',
+  'node /opt/x/mycli.js hook stop',
+  'node /opt/x/cli.js hook stop-all',
+  'my-treecontext hook stop',
+  'echo "see treecontext hook stop"',
+  'node ~/.claude/hooks/codex/session-start.js',
+  'node /opt/mytool/hooks/gemini/after-tool.js',
+  'node /opt/othertool/dist/hooks/codex/session-start.js',
+  '/opt/othertool/bin/othertool hook post-tool-use',
+  'treecontext-mcp hook stop',
+  'treecontext doctor',
+  'bash ~/opt/etc-tools/greet.sh',
+]
+/** Each command in a group of its own, an empty group after them, and an empty event: what a developer's file holds. */
+const developersHooks = (): Record<string, Group[]> => ({
+  PreToolUse: [...NOT_OURS.map((command) => ({ matcher: 'Bash', hooks: [{ type: 'command', command }] })), { matcher: 'git', hooks: [] }],
+  Notification: [],
+})
+
+describe('D1854: install and uninstall take only treecontext\'s own hook commands', () => {
+  it('other programs\' commands, an empty group and an empty event stay through install and uninstall, in Claude Code\'s file', () => {
+    const h = mkHome()
+    writeJson(h.settings, { hooks: developersHooks() })
+    const r = ok(h.run(['install', '--yes']))
+    expect(scriptsNamed(h.settings)).toBe(BLOCK_COMMANDS)
+    // Every group, whole and in its order; treecontext's own comes after them.
+    expect(groupsOf(h.settings, 'PreToolUse').slice(0, NOT_OURS.length + 1)).toEqual(developersHooks()['PreToolUse'])
+    expect(groupsOf(h.settings, 'Notification')).toEqual([])
+    expect(Object.hasOwn(readJson(h.settings)['hooks'] as object, 'Notification')).toBe(true)
+    expect(r.out).not.toMatch(/kept as it is/)
+    ok(h.run(['uninstall', '--yes']))
+    expect(readJson(h.settings)['hooks']).toEqual(developersHooks())
+    expect(scriptsHere(h.home)).toEqual([])
+  }, 180_000)
+
+  it('the same commands put there after the install stay through uninstall', () => {
+    const h = mkHome()
+    ok(h.run(['install', '--yes']))
+    const data = readJson(h.settings) as { hooks: Record<string, Group[]> }
+    data.hooks['PreToolUse']!.push(...developersHooks()['PreToolUse']!)
+    data.hooks['Notification'] = []
+    writeJson(h.settings, data)
+    ok(h.run(['uninstall', '--yes']))
+    expect(readJson(h.settings)['hooks']).toEqual(developersHooks())
+  }, 180_000)
+
+  // The Codex on PATH reads the file (install asks it): 0.167.0 is the oldest install writes hooks for.
+  const codex = /(\d+)\.(\d+)\.\d+/.exec(spawnSync('codex', ['--version'], { encoding: 'utf8', shell: !posix }).stdout ?? '')
+  it.skipIf(codex === null || (codex[1] === '0' && Number(codex[2]) < 167))('the same commands stay in Codex\'s hooks file, through install and uninstall', () => {
+    const h = mkHome()
+    const file = join(h.home, '.codex', 'hooks.json')
+    mkdirSync(join(h.home, '.codex'), { recursive: true })
+    const theirs = { PreToolUse: developersHooks()['PreToolUse']! }
+    writeJson(file, { hooks: theirs })
+    const r = ok(h.run(['install', '--yes', '--agent', 'codex']))
+    expect(scriptsNamed(file), r.out).toBeGreaterThan(5)
+    expect(groupsOf(file, 'PreToolUse').slice(0, theirs.PreToolUse.length)).toEqual(theirs.PreToolUse)
+    ok(h.run(['uninstall', '--yes', '--agent', 'codex']))
+    expect(readJson(file)).toEqual({ hooks: theirs })
+  }, 180_000)
+
+  it.skipIf(codex === null || (codex[1] === '0' && Number(codex[2]) < 167))('a line in Codex\'s hooks file that names one of the scripts: said by install and uninstall, and that script stays', () => {
+    const h = mkHome()
+    const file = join(h.home, '.codex', 'hooks.json')
+    mkdirSync(join(h.home, '.codex'), { recursive: true })
+    const line = `"${join(h.home, '.claude', 'hooks', posix ? 'tc-post-tool-use' : 'tc-post-tool-use.cmd').replace(/\\/g, '/')}" --client codex; ~/bin/mine.sh`
+    const theirs = { PostToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: line }] }] }
+    writeJson(file, { hooks: theirs })
+    expect(ok(h.run(['install', '--yes'])).out).toContain(`PostToolUse: ${line} — it runs treecontext's hook, but install did not write that line`)
+    const gone = h.run(['uninstall', '--yes'])
+    expect(gone.status, gone.out).not.toBe(0)
+    expect(gone.out).toContain(`Codex CLI: left as it is in ${file}, PostToolUse: ${line}`)
+    expect(readJson(file)).toEqual({ hooks: theirs })
+    expect(scriptsHere(h.home).map((n) => n.replace(/\.cmd$/, ''))).toEqual(['tc-post-tool-use'])
+    expect(readJson(h.settings)['hooks']).toEqual({})
+  }, 180_000)
+
+  it('a line of the developer\'s that runs treecontext\'s hook beside a command of theirs is kept whole and said, and its script stays', () => {
+    const h = mkHome()
+    ok(h.run(['install', '--yes']))
+    const script = join(h.home, '.claude', 'hooks', posix ? 'tc-stop' : 'tc-stop.cmd').replace(/\\/g, '/')
+    const lines = ['~/bin/after.sh && treecontext hook stop', `"${script}"; ~/bin/mine.sh`]
+    const theirs = lines.map((command) => ({ hooks: [{ type: 'command', command }] }))
+    const data = readJson(h.settings) as { hooks: Record<string, Group[]> }
+    data.hooks['Stop']!.push(...theirs)
+    writeJson(h.settings, data)
+
+    const again = ok(h.run(['install', '--yes', '--force']))
+    const commands = groupsOf(h.settings, 'Stop').flatMap((g) => (g!.hooks as Array<{ command: string }>).map((x) => x.command))
+    expect(commands.filter((c) => lines.includes(c))).toEqual(lines)
+    expect(commands).toHaveLength(lines.length + 1)
+    expect(scriptsNamed(h.settings)).toBe(BLOCK_COMMANDS + 1)
+    for (const l of lines) expect(again.out).toContain(`Stop: ${l} — it runs treecontext's hook, but install did not write that line; treecontext's own entry is beside it, so that hook runs twice`)
+
+    const gone = h.run(['uninstall', '--yes'])
+    expect(gone.status, gone.out).not.toBe(0)
+    expect(gone.out).toMatch(/Uninstall incomplete/)
+    for (const l of lines) expect(gone.out).toContain(`Stop: ${l} — it runs treecontext's hook, but install did not write that line, so uninstall does not take it out`)
+    expect(readJson(h.settings)['hooks']).toEqual({ Stop: theirs })
+    expect(scriptsHere(h.home).map((n) => n.replace(/\.cmd$/, ''))).toEqual(['tc-stop'])
+    expect(mcpHere(h.home)).toBe(false)
+
+    // Their part taken out by hand, as the line asks: the next uninstall finishes.
+    writeJson(h.settings, { hooks: { Stop: [{ hooks: [{ type: 'command', command: '~/bin/after.sh' }] }] } })
+    ok(h.run(['uninstall', '--yes']))
+    expect(scriptsHere(h.home)).toEqual([])
   }, 180_000)
 })

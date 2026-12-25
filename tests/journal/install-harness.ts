@@ -177,8 +177,9 @@ export const GEMINI_WRAPPER_STEMS = ['session-start', 'before-agent', 'after-too
  * the copy of the hooks `install --agent gemini --experimental-capture`
  * wrote, the Claude Code hook scripts under Gemini CLI's event names
  * (SessionStart, BeforeAgent, AfterTool, PreCompress), with one entry in a
- * still earlier build's spelling, the adapter entry point
- * `hooks/gemini/<stem>.js`, which uninstall must recognise too. With
+ * still earlier build's spelling, the adapter entry point in the package's
+ * own folder (`treecontext/dist/hooks/gemini/<stem>.js`), which uninstall must
+ * recognise too, and in no other program's folder (D1854). With
  * `wrappers`, also the four `tc-gemini-*` wrappers an earlier build wrote.
  * The file and wrapper bodies are fixtures of those builds' output; no
  * writer of this build produces them any more.
@@ -197,7 +198,7 @@ export function layEarlierGeminiInstall(home: string, developer: Record<string, 
   }
   add('BeforeAgent', { hooks: [own(script('user-prompt-submit'))] })
   add('AfterTool', { hooks: [own(script('post-tool-use'))] })
-  add('PreCompress', { hooks: [own(`node "${join(home, 'old-install', 'dist', 'hooks', 'gemini', 'pre-compress.js').replace(/\\/g, '/')}"`)] })
+  add('PreCompress', { hooks: [own(`node "${join(home, 'old-install', 'node_modules', 'treecontext', 'dist', 'hooks', 'gemini', 'pre-compress.js').replace(/\\/g, '/')}"`)] })
   const settings = {
     ...dev,
     mcpServers: {

@@ -9666,3 +9666,11 @@ D1853 2026-12-25 [I]
   serves: N9
   touches: D1540 D51 D53 D1440 D1758
 # the audit of 2026-12-24, subject 3, finding W3 as its second reader widened it, the same on `0.1.0-beta.5`; an event that is not a list fails even where install does not wire that event, as the reader asks: Claude Code reads the file whole, and a run that says it is done over a file the client may refuse says too much; the settings are read as Claude Code reads them (a comment is no reason to find them empty) by uninstall and doctor too, where only install did; the client's own `~/.claude.json` and install's record both gone no longer leave the hooks behind their scripts; src/server/installer.ts `hooksShapeProblem`, `whyHooksStay`, `claudeSettingsFiles`; unit u30-install-fixes
+
+D1854 2026-12-25 [I]
+  resp:  `D1544`'s "only": install, uninstall and doctor take a command as treecontext's when all it runs is treecontext's: a script or an earlier build's wrapper by its exact name in treecontext's own folder, which is every command a published build wrote, or, as builds before `0.1.0-beta.1` had them, `treecontext hook <event>`, the package's own `cli.js hook <event>`, or an adapter in the package's own folder; another program's `cli.js`, `my-treecontext`, an `echo` that says the words, an empty group and an empty event stay; a line that runs treecontext's hook and something else, or names its script in words install does not write, is the developer's: install keeps it whole and says that the hook runs twice, uninstall keeps it and the script it names, says so and does not say it is complete; the same in Codex CLI's file [I]
+  ->     structural
+  sib:   none -- a developer's hook deleted unsaid because its text reads like treecontext's is what this prevents, not a behaviour
+  serves: N9
+  touches: D1544 D1601 D1853 D406 D399
+# the audit of 2026-12-24, subject 3, finding B2 without its `cbm-` part: whether a command that holds `cbm-` is treecontext's is the owner's question and stands as it was (`D1544`, `D1601`); a joined line is kept rather than cut, since cutting a part out of a shell line can change what the rest does; the forms were read from the seven tags; src/server/hook-command-owner.ts `hookOwnership`, src/server/installer.ts `hookCommandsLeft`; unit u30-install-fixes

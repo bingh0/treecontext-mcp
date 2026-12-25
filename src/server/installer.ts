@@ -60,7 +60,7 @@ import {
 } from './agents.js'
 import {
   TC_HOOK_PREFIX, CLAUDE_HOOK_SCRIPTS, HOOK_SCRIPTS_DIR_NAME, AGENT_HOOK_WRAPPER_STEMS,
-  escapeRegex, runsOwnHookScript, CLAUDE_SCRIPT_NAMES, isOwnHookCommand as copyOwnedCommand, CODEX_HOOK_MODE,
+  escapeRegex, runsOwnHookScript, CLAUDE_SCRIPT_NAMES, isOwnHookCommand as copyOwnedCommand, hookOwnership, withHomeSpelledOut, CODEX_HOOK_MODE,
 } from './hook-command-owner.js'
 export { AGENT_HOOK_WRAPPER_STEMS } from './hook-command-owner.js'
 import {
@@ -1756,7 +1756,7 @@ export function removeClaudeHookScripts(
   if (!existsSync(hooksDir)) return results
   // Scripts a Codex copy still runs (uninstall's refusal, D225).
   const sparedScripts = new Set(claudeHookScriptPaths().map(p => basename(p))
-    .filter(name => spareClaudeScripts || leftCommands.some(c => runsOwnHookScript(c, [name.replace(/\.cmd$/, '')]))))
+    .filter(name => spareClaudeScripts || leftCommands.some(c => runsOwnHookScript(withHomeSpelledOut(c), [name.replace(/\.cmd$/, '')]))))
 
   // The MCP launcher shares this directory and prefix but is not a hook:
   // --hooks-only keeps the MCP registration, and the registration points
@@ -2123,8 +2123,9 @@ export function claudeHookCommandsWithoutExec(
   const out: string[] = []
   for (const { entry: { command: c } } of hookEntries(settings['hooks'])) {
     // Ownership as uninstall reads it: the command runs one of our own
-    // scripts by its exact name, never a substring a foreign hook shares.
-    if (typeof c !== 'string' || !runsOwnHookScript(c, CLAUDE_SCRIPT_NAMES)) continue
+    // scripts by its exact name, never a substring a foreign hook shares, and
+    // never a developer's line round one, which install does not rewrite (D1854).
+    if (typeof c !== 'string' || !copyOwnedCommand(c) || !runsOwnHookScript(c, CLAUDE_SCRIPT_NAMES)) continue
     if (!/^\s*exec\s/.test(c)) out.push(c)
   }
   return out
@@ -2336,7 +2337,7 @@ export function claudeHookCommandsNamingNoClient(settings: Record<string, unknow
   const named = new RegExp(`\\s${HOOK_CLIENT_FLAG}\\s+${CLAUDE_CODE_CLIENT}(?:\\s|$)`)
   const out: string[] = []
   for (const { entry: { command: c } } of hookEntries(settings['hooks'])) {
-    if (typeof c !== 'string' || !runsOwnHookScript(c, CLAUDE_SCRIPT_NAMES)) continue
+    if (typeof c !== 'string' || !copyOwnedCommand(c) || !runsOwnHookScript(c, CLAUDE_SCRIPT_NAMES)) continue
     if (!named.test(c)) out.push(c)
   }
   return out
@@ -2785,15 +2786,16 @@ function hooksShapeProblem(hooks: unknown): string | null {
   return odd.map(([event, v]) => `the event "${event}" in "hooks" is ${jsonKind(v)}, where Claude Code reads a list`).join('; ')
 }
 
-/** The hook commands of treecontext's in a value read from a settings file,
- *  wherever they sit in it: what a published build wrote, never a legacy
- *  name (LEGACY_HOOK_PREFIXES), which says nothing of an install here. */
-const ownCommandsIn = (value: unknown): string[] => collectCommandStrings(value).filter(c => copyOwnedCommand(c))
+/** The commands that run treecontext's hooks in a value read from a settings
+ *  file, wherever they sit in it, a developer's line round one included
+ *  (hookOwnership `joined`), and never a legacy name (LEGACY_HOOK_PREFIXES),
+ *  which says nothing of an install here. */
+const ownCommandsIn = (value: unknown): string[] => collectCommandStrings(value).filter(c => hookOwnership(c) !== 'other')
 
 /** Whether a settings file that does not parse has one of treecontext's hook commands written in it. */
 function ownCommandInText(text: string): boolean {
   for (const m of text.matchAll(/"((?:[^"\\\n]|\\.)*)"/g)) {
-    try { if (copyOwnedCommand(JSON.parse(m[0]))) return true } catch { /* no JSON string */ }
+    try { if (hookOwnership(JSON.parse(m[0])) !== 'other') return true } catch { /* no JSON string */ }
   }
   return false
 }
@@ -2842,15 +2844,46 @@ function claudeSettingsFiles(platform: Platform): string[] {
   })
 }
 
-/** The commands of treecontext's a settings file still holds once uninstall has
- *  taken out what it can (in a dry run: would still hold): each runs a script
- *  uninstall must then leave. */
-function hooksUninstallLeaves(path: string): string[] {
-  const hooks = settingsData(path)['hooks']
+/** A command that runs a hook of treecontext's and is left where it is. */
+interface LeftCommand { file: string; event: string; command: string }
+
+/** The commands that run treecontext's hooks in the hooks of a client's file
+ *  once treecontext's own entries are out of them (in a dry run: would be). */
+function commandsLeftIn(file: string, hooks: unknown): LeftCommand[] {
   if (!hooks || typeof hooks !== 'object') return []
   const rest = structuredClone(hooks)
-  if (!Array.isArray(rest)) stripOwnedHooks(rest as Record<string, unknown>, ownsClaudeSettingsHook)
-  return ownCommandsIn(rest)
+  if (Array.isArray(rest)) return ownCommandsIn(rest).map(command => ({ file, event: 'hooks', command }))
+  stripOwnedHooks(rest as Record<string, unknown>, ownsClaudeSettingsHook)
+  return Object.entries(rest).flatMap(([event, value]) => ownCommandsIn(value).map(command => ({ file, event, command })))
+}
+
+/**
+ * Every command an uninstall leaves that still runs a script in treecontext's
+ * hooks folder, or its `hook` subcommand (D1853, D1854): in Claude Code's
+ * settings files, and in the hooks of Codex CLI and Antigravity CLI, whose own
+ * steps have taken treecontext's out by then. The scripts they name stay.
+ */
+function hookCommandsLeft(platform: Platform, inScope: (slug: string) => boolean): LeftCommand[] {
+  const out = inScope('claude') ? claudeSettingsFiles(platform).flatMap(file => commandsLeftIn(file, settingsData(file)['hooks'])) : []
+  for (const slug of ['codex', 'agy']) {
+    const agent = getAgent(slug)
+    if (!agent || !inScope(slug)) continue
+    const sources = slug === 'codex' ? copiedHookSources(agent, platform) : [{ where: agyHooksPath(), hooks: readJsonSafe(agyHooksPath()) }]
+    out.push(...sources.flatMap(({ where, hooks }) => commandsLeftIn(where, hooks)).filter(l => hookOwnership(l.command) === 'joined'))
+  }
+  return out
+}
+
+/** What a run says of a command it leaves (hookCommandsLeft). */
+const leftCommandLine = (l: LeftCommand): string => hookOwnership(l.command) === 'joined'
+  ? `left as it is in ${l.file}, ${l.event}: ${l.command} — it runs treecontext's hook, but install did not write that line, so uninstall does not take it out: take treecontext's part out of it by hand, then run uninstall again`
+  : `left as it is in ${l.file}, ${l.event}: ${l.command} — uninstall takes nothing out of a group with no list of hooks: take it out by hand, then run uninstall again`
+
+/** Install's lines for the commands of the developer's in a client's hooks that run one of treecontext's (D1854). */
+function joinedCommandLines(file: string, hooks: unknown): string[] {
+  return hookEntries(hooks).flatMap(({ event, entry }) => hookOwnership(entry.command) !== 'joined' ? [] : [
+    `  hooks: kept as it is in ${file}, ${event}: ${String(entry.command)} — it runs treecontext's hook, but install did not write that line; treecontext's own entry is beside it, so that hook runs twice until you take it out of your line`,
+  ])
 }
 
 // ── Copies of the Claude Code block: Codex CLI verbatim ──
@@ -4449,6 +4482,7 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
         for (const l of codexScriptLines) console.log(l)
         if (codexHooks.action) agentResult.actions.push(codexHooks.action)
         for (const l of codexHooks.lines) console.log(l)
+        for (const src of copiedHookSources(agent, platform)) for (const l of joinedCommandLines(src.where, src.hooks)) console.log(l)
         if (codexHooks.refused) {
           failed.push({ agent: agent.name, message: `Codex's hooks file: ${codexHooks.refused}; install changed nothing in it, and Codex CLI stays tools-only` })
           agentResult.actions.push({ type: 'hook-settings', path: codexHooksPath(), status: 'error', detail: codexHooks.refused })
@@ -4507,6 +4541,9 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
           console.log(`  hooks: ${s.path} [${s.status}${s.detail ? ` — ${s.detail}` : ''}]`)
         }
         console.log(`  hooks: ${settingsPath} [${settingsResult.status}${settingsResult.detail ? ` — ${settingsResult.detail}` : ''}]`)
+        // D1854: a line of the developer's that also runs a hook of ours.
+        const sayJoined = (file: string): void => { for (const l of joinedCommandLines(file, settingsData(file)['hooks'])) console.log(l) }
+        sayJoined(settingsPath)
         // Also sync to all CCS instance settings (shared + bare instances)
         for (const ccsPath of getCcsHookTargets()) {
           if (ccsPath === settingsPath) continue
@@ -4514,6 +4551,7 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
           agentResult.actions.push(ccsResult)
           wroteIn(ccsPath, 'claude', 'hooks-block', dirname(ccsPath), ccsResult.status)
           console.log(`  hooks: synced to CCS (${ccsPath}) [${ccsResult.status}]`)
+          sayJoined(ccsPath)
         }
         // D1440: ~/.claude/settings.json while CLAUDE_CONFIG_DIR has Claude
         // Code read another file. Where something reads it (a Claude Code
@@ -4538,6 +4576,7 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
               agentResult.actions.push(kept)
               wroteIn(home.path, 'claude', 'hooks-block', claudeHomeDir(), kept.status)
               console.log(`  hooks: ${home.hooks ? `treecontext's also in ${home.path}, kept and written as this build writes them` : `also ${home.path}`} [${kept.status}] — ${home.readers.length > 0 ? `${home.readers.join('; ')}; ` : ''}Claude Code reads ${settingsPath} while CLAUDE_CONFIG_DIR is set, and runs a hook that is in both files once`)
+              sayJoined(home.path)
             } catch (e) {
               const message = redactHome(e instanceof Error ? e.message : String(e))
               agentResult.actions.push({ type: 'hook-settings', path: home.path, status: 'error', detail: message })
@@ -5033,11 +5072,12 @@ export async function uninstall(opts: {
       const copies = copiesRunningClaudeScripts(platform, leaving)
       const removing = leaving
       const launcherUsers = AGENTS.filter(a => !removing.has(a.slug) && hasTreecontextEntry(a, platform))
-      // A command of treecontext's in a place uninstall takes nothing from (a
-      // group with no list of hooks) stays, and so does the script it runs.
-      const stillNamed = claudeSettingsFiles(platform).flatMap(file => hooksUninstallLeaves(file).map(command => ({ file, command })))
-      const scriptResults = removeClaudeHookScripts(opts.dryRun, opts.hooksOnly, copies.length > 0, launcherUsers.length > 0, stillNamed.map(l => l.command))
-      for (const l of stillNamed) console.log(`${agent.name}: left in ${l.file}: ${l.command} — it sits where uninstall takes nothing out, so the script it runs stays too; take it out by hand and run uninstall again`)
+      // A command uninstall takes nothing out of (a line of the developer's
+      // that runs a hook of treecontext's, a group with no list of hooks)
+      // stays, and so does the script it runs (D1853, D1854).
+      const stillNamed = hookCommandsLeft(platform, slug => slug === 'claude')
+      const scriptResults = removeClaudeHookScripts(opts.dryRun, opts.hooksOnly, copies.length > 0, launcherUsers.length > 0, hookCommandsLeft(platform, () => true).map(l => l.command))
+      for (const l of stillNamed) console.log(`${agent.name}: ${leftCommandLine(l)}`)
       if (launcherUsers.length > 0 && !opts.hooksOnly) {
         console.log(`${agent.name}: kept the MCP launcher ${mcpLauncherPath()}: ${launcherUsers.map(a => a.name).join(', ')} still start${launcherUsers.length === 1 ? 's' : ''} treecontext through it`)
       }
@@ -5081,6 +5121,11 @@ export async function uninstall(opts: {
         agentResult.refused = `treecontext's hooks are still written in ${codexHooksPath()}, which does not parse now, and will run when it does; repair the file and run uninstall again (Codex CLI's entry is kept draining until then)`
         console.log(`${agent.name}: incomplete — ${agentResult.refused}`)
       }
+      // D1854: a line of the developer's that runs treecontext's hook stays, is
+      // said, and keeps the uninstall from calling itself complete.
+      const lines = hookCommandsLeft(platform, slug => slug === 'codex')
+      for (const l of lines) console.log(`${agent.name}: ${leftCommandLine(l)}`)
+      if (lines.length > 0 && !agentResult.refused) agentResult.refused = `treecontext's hooks are still named in ${andList([...new Set(lines.map(l => l.file))])}`
       // A take-back the file refused is not a finished uninstall: the hooks
       // remain and still run, so the run says so and exits non-zero, as
       // install does for the same refusal (D53).
@@ -5239,7 +5284,7 @@ export async function uninstall(opts: {
       const removing = leaving
       const launcherUsers = AGENTS.filter(a => !removing.has(a.slug) && hasTreecontextEntry(a, platform))
       const copies = copiesRunningClaudeScripts(platform, removing)
-      const orphaned = removeClaudeHookScripts(opts.dryRun, false, copies.length > 0, launcherUsers.length > 0)
+      const orphaned = removeClaudeHookScripts(opts.dryRun, false, copies.length > 0, launcherUsers.length > 0, hookCommandsLeft(platform, () => true).map(l => l.command))
       if (orphaned.some(r => r.status !== 'skipped')) {
         results.push({ agent: 'Claude Code (hook scripts)', slug: 'claude', actions: orphaned })
         console.log(`Claude Code: orphaned hook scripts removed from ${join(homedir(), '.claude', HOOK_SCRIPTS_DIR_NAME)}`)

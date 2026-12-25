@@ -115,5 +115,140 @@
   "test": "tests/journal/shards/journal-install.test.ts",
   "filter": "uninstall changes nothing of Claude Code's where an event in its settings file is not a list",
   "note": "u30-install-fixes, 2026-12-25; audit subject 3, W3; the scenario's own binding"
+ },
+ {
+  "name": "u30 D1854 [1]: cli.js hook of any program is treecontext's",
+  "file": "src/server/hook-command-owner.ts",
+  "find": "const OWN_CLI_RE = /(?:^|\\/)treecontext(?:-mcp)?\\/dist\\/server\\/cli\\.js$/",
+  "replace": "const OWN_CLI_RE = /cli\\.js$/",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "in Claude Code's file",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B2"
+ },
+ {
+  "name": "u30 D1854 [2]: my-treecontext is treecontext",
+  "file": "src/server/hook-command-owner.ts",
+  "find": "const TREECONTEXT_BIN_RE = /(?:^|\\/)treecontext(",
+  "replace": "const TREECONTEXT_BIN_RE = /\\btreecontext(",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "the same commands put there after the install stay through uninstall",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B2"
+ },
+ {
+  "name": "u30 D1854 [3]: an adapter of another program's folder is treecontext's",
+  "file": "src/server/hook-command-owner.ts",
+  "find": "`(?:^|/)treecontext(?:-mcp)?/dist/hooks/(?:codex|gemini)/",
+  "replace": "`hooks/(?:codex|gemini)/",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "in Claude Code's file",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B2"
+ },
+ {
+  "name": "u30 D1854 [4]: a joined line is treecontext's and deleted whole",
+  "file": "src/server/hook-command-owner.ts",
+  "find": "  if (parts.length > 0 && parts.every(p => p === 'own')) return 'own'",
+  "replace": "  if (parts.some(p => p !== 'other')) return 'own'",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a line of the developer's that runs treecontext's hook beside a command of theirs is kept whole",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B2"
+ },
+ {
+  "name": "u30 D1854 [5]: a joined line is not told from any other program's",
+  "file": "src/server/hook-command-owner.ts",
+  "find": "  if (parts.some(p => p !== 'other') || runsOwnHookScript(withHomeSpelledOut(cmd), OWN_SCRIPT_NAMES)) return 'joined'\n",
+  "replace": "  if (parts.some(p => p !== 'other') || runsOwnHookScript(withHomeSpelledOut(cmd), OWN_SCRIPT_NAMES)) return 'other'\n",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a line of the developer's that runs treecontext's hook beside a command of theirs is kept whole",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B2"
+ },
+ {
+  "name": "u30 D1854 [6]: the developer's empty group is dropped",
+  "file": "src/server/installer.ts",
+  "find": "    const kept = arr.filter(m => !emptied.has(m))",
+  "replace": "    const kept = arr.filter(m => !emptied.has(m) && (m as LooseMatcher | null)?.hooks?.length !== 0)",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "in Claude Code's file",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B2 (the empty group; the event it is in is one treecontext's block is not in at uninstall)"
+ },
+ {
+  "name": "u30 D1854 [7]: the developer's empty event is dropped",
+  "file": "src/server/installer.ts",
+  "find": "    if (!Array.isArray(arr)) continue\n    const emptied",
+  "replace": "    if (Array.isArray(arr) && arr.length === 0) delete hooks[event]\n    if (!Array.isArray(arr)) continue\n    const emptied",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "the same commands put there after the install stay through uninstall",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B2 (the empty event)"
+ },
+ {
+  "name": "u30 D1854 [8]: install says nothing of a line that runs its hook twice",
+  "file": "src/server/installer.ts",
+  "find": "const sayJoined = (file: string): void => { for (const l of joinedCommandLines(file, settingsData(file)['hooks'])) console.log(l) }",
+  "replace": "const sayJoined = (_file: string): void => {}",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a line of the developer's that runs treecontext's hook beside a command of theirs is kept whole",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B2"
+ },
+ {
+  "name": "u30 D1854 [9]: the script a line in Codex's file names is deleted",
+  "file": "src/server/installer.ts",
+  "find": "  for (const slug of ['codex', 'agy']) {",
+  "replace": "  for (const slug of ['agy']) {",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a line in Codex's hooks file that names one of the scripts",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B2, Codex's file"
+ },
+ {
+  "name": "u30 D1854 [10]: the Windows form of a published command is not known",
+  "file": "src/server/hook-command-owner.ts",
+  "find": "OWN_SCRIPT_NAMES.includes(path.slice(dir.length).replace(/\\.cmd$/, ''))",
+  "replace": "OWN_SCRIPT_NAMES.includes(path.slice(dir.length))",
+  "test": "tests/server/hook-command-owner.test.ts",
+  "filter": "0.1.0-beta.1, on Windows",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B2; what the published builds wrote"
+ },
+ {
+  "name": "u30 D1854 [11]: a published command with --client is not known",
+  "file": "src/server/hook-command-owner.ts",
+  "find": "  const parts = simpleCommands(cmd).map(ownershipOfWords)",
+  "replace": "  const parts = simpleCommands(cmd).map(w => w.includes('--client') ? 'other' as const : ownershipOfWords(w))",
+  "test": "tests/server/hook-command-owner.test.ts",
+  "filter": "0.1.0-beta.4, on Linux and macOS",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B2; what the published builds wrote"
+ },
+ {
+  "name": "u30 D1854 [12]: a script named by ~ or $HOME is not seen",
+  "file": "src/server/hook-command-owner.ts",
+  "find": "  return cmd.replace(/\\$HOME\\b",
+  "replace": "  return cmd || cmd.replace(/\\$HOME\\b",
+  "test": "tests/server/hook-command-owner.test.ts",
+  "filter": "a line that runs treecontext's hook beside something else is the developer's",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B2"
+ },
+ {
+  "name": "u30 D1854 [13]: an operator inside quotes cuts a command",
+  "file": "src/server/hook-command-owner.ts",
+  "find": "    if (quote !== null) {\n      if (c === quote) quote = null",
+  "replace": "    if (quote !== null) {\n      if (c === quote || c === ';') quote = null",
+  "test": "tests/server/hook-command-owner.test.ts",
+  "filter": "a quoted operator or a redirection joins nothing",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B2"
+ },
+ {
+  "name": "u30 D1854 [14]: the charter's other programs' hooks, by the words in the command",
+  "file": "src/server/hook-command-owner.ts",
+  "find": "  if (runsHook(0)) return 'own'",
+  "replace": "  if (words.join(' ').includes('treecontext hook')) return 'own'\n  if (runsHook(0)) return 'own'",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "another program's hook stays through install and uninstall",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B2; the scenario's own binding"
+ },
+ {
+  "name": "u30 D1854 [15]: the charter's joined line keeps no script",
+  "file": "src/server/installer.ts",
+  "find": "hookCommandsLeft(platform, () => true).map(l => l.command))\n      for (const l of stillNamed)",
+  "replace": "[])\n      for (const l of stillNamed)",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "runs treecontext's hook and then a script of their own is kept whole",
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, B2; the scenario's own binding"
  }
 ]

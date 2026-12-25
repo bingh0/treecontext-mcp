@@ -983,3 +983,19 @@ Feature: Journal install — setup is auditable, reversible, and honest
     # An uninstall used to delete the scripts first and stop at the file: every
     # event of every session then ran a script that was gone, and a second
     # uninstall stopped at the same place.
+
+  @D1854 @D1544
+  Scenario: another program's hook stays through install and uninstall, whatever its command shares with treecontext's
+    Given a Claude Code settings file holding other programs' hooks whose commands read like treecontext's, an empty group and an event with no group
+    When install is run on it, and then uninstall
+    Then install wrote its own hooks beside them, and after uninstall they are all as they were
+    # "cli.js hook stop" of any program, "my-treecontext hook stop" and an
+    # echo that says "treecontext hook stop" were all deleted, by install and
+    # by uninstall, without a word.
+
+  @D1854 @D1544
+  Scenario: a line of the developer's that runs treecontext's hook and then a script of their own is kept whole, and said
+    Given treecontext installed, and a Stop hook of the developer's that runs treecontext's stop script and then a script of their own
+    When uninstall is run on it
+    Then uninstall names that line, leaves it as it was, and says it is not complete
+    And the script that line runs is still there, and treecontext's other scripts are gone

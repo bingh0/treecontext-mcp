@@ -114,6 +114,11 @@ hand-written models, never the client's word.
   Codex's own block (src/server/codex-hooks.ts); Gemini CLI is an archived platform (D399):
   install never wires it, uninstall's archived sweep removes what an
   earlier build wrote for it, and doctor names the leftovers
+- `src/server/hook-command-owner.ts` — whose a hook command is
+  (`hookOwnership`, D1544, D1854), the one reading install, uninstall, doctor
+  and the Codex and agy removers share: `own` by the program it runs (never by
+  words its text holds), `joined` a developer's line that also runs a hook of
+  treecontext's (kept whole and said, its script kept), `other` theirs
 - `src/server/idle-compaction.ts` — Claude Code's idle-compaction key
   (D290, D304, D338): the version parse and the 2.1.290 / 2.1.302 floors,
   what install does about the key, and doctor's row for it
