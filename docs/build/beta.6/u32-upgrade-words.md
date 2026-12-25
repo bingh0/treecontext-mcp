@@ -199,4 +199,8 @@ The review (`review-u32-upgrade-words.md`) passed the unit with seven notes. A n
 The one line of product code changed is note 4's. No row marked `[V]` was touched. The review's other choices for the gate,
 such as more words in the line about a later version's events, were left alone.
 
-RESULTS
+Ran: both upgrade-window test files whole, 55 passed; the mutation-table guard, the feature guards and the release-notes
+words, 36 passed; the unit's 31 mutant rows, all RED (7 new; two of the older ones held from the earlier run on unchanged
+files). Typecheck, lint and release-scan clean. Docket lint with the corpus: 149, as before. Load about 10; nothing was
+rerun. Counts for the new bindings: all zero, except that the half-written files and the outage marks are hand-made from
+events this build kept, then moved under beta.5's names (mirror 1).
