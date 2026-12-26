@@ -53,7 +53,11 @@ import { onCalendar } from './packet-limit.js'
 
 // ── The table ─────────────────────────────────────────────────────────
 
-/** Every number that shapes a page, each beside the ruling it stands on. */
+/**
+ * Every number that shapes a page, each beside the ruling it stands on.
+ * Read-only: to try a number, make a rule of one's own from a table
+ * (`{ ...SERVED_RULE, recency: 0.1 }`) and hand it to the search.
+ */
 export interface RankingRule {
   /**
    * Whose words weigh what: the weight of the index column a row's words sit
@@ -68,22 +72,22 @@ export interface RankingRule {
    * (`summaryRowSql`), so it is a number of its own here. Today it equals
    * `assistant`, as D1824 rules.
    */
-  weights: { user: number; note: number; summary: number; assistant: number; tool: number }
+  readonly weights: Readonly<{ user: number; note: number; summary: number; assistant: number; tool: number }>
   /**
    * The push for newer entries: the weight of the age ranking in the rank
    * fusion (D56 as D273 amends it, ratified by D274). 0 is words alone.
    */
-  recency: number
+  readonly recency: number
   /** The rank fusion's own constant: each ranking gives `1 / (constant + rank)` (D56; a rank formula, never a score formula, D41). */
-  fusionConstant: number
+  readonly fusionConstant: number
   /** Two scores, or two moments, closer than this share a rank in the fusion (D56: "equal lexical strength"). */
-  fusionTie: number
+  readonly fusionTie: number
   /** How many hits a page holds when the caller names no number. */
-  pageSize: number
+  readonly pageSize: number
   /** How many neighbours each side of a hit when the caller names no number; 0 is none. */
-  window: number
+  readonly window: number
   /** The adaptive count's ceiling when the caller names none, in pages (D44). */
-  adaptiveCeilingPages: number
+  readonly adaptiveCeilingPages: number
   /**
    * Where an adaptive page is cut (D44; adaptive-count.ts says how each is
    * read): a list whose largest break is less than `minConfidence` of its
@@ -91,7 +95,7 @@ export interface RankingRule {
    * what a break costs for standing late in the list; breaks within
    * `tieDelta` of the best count as one cliff, cut after its last step.
    */
-  adaptive: AdaptiveShape
+  readonly adaptive: AdaptiveShape
   /**
    * How many candidates are read for a page of `k` (D275, D56, D44, D268):
    * `perPlace` × k and never fewer than `least`; under an adaptive count or
@@ -100,26 +104,43 @@ export interface RankingRule {
    * carry, a namespace left out, a media filter), `siftedPerPlace` × k and
    * never fewer than `siftedLeast`.
    */
-  pool: { perPlace: number; least: number; perCeilingPlace: number; siftedPerPlace: number; siftedLeast: number }
+  readonly pool: Readonly<{ perPlace: number; least: number; perCeilingPlace: number; siftedPerPlace: number; siftedLeast: number }>
   /** Whether a live chapter summary is placed above the bookmarks it shares a match with (D183, D262, D275). */
-  chapterOverBookmark: boolean
+  readonly chapterOverBookmark: boolean
   /**
    * The seat (D374 as D1776 amends it, D1777): the last place of a lane's
    * page goes to the newest of the lane's own live pointers that is no
    * bookmark and that the search matched. `minPlaces` is the fewest places a
    * page must have for that: never the first place. Null is no seat.
    */
-  seat: { minPlaces: number } | null
+  readonly seat: Readonly<{ minPlaces: number }> | null
   /**
    * The words a search sets aside as too common (D54): in a store of
    * `minRows` rows or more, a word that more than `share` of the rows hold,
    * unless nothing useful would be left.
    */
-  commonWords: { minRows: number; share: number }
+  readonly commonWords: Readonly<{ minRows: number; share: number }>
+}
+
+/**
+ * A table no program can write to: frozen with every object in it. The two
+ * tables are exported and the library's shares the served one's inner
+ * objects, so an assignment into either (`SERVED_RULE.pageSize = 9`,
+ * `LIBRARY_RULE.weights.user = 0`) would change what the query tool serves
+ * in the same process. It throws instead.
+ */
+function frozen(rule: RankingRule): RankingRule {
+  const freeze = (value: unknown): void => {
+    if (typeof value !== 'object' || value === null || Object.isFrozen(value)) return
+    Object.freeze(value)
+    for (const inner of Object.values(value)) freeze(inner)
+  }
+  freeze(rule)
+  return rule
 }
 
 /** What the query tool serves. The one table. */
-export const SERVED_RULE: RankingRule = {
+export const SERVED_RULE: RankingRule = frozen({
   weights: { user: 1.0, note: 1.0, summary: 0.25, assistant: 0.25, tool: 0.1 },
   recency: 0.25,
   fusionConstant: 60,
@@ -132,14 +153,14 @@ export const SERVED_RULE: RankingRule = {
   chapterOverBookmark: true,
   seat: { minPlaces: 2 },
   commonWords: { minRows: 256, share: 0.5 },
-}
+})
 
 /**
  * What a program gets that calls `store.query` and names no rule: the served
  * rule, with the three numbers the library's explicit API has always left
  * off. D273 keeps the library's recency at 0.
  */
-export const LIBRARY_RULE: RankingRule = { ...SERVED_RULE, recency: 0, pageSize: 5, window: 0 }
+export const LIBRARY_RULE: RankingRule = frozen({ ...SERVED_RULE, recency: 0, pageSize: 5, window: 0 })
 
 // ── What was asked, and the plan made of it ───────────────────────────
 

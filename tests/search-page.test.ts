@@ -32,6 +32,28 @@ describe('the two rules: what the query tool serves, and what a program that nam
     expect(SERVED_RULE.window).toBeGreaterThan(0)
   })
 
+  it('neither table can be written to: a program that tries a number makes a rule of its own', () => {
+    // Every object of both tables, the inner ones too, which the two share.
+    const parts = (rule: RankingRule): object[] => [rule, ...Object.values(rule).filter((v): v is object => typeof v === 'object' && v !== null)]
+    for (const rule of [SERVED_RULE, LIBRARY_RULE]) {
+      expect(parts(rule).length).toBeGreaterThanOrEqual(6)
+      for (const part of parts(rule)) expect(Object.isFrozen(part)).toBe(true)
+    }
+    const open = (rule: RankingRule): Record<string, Record<string, number>> => rule as unknown as Record<string, Record<string, number>>
+    const flat = (rule: RankingRule): Record<string, unknown> => rule as unknown as Record<string, unknown>
+    // The review's two: the served page size, and the library's weight, which is the served one's object.
+    expect(() => { flat(SERVED_RULE)['pageSize'] = 9 }).toThrow(TypeError)
+    expect(() => { open(LIBRARY_RULE)['weights']!['user'] = 0 }).toThrow(TypeError)
+    expect(() => { open(SERVED_RULE)['adaptive']!['tieDelta'] = 1 }).toThrow(TypeError)
+    expect(() => { open(SERVED_RULE)['seat']!['minPlaces'] = 1 }).toThrow(TypeError)
+    expect(() => { delete flat(SERVED_RULE)['seat'] }).toThrow(TypeError)
+    expect([SERVED_RULE.pageSize, LIBRARY_RULE.weights.user, SERVED_RULE.weights.user, SERVED_RULE.adaptive.tieDelta, SERVED_RULE.seat?.minPlaces]).toEqual([3, 1, 1, 0.08, 2])
+    // A rule of one's own is an ordinary object, and a search plans by it.
+    const mine: RankingRule = { ...SERVED_RULE, pageSize: 9, weights: { ...SERVED_RULE.weights, user: 0 } }
+    expect(plan({}, WORDS, mine).places).toBe(9)
+    expect(plan({}).places).toBe(3)
+  })
+
   it('a report weighs what an agent\'s prose weighs (D1824), as a number of its own', () => {
     expect(SERVED_RULE.weights.summary).toBe(SERVED_RULE.weights.assistant)
     expect(Object.keys(SERVED_RULE.weights).sort()).toEqual(['assistant', 'note', 'summary', 'tool', 'user'])

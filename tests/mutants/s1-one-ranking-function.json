@@ -163,24 +163,24 @@
  {
   "name": "s1 table [library recency]: the library gets the served recency",
   "file": "src/search-page.ts",
-  "find": "export const LIBRARY_RULE: RankingRule = { ...SERVED_RULE, recency: 0, pageSize: 5, window: 0 }\n",
-  "replace": "export const LIBRARY_RULE: RankingRule = { ...SERVED_RULE, pageSize: 5, window: 0 }\n",
+  "find": "export const LIBRARY_RULE: RankingRule = frozen({ ...SERVED_RULE, recency: 0, pageSize: 5, window: 0 })\n",
+  "replace": "export const LIBRARY_RULE: RankingRule = frozen({ ...SERVED_RULE, pageSize: 5, window: 0 })\n",
   "test": "tests/search-page-differential.test.ts",
   "note": "s1-one-ranking-function, 2026-12-26"
  },
  {
   "name": "s1 table [library pageSize]: the library's page is the served one",
   "file": "src/search-page.ts",
-  "find": "export const LIBRARY_RULE: RankingRule = { ...SERVED_RULE, recency: 0, pageSize: 5, window: 0 }\n",
-  "replace": "export const LIBRARY_RULE: RankingRule = { ...SERVED_RULE, recency: 0, window: 0 }\n",
+  "find": "export const LIBRARY_RULE: RankingRule = frozen({ ...SERVED_RULE, recency: 0, pageSize: 5, window: 0 })\n",
+  "replace": "export const LIBRARY_RULE: RankingRule = frozen({ ...SERVED_RULE, recency: 0, window: 0 })\n",
   "test": "tests/search-page-differential.test.ts",
   "note": "s1-one-ranking-function, 2026-12-26"
  },
  {
   "name": "s1 table [library window]: the library gets windows",
   "file": "src/search-page.ts",
-  "find": "export const LIBRARY_RULE: RankingRule = { ...SERVED_RULE, recency: 0, pageSize: 5, window: 0 }\n",
-  "replace": "export const LIBRARY_RULE: RankingRule = { ...SERVED_RULE, recency: 0, pageSize: 5 }\n",
+  "find": "export const LIBRARY_RULE: RankingRule = frozen({ ...SERVED_RULE, recency: 0, pageSize: 5, window: 0 })\n",
+  "replace": "export const LIBRARY_RULE: RankingRule = frozen({ ...SERVED_RULE, recency: 0, pageSize: 5 })\n",
   "test": "tests/search-page-differential.test.ts",
   "note": "s1-one-ranking-function, 2026-12-26"
  },
@@ -706,5 +706,32 @@
   "test": "tests/search-page-weights.test.ts",
   "filter": "a rule's weights get the check",
   "note": "s1-one-ranking-function, after the review (N3), 2026-12-26"
+ },
+ {
+  "name": "s1 the tables [frozen]: neither table is frozen",
+  "file": "src/search-page.ts",
+  "find": "  freeze(rule)\n  return rule\n",
+  "replace": "  return rule\n",
+  "test": "tests/search-page.test.ts",
+  "filter": "neither table can be written to",
+  "note": "s1-one-ranking-function, after the review (N4), 2026-12-26"
+ },
+ {
+  "name": "s1 the tables [frozen through]: a table's inner objects can be written to",
+  "file": "src/search-page.ts",
+  "find": "    for (const inner of Object.values(value)) freeze(inner)\n",
+  "replace": "    // taken out by the mutant\n",
+  "test": "tests/search-page.test.ts",
+  "filter": "neither table can be written to",
+  "note": "s1-one-ranking-function, after the review (N4), 2026-12-26"
+ },
+ {
+  "name": "s1 the tables [the library's]: the library's table can be written to",
+  "file": "src/search-page.ts",
+  "find": "export const LIBRARY_RULE: RankingRule = frozen({ ...SERVED_RULE, recency: 0, pageSize: 5, window: 0 })\n",
+  "replace": "export const LIBRARY_RULE: RankingRule = { ...SERVED_RULE, recency: 0, pageSize: 5, window: 0 }\n",
+  "test": "tests/search-page.test.ts",
+  "filter": "neither table can be written to",
+  "note": "s1-one-ranking-function, after the review (N4), 2026-12-26"
  }
 ]
