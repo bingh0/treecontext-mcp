@@ -32,7 +32,7 @@
  *  - the status reply's bytes, in the lane and with scope "all";
  *  - the startup packet's length.
  * Store-wide: how many pages of 80 sampled developer prompts of the main
- * lane (every k-th captured developer turn) show a report twice; the
+ * lane (spread evenly over the captured developer turns) show a report twice; the
  * length of the /clear packet of every session chain, chains with open runs
  * apart; the subagent lanes "not yet ended", split as the design's C7 reads
  * them.
@@ -60,7 +60,7 @@ import { createServer } from '../src/server/server.js'
 import { SERVED_RULE } from '../src/search-page.js'
 import { ORIENTATION_QUERY } from './fixtures/mature-journal/shape.js'
 import { buildMatureJournal, scratchFile, type BuildOptions } from './fixtures/mature-journal/index.js'
-import { copyStore, developerTurnsOf, everyKth, livePointersOf, seatTargetOf, type LivePointer } from './lib/journal-reads.js'
+import { copyStore, developerTurnsOf, spreadOver, livePointersOf, seatTargetOf, type LivePointer } from './lib/journal-reads.js'
 import { MAIN_WRITER, WORKTREE_WRITER_PREFIX } from '../src/persistence/session-registry.js'
 import { agentMessageFromOf } from '../src/door-tools.js'
 import { readTaskNotificationOf } from '../src/workflow-runs.js'
@@ -305,7 +305,7 @@ async function measure(store: FlatStore, raw: DatabaseSync, file: string, nowSec
   }
 
   // ── The pages of 80 sampled developer prompts of the main lane: whether one shows a report twice ──
-  const sample = everyKth(developerTurnsOf(raw).filter((t) => t.lane === MAIN_WRITER), PROMPT_SAMPLE)
+  const sample = spreadOver(developerTurnsOf(raw).filter((t) => t.lane === MAIN_WRITER), PROMPT_SAMPLE)
   const mainSession = laneSessions.get(MAIN_WRITER)?.session_id ?? ''
   let doubledPages = 0
   for (const t of sample) {

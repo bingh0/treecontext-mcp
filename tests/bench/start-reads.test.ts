@@ -99,7 +99,7 @@ describe('the start-reads instrument on a generated store', () => {
     expect(wt.lane).toMatch(/^worktree#[0-9a-f]{6}$/)
     expect(wt.target).toMatchObject({ kind: 'other', olderChapterLike: false })
     expect(r.statusAllBytes).toBeGreaterThan(100)
-    // 90 turns (the delivered envelope is none of them): every k-th, k = 1, so 80 sampled, none of whose pages shows a report twice.
+    // 90 turns (the delivered envelope is none of them): 80 of them sampled, none of whose pages shows a report twice.
     expect(r.prompts).toEqual({ sampled: 80, doubledPages: 0 })
     // The clear packets: the sessions have no chain links, so one chain each.
     expect(r.clear.chains).toBe(3)
