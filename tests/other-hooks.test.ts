@@ -264,4 +264,21 @@ describe('D1895: Claude Code alone', () => {
     expect(existsSync(markOf(w))).toBe(false)
     expect(claudeStart(w, 'u40-claude')).toContain('said once on this machine')
   })
+
+  it('a sighting waits about a second for a store another process writes, never the hook\'s whole budget', async () => {
+    const w = await world()
+    const events = recordedSession('2.1.358', REPLACED)
+    const batches = events.filter((e) => e['hook_event_name'] === 'PostToolBatch')
+    replayRecordedSession(w, events.filter((e) => e['hook_event_name'] === 'PostToolUse'))
+    const took = (): number => batches.reduce((most, b) => {
+      const [r] = replayRecordedSession(w, [b])
+      return Math.max(most, r!.endedAt - r!.startedAt)
+    }, 0)
+    const locked = writeLocked(w, took)
+    expect(keptIn(w)).toBe(0)
+    const free = took()
+    expect(keptIn(w)).toBe(1)
+    // The hook's budget is 8 seconds; the same batches on a free store are the measure of this machine.
+    expect(locked - free).toBeLessThan(4)
+  })
 })

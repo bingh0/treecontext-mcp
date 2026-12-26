@@ -80,16 +80,21 @@ export function failureOutcome(input: Record<string, unknown>): 'failed' | 'inte
   return input['is_interrupt'] === true ? 'interrupted' : 'failed'
 }
 
+/** How long keeping what was seen of another hook may wait on a store
+ *  write-locked now, out of the hook's budget (watchOtherHooks). */
+const OTHER_HOOK_NOTE_MS = 1000
+
 /** D1895, D1896: whether this batch shows another tool's hook changing or
  *  refusing a treecontext call (other-hooks.ts), kept in the store's settings
  *  table. Claude Code's batch alone, by the command install wrote. Best
- *  effort: the watching never costs the recording, and waits no longer than
- *  what is left of the hook's budget. Its module is loaded only here (#65). */
+ *  effort: the watching never costs the recording, and a store another process
+ *  writes for longer than OTHER_HOOK_NOTE_MS drops the sighting (a miss; a
+ *  hook that goes on shows itself again). Its module is loaded only here (#65). */
 async function watchOtherHooks(dbPath: string, batch: Record<string, unknown>, at: number): Promise<void> {
   let db: ReturnType<typeof openHookDb> | null = null
   try {
     const { noteOtherHook, sightingsOf } = await import('../other-hooks.js')
-    db = openHookDb(dbPath, { deadlineAt: hookDeadlineLeft() })
+    db = openHookDb(dbPath, { deadlineAt: Math.min(hookDeadlineLeft(), Date.now() + OTHER_HOOK_NOTE_MS) })
     // The call's own successful event: neither a failure's nor the batch's account.
     const own = db.prepare('SELECT content, preview_len FROM staging WHERE session_id = ? AND tool_use_id = ? AND outcome IS NULL AND captured_from IS NULL')
     for (const s of sightingsOf(batch, (id) => own.get(String(batch['session_id']), id) as OwnRow | undefined)) noteOtherHook(db, s, at)
