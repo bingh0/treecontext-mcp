@@ -12,7 +12,8 @@
  * realistic ratio, which is what a tool weight needs (D260).
  *
  * The corpus is bench/fixtures/mature-journal/ (seeded, deterministic,
- * shared with the charter suite's journal-recall scenarios). Queries run
+ * shared with the charter suite's journal-recall scenarios, which build it
+ * without the helpers' reports). Queries run
  * through `store.query` at the SERVED defaults, mirroring what the MCP
  * query tool does for a call that names no recency: recency fusion at
  * recency (search-page.ts SERVED_RULE.recency), default role weights. The scored list is the
@@ -21,7 +22,7 @@
  * The conversation window the tool attaches is left off: it decorates
  * hits and never reorders them.
  *
- * Metric: reciprocal rank at 5. The corpus is small (360 rows) and many
+ * Metric: reciprocal rank at 5. The corpus is small (some 370 rows) and many
  * queries have one gold row; README: recall@5 measures retrieval, not
  * ranking, once the candidate list is short, and this arm exists to read
  * ranking. The runner carries one metric per arm, so recall@5 is reported
@@ -41,17 +42,26 @@ import {
   MATURE,
   buildMatureJournal, checkShellOrdering, matureQueries, matureTemplate, scratchFile, type MatureJournal, type MatureQuery,
 } from '../fixtures/mature-journal/index.js'
+import { MAIN_WRITER } from '../../src/persistence/session-registry.js'
+import { CLIENT_ENVELOPE_KIND } from '../../src/persistence/capture-marks.js'
+import { SUBAGENT_SUMMARY_KIND } from '../../src/run-kinds.js'
 import type { CorpusProvenance } from '../lib/corpus.js'
 import type { Arm, ArmCorpus, ArmRun } from './types.js'
 import type { Mutation } from '../mutations.js'
 
+/** Who asks: the newest session's own agent, in the main checkout's lane, as
+ *  the query tool scopes its search, so that the seat runs (D374, D1776). */
+const ASKED_BY = { lane: MAIN_WRITER, laneSession: `cc-mature-s${MATURE.sessionDays.length - 1}` } as const
+
 /** What kind of row a result is, for the orientation slice's first hit. */
-export type ResultKind = 'curated' | 'developer' | 'assistant' | 'shell' | 'echo' | 'none'
+export type ResultKind = 'curated' | 'report' | 'delivery' | 'developer' | 'assistant' | 'shell' | 'echo' | 'none'
 
 export function resultKind(meta: Record<string, unknown> | null): ResultKind {
   if (!meta || meta['source'] !== 'auto-capture') return 'curated'
   const tool = meta['tool_name']
   if (typeof tool === 'string') return tool.startsWith('mcp__treecontext__') ? 'echo' : 'shell'
+  if (meta['kind'] === SUBAGENT_SUMMARY_KIND) return 'report'
+  if (meta['kind'] === CLIENT_ENVELOPE_KIND) return 'delivery'
   return meta['role'] === 'user' ? 'developer' : 'assistant'
 }
 
@@ -90,7 +100,7 @@ let cleanQueries: { journal: MatureJournal; file: string; queries: MatureQuery[]
 async function clean(): Promise<{ journal: MatureJournal; file: string; queries: MatureQuery[]; buildS: number }> {
   if (cleanQueries) return { ...cleanQueries, buildS: 0 }
   const t0 = performance.now()
-  const { file, journal } = await matureTemplate()
+  const { file, journal } = await matureTemplate({ handBacks: true })
   const queries = matureQueries(journal)
   // The shell-ordering slice's sanity floor: pure lexical at the default
   // role weights puts its golds first (checkShellOrdering throws below it).
@@ -135,7 +145,7 @@ export async function scoreMatureJournal(opts: {
     const t0 = performance.now()
     const scratch = scratchFile('tc-mature-mut-')
     remove = scratch.remove
-    journal = await buildMatureJournal(scratch.file, { mutateText: opts.mutation.onInsert })
+    journal = await buildMatureJournal(scratch.file, { mutateText: opts.mutation.onInsert, handBacks: true })
     source = scratch.file
     buildS += (performance.now() - t0) / 1000
   }
@@ -158,6 +168,7 @@ export async function scoreMatureJournal(opts: {
       const ctx = { cluster: q.kind }
       const text = opts.mutation?.onQuery ? opts.mutation.onQuery(q.text, ctx) : q.text
       const queryOpts = {
+        ...ASKED_BY,
         recencyWeight: opts.recencyWeight ?? SERVED_RULE.recency,
         ...(opts.roleWeights ? { roleWeights: opts.roleWeights } : {}),
       }
@@ -211,7 +222,7 @@ export const matureJournal: Arm = {
   metric: 'mrr@5',
   description:
     'A synthesized mature journal built through the capture pipeline (hooks, staging, drain, MCP echoes): ' +
-    'orientation, note, checkpoint, bookmark, shell lookups, shell ordering and developer-turn lookups at the served defaults.',
+    'orientation, note, checkpoint, bookmark, shell and report lookups, shell ordering and developer-turn lookups, asked in the main lane at the served defaults.',
   // 2: the shell-lookup hashes are chosen from the generator's own text
   // (unique among the generated outputs, at a seeded line) instead of from
   // the index under test; the corpus mapping is unchanged, the query set is
@@ -226,7 +237,12 @@ export const matureJournal: Arm = {
   // unreachable), five or more matching rows per word, gold the row with
   // strictly the most occurrences that is also the densest, Bash and Grep
   // golds preferred; a version-3 record scored a different question.
-  mappingVersion: 4,
+  // 5: the corpus holds one helper's report a session with its delivery to
+  // the main agent, the query set asks for each report by its own words, and
+  // every query is asked as the newest session's own agent asks, in the main
+  // checkout's lane, so the seat runs (D1924); a version-4 record scored
+  // another corpus, another query set and a search with no seat.
+  mappingVersion: 5,
   /** Counts read from the clean build once it exists (the runner reads
    *  this after `run`). */
   get sliceRule(): string {

@@ -196,6 +196,44 @@ describe('what each set finds', () => {
   })
 })
 
+describe('what an agent went on to use', () => {
+  it('is an entry its search first showed, opened or named by the same agent within the half hour, and nothing else', async () => {
+    const dir = join(root, 'used')
+    mkdirSync(dir)
+    const store = await FlatStore.open({ database: openNodeSqlite(openRaw(join(dir, 'treecontext.db'))), ownsDatabase: true, retentionInterval: 1_000_000 })
+    open.push(async () => { await store.close() })
+    registerSelf(store.store.database as never, 'used-s', MAIN, NOW_S - 9 * DAY)
+    const own = { session_id: 'used-s', _writer: 'main', _writer_src: 'self' }
+    const seen: string[] = []
+    for (let i = 0; i < 9; i++) seen.push((await store.insert(fresh(8).join(' '), { metadata: { ...own, type: 'finding' }, createdAt: NOW_S - 8 * DAY + i })).nodeId)
+    const [opened, namedInNote, namedInCall, late, byOther, byDeveloper, metBefore, inAReply, never] = seen as [string, string, string, string, string, string, string, string, string]
+    const t0 = NOW_S - 7 * DAY
+    const call = async (tool: string, input: unknown, output: unknown, at: number, stamp: Record<string, unknown> = {}): Promise<unknown> =>
+      await store.insert(composeToolEntry(tool, input, [{ type: 'text', text: typeof output === 'string' ? output : JSON.stringify(output) }]).content,
+        { sourceLabel: 'auto-capture', createdAt: at, metadata: { ...own, source: 'auto-capture', role: 'assistant', tool_name: tool, ...stamp } })
+    const Q = 'mcp__treecontext__treecontext_query'
+    await call('mcp__treecontext__treecontext_status', {}, { resume_pointers: [{ id: metBefore }] }, t0 - 10)
+    const ask = { query: fresh(3).join(' '), top_k: 9 }
+    await call(Q, ask, { results: seen.map((nodeId) => ({ nodeId })) }, t0)
+    await call('mcp__treecontext__treecontext_export', { node_id: opened }, { nodes: [{ nodeId: inAReply }] }, t0 + 60)
+    await call('mcp__treecontext__treecontext_export', { node_id: metBefore }, {}, t0 + 61)
+    await store.insert(`${fresh(4).join(' ')} ${namedInNote.slice(0, 8)}`, { metadata: { ...own, type: 'finding' }, createdAt: t0 + 120 })
+    await call('Bash', { command: `echo ${namedInCall.slice(0, 12)}` }, `${never}`, t0 + 180)
+    await call('mcp__treecontext__treecontext_export', { node_id: byOther }, {}, t0 + 200, { _writer: 'Explore', _writer_src: 'hook', _writer_agent_id: 'other1' })
+    await store.insert(`${byDeveloper} ${fresh(3).join(' ')}`, { sourceLabel: 'auto-capture', createdAt: t0 + 210, metadata: { ...own, source: 'auto-capture', role: 'user' } })
+    await call('mcp__treecontext__treecontext_export', { node_id: late }, {}, t0 + 1801)
+    // The same call again, which showed nothing new; and one whose reply was cut.
+    await call(Q, ask, { results: [{ nodeId: opened }] }, t0 + 1900)
+    await call(Q, { query: fresh(3).join(' ') }, '{"results": [{"nodeId": "', t0 + 2000)
+    const { searches, left } = drawSearches(store.store.database, 80)
+    const recorded = searches.filter((s) => s.recorded)
+    expect(recorded).toHaveLength(1)
+    expect(recorded[0]).toMatchObject({ text: ask.query, ask: { topK: 9 }, at: t0, by: { kind: 'lane', lane: 'main', session: 'used-s' } })
+    expect(recorded[0]!.golds).toEqual([opened, namedInNote, namedInCall].map((id) => ({ set: 'U', id })))
+    expect(left).toEqual({ repliesNotRead: 1, repeats: 1 })
+  })
+})
+
 describe('the mark', () => {
   it('the same rule against itself moves nothing, whatever the rule', async () => {
     for (const rule of [SERVED_RULE, ruleOf('served,recency=2,page=2,window=0'), RULES['ruled-2026-12-26']!]) {
@@ -230,6 +268,25 @@ describe('the mark', () => {
     expect(c.size.windows[1]).toBe(0)
     expect(c.size.windows[0]).toBeGreaterThan(0)
     expect(c.size.hits[1]).toBeLessThan(c.size.hits[0])
+  })
+
+  it('looks for a report by its task on twice the page of the rule', async () => {
+    const w = await workOn(kept, 'migrated')
+    open.push(w.close)
+    const { searches } = drawSearches(w.db, 80)
+    const asked = (set: SetId, spelling: string): number | undefined => optionsOf(w.store, searches.find((s) => s.golds.some((g) => g.set === set))!, ruleOf(spelling)).topK
+    expect(asked('L', 'served')).toBe(6)
+    expect(asked('L', 'served,page=5')).toBe(10)
+    expect(asked('S', 'served,page=5')).toBeUndefined()
+  })
+
+  it('stops when the same search gives two pages', async () => {
+    const w = await workOn(kept, 'migrated')
+    open.push(w.close)
+    const real = w.store.query.bind(w.store)
+    let calls = 0
+    w.store.query = async (...a: Parameters<typeof real>) => { const page = await real(...a); return calls++ % 2 === 0 ? page : page.slice(1) }
+    await expect(judge({ rule: SERVED_RULE, work: w }, { rule: { ...SERVED_RULE }, work: w })).rejects.toThrow(/not still/)
   })
 
   it('has three outcomes, and none for a set with nothing to look for', () => {

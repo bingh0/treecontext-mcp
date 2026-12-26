@@ -1,0 +1,217 @@
+[
+ {
+  "name": "s2 a loss within chance is flagged",
+  "file": "bench/lib/judge-mark.ts",
+  "find": "t.left > t.came && p < CHANCE ?",
+  "replace": "t.left > t.came ?",
+  "test": "tests/bench/page-judge.test.ts",
+  "filter": "has three outcomes",
+  "note": "s2-the-judge, 2026-12-26"
+ },
+ {
+  "name": "s2 U may lose what it gains back",
+  "file": "bench/lib/judge-mark.ts",
+  "find": "? t.left > 0 : t.onB < t.n",
+  "replace": "? t.left > t.came : t.onB < t.n",
+  "test": "tests/bench/page-judge.test.ts",
+  "filter": "has three outcomes",
+  "note": "s2-the-judge, 2026-12-26"
+ },
+ {
+  "name": "s2 the seat's guard asks no more than side A had",
+  "file": "bench/lib/judge-mark.ts",
+  "find": ": t.onB < t.n)",
+  "replace": ": t.onB < t.onA)",
+  "test": "tests/bench/page-judge.test.ts",
+  "filter": "has three outcomes",
+  "note": "s2-the-judge, 2026-12-26"
+ },
+ {
+  "name": "s2 a hit in the first place counts as gone",
+  "file": "bench/lib/judge-mark.ts",
+  "find": "if (atA >= 0 && atB < 0) t.left++",
+  "replace": "if (atA >= 0 && atB <= 0) t.left++",
+  "test": "tests/bench/page-judge.test.ts",
+  "filter": "has three outcomes",
+  "note": "s2-the-judge, 2026-12-26"
+ },
+ {
+  "name": "s2 a retired pointer stays retired in a copy taken back",
+  "file": "bench/lib/judge-copies.ts",
+  "find": "while (w.retired.length > 0 && w.retired.at(-1)!.at >= at) {",
+  "replace": "while (w.retired.length > 0 && w.retired.at(-1)!.at >= at + 1e12) {",
+  "test": "tests/bench/page-judge.test.ts",
+  "filter": "holds what had reached the store",
+  "note": "s2-the-judge, 2026-12-26"
+ },
+ {
+  "name": "s2 later entries stay in a copy taken back",
+  "file": "bench/lib/judge-copies.ts",
+  "find": "w.arrivals.at(-1)!.at >= at) w.store",
+  "replace": "w.arrivals.at(-1)!.at >= at + 1e12) w.store",
+  "test": "tests/bench/page-judge.test.ts",
+  "filter": "holds what had reached the store",
+  "note": "s2-the-judge, 2026-12-26"
+ },
+ {
+  "name": "s2 a copy judged as it was kept is migrated first",
+  "file": "bench/lib/judge-copies.ts",
+  "find": "if (how === 'as kept') setPragma",
+  "replace": "if (how === 'as kept' && kept.manifest.schema === SCHEMA_HEAD) setPragma",
+  "test": "tests/bench/page-judge.test.ts",
+  "filter": "sees a migration",
+  "note": "s2-the-judge, 2026-12-26"
+ },
+ {
+  "name": "s2 a kept copy something wrote to is read",
+  "file": "bench/lib/judge-copies.ts",
+  "find": "if (await sha256Of(kept.file) !== kept.manifest.sha256)",
+  "replace": "if (kept.manifest.sha256 === '')",
+  "test": "tests/bench/page-judge.test.ts",
+  "filter": "are refused when the file",
+  "note": "s2-the-judge, 2026-12-26"
+ },
+ {
+  "name": "s2 another checkout of this repository may hold kept copies",
+  "file": "bench/lib/judge-copies.ts",
+  "find": "if (at === REPO_ROOT || (ours !== null && commonGitDir(at) === ours)) {",
+  "replace": "if (at === REPO_ROOT) {",
+  "test": "tests/bench/page-judge.test.ts",
+  "filter": "are refused inside this repository",
+  "note": "s2-the-judge, 2026-12-26"
+ },
+ {
+  "name": "s2 a link into this repository is followed by no one",
+  "file": "bench/lib/judge-copies.ts",
+  "find": "  there = realpathSync(there)\n",
+  "replace": "\n",
+  "test": "tests/bench/page-judge.test.ts",
+  "filter": "are refused inside this repository",
+  "note": "s2-the-judge, 2026-12-26"
+ },
+ {
+  "name": "s2 reading a kept copy leaves files beside it",
+  "file": "bench/lib/judge-copies.ts",
+  "find": "      setPragma(db, 'journal_mode = DELETE')\n",
+  "replace": "\n",
+  "test": "tests/bench/page-judge.test.ts",
+  "filter": "nothing is left beside them",
+  "note": "s2-the-judge, 2026-12-26"
+ },
+ {
+  "name": "s2 an older kept copy of a store stands beside the newer",
+  "file": "bench/lib/judge-copies.ts",
+  "find": "  return all.filter((c) => newest.get(c.manifest.store) === c)",
+  "replace": "  return all",
+  "test": "tests/bench/page-judge.test.ts",
+  "filter": "stand for each store by the newest",
+  "note": "s2-the-judge, 2026-12-26"
+ },
+ {
+  "name": "s2 an unforeseen error is printed whole",
+  "file": "bench/page-judge.ts",
+  "find": "return err instanceof JudgeError ? err.message",
+  "replace": "return err instanceof Error ? err.message",
+  "test": "tests/bench/page-judge.test.ts",
+  "filter": "holds no word the journal holds",
+  "note": "s2-the-judge, 2026-12-26"
+ },
+ {
+  "name": "s2 the judge searches the whole store whoever asked",
+  "file": "bench/page-judge.ts",
+  "find": "    ...scopeOf(store, s.by),\n",
+  "replace": "\n",
+  "test": "tests/bench/page-judge.test.ts",
+  "filter": "gives the page the real query tool gives",
+  "note": "s2-the-judge, 2026-12-26"
+ },
+ {
+  "name": "s2 a report by its task is looked for on one page",
+  "file": "bench/page-judge.ts",
+  "find": "topK: rule.pageSize * s.pages",
+  "replace": "topK: rule.pageSize",
+  "test": "tests/bench/page-judge.test.ts",
+  "filter": "on twice the page",
+  "note": "s2-the-judge, 2026-12-26"
+ },
+ {
+  "name": "s2 two pages for one search are counted, not refused",
+  "file": "bench/page-judge.ts",
+  "find": "if ((same && !isDeepStrictEqual(idsA, idsB)) || (i % ASK_AGAIN_EVERY === 0 && !isDeepStrictEqual(idsA, idsOf(await pageOf(a, s))))) {",
+  "replace": "if (same && idsA.length < 0) {",
+  "test": "tests/bench/page-judge.test.ts",
+  "filter": "stops when the same search",
+  "note": "s2-the-judge, 2026-12-26"
+ },
+ {
+  "name": "s2 a run of searches that all fail counts nothing and says so to no one",
+  "file": "bench/page-judge.ts",
+  "find": "left.notRun * 2 > drawn.searches.length",
+  "replace": "left.notRun > drawn.searches.length",
+  "test": "tests/bench/page-judge.test.ts",
+  "filter": "a rule the search refuses",
+  "note": "s2-the-judge, 2026-12-26"
+ },
+ {
+  "name": "s2 a listing by time is read back as a search by relevance",
+  "file": "bench/lib/judge-sets.ts",
+  "find": "ask.listing = args['sort_by']",
+  "replace": "ask.listing = undefined",
+  "test": "tests/bench/page-judge.test.ts",
+  "filter": "gives the page the real query tool gives",
+  "note": "s2-the-judge, 2026-12-26"
+ },
+ {
+  "name": "s2 what is used an hour later is taken for the search's use",
+  "file": "bench/lib/judge-sets.ts",
+  "find": "const USE_SECONDS = 1800",
+  "replace": "const USE_SECONDS = 3600",
+  "test": "tests/bench/page-judge.test.ts",
+  "filter": "is an entry its search first showed",
+  "note": "s2-the-judge, 2026-12-26"
+ },
+ {
+  "name": "s2 another agent's use is taken for the searcher's",
+  "file": "bench/lib/judge-sets.ts",
+  "find": "    if ((r.meta['_writer_agent_id'] ?? null) !== agent) continue\n",
+  "replace": "\n",
+  "test": "tests/bench/page-judge.test.ts",
+  "filter": "is an entry its search first showed",
+  "note": "s2-the-judge, 2026-12-26"
+ },
+ {
+  "name": "s2 an id met before the search is taken for its find",
+  "file": "bench/lib/judge-sets.ts",
+  "find": "hits.filter((id) => !met.has(id.slice(0, 8)))",
+  "replace": "hits.filter((id) => id !== '')",
+  "test": "tests/bench/page-judge.test.ts",
+  "filter": "is an entry its search first showed",
+  "note": "s2-the-judge, 2026-12-26"
+ },
+ {
+  "name": "s2 a retired pointer is looked for among the notes",
+  "file": "bench/lib/judge-sets.ts",
+  "find": "r.meta['superseded_by'] !== 'string' && r.meta['kind'] !== 'bookmark'",
+  "replace": "r.meta['kind'] !== 'bookmark'",
+  "test": "tests/bench/page-judge.test.ts",
+  "filter": "looks for what was planted",
+  "note": "s2-the-judge, 2026-12-26"
+ },
+ {
+  "name": "s2 a rule's page of nothing is taken",
+  "file": "bench/rules.ts",
+  "find": " || (key === 'page' && n < 1)",
+  "replace": " ",
+  "test": "tests/bench/page-judge.test.ts",
+  "filter": "are tables of the one search",
+  "note": "s2-the-judge, 2026-12-26"
+ },
+ {
+  "name": "s2 the arm asks from no lane, so no seat runs",
+  "file": "bench/arms/mature-journal.ts",
+  "find": "        ...ASKED_BY,\n",
+  "replace": "\n",
+  "test": "tests/bench/mature-arm.test.ts",
+  "note": "s2-the-judge, 2026-12-26"
+ }
+]

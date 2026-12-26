@@ -689,6 +689,32 @@ rows of any age, which recency can only push down; only the 6 orientation
 queries ask for the newest thread by design (the checkpoint, bookmark and
 shell slices ask for rows of every session).
 
+### A report and a seat (2026-12-26, mapping 5)
+
+The tables above were read on mappings 1 to 4, which held no helper's report
+and searched with no lane, so nothing in them says anything of a report's
+weight or of the seat (D1924). From mapping 5 each session holds one helper's
+report and its delivery to the main agent, the slice `report-lookup` asks for
+each report by the two halves of its first sentence, and every query is asked
+as the newest session's own agent asks it, in the main checkout's lane. At
+the served rule the arm scores 65.43% (n=109). The same build at two values
+of the recency:
+
+| slice | n | MRR@5 at 0.25 | at 0.1 |
+| --- | ---: | ---: | ---: |
+| all | 109 | 65.43% | 86.57% |
+| orientation | 6 | 53.33% | 42.22% |
+| note-lookup | 24 | 72.57% | 100.00% |
+| checkpoint-lookup | 6 | 91.67% | 100.00% |
+| bookmark-lookup | 6 | 55.56% | 58.33% |
+| shell-lookup | 13 | 100.00% | 100.00% |
+| shell-ordering | 12 | 65.97% | 91.67% |
+| report-lookup | 12 | 36.39% | 79.17% |
+| developer-turn | 30 | 55.28% | 82.78% |
+
+The falsification run gets all eight mutations right on it. The charter's
+scenarios build the same journal without the reports, as before.
+
 ### Falsification
 
 Re-measured 2026-10-10 at the beta.2 served defaults (tool 0.1, recency
