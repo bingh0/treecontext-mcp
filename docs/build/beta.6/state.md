@@ -64,13 +64,16 @@ that is justified, briefed from `features/USER-NEEDS.md` and the docket read as 
 medium, high at need, anything above only after asking him. The layers of intent need more justification to change the
 higher they stand: `DESIGN.md` and the fence, the feature files, the docket, the needs.
 
-**Merged at f96f44b** (gate: `gate-batch12.md`): u39 (a kept copy at the upgrade), u40 (another tool's hook, told),
+**Merged** (first at f96f44b) (gate: `gate-batch12.md`): u39 (a kept copy at the upgrade), u40 (another tool's hook, told),
 u41 (a subagent's compaction summary in its own lane). **The whole suite on the merged head: 347 files, 6101 passed,
 1 skipped, 0 failed.** u40 lacks two recordings (a nested client run was refused by the session's automatic check): they
 need the owner's allowance or the tmux driver.
 
-**Building:** u46 (`batch12/u46-summary-preview-workers.md`): the preview starts at the summary; a worker's own compaction
-summary follows the subagent rule. Rows `[I]`, the coordinator's reading of the ruling.
+**u46 merged too** (the preview starts at the summary; a worker's own compaction summary is the worker's lane's; gate:
+the last section of `gate-batch12.md`). **The whole suite on the merged head: 349 files, 6130 passed, 1 skipped, 0 failed.**
+Asked of the owner, not answered: a fourth design, "a worker's lane is whole" (a ticket run searchable as a run, a
+worker's trail counted by a search, a `--agent` worker's calls in its lane). Recordings missing: a compacted `claude -p`
+worker, a worker started with `--agent`.
 
 **Being designed** (scout on Opus, design on the strongest model, attack on Opus; files in the notes folder, `batch13/`):
 what a search's page holds; install never rewrites a developer's file (u39 and the gate's item 8 go into it); an imported
