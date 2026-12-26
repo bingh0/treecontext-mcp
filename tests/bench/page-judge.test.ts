@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, afterAll, describe, expect, it } from 'vitest'
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -444,23 +444,23 @@ describe('kept copies', () => {
     expect(readdirSync(sets)).toEqual(was)
   })
 
-  it('are refused inside this repository, by a path through a link too', async () => {
+  it('are refused inside this repository, by a path through a link too, and inside any other', async () => {
     const link = join(root, 'link')
     symlinkSync(join(REPO, 'bench'), link, 'junction')
     const inside = 'kept-by-the-page-judge-test'
     try {
       for (const dir of [REPO, join(REPO, 'bench', inside, 'deep'), join(link, inside)]) {
-        await expect(keepCopy({ store: planted.file, sets: dir }), dir).rejects.toThrow(/lies in this repository/)
-        expect(() => keptCopies(dir)).toThrow(/lies in this repository/)
+        await expect(keepCopy({ store: planted.file, sets: dir }), dir).rejects.toThrow(/lies in a git repository/)
+        expect(() => keptCopies(dir)).toThrow(/lies in a git repository/)
       }
     } finally { rmSync(join(REPO, 'bench', inside), { recursive: true, force: true }) } // a refusal that failed leaves nothing in the tree
-    // Another checkout of this repository: its `.git` is a file naming a worktree of the same common directory.
-    const git = join(REPO, '.git')
-    const gitdir = statSync(git).isDirectory() ? `gitdir: ${git}\n` : readFileSync(git, 'utf8')
-    const checkout = join(root, 'checkout')
-    mkdirSync(checkout)
-    writeFileSync(join(checkout, '.git'), gitdir)
-    await expect(keepCopy({ store: planted.file, sets: join(checkout, 'kept') })).rejects.toThrow(/lies in this repository/)
+    // A worktree's `.git` is a file; a clone's, of this repository or another, a directory of its own.
+    for (const kind of ['worktree', 'clone']) {
+      const checkout = join(root, kind)
+      mkdirSync(kind === 'clone' ? join(checkout, '.git') : checkout, { recursive: true })
+      if (kind === 'worktree') writeFileSync(join(checkout, '.git'), `gitdir: ${join(root, 'nowhere')}\n`)
+      await expect(keepCopy({ store: planted.file, sets: join(checkout, 'deep', 'kept') }), kind).rejects.toThrow(/lies in a git repository/)
+    }
   })
 
   it('are refused when the file is not the one the manifest describes, or has none', async () => {

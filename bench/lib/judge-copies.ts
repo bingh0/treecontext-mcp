@@ -1,6 +1,6 @@
 /**
  * The page judge's kept copies (D1921): copies of real journals in a folder
- * the developer names, outside this repository, and the private copy of a copy
+ * the developer names, outside every git repository, and the private copy of a copy
  * every reading works on.
  *
  * A kept copy is opened read-only, to be hashed and backed up, and never by
@@ -37,21 +37,7 @@ export interface Manifest {
 
 export interface KeptCopy { file: string; manifest: Manifest }
 
-/** What `.git` at `dir` belongs to: the repository's common directory, or null where there is none. */
-function commonGitDir(dir: string): string | null {
-  const git = join(dir, '.git')
-  if (!existsSync(git)) return null
-  try {
-    if (statSync(git).isDirectory()) return realpathSync(git)
-    const named = /^gitdir: (.+)$/m.exec(readFileSync(git, 'utf8'))?.[1]
-    if (named === undefined) return null
-    const own = resolve(dir, named.trim())
-    const common = join(own, 'commondir')
-    return realpathSync(existsSync(common) ? resolve(own, readFileSync(common, 'utf8').trim()) : own)
-  } catch { return null }
-}
-
-/** The folder of kept copies, resolved; refused inside this repository or any checkout of it, by what the path really is. */
+/** The folder of kept copies, resolved; refused inside this repository or any other, by what the path really is: a clone of this one is told from a stranger's by nothing on the disk. */
 export function setsFolder(given: string | undefined): string {
   if (!given) throw new JudgeError('name the folder of kept copies: --sets <dir>, or TREECONTEXT_JUDGE_SETS')
   const asked = resolve(given)
@@ -59,10 +45,9 @@ export function setsFolder(given: string | undefined): string {
   let there = asked
   while (!existsSync(there) && dirname(there) !== there) there = dirname(there)
   there = realpathSync(there)
-  const ours = commonGitDir(REPO_ROOT)
   for (let at = there; ; at = dirname(at)) {
-    if (at === REPO_ROOT || (ours !== null && commonGitDir(at) === ours)) {
-      throw new JudgeError('the folder of kept copies lies in this repository: a kept copy holds a journal\'s text, so name a folder outside every checkout of it')
+    if (at === REPO_ROOT || existsSync(join(at, '.git'))) {
+      throw new JudgeError('the folder of kept copies lies in a git repository: a kept copy holds a journal\'s text, so name a folder outside every repository')
     }
     if (dirname(at) === at) break
   }

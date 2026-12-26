@@ -72,9 +72,9 @@
   "note": "s2-the-judge, 2026-12-26"
  },
  {
-  "name": "s2 another checkout of this repository may hold kept copies",
+  "name": "s2 another repository, a clone of this one among them, may hold kept copies",
   "file": "bench/lib/judge-copies.ts",
-  "find": "if (at === REPO_ROOT || (ours !== null && commonGitDir(at) === ours)) {",
+  "find": "if (at === REPO_ROOT || existsSync(join(at, '.git'))) {",
   "replace": "if (at === REPO_ROOT) {",
   "test": "tests/bench/page-judge.test.ts",
   "filter": "are refused inside this repository",

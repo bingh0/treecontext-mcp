@@ -3,7 +3,7 @@
  * The page judge: what a change to a search's page does to what real journals
  * record (D1920 to D1923). It reports; it never gates.
  *
- *   # keep a copy of a store, in a folder of yours outside this repository
+ *   # keep a copy of a store, in a folder of yours outside every repository
  *   npm run bench:judge -- keep --store <treecontext.db> --sets <dir> [--name <word>]
  *   # two rules over the kept copies
  *   npm run bench:judge -- rules --a served --b ruled-2026-12-26 --sets <dir>

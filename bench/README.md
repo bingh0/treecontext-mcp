@@ -162,7 +162,7 @@ npm run bench:judge -- keep --store ~/.treecontext/stores/<name>/treecontext.db 
 ```
 
 A kept copy is the journal's text. The command refuses a folder inside this
-repository, or inside any checkout of it. Beside each copy lies a manifest:
+repository or inside any other. Beside each copy lies a manifest:
 when it was made, from which store, its schema, how much it holds, and a
 hash. A kept copy is opened read-only and never by the store's own code, so
 no build migrates it: every run works on a copy of the copy and removes it.
