@@ -92,3 +92,32 @@ real recordings; `status`, `export` and `insert` by models in `tests/other-hooks
    project, and only doctor says so. *Case against changing it:* a line that comes back nags someone who chose to keep both. *Recommendation:* leave it.
 2. **For context-mode the narrow choice does not exist.** Its hook ships in the plugin, so "treecontext's answers whole" means turning all of it off.
    The row says so. *Recommendation:* nothing to build; it is worth asking that project for a per-server exception.
+
+## After the review
+
+Review: `docs/build/beta.6/review-u40-other-hooks-told.md`, mergeable with notes. All six points hold; each was reproduced first and has a
+commit of its own. Lines above that this section contradicts are as they were before the review.
+
+| Finding | Reproduced | Done |
+|---|---|---|
+| 1, a waiting start could use up the line | the condition taken out: the new test goes red | a test: a start on a store another process writes says nothing and leaves no mark, the next one says the line |
+| 2, Claude Code only at the session start | the same | a test with a recorded Codex CLI start and one that names no client, then Claude Code's |
+| 3, a blank text is not seen | 0 sightings where the new test asks for 1 | code: only a call of which the client says nothing is passed over (`src/other-hooks.ts:93`) |
+| 4, one file compared | with the mark put in `.claude`, the scenario stayed green | the step compares every file under `.claude`, and `.claude.json` |
+| 5, a sighting held the hook about 7 s | 6.97 s longer than on a free store | code: it waits 1 second, then the sighting is dropped (`src/hooks/post-tool-use.ts`, `OTHER_HOOK_NOTE_MS`) |
+| 6, `wx` held by no test | with `w` the new test goes red | a test: the other start leaves its mark between this one's look and its own mark; no two processes are raced |
+
+- **Finding 2 matters more than the review says.** Codex CLI's start sends no `systemMessage` at all, so without the condition the line
+  would be used up and shown to nobody.
+- **Finding 5 asked for no change.** I made one because the prompt hook already gives an optional write one second (`PASS_NOTICE_TAKE_MS`). A
+  dropped sighting is a miss, and a hook that goes on shows itself again.
+- D1896 and D1897, both still `[I]`, say these: a blank text counts, the one second, Claude Code's start, and a store that takes the start.
+- Whether Claude Code passes a blank replacement on to the model was not run.
+
+**Run:** the unit's 25 mutant rows (6 new), without the cache: 25 RED. `tests/other-hooks.test.ts` 17 green. Shard `journal-install` whole,
+`feature-guards`, `mutation-table-guard`, `release-notes-words`, `packet-printed-fields`, `hooks/hook-imports`, `hooks/failed-refused-calls`:
+239 green. Typecheck, lint, release-scan clean; docket lint 208, as before. Not run: the full suite, a real Claude Code, Windows, macOS.
+
+**Binding counts now:** hollow 0 / half-lit 1 (as above) / vacuous 0 / narrowed 0 / unlit 0 / absent 0 / mirror 0, by my own reading.
+
+**For the owner:** nothing new.
