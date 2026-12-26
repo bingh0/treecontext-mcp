@@ -204,8 +204,8 @@
  {
   "name": "s1 order [3 before 1]: chapters are placed on the lexical order, then fused",
   "file": "src/search-page.ts",
-  "find": "  let ordered: readonly T[] = plan.recency > 0 ? fuseRecency(candidates, plan.recency, plan.rule) : candidates\n",
-  "replace": "  let ordered: readonly T[] = plan.recency > 0 ? fuseRecency(plan.placement ? placeChaptersAboveBookmarks(candidates, (c) => c.checkpoint) : candidates, plan.recency, plan.rule) : candidates\n",
+  "find": "  if (plan.placement) ordered = placeChaptersAboveBookmarks(ordered, (c) => c.checkpoint)\n",
+  "replace": "  if (plan.placement) ordered = plan.recency > 0 ? fuseRecency(placeChaptersAboveBookmarks(candidates, (c) => c.checkpoint), plan.recency, plan.rule) : placeChaptersAboveBookmarks(ordered, (c) => c.checkpoint)\n",
   "test": "tests/search-page.test.ts",
   "filter": "it runs on the fused order",
   "note": "s1-one-ranking-function, 2026-12-26"
