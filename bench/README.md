@@ -184,7 +184,7 @@ npm run bench:judge -- copies --before <kept.db> --after migrated
 
 A rule is a table of `src/search-page.ts`; its page size and its window are
 parts of it. The named ones are in `bench/rules.ts`. A copy of 20,000 entries
-takes a minute or two.
+takes about two minutes, and about twice that where two copies are compared.
 
 **3. Read it.** Each set looks for something the journal itself says should
 be found.

@@ -133,6 +133,8 @@ export async function judge(a: Side, b: Side, o: { sample?: number; schemas?: [n
   const holds = (w: Work, id: string): boolean => w.db.prepare('SELECT 1 FROM nodes WHERE node_id = ?').get(id) !== undefined
 
   for (const [i, s] of drawn.searches.entries()) {
+    // The store's calls never leave the thread by themselves: an interrupt is heard here, and the private copy removed.
+    await new Promise((heard) => { setImmediate(heard) })
     if (s.at !== null) { rewindTo(a.work, s.at); if (!oneCopy) rewindTo(b.work, s.at) }
     let pageA: QueryResult[]
     let pageB: QueryResult[]
