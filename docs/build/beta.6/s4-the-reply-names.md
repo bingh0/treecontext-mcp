@@ -121,3 +121,26 @@ The four new scenarios, the five changed and the new unit tests: hollow 0; half-
 with a word the recorded client did not send); unlit 0; mirror 1 (the word counts of the first new scenario are read
 from the same index the build reads). Absent 2: no recording has a word that only another lane holds, or a worker's tool call that
 beats a page; both are held by composed rows (`tests/search-names.test.ts`, `tests/worker-compaction-summary.test.ts`).
+
+## After the review
+
+Verdict: mergeable with notes. Each was reproduced before it was fixed. No page of a search and no word of a reply changed, except
+the number in "2 of the 3 words" (the underscore, below).
+
+| Note | Reproduced by | Done |
+|---|---|---|
+| N1, the changelog's D1905 entry still promised a count | Reading it | It now says the subagent is named, and when |
+| N2, the first page of `search_lane` often leaves out `best_entry` | A composed trail: four short entries that repeat one word fill the page of three, the long entry with both words is not on it | README (the table and the worked example) and changelog: fetch `best_entry` first, then search the lane for the rest. No code |
+| N3, nothing held the walk past its first 500 entries | The mutant below lives without the new test | A test with 510 entries of another lane walked before the trail's one, and mutant [37] |
+| N4, a lane named for the call that handed in its report | Not run again | Nothing here. **S5 should measure it again** with a report at 0.5: 7 of the reviewer's 24 named lanes |
+| N5, a word "no hit holds" can stand in a hit's window | Composed: with `conversation_window` 2 the named entry itself stood in the window, which the review's census did not meet | README says that an entry shown only in a window is not a hit |
+| Edges: an underscore alone counts as a word | "csrf _ token __" read "2 of the 4 words" | It counts as no word (`countedWords`); a test and mutant [38] |
+| Mutation: a subagent's search of a named run gets nothing beside its hits, held by nothing | Mutant [39] | A test: the session's own agent gets the count line, a live subagent nothing |
+
+**Run.** The mutation rows that touch the changed files: 70, all RED (the three new ones among them). Eleven test files, with the
+workflow-reading shard, the page differential and the guards: 231 passed. Typecheck, lint and release-scan clean.
+No docket row and no scenario changed. **Not run:** the whole suite, the orchestration shard, Windows, macOS, a census on real stores.
+
+**For the owner:** nothing new.
+
+Bindings of the three new tests: hollow 0, half-lit 0, vacuous 0, narrowed 0, unlit 0, mirror 0, absent 0; all on composed rows.
