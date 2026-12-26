@@ -193,8 +193,8 @@
   "file": "src/flat-store.ts",
   "find": "            if (metadata === false) continue\n            if (visit({ rowid, nodeId: r.node_id, sessionKey: r.session_key, metadata })) return",
   "replace": "            if (visit({ rowid, nodeId: r.node_id, sessionKey: r.session_key, metadata: metadata === false ? null : metadata })) return",
-  "test": "tests/search-aside.test.ts",
-  "filter": "rows that cannot pass",
+  "test": "tests/search-names.test.ts",
+  "filter": "nothing named passes the fence",
   "note": "s4-the-reply-names, 2026-12-26"
  },
  {
@@ -238,7 +238,7 @@
   "file": "src/search-aside.ts",
   "find": "  while (size() > room && lanes",
   "replace": "  while (size() > Infinity && lanes",
-  "test": "tests/search-names.test.ts",
+  "test": "tests/search-aside.test.ts",
   "filter": "past the room",
   "note": "s4-the-reply-names, 2026-12-26"
  },
@@ -247,7 +247,7 @@
   "file": "src/search-aside.ts",
   "find": "{ words.pop(); moreWords = true }",
   "replace": "{ words.pop() }",
-  "test": "tests/search-names.test.ts",
+  "test": "tests/search-aside.test.ts",
   "filter": "past the room",
   "note": "s4-the-reply-names, 2026-12-26"
  },
@@ -256,7 +256,7 @@
   "file": "src/search-aside.ts",
   "find": "  if (names === null) return {}\n",
   "replace": "  if (names === null) return {}\n  if (names.lanes.length + names.words.length === 0) return { [SET_ASIDE_KEY]: setAsideLine(names) }\n",
-  "test": "tests/search-names.test.ts",
+  "test": "tests/search-aside.test.ts",
   "filter": "said once, and only beside",
   "note": "s4-the-reply-names, 2026-12-26"
  },

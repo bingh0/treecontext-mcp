@@ -74,16 +74,16 @@ describe('a lane is named where its best entry holds more of the words than ever
   it('the most words first, then the rarer, then the newest; a lane once, by its best entry; three at most, and that there are more', () => {
     const rows: Record<number, Row> = {
       1: { holds: 'token', place: 'lane' },
-      2: { holds: 'csrf token', place: 'trails', lane: 'old' },
-      3: { holds: 'csrf token', place: 'trails', lane: 'new' },
-      4: { holds: 'csrf rare', place: 'trails', lane: 'rarer' },
+      2: { holds: 'csrf rare', place: 'trails', lane: 'rarer' },
+      3: { holds: 'csrf token', place: 'trails', lane: 'old' },
+      4: { holds: 'csrf token', place: 'trails', lane: 'new' },
       5: { holds: 'csrf token rare', place: 'trails', lane: 'most' },
       6: { holds: 'csrf token', place: 'trails', lane: 'most' },
     }
     const w = decide('csrf token rare', rows, [1])
-    expect(lanes(w)).toEqual([['most', 3, 5], ['rarer', 2, 4], ['new', 2, 3]])
+    expect(lanes(w)).toEqual([['most', 3, 5], ['rarer', 2, 2], ['new', 2, 4]])
     expect([w.moreLanes, NAMED_AT_MOST]).toEqual([true, 3])
-    delete rows[2]
+    delete rows[3]
     expect(decide('csrf token rare', rows, [1]).moreLanes, 'a second entry of a named lane is no other lane').toBe(false)
   })
   it('an empty page is held by no hit: one word is enough', () => {
@@ -187,7 +187,7 @@ describe('through the query tool', () => {
     expect([fenced['trails'], fenced['words_no_hit_holds']]).toEqual([undefined, undefined])
     await helper('csrf cookie login form', 'a1', { _namespace: 'ns-a', branch: 'b1' })
     expect(trailsOf(await query({ query: 'login form csrf cookie' })).map((l) => l['agent_id'])).toEqual(['a1'])
-    for (const narrowed of [{ exclude_namespaces: ['ns-a'] }, { metadata_filter: { role: 'user' } }, { metadata_filter: { 'dotted.key': 'x' } }, { time_range: { before: 5 } }, { media_filter: { extension: '.png' } }]) {
+    for (const narrowed of [{ exclude_namespaces: ['ns-a'] }, { metadata_filter: { role: 'user' } }, { metadata_filter: { 'dotted.key': 'x' } }, { metadata_filter: { _preview_len: 5 } }, { time_range: { before: 5 } }, { media_filter: { extension: '.png' } }]) {
       const r = await query({ query: 'login form csrf cookie', ...narrowed })
       expect([r['trails'], r['words_no_hit_holds']], JSON.stringify(narrowed)).toEqual([undefined, undefined])
     }
