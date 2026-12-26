@@ -101,8 +101,8 @@
  {
   "name": "u41 D1906 [12]: a hit gives a compaction summary whole",
   "file": "src/flat-store.ts",
-  "find": "  return Math.min(stamped ?? contentLength, COMPACTION_SUMMARY_PREVIEW_CAP)\n",
-  "replace": "  return stamped\n",
+  "find": "  if (part !== null) return `${part.text}…[preview; full content",
+  "replace": "  if (false as boolean) return `${part!.text}…[preview; full content",
   "test": "tests/journal/shards/journal-orchestration.test.ts",
   "filter": "after a compaction, the client's summary is one entry",
   "note": "u41-compaction-summary-lane, 2026-12-26"
@@ -110,8 +110,8 @@
  {
   "name": "u41 D1910 [13]: every long row is cut as a compaction summary is",
   "file": "src/flat-store.ts",
-  "find": "  if (meta?.['kind'] !== COMPACTION_SUMMARY_KIND || contentLength <= COMPACTION_SUMMARY_PREVIEW_CAP) return stamped\n",
-  "replace": "  if (contentLength <= COMPACTION_SUMMARY_PREVIEW_CAP) return stamped\n",
+  "find": "  if (meta?.['kind'] !== COMPACTION_SUMMARY_KIND || decoded.length <= shown) return null\n",
+  "replace": "  if (decoded.length <= shown) return null\n",
   "test": "tests/subagent-compaction-summary.test.ts",
   "filter": "a summary that fits is shown whole",
   "note": "u41-compaction-summary-lane, 2026-12-26"
@@ -119,8 +119,8 @@
  {
   "name": "u41 D1910 [14]: the preview is longer than the row's own narrower boundary",
   "file": "src/flat-store.ts",
-  "find": "  return Math.min(stamped ?? contentLength, COMPACTION_SUMMARY_PREVIEW_CAP)\n",
-  "replace": "  return COMPACTION_SUMMARY_PREVIEW_CAP\n",
+  "find": "  const shown = Math.min(displayLenOf(meta, decoded.length) ?? decoded.length, width)\n",
+  "replace": "  const shown = width\n",
   "test": "tests/subagent-compaction-summary.test.ts",
   "filter": "an index cap narrower than the preview",
   "note": "u41-compaction-summary-lane, 2026-12-26"
@@ -128,8 +128,8 @@
  {
   "name": "u41 D1910 [15]: what retention kept of a summary is shown whole",
   "file": "src/flat-store.ts",
-  "find": "const kept = meta['kind'] === COMPACTION_SUMMARY_KIND ? displayLenOf(meta, decoded.length) : null",
-  "replace": "const kept = null as number | null",
+  "find": "const part = summaryPartOf(decoded, meta, COMPACTION_SUMMARY_PREVIEW_CAP)\n      const shown",
+  "replace": "const part = null as ReturnType<typeof summaryPartOf>\n      const shown",
   "test": "tests/subagent-compaction-summary.test.ts",
   "filter": "what retention kept of one is bounded too",
   "note": "u41-compaction-summary-lane, 2026-12-26"
@@ -155,8 +155,8 @@
  {
   "name": "u41 D1910 [18]: a window counts what it left out of a summary from the preview",
   "file": "src/flat-store.ts",
-  "find": "  const len = stampedDisplayLenOf(meta, decoded.length)\n  return len === null ? decoded : decoded.slice(0, len)",
-  "replace": "  const len = displayLenOf(meta, decoded.length)\n  return len === null ? decoded : decoded.slice(0, len)",
+  "find": "  const part = summaryPartOf(decoded, meta, cap)\n",
+  "replace": "  const part = summaryPartOf(decoded.slice(0, COMPACTION_SUMMARY_PREVIEW_CAP), meta, cap)\n",
   "test": "tests/subagent-compaction-summary.test.ts",
   "filter": "a window beside a hit counts",
   "note": "u41-compaction-summary-lane, after the review, 2026-12-26"

@@ -601,7 +601,10 @@ ratification. [ruled: D253] The constraints the build must not cross:
   never by the writer. [ruled: D1909] A hit on any compaction summary is
   its first 1000 characters and the marker that names the export, a
   display boundary read from the kind and stored on no row, so rows kept
-  before are bounded and none is rewritten. [ruled: D1906, D1910] A record authorises nothing new: the
+  before are bounded and none is rewritten. [ruled: D1906, D1910] The
+  1000 characters start after the client's own notes, where it wrote
+  them, and the marker counts what is left out before and after.
+  [ruled: D1911] A record authorises nothing new: the
   query and export tool descriptions say so in one sentence, and one
   line of the packet at a fresh start and after /clear, and the block
   install writes into AGENTS.md, say it after opening with "a chapter

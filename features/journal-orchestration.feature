@@ -196,6 +196,23 @@ Feature: Orchestration inside one store — lanes that stay their own
     When every event reaches the hooks and is ingested
     Then the store holds one entry of the kind "compaction-summary" for that compaction, at its first moment, and one for the second compaction
 
+  @D1911 @D1906 @D1910
+  Scenario Outline: a hit on a compaction summary shows the summary, not the working notes before it
+    Given the recorded session "<recording>", in which Claude Code wrote its working notes and then the summary at <compactions>
+    When every event of the session reaches the hooks install wires and is ingested
+    Then the orchestrator searching each summary's own words is shown the summary from its first words, how long the whole is and how much was left out before and after
+    And that summary beside another hit, in its conversation window, starts at the same words and counts what it left out
+    And an export by its id gives it whole, the notes with it
+
+    Examples:
+      | recording                       | compactions     |
+      | 2.1.319/manual-compaction       | one compaction  |
+      | 2.1.332/sidecall-compact        | two compactions |
+      | 2.1.332/sidecall-auto           | one compaction  |
+      | 2.1.332/compact-during-workflow | one compaction  |
+    # The five real summaries the recordings hold. A text of another shape is
+    # shown from its start, and one that fits is shown whole.
+
   @D1905 @D1906 @D1907 @D1908 @D1640 @D1617 @D374
   Scenario Outline: a subagent's compaction summary is found in the subagent's own lane, not in its session's
     Given a session of the main checkout as Claude Code sent it, in which a <subagent> was compacted

@@ -10184,3 +10184,11 @@ D1897 2026-12-26 [I]
   serves: N9
   touches: D1895
 # the brief of unit u40-other-hooks-told (docs/build/beta.6/batch12/u40-other-hooks-told.md) has once per machine, the channel and the headless value; the mark's place and its being taken before the line is said (two starts at once: one says it) are the builder's; the value `sdk-cli` was measured by the attack on 2.1.358 and is in no page of the client's that was read; held by the scenario tagged `@D1897` of features/journal-install.feature; unit u40-other-hooks-told
+
+D1911 2026-12-26 [I] amends D1910
+  resp:  `D1910` as it stands, with another place for the preview to begin: where the text of a compaction summary begins with Claude Code's working notes, `<analysis>`, and the summary, `<summary>`, follows the end of them, a hit shows the first `1000` characters after that opening tag, and its marker says how long the whole is and how many characters were left out before and after; a neighbour in a conversation window begins at the same place and counts both sides; a text of any other shape is shown from its start, a tag that is only quoted, in the notes or in the summary, counting for nothing, and a text that fits is shown whole; the place is read at the read and stored on no row; the export gives the entry whole, the notes included [I]
+  ->     structural
+  sib:   none -- a hit on a summary that shows nothing of what was summarised is what this prevents, not a behaviour
+  serves: N21 N1 N5
+  touches: D1906 D1910 D1617
+# not ruled in these words: the coordinator's reading of the owner's ruling of 2026-12-26 (D1906, "a bounded preview") at the gate of batch 12, after unit u41's first question for the owner; in two of the five real summaries the recordings hold, and in the summary u41's reviewer ran through the built program, the first `1000` characters ended before the summary began; the shape is that of every `compact_summary` recorded, 2.1.319 to 2.1.358; what retention kept of a summary is counted from what is kept; src/compaction-preview.ts `notesLengthOf`; held by the journal-orchestration scenario tagged `@D1911`, tests/summary-preview-workers.test.ts and tests/mutants/u46-summary-preview-workers.json; unit u46-summary-preview-workers (docs/build/beta.6/u46-summary-preview-workers.md)

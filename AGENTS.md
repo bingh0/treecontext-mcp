@@ -748,8 +748,10 @@ node dist/server/cli.js doctor      # after a build
   stamps it by `agentStampOf`, never `claude-code` with an id beside it. The
   lane's search reads no such row (`LANE_OWN_KINDS`) and counts it with the
   trail. A hit on any compaction summary is cut at
-  `COMPACTION_SUMMARY_PREVIEW_CAP` by its kind, at the read (`displayLenOf`,
-  D1910): never stamp `_preview_len` on one, which would also cut what
+  `COMPACTION_SUMMARY_PREVIEW_CAP` by its kind, at the read (`summaryPartOf`,
+  D1910), from where the summary begins after the client's `<analysis>` notes
+  (`notesLengthOf`, src/compaction-preview.ts, D1911), both sides counted, in a
+  window too: never stamp `_preview_len` on one, which would also cut what
   retention keeps of it
 - A compaction's summary is one entry, however late the client delivers it
   again (D1784): `compactionSummaryHeld` (flat-store.ts) folds it into the
