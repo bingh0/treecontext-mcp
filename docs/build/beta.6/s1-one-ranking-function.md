@@ -136,6 +136,10 @@ row's kind (the attack measured 34.9 ms against 29.7 on the widest match).
 
 What these runs do not say: a search is run over the store as it is today, not as it was when the search was made.
 
+**Can this check fail on a real store?** Yes. With the source changed on purpose and then restored: recency at 0.1
+made 92 of D's 282 replies differ, and a report's weight at 0.5 made 69 of B's 287 differ (56 of them the page; the
+rest the adaptive count's confidence alone). Those are S5's two numbers, so S5 has its before and after here.
+
 **The recorded sessions of the fixtures.** The five recordings of Claude Code 2.1.332 that hold searches were replayed
 through the installed hooks into a store each, their recorded inserts made through this build's server
 (`tests/search-page-fixtures.test.ts`, on demand: 62 s). Then the same script, the two builds over each store, every
