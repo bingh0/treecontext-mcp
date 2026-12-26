@@ -996,7 +996,8 @@ export class IngestionLoop {
           // `internal-summary`) is the client's, `claude-code`, never the
           // unregistered agent id's nor a fork label's. D1905: a compaction
           // summary that names an agent is that subagent's, a row of its
-          // lane like its others, stamped below as they are.
+          // lane like its others, stamped below as they are; D1912: so is a
+          // worker's, which names none, by its session.
           if (isClientKind(row.kind) && !(row.kind === COMPACTION_SUMMARY_KIND && row.agentId != null)) {
             meta._writer = CLIENT_WRITER
             if (row.agentId != null) meta._writer_agent_id = row.agentId
@@ -1022,10 +1023,11 @@ export class IngestionLoop {
           // own session is the lane when the hook claimed the ticket, or is
           // linked to the lane the ticket door registered.
           let workerLane: string | null = null
-          // D1613: never a row of a client kind, which names no agent (a
-          // compaction summary staged in a worker's session is the client's,
-          // not the worker's report).
-          if (row.agentId == null && row.agentType == null && !isClientKind(row.kind) && row.sessionId) {
+          // D1613: never a side call of the client's, which names no agent.
+          // D1912: the client's summary of the worker's own conversation is a
+          // row of the worker's lane like its others, as a subagent's is of
+          // the subagent's (D1905); its kind says who wrote it.
+          if (row.agentId == null && row.agentType == null && (!isClientKind(row.kind) || row.kind === COMPACTION_SUMMARY_KIND) && row.sessionId) {
             try {
               const worker = workerLaneOf(this.ctx.store.database, row.sessionId)
               if (worker) {

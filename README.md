@@ -1073,7 +1073,7 @@ beyond `treecontext install`: the hooks it writes do the capturing.
 | The line beside the result says every subagent ended with a summary | Takes the run as whole. Reads a summary by its pointer only when it needs the words: a subagent's summary was written by the subagent, not for a reader, and can quote anything the subagent saw. |
 | The line names subagents that stopped leaving no summary or ended without a stop event | Reads the run (`treecontext_export` with `run`), then a lane: `treecontext_export` with `writer` set to the subagent's id. |
 | The packet after a `/clear` names a run still open | Reads it before deciding the work is done. A run reads open until its result arrives, the client's list drops it or its session ends; it cannot be closed by hand. |
-| A search reply has `trails` | Matches exist in a subagent's trail that the search does not return: search that lane (the reply gives the call) or read the run. |
+| A search reply has `trails` | Matches exist in a subagent's trail that the search does not return: search that lane (the reply gives the call) or read the run. A match in the summary of a worker's own compaction is counted there too, by the worker's session. |
 | A reply ends with `lanes_with_no_summary` | `treecontext_query` with `list_lanes_with_no_summary` lists those lanes, narrowed by time, type, label, run or outcome. |
 | A default handoff says N workflow subagents' summaries were left out | `treecontext_export` with `run` set to a run's id gives the run's summaries; read them before the file is committed. |
 
@@ -1864,7 +1864,10 @@ a guessed prompt as something you said.
   `scope: "all"` finds it, and its hit says "at a compaction of a
   subagent". This needs Claude Code 2.1.323 or later; an older one does
   not say whose the summary is, and it is kept as the session's, as
-  `0.1.0-beta.5` did. Summaries already in your journal stay as they are.
+  `0.1.0-beta.5` did. The summary of a worker started with `treecontext run`
+  is kept in the worker's lane in the same way, whatever the version, and its
+  hit says "at a compaction of a worker". Summaries already in your journal
+  stay as they are.
   An empty summary keeps nothing, and a summary Claude
   Code delivers again is not a second entry, however late it comes (unless
   retention has shortened or archived the first, or the first was brought

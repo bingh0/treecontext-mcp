@@ -38,6 +38,7 @@ import { closedReplySteps } from './journal-orchestration-u33-fence.steps.js'
 import { subagentCompactionSteps } from './journal-orchestration-u36-compaction.steps.js'
 import { compactionSummaryLaneSteps } from './journal-orchestration-u41-summary.steps.js'
 import { summaryPreviewSteps } from './journal-orchestration-u46-summary.steps.js'
+import { workerSummarySteps } from './journal-orchestration-u46-worker.steps.js'
 import { statusShapeSteps } from './journal-orchestration-u29-status.steps.js'
 import { PACKET_RECORD_LINE } from '../../../src/record-guidance.js'
 
@@ -399,9 +400,11 @@ export const orchestrationDefiner = (reg: Registry<OrchestrationWorld>): void =>
   subagentCompactionSteps(reg as never)
   // D1905 to D1910: a subagent's compaction summary, in its own lane.
   compactionSummaryLaneSteps(reg as never)
-  // D1911 to D1913: what a summary's preview shows, and a worker's summary.
+  // D1911: what a summary's preview shows.
   summaryPreviewSteps(reg as never)
   statusShapeSteps(reg)
+  // D1912, D1913: a worker's own compaction summary, in its own lane.
+  workerSummarySteps(reg as never)
   // ── D186: one hop deep, the rest on request ──
   reg.define(/^an entry A, an entry B that names A, and an entry C that names B$/, async (w) => {
     await openWorld(w)

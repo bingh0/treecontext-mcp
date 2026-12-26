@@ -595,8 +595,11 @@ ratification. [ruled: D253] The constraints the build must not cross:
   hold it and the restamp of a lane placed late carries it. The lane's
   search reads a helper's report and the client's side calls, never such
   a summary, and the reply counts it with the helper's trail; the
-  session's own names no agent and is the lane's, as is the summary of a
-  worker's own compaction. [ruled: D1905, D1907, D1908] The fold of a
+  session's own names no agent and is the lane's. [ruled: D1905, D1907,
+  D1908] A ticket-door worker's own compaction names no agent either; its
+  summary is the worker's by its session, a row of the worker's lane like
+  its other captures, left out of the starting session's search and counted
+  there under the worker's session. [ruled: D1912, D1913] The fold of a
   summary delivered again is read by the session and the agent id,
   never by the writer. [ruled: D1909] A hit on any compaction summary is
   its first 1000 characters and the marker that names the export, a

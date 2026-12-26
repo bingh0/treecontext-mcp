@@ -753,6 +753,13 @@ node dist/server/cli.js doctor      # after a build
   (`notesLengthOf`, src/compaction-preview.ts, D1911), both sides counted, in a
   window too: never stamp `_preview_len` on one, which would also cut what
   retention keeps of it
+- A ticket-door worker's compaction summary is a row of the worker's lane
+  (D1912): the event names no agent, so the drain knows the worker by its
+  session (`workerLaneOf`), as it does the worker's other captures; a side call
+  there stays `claude-code`. The starting session's search counts it in
+  `trails` by the worker's session (`worker_session`, D1913), never by the
+  agent id `worker`, which every worker bears. It is not the worker's own write
+  (a damaged ticket's worker is not ended by it)
 - A compaction's summary is one entry, however late the client delivers it
   again (D1784): `compactionSummaryHeld` (flat-store.ts) folds it into the
   lane's summary of the same text (session and agent id, D1909, never the

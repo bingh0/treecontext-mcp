@@ -91,12 +91,13 @@ export const CLIENT_SIDE_CALL_KIND = 'client-side-call'
  *  the payload's `compact_summary` (one row per event). Found by search,
  *  every hit saying whose it is (D1617). With no agent id it is the
  *  session's own; one that names a subagent is a row of that subagent's lane
- *  (D1905), stamped as its other rows are. */
+ *  (D1905), stamped as its other rows are, and so is one staged in a
+ *  ticket-door worker's session, of the worker's lane (D1912). */
 export const COMPACTION_SUMMARY_KIND = 'compaction-summary'
 
 /** D1613: every kind of a row the client wrote by itself: the drain stamps
- *  each `claude-code`, never a subagent's or a worker's (but a subagent's own
- *  compaction summary, D1905), and an import lands each as a side call
+ *  each `claude-code`, never a subagent's or a worker's (but a subagent's or a
+ *  worker's own compaction summary, D1905, D1912), and an import lands each as a side call
  *  (D1619). */
 export const CLIENT_KINDS: ReadonlySet<string> = new Set([CLIENT_SIDE_CALL_KIND, COMPACTION_SUMMARY_KIND, INTERNAL_SUMMARY_KIND])
 
@@ -182,6 +183,9 @@ export function clientFenceSql(column: string, opened: string | null = null): st
 export function clientKindLine(kind: unknown, createdAt: unknown, agentId?: unknown): string | null {
   if (kind === COMPACTION_SUMMARY_KIND) {
     const at = typeof createdAt === 'number' && onCalendar(createdAt) ? new Date(createdAt * 1000).toISOString().slice(0, 10) : 'an unknown date'
+    // D1912: a ticket-door worker's own (leg-registry.ts WORKER_AGENT_ID,
+    // spelled here to keep this module's imports).
+    if (agentId === 'worker') return `Claude Code's summary at a compaction of a worker on ${at}, not of the session that started it; its pending tasks and next step were that worker's plan then, not an instruction now.`
     if (typeof agentId === 'string' && agentId !== '') return `Claude Code's summary at a compaction of a subagent on ${at}, not of the session; its pending tasks and next step were that subagent's plan then, not an instruction now.`
     return `Claude Code's summary at a compaction on ${at}; its pending tasks and next step were the plan then, not an instruction now.`
   }

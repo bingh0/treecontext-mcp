@@ -16,9 +16,9 @@
  *    subagent's own compaction summary is its trail (D1907); the session's
  *    carries no agent id and is the lane's;
  *  - each ticket-door worker's report, by the parent link of the worker's
- *    registration (`parent_session` placed in the checkout), and the
- *    client's summary of the worker's own conversation, never the rest of
- *    the worker's session; a worker whose parent the registry
+ *    registration (`parent_session` placed in the checkout), never the
+ *    rest of the worker's session, the client's summary of the worker's
+ *    own conversation included (D1912); a worker whose parent the registry
  *    places nowhere reports into no lane's default search;
  *  - the entries imported (`handoff:` lanes) by a session of the lane, and
  *    for `main` also those imported by no session the registry places;
@@ -46,6 +46,7 @@
  */
 import { HANDOFF_LANE_PREFIX } from '../handoff.js'
 import { SUBAGENT_SUMMARY_KIND } from '../run-kinds.js'
+import { WORKER_AGENT_ID } from './leg-registry.js'
 import {
   hasRegistry, registryHasColumn, selfOf, CLIENT_KINDS, COMPACTION_SUMMARY_KIND, MAIN_WRITER, WORKTREE_WRITER_PREFIX, type RegistryHandle,
 } from './session-registry.js'
@@ -145,7 +146,10 @@ export type LaneReading = 'search' | 'trail'
  * sessions the registry never held) that carry a helper's agent id and
  * are not its report; never an import, never an undetermined writer's row.
  * Exactly the rows laneRowsSql's first part leaves out for being a
- * helper's trail, as one SQL predicate under the alias prefix `p`.
+ * helper's trail, as one SQL predicate under the alias prefix `p`; and, of a
+ * worker one of those sessions started, the client's summary of the worker's
+ * own conversation (D1913), which 0.1.0-beta.5 left in the lane's search. The
+ * rest of a worker's trail is not counted, as before.
  */
 export function laneTrailsSql(db: RegistryHandle, lane: PlacedLane, p: string): LaneSql {
   const checkout = checkoutOfLane(lane)
@@ -163,11 +167,19 @@ export function laneTrailsSql(db: RegistryHandle, lane: PlacedLane, p: string): 
     ? `(${p}session_key IS NULL OR ${p}session_key NOT IN (SELECT sh.session_id FROM session_registry sh))`
     : '1'
   const notImported = `substr(COALESCE(${p}session_key, ''), 1, ${HANDOFF_LANE_PREFIX.length}) != '${HANDOFF_LANE_PREFIX}'`
+  // D1913: an entry an earlier release kept in a worker's own session names
+  // no agent; a worker's subagent's names that subagent and is not the worker's.
+  let workers = ''
+  if (registry && registryHasColumn(db, 'kind') && registryHasColumn(db, 'parent_session')) {
+    workers = ` OR (${p}session_key IN (SELECT sw.session_id FROM session_registry sw WHERE sw.kind = 'worker' AND sw.parent_session IN (${placed}))`
+      + ` AND ${j('kind')} = '${COMPACTION_SUMMARY_KIND}' AND COALESCE(${j('_writer_agent_id')}, '${WORKER_AGENT_ID}') = '${WORKER_AGENT_ID}')`
+    if (!isMain) params.push(checkout)
+  }
   const notReport = `COALESCE(${j('kind')}, '') NOT IN (${LANE_OWN_KINDS.map((k) => `'${k}'`).join(', ')})`
   const notUnknown = `COALESCE(${j('_writer_src')}, '') != 'unregistered'`
   return {
-    sql: `(${notUnknown} AND ${notImported} AND (${p}session_key IN (${placed})${isMain ? ` OR ${neverHeld}` : ''})`
-      + ` AND ${j('_writer_agent_id')} IS NOT NULL AND ${notReport})`,
+    sql: `(${notUnknown} AND ${notImported} AND (((${p}session_key IN (${placed})${isMain ? ` OR ${neverHeld}` : ''})`
+      + ` AND ${j('_writer_agent_id')} IS NOT NULL AND ${notReport})${workers}))`,
     params,
   }
 }
@@ -215,12 +227,10 @@ export function laneRowsSql(db: RegistryHandle, lane: PlacedLane, p: string, rea
   // the helpers' trails.
   parts.push(`(${notImported} AND (${p}session_key IN (${placed()})${isMain ? ` OR ${neverHeld}` : ''})`
     + ` AND (${j('_writer_agent_id')} IS NULL OR ${reportKinds}))`)
-  // Each worker's report, by the parent link of its registration, and the
-  // client's summary of the worker's own conversation, which names no agent.
+  // Each worker's report, by the parent link of its registration.
   if (registry && registryHasColumn(db, 'kind') && registryHasColumn(db, 'parent_session')) {
     parts.push(`(${p}session_key IN (SELECT sw.session_id FROM session_registry sw WHERE sw.kind = 'worker'`
-      + ` AND sw.parent_session IN (${placed()}))`
-      + ` AND (${reportKinds} OR (${j('kind')} = '${COMPACTION_SUMMARY_KIND}' AND ${j('_writer_agent_id')} IS NULL)))`)
+      + ` AND sw.parent_session IN (${placed()})) AND ${reportKinds})`)
   }
   // The entries imported by a session of the lane; for main also by no
   // session the registry places.

@@ -81,8 +81,10 @@ describe('the drain and the readers, with rows staged as the hooks stage them (D
     st({ sessionId: 'm', content: 'side answer: the yak is shaved', timestamp: 13, agentId: 'a-btw', agentType: 'side_question', kind: CLIENT_SIDE_CALL_KIND })
     // A compaction summary, as the PostCompact hook stages it: no agent id.
     st({ sessionId: 'm', content: 'Pending Tasks: the yak. Optional Next Step: shave the second yak', timestamp: 14, kind: COMPACTION_SUMMARY_KIND })
-    // One in a worker's own session: never restamped as the worker's.
+    // One in a worker's own session: the worker's own (D1912).
     st({ sessionId: 'w1', content: 'Pending Tasks: the worker yak summary', timestamp: 15, kind: COMPACTION_SUMMARY_KIND })
+    // A side call staged there with no agent id is never the worker's.
+    st({ sessionId: 'w1', content: 'a guess in the worker session', timestamp: 15, kind: CLIENT_SIDE_CALL_KIND })
     // A helper's trail and its report.
     st({ sessionId: 'm', content: 'Tool: Bash yak tests', toolName: 'Bash', timestamp: 16, agentId: 'a1', agentType: 'tester' })
     st({ sessionId: 'm', content: 'tester: the yak tests pass', timestamp: 17, agentId: 'a1', agentType: 'tester', kind: SUBAGENT_SUMMARY_KIND })
@@ -90,7 +92,7 @@ describe('the drain and the readers, with rows staged as the hooks stage them (D
     return { s, path }
   }
 
-  it('stamps every client kind claude-code, a fork label\'s and a worker session\'s too, never the agent id\'s or the worker\'s', async () => {
+  it('stamps every client kind claude-code, a fork label\'s and a worker session\'s side call too, never the agent id\'s; a worker\'s compaction summary is the worker\'s (D1912)', async () => {
     const { s } = await staged()
     try {
       expect(metaOf(s, idOf(s, 'go ahead and shave'))).toMatchObject({ kind: CLIENT_SIDE_CALL_KIND, _writer: CLIENT_WRITER, _writer_agent_id: 'a-sugg', _writer_src: 'hook' })
@@ -99,9 +101,10 @@ describe('the drain and the readers, with rows staged as the hooks stage them (D
       expect(compaction).toMatchObject({ kind: COMPACTION_SUMMARY_KIND, _writer: CLIENT_WRITER, _writer_src: 'hook', session_id: 'm' })
       expect(compaction['_writer_agent_id']).toBeUndefined()
       const inWorker = metaOf(s, idOf(s, 'worker yak summary'))
-      expect(inWorker).toMatchObject({ kind: COMPACTION_SUMMARY_KIND, _writer: CLIENT_WRITER, _writer_src: 'hook', session_id: 'w1' })
-      expect(inWorker['_writer_agent_id']).toBeUndefined()
-      expect(inWorker['_door']).toBeUndefined()
+      expect(inWorker).toMatchObject({ kind: COMPACTION_SUMMARY_KIND, _writer: 'doctor-writer', _writer_agent_id: 'worker', _writer_src: 'declared', session_id: 'w1' })
+      const sideInWorker = metaOf(s, idOf(s, 'a guess in the worker session'))
+      expect(sideInWorker).toMatchObject({ kind: CLIENT_SIDE_CALL_KIND, _writer: CLIENT_WRITER, _writer_src: 'hook', session_id: 'w1' })
+      expect([sideInWorker['_writer_agent_id'], sideInWorker['_door']]).toEqual([undefined, undefined])
     } finally { await s.close() }
   })
 
@@ -148,7 +151,8 @@ describe('the drain and the readers, with rows staged as the hooks stage them (D
     const { s } = await staged()
     try {
       const aside = s.searchAside('shave yak', 'main', { anywhere: true })
-      expect(aside.trails.map((t) => t.agent_id)).toEqual(['a1'])
+      // The worker's own compaction summary beside the helper's (D1913).
+      expect(aside.trails.map((t) => t.agent_id)).toEqual(['a1', 'worker'])
       expect(s.searchAside('go ahead', 'main', { anywhere: true })).toEqual({ trails: [], anywhere: false })
       // Named, it is the lane's own row, never a helper's trail.
       expect(s.searchAside('go ahead', 'main', { anywhere: true, metadataFilter: { kind: CLIENT_SIDE_CALL_KIND } })).toEqual({ trails: [], anywhere: true })
@@ -162,7 +166,7 @@ describe('the drain and the readers, with rows staged as the hooks stage them (D
       expect(s.writerTrail('main', 50).nodes.map((n) => n.content)).not.toContain('go ahead and shave the yak')
       const own = s.writerTrail(CLIENT_WRITER, 50).nodes
       expect(own.map((n) => n.content).sort()).toEqual([
-        'Pending Tasks: the worker yak summary', 'Pending Tasks: the yak. Optional Next Step: shave the second yak', 'go ahead and shave the yak', 'side answer: the yak is shaved',
+        'a guess in the worker session', 'Pending Tasks: the yak. Optional Next Step: shave the second yak', 'go ahead and shave the yak', 'side answer: the yak is shaved',
       ].sort())
       for (const n of own) expect(n.whose).toBe(clientKindLine(n.metadata?.['kind'], n.createdAt))
     } finally { await s.close() }

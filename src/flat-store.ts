@@ -1206,7 +1206,8 @@ export class FlatStore implements MemoryStore {
    * the matches of the words in the trails of the lane's helpers (the rows
    * of its sessions that carry a subagent's agent id and are not its
    * report), by run and lane (with `waiting: true` where a registration still
-   * waits to be placed, `workflow_wait = 1`); and whether any row of the
+   * waits to be placed, `workflow_wait = 1`), and in the compaction summaries
+   * of the workers its sessions started (D1913, `worker_session`); and whether any row of the
    * store's tree matches the words and eligibility filters at all. Uses the
    * same MATCH and eligibility filters (timeRange, metadataFilter,
    * mediaFilter, excludeNamespaces) as `query()`, so a positive breadcrumb
@@ -1262,7 +1263,7 @@ export class FlatStore implements MemoryStore {
     let trails: TrailMatch[] = []
     if (lane !== null) {
       const t = laneTrailsSql(this.db, lane, 'n.')
-      type GroupedTrail = { run: string | null; agent: string; session_key: string | null; writer: string | null; matches: number }
+      type GroupedTrail = { run: string | null; agent: string | null; session_key: string | null; writer: string | null; matches: number }
       let grouped: GroupedTrail[]
       if (!needsSift) {
         grouped = (this.db.prepare(
@@ -1271,7 +1272,7 @@ export class FlatStore implements MemoryStore {
              FROM nodes_fts JOIN nodes n ON n.rowid = nodes_fts.rowid
             WHERE nodes_fts MATCH ? AND n.tree_id = ? AND ${t.sql}${filterSql}
             GROUP BY run, agent, n.session_key`,
-        ).all(phrase, this.treeId, ...t.params, ...filterParams) as Array<{ run: string | null; agent: string; session_key: string | null; writer: string | null; matches: number }>)
+        ).all(phrase, this.treeId, ...t.params, ...filterParams) as GroupedTrail[])
           .map((r) => ({ ...r, matches: Number(r.matches) }))
       } else {
         const rows = this.db.prepare(
@@ -1287,9 +1288,8 @@ export class FlatStore implements MemoryStore {
           if (meta === false) continue
           const run = typeof meta?.['_writer_run'] === 'string' ? meta['_writer_run'] : null
           const agent = typeof meta?.['_writer_agent_id'] === 'string' ? meta['_writer_agent_id'] : null
-          if (agent === null) continue
           const writer = typeof meta?.['_writer'] === 'string' ? meta['_writer'] : null
-          const k = `${run ?? ''}\u0000${agent}\u0000${r.session_key ?? ''}`
+          const k = `${run ?? ''}\u0000${agent ?? ''}\u0000${r.session_key ?? ''}`
           const cur = acc.get(k)
           if (cur) cur.matches += 1
           else acc.set(k, { run, agent, session_key: r.session_key, writer, matches: 1 })
@@ -1297,10 +1297,24 @@ export class FlatStore implements MemoryStore {
         grouped = [...acc.values()]
       }
 
+      // D1913: a worker's lane is its session, and every worker bears one
+      // agent id (or, on an entry kept before, none): told apart by the
+      // session, each with the role its registration holds.
+      const ofWorkers = grouped.filter((g) => g.agent === null || g.agent === WORKER_AGENT_ID)
+      const ofSubagents = grouped.filter((g): g is GroupedTrail & { agent: string } => g.agent !== null && g.agent !== WORKER_AGENT_ID)
+      const workers = new Map<string, TrailMatch>()
+      for (const g of ofWorkers) {
+        const session = g.session_key ?? ''
+        const cur = workers.get(session)
+        const leg = legOf(this.db, { sessionId: session, agentId: WORKER_AGENT_ID })
+        if (cur) cur.matches += g.matches
+        else workers.set(session, { run: null, agent_id: WORKER_AGENT_ID, writer: leg === null ? null : legWriterOf(leg), matches: g.matches, worker_session: session })
+      }
+
       // D669: for trail matches carrying no run, check whether the lane's
       // registration still waits to be placed (`workflow_wait = 1`), so they
       // are never described as started by the Agent tool.
-      const unplacedAgents = [...new Set(grouped.filter((g) => g.run === null).map((g) => g.agent))]
+      const unplacedAgents = [...new Set(ofSubagents.filter((g) => g.run === null).map((g) => g.agent))]
       const waitingByAgent = new Map<string, Set<string>>()
       if (unplacedAgents.length > 0 && hasWorkflowPlacement(this.db)) {
         const checkout = checkoutOfLane(lane)
@@ -1343,14 +1357,14 @@ export class FlatStore implements MemoryStore {
       }
 
       const merged = new Map<string, TrailMatch>()
-      for (const g of grouped) {
+      for (const g of ofSubagents) {
         const waiting = g.run === null && isWaiting(g.session_key, g.agent)
         const k = `${g.run ?? ''}\u0000${g.agent}\u0000${waiting ? '1' : '0'}`
         const cur = merged.get(k)
         if (cur) cur.matches += g.matches
         else merged.set(k, { run: g.run, agent_id: g.agent, writer: g.writer, matches: g.matches, ...(waiting ? { waiting: true } : {}) })
       }
-      trails = [...merged.values()]
+      trails = [...merged.values(), ...workers.values()]
     }
 
     let anywhere: boolean | null = null
@@ -1470,15 +1484,17 @@ export class FlatStore implements MemoryStore {
   }
 
   /** D553: whether any subagent lane is registered in a session placed in
-   *  the lane, the only sessions whose helpers' trails its search cuts. */
+   *  the lane, or a worker one of them started (D1913): the only sessions
+   *  whose helpers' trails its search cuts and counts. */
   laneHasHelpers(lane: PlacedLane): boolean {
     this.ensureOpen()
-    if (!hasSubagentLane(this.db)) return false
     const checkout = checkoutOfLane(lane)
-    return this.db.prepare(
-      `SELECT 1 FROM session_registry h JOIN session_registry s ON s.session_id = h.session_id AND s.agent_id = ''
-        WHERE h.agent_id != '' AND ${checkout === null ? 's.worktree IS NULL' : 's.worktree = ?'} LIMIT 1`,
+    const held = (link: string, which: string): boolean => this.db.prepare(
+      `SELECT 1 FROM session_registry h JOIN session_registry s ON s.session_id = ${link} AND s.agent_id = ''
+        WHERE ${which} AND ${checkout === null ? 's.worktree IS NULL' : 's.worktree = ?'} LIMIT 1`,
     ).get(...(checkout === null ? [] : [checkout])) !== undefined
+    return (hasSubagentLane(this.db) && held('h.session_id', "h.agent_id != ''"))
+      || (hasLegColumns(this.db) && held('h.parent_session', "h.kind = 'worker'"))
   }
 
   /** A run's labels, the client's words (workflow-run-census.ts runLabelsOf). */
@@ -3294,7 +3310,9 @@ export class FlatStore implements MemoryStore {
       // kind or label says: only the door writes its rows through the library.
       const throughTools = meta?.[DOOR_KEY] === 'tools'
       const handedPrompt = !throughTools && meta?.['source'] === 'auto-capture' && meta['role'] === 'user'
-      const doorRow = !throughTools && DOOR_ROW_KINDS.has(String(meta?.['kind'] ?? ''))
+      // Nor is what Claude Code wrote by itself in the worker's lane, its
+      // summary at a compaction (D1912).
+      const doorRow = !throughTools && (DOOR_ROW_KINDS.has(String(meta?.['kind'] ?? '')) || meta?.['kind'] === COMPACTION_SUMMARY_KIND)
       if (meta && typeof meta['_writer_agent_id'] === 'string' && !doorRow && !handedPrompt) {
         const leg = this.writingLegOf(meta)
         // D403: a leg taken for a phantom while it ran is set right by its

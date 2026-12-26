@@ -110,7 +110,7 @@
  {
   "name": "fx18-reading L reading:347: the worktree session's own agent is given no breadcrumbs",
   "file": "src/server/server.ts",
-  "find": "const cut = lane !== null && lanes && store.laneHasHelpers(lane)",
+  "find": "const cut = lane !== null && store.laneHasHelpers(lane)",
   "replace": "const cut = false",
   "test": "tests/journal/shards/journal-workflow-reading.test.ts",
   "filter": "breadcrumbs and the count line go",
@@ -128,8 +128,8 @@
  {
   "name": "fx18-reading L reading:347: the count line counts no lane",
   "file": "src/server/server.ts",
-  "find": "      lanes = store.hasSubagentLanes()",
-  "replace": "      lanes = false",
+  "find": "      const lanes = store.hasSubagentLanes()",
+  "replace": "      const lanes = false as boolean",
   "test": "tests/journal/shards/journal-workflow-reading.test.ts",
   "filter": "breadcrumbs and the count line go",
   "note": "fx18-reading, 2026-11-28; D590 the line counts 2 subagent lanes with no summary"

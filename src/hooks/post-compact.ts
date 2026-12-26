@@ -11,6 +11,8 @@
  * its summary is staged with that agent, as the subagent's other events are,
  * so the drain files it in the subagent's own lane (D1905). A client below
  * names no one and the summary reads as the session's, a known limit.
+ * A ticket-door worker's names no agent either and is staged as a session's own;
+ * the drain knows the worker by its session (D1912).
  *
  * One fact per event (D1641): nothing here looks for, joins or updates the
  * summarizer's own SubagentStop, which stays a fenced `client-side-call`
