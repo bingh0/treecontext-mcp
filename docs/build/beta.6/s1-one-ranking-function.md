@@ -261,7 +261,7 @@ was mutated before the refactor to show the check can fail.
 
 - **No scenario was added.** Nothing a developer or an agent meets changed.
 - **The opt-in telemetry file is not in the differential check.** It is written beside the store only when opted in.
-  `tests/server/query-telemetry.test.ts` holds it, with one case added (an adaptive call).
+  `tests/server/query-telemetry.test.ts` holds it, with three cases added.
 - **The fixtures' searches are not in the suite's differential test.** A replay starts a process for every recorded
   event, and a store made that way differs from run to run (ids, the moment of each row, paths). They run through the
   script, on demand (`tests/search-page-fixtures.test.ts` says how).
