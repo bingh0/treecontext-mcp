@@ -444,6 +444,10 @@
 {"file":"features/journal-orchestration.feature","title":"a dedup hit's echo from another lane leaves the surviving row's writer and lane as they were","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"a dedup hit's reply names the surviving row's writer and lane and says nothing landed in the caller's","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"a fresh start adopts a recovery snapshot only from its own lane","status":"passed"}
+{"file":"features/journal-orchestration.feature","title":"a hit on a compaction summary shows the summary, not the working notes before it [1]","status":"passed"}
+{"file":"features/journal-orchestration.feature","title":"a hit on a compaction summary shows the summary, not the working notes before it [2]","status":"passed"}
+{"file":"features/journal-orchestration.feature","title":"a hit on a compaction summary shows the summary, not the working notes before it [3]","status":"passed"}
+{"file":"features/journal-orchestration.feature","title":"a hit on a compaction summary shows the summary, not the working notes before it [4]","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"a lane's search finds its helpers' reports and its imports, never a helper's trail","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"a main checkout alone in its store opens on its own thread and names no other lane","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"a main checkout with only a bookmark is handed the bookmark, never a worktree's chapter","status":"passed"}
@@ -473,6 +477,7 @@
 {"file":"features/journal-orchestration.feature","title":"a supersession held under a provisional stamp leaves the tester's entry live after the echo [1]","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"a supersession held under a provisional stamp leaves the worktree \"subproject\"'s entry live after the echo [2]","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"a supersession whose echo never comes stays pending, and says so","status":"passed"}
+{"file":"features/journal-orchestration.feature","title":"a worker's own compaction summary is found in the worker's lane, not in the lane of the session that started it","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"a worktree's conversation from an earlier release is the worktree's own","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"a worktree's status lists its own lane's pointers and says what else exists","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"after a compaction, the client's summary is one entry found by search and saying whose it is, and the client's side calls stay fenced [1]","status":"passed"}

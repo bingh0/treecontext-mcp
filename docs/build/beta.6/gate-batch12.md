@@ -63,3 +63,28 @@ D1896, D1897, D1908 to D1910.
 
 - The follow-up unit (items 1 and 2) is to be briefed.
 - The worktrees `wf_bfeb4b46-abd-1` to `-3` and `gate12` and their branches are merged: remove them with the others.
+
+## Added the same day: unit u46-summary-preview-workers
+
+Branch `b6/u46-summary-preview-workers` at 4440813, from e1f7d67; reviewed MERGEABLE WITH NOTES, fixed by a third agent.
+It builds items 1 and 2 above, by the coordinator's reading of the ruling: every row is `[I]` (D1911 to D1913).
+
+| Unit | Verdict | In one line |
+|---|---|---|
+| u46-summary-preview-workers | MERGE | A compaction summary's preview opens with the summary itself, and a worker's compaction summary is kept in the worker's lane. Run through the real ticket door on the base and the branch. |
+
+- **Read:** the builder's, reviewer's and fixer's results and the hand-over's five questions. **Not read:** the source.
+- **Merged** in the trial worktree with no conflict (head 1d0fa62). Typecheck and lint clean; the docket lint 216 (213 and
+  the three `[I]` rows). **The whole suite: 349 files, 6130 passed, 1 skipped, 0 failed.**
+- **The review's one new fault, fixed:** after a store merge a worker's tool calls were counted as "compaction summaries
+  of workers"; a trail is now a worker's only where the registry holds that worker.
+- **The brief's "found by its run's read" is not met,** and was not so before: a run started with `treecontext run` holds
+  none of its worker's captured entries in its read or its search.
+- **No recording exists** of a real `claude -p` worker being compacted, nor of one started with `--agent`: the scenario
+  uses a recorded headless session that held no ticket, with the agent type put on by hand (one half-lit binding).
+
+**For the owner, beside accepting D1911 to D1913.** Three gaps the unit met and did not close, all older than it; each
+agent recommends a small later unit. *The gate's view:* they are one subject, a worker's lane being whole, and a design
+of its own beside the three under way: a run of the ticket door is not searchable as a run (the reply says "every lane of
+it" and finds the opening line); a search counts no match in a worker's trail (D553 speaks of subagents); a worker started
+with `claude -p --agent <name>` has its tool calls filed in the child's own session, outside its lane.
