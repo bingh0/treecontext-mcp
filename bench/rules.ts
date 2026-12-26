@@ -2,26 +2,38 @@
  * The ranking rules a judge can compare, by name (D1920). A rule is a table of
  * `src/search-page.ts` and nothing else: there is no second search anywhere.
  *
- * `served` follows the product. Every other row is a rule of a moment, spelled
- * over the served table with each number it stands for, so that it stays what
- * it was when the served table moves on. A rule that was released, or that is
- * put to the owner, gets a row here.
+ * `served` follows the product. Every other row is a rule of a moment, with
+ * every number of it written out and none read from the served table, so that
+ * it stays what it was when the served table moves on. A rule that was
+ * released, or that is put to the owner, gets a row here.
  *
  * A rule may also be spelled at the command line, a name with numbers laid
  * over it: `served,summary=0.5,recency=0.1,page=5,window=0`.
  */
 import { SERVED_RULE, type RankingRule } from '../src/search-page.js'
 
-const over = (numbers: { summary: number; recency: number }): RankingRule =>
-  ({ ...SERVED_RULE, weights: { ...SERVED_RULE.weights, summary: numbers.summary }, recency: numbers.recency })
+/** Served from 0.1.0-beta.3 (D273) with a report at an agent's prose (D1824), until the ruling of 2026-12-26. */
+const BEFORE_2026_12_26: RankingRule = {
+  weights: { user: 1.0, note: 1.0, summary: 0.25, assistant: 0.25, tool: 0.1 },
+  recency: 0.25,
+  fusionConstant: 60,
+  fusionTie: 1e-9,
+  pageSize: 3,
+  window: 2,
+  adaptiveCeilingPages: 3,
+  adaptive: { minConfidence: 0.25, positionLambda: 0.15, tieDelta: 0.08 },
+  pool: { perPlace: 4, least: 50, perCeilingPlace: 2, siftedPerPlace: 5, siftedLeast: 200 },
+  chapterOverBookmark: true,
+  seat: { minPlaces: 2 },
+  commonWords: { minRows: 256, share: 0.5 },
+}
 
 export const RULES: Readonly<Record<string, RankingRule>> = {
   /** What the query tool serves in this checkout. */
   served: SERVED_RULE,
-  /** Served from 0.1.0-beta.3 (D273) with a report at an agent's prose (D1824), until the ruling of 2026-12-26. */
-  'before-2026-12-26': over({ summary: 0.25, recency: 0.25 }),
-  /** The two numbers the owner ruled on 2026-12-26: a report at a weight of its own, and a smaller push for newer entries. */
-  'ruled-2026-12-26': over({ summary: 0.5, recency: 0.1 }),
+  'before-2026-12-26': BEFORE_2026_12_26,
+  /** The same with the two numbers the owner ruled on 2026-12-26: a report at a weight of its own, and a smaller push for newer entries. */
+  'ruled-2026-12-26': { ...BEFORE_2026_12_26, weights: { ...BEFORE_2026_12_26.weights, summary: 0.5 }, recency: 0.1 },
 }
 
 /** What a rule's spelling may lay over a name, and where it lands. */

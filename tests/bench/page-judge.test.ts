@@ -583,10 +583,18 @@ describe('what it prints', () => {
 })
 
 describe('the rules by name', () => {
-  it('are tables of the one search, the two put to the owner spelled over the served one', () => {
+  it('are tables of the one search, a rule of a moment what it was whatever is served now', () => {
     expect(RULES['served']).toBe(SERVED_RULE)
-    expect(RULES['ruled-2026-12-26']).toEqual({ ...SERVED_RULE, recency: 0.1, weights: { ...SERVED_RULE.weights, summary: 0.5 } })
-    expect(ruleOf('served,summary=0.5,recency=0.1')).toEqual(RULES['ruled-2026-12-26'])
+    // Never read from the served table: a released rule stays what it was (never edit this to make it green).
+    const before = {
+      weights: { user: 1, note: 1, summary: 0.25, assistant: 0.25, tool: 0.1 }, recency: 0.25, fusionConstant: 60, fusionTie: 1e-9,
+      pageSize: 3, window: 2, adaptiveCeilingPages: 3, adaptive: { minConfidence: 0.25, positionLambda: 0.15, tieDelta: 0.08 },
+      pool: { perPlace: 4, least: 50, perCeilingPlace: 2, siftedPerPlace: 5, siftedLeast: 200 },
+      chapterOverBookmark: true, seat: { minPlaces: 2 }, commonWords: { minRows: 256, share: 0.5 },
+    }
+    expect(RULES['before-2026-12-26']).toEqual(before)
+    expect(RULES['ruled-2026-12-26']).toEqual({ ...before, recency: 0.1, weights: { ...before.weights, summary: 0.5 } })
+    expect(ruleOf('before-2026-12-26,summary=0.5,recency=0.1')).toEqual(RULES['ruled-2026-12-26'])
     expect(ruleOf('served, page=5, window=0, chapters=0, seat=0')).toMatchObject({ pageSize: 5, window: 0, chapterOverBookmark: false, seat: null })
     for (const bad of ['', 'nosuch', 'served,recency', 'served,recency=', 'served,recency=x', 'served,recency=-1', 'served,page=0', 'served,page=2.5', 'served,toString=1', 'constructor']) {
       expect(() => ruleOf(bad), bad).toThrow()

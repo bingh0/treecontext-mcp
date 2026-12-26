@@ -249,5 +249,14 @@
   "test": "tests/bench/page-judge.test.ts",
   "filter": "do not hold the same entries",
   "note": "s2-the-judge review, 2026-12-26"
+ },
+ {
+  "name": "s2 a released rule follows the served table",
+  "file": "bench/rules.ts",
+  "find": "  pageSize: 3,\n  window: 2,",
+  "replace": "  pageSize: SERVED_RULE.pageSize + 1,\n  window: 2,",
+  "test": "tests/bench/page-judge.test.ts",
+  "filter": "are tables of the one search",
+  "note": "s2-the-judge review, 2026-12-26"
  }
 ]
