@@ -120,3 +120,25 @@ steps of the largest shard, which select a large part of the table.
   and its half-way summary.
 - **Case against changing it.** No case has been seen, and the preview now bounds it.
 - **Recommendation: treat it as a subagent's,** in a later unit, for the same reason as option A.
+
+## After the review
+
+The review (`review-u41-compaction-summary-lane.md`): mergeable with notes, three findings. Each was run before it was fixed, and all three were
+right. One commit for each.
+
+| Finding | Seen before the fix | Fix |
+|---|---|---|
+| 1. A window beside a hit said that 300 characters of a summary were left out, where about 19,300 were | the reviewer's case run again, then a new test, red | `indexViewOf` (`src/flat-store.ts`) starts from the boundary the row itself carries. A neighbour is still 700 characters. `D1910` says it |
+| 2. No test held the line "of a subagent" on an export or a trail | with the agent's id dropped from `withWhose`, 4 scenarios and 19 tests stayed green | the step "the trail of that subagent holds it, and an export by its id gives it whole" expects the line at both doors. The step's words are unchanged |
+| 3. Two wordings | read | the README says "as `0.1.0-beta.5` did"; the head of `D1908` says `[I] amends D1613` |
+
+- **Mutant rows.** Two new, [18] for the window and [19] for the export. All 19 of the unit are red: 15 run now, 4 cached on unchanged files.
+- **Tests.** 271 in 17 files by name pass: the unit's, the windows', the read view's, `client-kinds`, `post-compact-hook`, feature guards,
+  mutation-table guard, release-notes words. The 4 scenarios of a subagent's compaction summary pass. Typecheck, lint and release-scan are
+  clean. The docket lint with the corpus is at 209, as before. No full suite.
+- **Bindings now.** Half-lit 1 and absent 1, as first counted: the reviewer's second of each is closed. Unlit 1, unchanged.
+- **The tree.** The reviewer's probe, `tests/zz-probe.test.ts`, was left untracked in this worktree. It is moved out.
+
+**For the owner: no new question; the first one is stronger.** In the reviewer's run of the built program, the preview of a summary of 17,677
+characters was wholly Claude Code's `<analysis>` and showed nothing of the plan. The recommendation stands. The second question is now also what
+settles the head of `D1908`: it amends a row you ratified, and stays `[I]` until you accept it.
