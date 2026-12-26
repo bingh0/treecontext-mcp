@@ -29,6 +29,7 @@ import { DOOR_EVENT_KIND, heldEventOfLine, readPendingLines } from '../src/persi
 import { markSessionWaiting } from '../src/persistence/held-marks.js'
 import { stagingHookOf } from '../src/hooks/shared.js'
 import { drain } from './journal/steps/journal-workflow-outage.steps.js'
+import { previewOfSummary } from './journal/steps/journal-orchestration-fx20.steps.js'
 import { clockAt } from './journal/steps/journal-workflow-continuity-ends.steps.js'
 
 const defers: Array<() => unknown> = []
@@ -74,8 +75,8 @@ describe('PostCompact stages the compaction summary as one row (D1640)', () => {
       const words = 'Primary Request and Intent'
       const hits = await w.store!.query(words, { topK: 20 })
       const found = hits.filter((h) => h.metadata?.['kind'] === COMPACTION_SUMMARY_KIND)
-      // Each hit the summary's opening and its whole length (D1906).
-      expect(found.map((h) => h.content).sort()).toEqual(posts.map((e) => String(e['compact_summary'])).map((t) => `${t.slice(0, 1_000)}…[preview; full content ${t.length} chars via treecontext_export]`).sort())
+      // Each hit the summary's opening and its whole length (D1906, D1911).
+      expect(found.map((h) => h.content).sort()).toEqual(posts.map((e) => String(e['compact_summary'])).map(previewOfSummary).sort())
       for (const h of found) expect(h.whose).toBe(clientKindLine(COMPACTION_SUMMARY_KIND, h.createdAt))
       expect(hits.some((h) => h.metadata?.['kind'] === CLIENT_SIDE_CALL_KIND)).toBe(false)
     }, LONG)

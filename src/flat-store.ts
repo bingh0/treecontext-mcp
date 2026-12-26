@@ -108,6 +108,7 @@ import { ownerOf, laneSpanWithMoved, movedFromOf, branchHeldMarksOf, withReturne
 import { readRunCensus, runLabelsOf, namespaceOfRun, type RunCensus } from './workflow-run-census.js'
 import { workerLegsOfWorkflowRun, importedWorkerRowsOfRun } from './worker-starts.js'
 import type { RunLabels, TrailMatch } from './search-aside.js'
+import { leftOutWords, notesLengthOf } from './compaction-preview.js'
 import { leftOutSummariesTerm, workflowRunsOfTree, workflowSummaryClassOf, LEFT_OUT_WRITER_SQL, type WorkflowSummaryClass } from './workflow-handoff.js'
 import {
   lanesReadingOf, STATE_STOPPED_WITH_SESSION, STATE_STOPPED_BEFORE_FINISHING, runStateFactsOf, runStateFactsFrom, importedRunStateRead,
@@ -395,8 +396,7 @@ function toWindowEntry(row: WindowRow, cap: number, view: ReadView): WindowEntry
   // through a window; the base text is the index view, with the window's
   // own cap applied on top. D1621: an old recovery row's view first.
   const [viewedText, viewedMeta] = view(decodeContent(row.content as string | Buffer | null), meta)
-  const decoded = indexViewOf(viewedText, viewedMeta)
-  const { content, truncated } = truncateWindowContent(decoded, cap)
+  const { content, truncated } = windowTextOf(viewedText, viewedMeta, cap)
   const entry: WindowEntry = { nodeId: row.node_id, content, createdAt: row.created_at, truncated }
   // D1662: a role and a tool are shown as a capture's only for a row the
   // hooks captured in this store (capture-marks.ts isCapturedRow); any other
@@ -464,24 +464,27 @@ function agentNamed(meta: Record<string, unknown> | null): string {
  *  narrower than the content as a display cut (a D261 echo indexes its
  *  arguments only, yet a hit on it shows its output). */
 function displayLenOf(meta: Record<string, unknown> | null, contentLength: number): number | null {
-  const stamped = stampedDisplayLenOf(meta, contentLength)
-  // D1906: Claude Code's summary at a compaction, 18,000 to 31,000 characters
-  // on a real journal, is a bounded preview on a hit, whoever's it is. Read
-  // from the kind, not from a boundary stamped at capture, so an entry an
-  // earlier release kept is bounded with no change to it, and what retention
-  // keeps of one is as before.
-  if (meta?.['kind'] !== COMPACTION_SUMMARY_KIND || contentLength <= COMPACTION_SUMMARY_PREVIEW_CAP) return stamped
-  return Math.min(stamped ?? contentLength, COMPACTION_SUMMARY_PREVIEW_CAP)
-}
-
-/** The display boundary the row itself carries (displayLenOf). */
-function stampedDisplayLenOf(meta: Record<string, unknown> | null, contentLength: number): number | null {
   const preview = meta?.[EXPLICIT_PREVIEW_LEN_KEY]
   if (typeof preview === 'number' && Number.isFinite(preview) && preview >= contentLength) return null
   return (
     boundaryOf(meta, EXPLICIT_PREVIEW_LEN_KEY, contentLength) ??
     boundaryOf(meta, EXPLICIT_INDEX_LEN_KEY, contentLength)
   )
+}
+
+/** D1906: the part of Claude Code's summary at a compaction that a reader is
+ *  shown, `width` characters at most; null for a row of any other kind, and
+ *  where the whole fits. Such a summary takes 18,000 to 31,000 characters on a
+ *  real journal. Read from the kind and the text (D1911: from where the
+ *  summary begins, compaction-preview.ts), not from a boundary stamped at
+ *  capture, so an entry an earlier release kept is bounded with no change to
+ *  it, and what retention keeps of one is as before. */
+function summaryPartOf(decoded: string, meta: Record<string, unknown> | null, width: number): { text: string; before: number; after: number } | null {
+  const shown = Math.min(displayLenOf(meta, decoded.length) ?? decoded.length, width)
+  if (meta?.['kind'] !== COMPACTION_SUMMARY_KIND || decoded.length <= shown) return null
+  const before = notesLengthOf(decoded)
+  const text = decoded.slice(before, before + shown)
+  return { text, before, after: decoded.length - before - text.length }
 }
 
 /** C4 read side (D1): a hit on a row with a full tail returns the display
@@ -499,6 +502,12 @@ function presentContent(decoded: string, meta: Record<string, unknown> | null): 
   return withKeptNote(presentStored(decoded, meta), meta)
 }
 
+/** D1911: the end of a compaction summary's marker where its preview does not
+ *  begin at the entry's start. */
+function leftOutOf(part: { before: number; after: number }): string {
+  return part.before > 0 ? `; left out: ${leftOutWords(part.before, part.after)}` : ''
+}
+
 function presentStored(decoded: string, meta: Record<string, unknown> | null): string {
   if (meta?.['_demoted'] === true) {
     const fullLen = meta['_full_len']
@@ -509,25 +518,34 @@ function presentStored(decoded: string, meta: Record<string, unknown> | null): s
       // moves and leak host layout into every reader (round-2 R11).
       // D1906: what retention kept of a compaction summary is still longer
       // than a hit's preview; the rest of that is read by its id.
-      const kept = meta['kind'] === COMPACTION_SUMMARY_KIND ? displayLenOf(meta, decoded.length) : null
-      const shown = kept === null ? decoded : `${decoded.slice(0, kept)}…[preview; the ${decoded.length} chars kept via treecontext_export]`
+      const part = summaryPartOf(decoded, meta, COMPACTION_SUMMARY_PREVIEW_CAP)
+      const shown = part === null ? decoded : `${part.text}…[preview; the ${decoded.length} chars kept via treecontext_export${leftOutOf(part)}]`
       return shown + `…[demoted; full content ${fullLen} chars archived — path in _archive_path]`
     }
     return decoded
   }
+  const part = summaryPartOf(decoded, meta, COMPACTION_SUMMARY_PREVIEW_CAP)
+  if (part !== null) return `${part.text}…[preview; full content ${decoded.length} chars via treecontext_export${leftOutOf(part)}]`
   const len = displayLenOf(meta, decoded.length)
   if (len === null) return decoded
   return decoded.slice(0, len) + `…[preview; full content ${decoded.length} chars via treecontext_export]`
 }
 
 /** Window base text: the display view without the marker (the window's own
- *  caps and truncation notices apply on top). It starts from the boundary the
- *  row itself carries, never from a compaction summary's preview (D1910): a
- *  neighbour's own cap is narrower, and its notice says how much was left
- *  out of the whole, not of the preview. */
+ *  caps and truncation notices apply on top). */
 function indexViewOf(decoded: string, meta: Record<string, unknown> | null): string {
-  const len = stampedDisplayLenOf(meta, decoded.length)
+  const len = displayLenOf(meta, decoded.length)
   return len === null ? decoded : decoded.slice(0, len)
+}
+
+/** A neighbour's text in a window, within the window's cap. A compaction
+ *  summary's is cut from where the summary begins (D1911), and its notice
+ *  counts what was left out of the whole entry, on both sides (D1910). */
+function windowTextOf(decoded: string, meta: Record<string, unknown> | null, cap: number): { content: string; truncated: boolean } {
+  const part = summaryPartOf(decoded, meta, cap)
+  if (part === null) return truncateWindowContent(indexViewOf(decoded, meta), cap)
+  const removed = part.before + part.after
+  return { content: `${part.text}…[truncated ${removed} chars${part.before > 0 ? `: ${leftOutWords(part.before, part.after)}` : ''}]`, truncated: true }
 }
 
 /** Tokenize free text the way the MATCH builder sees it. */
@@ -1188,7 +1206,8 @@ export class FlatStore implements MemoryStore {
    * the matches of the words in the trails of the lane's helpers (the rows
    * of its sessions that carry a subagent's agent id and are not its
    * report), by run and lane (with `waiting: true` where a registration still
-   * waits to be placed, `workflow_wait = 1`); and whether any row of the
+   * waits to be placed, `workflow_wait = 1`), and in the compaction summaries
+   * of the workers its sessions started (D1913, `worker_session`); and whether any row of the
    * store's tree matches the words and eligibility filters at all. Uses the
    * same MATCH and eligibility filters (timeRange, metadataFilter,
    * mediaFilter, excludeNamespaces) as `query()`, so a positive breadcrumb
@@ -1244,7 +1263,7 @@ export class FlatStore implements MemoryStore {
     let trails: TrailMatch[] = []
     if (lane !== null) {
       const t = laneTrailsSql(this.db, lane, 'n.')
-      type GroupedTrail = { run: string | null; agent: string; session_key: string | null; writer: string | null; matches: number }
+      type GroupedTrail = { run: string | null; agent: string | null; session_key: string | null; writer: string | null; matches: number }
       let grouped: GroupedTrail[]
       if (!needsSift) {
         grouped = (this.db.prepare(
@@ -1253,7 +1272,7 @@ export class FlatStore implements MemoryStore {
              FROM nodes_fts JOIN nodes n ON n.rowid = nodes_fts.rowid
             WHERE nodes_fts MATCH ? AND n.tree_id = ? AND ${t.sql}${filterSql}
             GROUP BY run, agent, n.session_key`,
-        ).all(phrase, this.treeId, ...t.params, ...filterParams) as Array<{ run: string | null; agent: string; session_key: string | null; writer: string | null; matches: number }>)
+        ).all(phrase, this.treeId, ...t.params, ...filterParams) as GroupedTrail[])
           .map((r) => ({ ...r, matches: Number(r.matches) }))
       } else {
         const rows = this.db.prepare(
@@ -1269,9 +1288,8 @@ export class FlatStore implements MemoryStore {
           if (meta === false) continue
           const run = typeof meta?.['_writer_run'] === 'string' ? meta['_writer_run'] : null
           const agent = typeof meta?.['_writer_agent_id'] === 'string' ? meta['_writer_agent_id'] : null
-          if (agent === null) continue
           const writer = typeof meta?.['_writer'] === 'string' ? meta['_writer'] : null
-          const k = `${run ?? ''}\u0000${agent}\u0000${r.session_key ?? ''}`
+          const k = `${run ?? ''}\u0000${agent ?? ''}\u0000${r.session_key ?? ''}`
           const cur = acc.get(k)
           if (cur) cur.matches += 1
           else acc.set(k, { run, agent, session_key: r.session_key, writer, matches: 1 })
@@ -1279,10 +1297,27 @@ export class FlatStore implements MemoryStore {
         grouped = [...acc.values()]
       }
 
+      // D1913: a worker's lane is its session, and every worker bears one
+      // agent id (or, on an entry kept before, none): told apart by the
+      // session, each with the role its registration holds. Only a worker the
+      // registry holds is counted by its summary alone: a merge brings a
+      // worker's rows and no registration, and those are its whole trail,
+      // counted beside the subagents' as before.
+      const ofSubagents: Array<GroupedTrail & { agent: string }> = []
+      const workers = new Map<string, TrailMatch>()
+      for (const g of grouped) {
+        const session = g.session_key ?? ''
+        const leg = g.agent === null || g.agent === WORKER_AGENT_ID ? legOf(this.db, { sessionId: session, agentId: WORKER_AGENT_ID }) : null
+        if (g.agent !== null && leg === null) { ofSubagents.push({ ...g, agent: g.agent }); continue }
+        const cur = workers.get(session)
+        if (cur) cur.matches += g.matches
+        else workers.set(session, { run: null, agent_id: WORKER_AGENT_ID, writer: leg === null ? null : legWriterOf(leg), matches: g.matches, worker_session: session })
+      }
+
       // D669: for trail matches carrying no run, check whether the lane's
       // registration still waits to be placed (`workflow_wait = 1`), so they
       // are never described as started by the Agent tool.
-      const unplacedAgents = [...new Set(grouped.filter((g) => g.run === null).map((g) => g.agent))]
+      const unplacedAgents = [...new Set(ofSubagents.filter((g) => g.run === null).map((g) => g.agent))]
       const waitingByAgent = new Map<string, Set<string>>()
       if (unplacedAgents.length > 0 && hasWorkflowPlacement(this.db)) {
         const checkout = checkoutOfLane(lane)
@@ -1325,14 +1360,14 @@ export class FlatStore implements MemoryStore {
       }
 
       const merged = new Map<string, TrailMatch>()
-      for (const g of grouped) {
+      for (const g of ofSubagents) {
         const waiting = g.run === null && isWaiting(g.session_key, g.agent)
         const k = `${g.run ?? ''}\u0000${g.agent}\u0000${waiting ? '1' : '0'}`
         const cur = merged.get(k)
         if (cur) cur.matches += g.matches
         else merged.set(k, { run: g.run, agent_id: g.agent, writer: g.writer, matches: g.matches, ...(waiting ? { waiting: true } : {}) })
       }
-      trails = [...merged.values()]
+      trails = [...merged.values(), ...workers.values()]
     }
 
     let anywhere: boolean | null = null
@@ -1452,15 +1487,17 @@ export class FlatStore implements MemoryStore {
   }
 
   /** D553: whether any subagent lane is registered in a session placed in
-   *  the lane, the only sessions whose helpers' trails its search cuts. */
+   *  the lane, or a worker one of them started (D1913): the only sessions
+   *  whose helpers' trails its search cuts and counts. */
   laneHasHelpers(lane: PlacedLane): boolean {
     this.ensureOpen()
-    if (!hasSubagentLane(this.db)) return false
     const checkout = checkoutOfLane(lane)
-    return this.db.prepare(
-      `SELECT 1 FROM session_registry h JOIN session_registry s ON s.session_id = h.session_id AND s.agent_id = ''
-        WHERE h.agent_id != '' AND ${checkout === null ? 's.worktree IS NULL' : 's.worktree = ?'} LIMIT 1`,
+    const held = (link: string, which: string): boolean => this.db.prepare(
+      `SELECT 1 FROM session_registry h JOIN session_registry s ON s.session_id = ${link} AND s.agent_id = ''
+        WHERE ${which} AND ${checkout === null ? 's.worktree IS NULL' : 's.worktree = ?'} LIMIT 1`,
     ).get(...(checkout === null ? [] : [checkout])) !== undefined
+    return (hasSubagentLane(this.db) && held('h.session_id', "h.agent_id != ''"))
+      || (hasLegColumns(this.db) && held('h.parent_session', "h.kind = 'worker'"))
   }
 
   /** A run's labels, the client's words (workflow-run-census.ts runLabelsOf). */
@@ -3276,7 +3313,9 @@ export class FlatStore implements MemoryStore {
       // kind or label says: only the door writes its rows through the library.
       const throughTools = meta?.[DOOR_KEY] === 'tools'
       const handedPrompt = !throughTools && meta?.['source'] === 'auto-capture' && meta['role'] === 'user'
-      const doorRow = !throughTools && DOOR_ROW_KINDS.has(String(meta?.['kind'] ?? ''))
+      // Nor is what Claude Code wrote by itself in the worker's lane, its
+      // summary at a compaction (D1912).
+      const doorRow = !throughTools && (DOOR_ROW_KINDS.has(String(meta?.['kind'] ?? '')) || meta?.['kind'] === COMPACTION_SUMMARY_KIND)
       if (meta && typeof meta['_writer_agent_id'] === 'string' && !doorRow && !handedPrompt) {
         const leg = this.writingLegOf(meta)
         // D403: a leg taken for a phantom while it ran is set right by its

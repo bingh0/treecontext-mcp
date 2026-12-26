@@ -219,7 +219,7 @@ describe('a hit on a compaction summary is a bounded preview (D1906, D1910)', ()
 })
 
 describe('what a lane\'s search reads of compaction summaries (D1907, D1910)', () => {
-  it('its session\'s own and its worker\'s, never a subagent\'s, a worker\'s subagent included', async () => {
+  it('its session\'s own, never a subagent\'s, a worker\'s (D1912) or a worker\'s subagent\'s', async () => {
     const s = await staged([
       { sessionId: 'm', content: 'okapi summary of the session', timestamp: 10 },
       { sessionId: 'm', content: 'okapi summary of its subagent', timestamp: 11, agentId: 'a1', agentType: 'tester' },
@@ -227,9 +227,12 @@ describe('what a lane\'s search reads of compaction summaries (D1907, D1910)', (
       { sessionId: 'w1', content: 'okapi summary of the subagent of its worker', timestamp: 13, agentId: 'a2', agentType: 'tester' },
       { sessionId: 'm', content: 'Tool: Bash\nInput: okapi', timestamp: 14, agentId: 'a1', agentType: 'tester', toolName: 'Bash', kind: undefined },
     ])
-    expect((await s.query('okapi', { topK: 20, lane: 'main' })).map((h) => h.content).sort()).toEqual(['okapi summary of its worker', 'okapi summary of the session'])
+    expect((await s.query('okapi', { topK: 20, lane: 'main' })).map((h) => h.content).sort()).toEqual(['okapi summary of the session'])
     expect((await s.query('okapi', { topK: 20 })).length).toBe(5)
-    expect(s.searchAside('okapi', 'main').trails).toEqual([{ run: null, agent_id: 'a1', writer: 'tester', matches: 2 }])
+    expect(s.searchAside('okapi', 'main').trails).toEqual([
+      { run: null, agent_id: 'a1', writer: 'tester', matches: 2 },
+      { run: null, agent_id: 'worker', writer: 'doctor-writer', matches: 1, worker_session: 'w1' },
+    ])
   })
 
   it('a window round the session\'s own turn holds no summary of a subagent\'s, and one of the whole store says whose it is', async () => {

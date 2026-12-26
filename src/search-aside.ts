@@ -66,6 +66,11 @@ export const NO_SUMMARY_OUTCOMES: readonly string[] = [OUTCOME_NO_SUMMARY, OUTCO
 export const NOTHING_ANYWHERE =
   "Nothing matched anywhere in the store: not in this lane's rows, not in any subagent's trail, not in any other lane."
 
+/** D1913: what the workers' group of the breadcrumbs counts, and the way to
+ *  search one: a worker's lane is its session. */
+export const WORKERS_DESC = "workers that treecontext run started: only Claude Code's summary at a worker's own compaction is counted, no other entry of its trail"
+export const SEARCH_ONE_WORKER = 'treecontext_query with scope "all" and metadata_filter {"session_id": "<the worker\'s session_id>"}'
+
 /** The way to search one lane, and to read a run (choice 2: the tools'
  *  existing doors, no new one: a lane's rows carry its agent id, which a
  *  metadata filter over the whole store reaches). */
@@ -114,6 +119,10 @@ export interface TrailMatch {
   /** D669: the lane's registration still waits to be placed (`workflow_wait = 1`),
    *  so its run is not yet known; grouped apart from Agent-tool lanes. */
   waiting?: boolean
+  /** D1913: the match is the client's summary of a ticket-door worker's own
+   *  conversation, and this is the worker's session, its lane (every worker
+   *  bears one `agent_id`); `writer` is the worker's role. */
+  worker_session?: string
 }
 
 /** The labels a run's breadcrumbs give: the run's and each lane's, the
@@ -140,14 +149,20 @@ function restParts(rest: readonly RunCrumb[]): string[] {
   if (runs.length > 0) parts.push(`${String(runs.reduce((n, r) => n + r.matches, 0))} in ${plural(runs.length, 'other run', 'other runs')}`)
   const waiting = rest.filter((r) => r.run === null && r.waiting)
   if (waiting.length > 0) parts.push(`${String(waiting.reduce((n, r) => n + r.matches, 0))} with ${RUN_NOT_YET_KNOWN}`)
-  const outside = rest.filter((r) => r.run === null && !r.waiting)
+  const workers = rest.filter((r) => r.workers)
+  if (workers.length > 0) parts.push(`${String(workers.reduce((n, r) => n + r.matches, 0))} ${IN_WORKERS}`)
+  const outside = rest.filter((r) => r.run === null && !r.waiting && !r.workers)
   if (outside.length > 0) parts.push(`${String(outside.reduce((n, r) => n + r.matches, 0))} outside any workflow run`)
   return parts
 }
 
+const IN_WORKERS = "in the compaction summaries of workers"
+
 interface RunCrumb {
   run: string | null
   waiting: boolean
+  /** D1913: the group of the workers' compaction summaries. */
+  workers: boolean
   matches: number
   lanes: TrailMatch[]
 }
@@ -167,19 +182,26 @@ export function composeBreadcrumbs(matches: readonly TrailMatch[], labelsOf: (ru
   const byRun = new Map<string, RunCrumb>()
   for (const m of matches) {
     const waiting = m.run === null && m.waiting === true
-    const k = m.run !== null ? `r:${m.run}` : waiting ? 'w:' : 'o:'
-    const c = byRun.get(k) ?? { run: m.run, waiting, matches: 0, lanes: [] }
+    const workers = m.worker_session !== undefined
+    const k = workers ? 'k:' : m.run !== null ? `r:${m.run}` : waiting ? 'w:' : 'o:'
+    const c = byRun.get(k) ?? { run: m.run, waiting, workers, matches: 0, lanes: [] }
     c.matches += m.matches
     c.lanes.push(m)
     byRun.set(k, c)
   }
   // On a tie in matches: the named runs first (by name), then the lanes
-  // whose run is not yet known, then those outside any run; the last two
-  // are groups of lanes, not runs.
-  const rank = (r: RunCrumb): number => (r.run !== null ? 0 : r.waiting ? 1 : 2)
+  // whose run is not yet known, then those outside any run, then the
+  // workers; the last three are groups of lanes, not runs.
+  const rank = (r: RunCrumb): number => (r.run !== null ? 0 : r.waiting ? 1 : r.workers ? 3 : 2)
   const runs = [...byRun.values()].sort((a, b) => b.matches - a.matches || rank(a) - rank(b) || (a.run ?? '').localeCompare(b.run ?? ''))
-  for (const r of runs) r.lanes.sort((a, b) => b.matches - a.matches || a.agent_id.localeCompare(b.agent_id))
+  for (const r of runs) r.lanes.sort((a, b) => b.matches - a.matches || a.agent_id.localeCompare(b.agent_id) || (a.worker_session ?? '').localeCompare(b.worker_session ?? ''))
   const total = runs.reduce((n, r) => n + r.matches, 0)
+  const [ofSubagents, ofWorkers] = [runs.some((r) => !r.workers), runs.some((r) => r.workers)]
+  const lies = !ofWorkers
+    ? plural(total, "more match lies in a subagent's trail", "more matches lie in subagents' trails")
+    : !ofSubagents
+      ? plural(total, "more match lies in a worker's trail", "more matches lie in workers' trails")
+      : plural(total, '', "more matches lie in subagents' and workers' trails")
   const labels = new Map<string, RunLabels>()
   const labelOf = (run: string): RunLabels => {
     let l = labels.get(run)
@@ -196,8 +218,8 @@ export function composeBreadcrumbs(matches: readonly TrailMatch[], labelsOf: (ru
   const build = (): Record<string, unknown> => {
     const listed = runs.slice(0, shown)
     const rest = runs.slice(shown)
-    const says = `${plural(total, "more match lies in a subagent's trail", "more matches lie in subagents' trails")}, which this search does not return: `
-      + listed.map((r) => `${String(r.matches)} ${r.run !== null ? `in the workflow run "${r.run}"` : r.waiting ? `with ${RUN_NOT_YET_KNOWN}` : 'outside any workflow run'}`).join(', ')
+    const says = `${lies}, which this search does not return: `
+      + listed.map((r) => `${String(r.matches)} ${r.run !== null ? `in the workflow run "${r.run}"` : r.waiting ? `with ${RUN_NOT_YET_KNOWN}` : r.workers ? IN_WORKERS : 'outside any workflow run'}`).join(', ')
       + (rest.length > 0 ? `, and ${restParts(rest).join(', ')} not listed here` : '')
       + '.'
     const out: Record<string, unknown> = { says }
@@ -205,6 +227,7 @@ export function composeBreadcrumbs(matches: readonly TrailMatch[], labelsOf: (ru
       const e: Record<string, unknown> = {}
       if (r.run === null) {
         if (r.waiting) e['run_not_yet_known'] = RUN_NOT_YET_KNOWN_DESC
+        else if (r.workers) e['workers'] = WORKERS_DESC
         else e['outside_any_run'] = 'subagents the Agent tool started'
       } else {
         e['run'] = r.run
@@ -215,7 +238,7 @@ export function composeBreadcrumbs(matches: readonly TrailMatch[], labelsOf: (ru
       e['lanes_holding_a_match'] = r.lanes.length
       if (named.has(r)) {
         e['lanes'] = r.lanes.map((m) => {
-          const lane: Record<string, unknown> = { agent_id: m.agent_id }
+          const lane: Record<string, unknown> = m.worker_session !== undefined ? { session_id: m.worker_session } : { agent_id: m.agent_id }
           const type = typeOf(m)
           if (type !== null) lane['type'] = type
           const label = r.run !== null && labelled.has(r) ? (labelOf(r.run).lanes.get(m.agent_id) ?? null) : null
@@ -227,16 +250,22 @@ export function composeBreadcrumbs(matches: readonly TrailMatch[], labelsOf: (ru
         e['lanes'] = `counted, not named: ${plural(r.lanes.length, 'lane holds', 'lanes hold')} a match, too many to name here`
       }
       if (r.run !== null) e['read_run'] = readRunWords(r.run)
+      if (r.workers) {
+        e['search_one_worker'] = SEARCH_ONE_WORKER
+        e['read_one_role'] = "treecontext_export with writer set to the worker's type: the trail of every worker of that role"
+      }
       return e
     })
     if (rest.length > 0) {
       const realRuns = rest.filter((r) => r.run !== null)
       const other = rest.length - realRuns.length
+      const trailsOf = rest.some((r) => r.workers) ? "subagents' and workers' trails" : "subagents' trails"
       const held = (rs: readonly RunCrumb[]): number => rs.reduce((n, r) => n + r.matches, 0)
       out['more_runs'] = realRuns.length > 0
-        ? `${plural(realRuns.length, 'more run holds', 'more runs hold')} ${plural(held(realRuns), 'match', 'matches')}${other > 0 ? ` (and ${plural(held(rest) - held(realRuns), 'match', 'matches')} more in lanes outside a known run)` : ''} in subagents' trails, not listed here: search with scope "all" to reach them`
-        : `${plural(held(rest), 'more match', 'more matches')} in lanes outside a known run, in subagents' trails, not listed here: search with scope "all" to reach them`
+        ? `${plural(realRuns.length, 'more run holds', 'more runs hold')} ${plural(held(realRuns), 'match', 'matches')}${other > 0 ? ` (and ${plural(held(rest) - held(realRuns), 'match', 'matches')} more in lanes outside a known run)` : ''} in ${trailsOf}, not listed here: search with scope "all" to reach them`
+        : `${plural(held(rest), 'more match', 'more matches')} in lanes outside a known run, in ${trailsOf}, not listed here: search with scope "all" to reach them`
     }
+    if (!ofSubagents) return out
     out['search_one_lane'] = SEARCH_ONE_LANE
     out['read_one_lane'] = 'treecontext_export with writer set to the lane\'s id'
     return out

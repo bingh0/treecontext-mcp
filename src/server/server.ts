@@ -628,18 +628,18 @@ export function createServer(
       || typeof store.hasSubagentLanes !== 'function' || typeof store.laneHasHelpers !== 'function') return {}
     const out: Record<string, unknown> = {}
     let line: string
-    let lanes = false
     try {
       // A store with no subagent lane reads nothing more for the line.
-      lanes = store.hasSubagentLanes()
+      const lanes = store.hasSubagentLanes()
       line = countLine(lanes ? (sessionId !== null ? store.subagentLanes(sessionId) : store.subagentLanes()) : [], sessionId !== null ? 'chain' : 'store')
     } catch (err) {
       line = `The lanes that have no summary could not be counted: ${err instanceof Error ? err.message : String(err)}`
     }
     try {
       // The trails are read only where the search cut some: a placed lane
-      // in whose sessions a subagent lane is registered.
-      const cut = lane !== null && lanes && store.laneHasHelpers(lane)
+      // in whose sessions a subagent lane is registered, or a worker that
+      // one of them started (D1913).
+      const cut = lane !== null && store.laneHasHelpers(lane)
       if (cut || hits === 0) {
         const found = store.searchAside(text, cut ? lane : null, { ...filters, anywhere: hits === 0 })
         const crumbs = composeBreadcrumbs(found.trails, (r) => store.runLabels!(r), SEARCH_ASIDE_LIMIT - emittedSize(COUNT_LINE_KEY, line))

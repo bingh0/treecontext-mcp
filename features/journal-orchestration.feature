@@ -196,6 +196,23 @@ Feature: Orchestration inside one store — lanes that stay their own
     When every event reaches the hooks and is ingested
     Then the store holds one entry of the kind "compaction-summary" for that compaction, at its first moment, and one for the second compaction
 
+  @D1911 @D1906 @D1910
+  Scenario Outline: a hit on a compaction summary shows the summary, not the working notes before it
+    Given the recorded session "<recording>", in which Claude Code wrote its working notes and then the summary at <compactions>
+    When every event of the session reaches the hooks install wires and is ingested
+    Then the orchestrator searching each summary's own words is shown the summary from its first words, how long the whole is and how much was left out before and after
+    And that summary beside another hit, in its conversation window, starts at the same words and counts what it left out
+    And an export by its id gives it whole, the notes with it
+
+    Examples:
+      | recording                       | compactions     |
+      | 2.1.319/manual-compaction       | one compaction  |
+      | 2.1.332/sidecall-compact        | two compactions |
+      | 2.1.332/sidecall-auto           | one compaction  |
+      | 2.1.332/compact-during-workflow | one compaction  |
+    # The five real summaries the recordings hold. A text of another shape is
+    # shown from its start, and one that fits is shown whole.
+
   @D1905 @D1906 @D1907 @D1908 @D1640 @D1617 @D374
   Scenario Outline: a subagent's compaction summary is found in the subagent's own lane, not in its session's
     Given a session of the main checkout as Claude Code sent it, in which a <subagent> was compacted
@@ -221,6 +238,19 @@ Feature: Orchestration inside one store — lanes that stay their own
     And the hooks install writes received every event of that session, and ingestion ran
     When an hour later the subagent's summary is delivered again, then the same words as the session's own summary, then as another subagent's, each of them twice
     Then the store holds three entries of the kind "compaction-summary", one in each of the three lanes, the first subagent's at its first moment
+
+  @D1912 @D1913 @D1909 @D374
+  Scenario: a worker's own compaction summary is found in the worker's lane, not in the lane of the session that started it
+    Given a main checkout session that starts a "builder" worker through the ticket door, a headless Claude Code whose events are those of the recorded session "2.1.358/cd-into-worktree-then-compact"
+    When every event reaches the hooks install wires while the worker runs, the worker reports "the doctor table is written", and ingestion runs
+    Then the store holds one entry of the kind "compaction-summary", holding the summary of the recording, in the worker's lane as the worker's tool calls are
+    And the main agent's search for that summary's words does not return it, and the reply counts it as that worker's, with the way to search the worker
+    And the main agent's search still finds the worker's report
+    And the same search with scope "all" finds the summary, saying that it is Claude Code's summary at a compaction of a worker, not of the session that started it
+    And the trail of that worker holds the summary, and an export by its id gives it whole
+    And that summary delivered again an hour later is no second entry, and the same words as the main session's own summary are one, in the main lane
+    # A summary an earlier release kept under the worker's own Claude Code
+    # session stays where it was filed, as the main lane's.
 
   @D1612 @D1615
   Scenario: the client's answer to /btw and its /recap synopsis are fenced

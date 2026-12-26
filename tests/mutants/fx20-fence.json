@@ -63,10 +63,10 @@
   "note": "fx20-fence, 2026-11-29"
  },
  {
-  "name": "D1613: a compaction summary in a worker's session is never restamped as the worker's",
+  "name": "D1613: a side call in a worker's session is never restamped as the worker's",
   "file": "src/server/ingestion.ts",
-  "find": "if (row.agentId == null && row.agentType == null && !isClientKind(row.kind) && row.sessionId) {",
-  "replace": "if (row.agentId == null && row.agentType == null && row.sessionId) {",
+  "find": "(!isClientKind(row.kind) || row.kind === COMPACTION_SUMMARY_KIND) && row.sessionId) {",
+  "replace": "row.sessionId) {",
   "test": "tests/client-kinds.test.ts",
   "filter": "stamps every client kind",
   "note": "fx20-fence, 2026-11-29"

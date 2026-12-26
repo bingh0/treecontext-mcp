@@ -1,0 +1,110 @@
+[
+ {
+  "name": "u46 D1912 [8]: a worker's summary stays under the client's own session",
+  "file": "src/server/ingestion.ts",
+  "find": "(!isClientKind(row.kind) || row.kind === COMPACTION_SUMMARY_KIND) && row.sessionId) {",
+  "replace": "!isClientKind(row.kind) && row.sessionId) {",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "worker's own compaction summary is found in the worker's lane",
+  "note": "u46-summary-preview-workers, 2026-12-26"
+ },
+ {
+  "name": "u46 D1912 [9]: a worker's summary says it is a subagent's",
+  "file": "src/persistence/session-registry.ts",
+  "find": "    if (agentId === 'worker') return",
+  "replace": "    if (agentId === 'no worker') return",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "worker's own compaction summary is found in the worker's lane",
+  "note": "u46-summary-preview-workers, 2026-12-26"
+ },
+ {
+  "name": "u46 D1912 [10]: Claude Code's summary ends a worker whose ticket was damaged",
+  "file": "src/flat-store.ts",
+  "find": " || meta?.['kind'] === COMPACTION_SUMMARY_KIND)\n",
+  "replace": ")\n",
+  "test": "tests/worker-compaction-summary.test.ts",
+  "filter": "whose ticket was damaged",
+  "note": "u46-summary-preview-workers, 2026-12-26"
+ },
+ {
+  "name": "u46 D1913 [11]: a worker's summary is left out and not counted",
+  "file": "src/persistence/lane-scope.ts",
+  "find": "AND ${notReport})${workers}))`,",
+  "replace": "AND ${notReport})))`,",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "worker's own compaction summary is found in the worker's lane",
+  "note": "u46-summary-preview-workers, 2026-12-26"
+ },
+ {
+  "name": "u46 D1913 [12]: every lane counts every worker",
+  "file": "src/persistence/lane-scope.ts",
+  "find": " AND sw.parent_session IN (${placed}))`\n",
+  "replace": ")`\n",
+  "test": "tests/worker-compaction-summary.test.ts",
+  "filter": "each lane counts the workers",
+  "note": "u46-summary-preview-workers, 2026-12-26"
+ },
+ {
+  "name": "u46 D1913 [13]: the whole trail of a worker is counted as its summary",
+  "file": "src/persistence/lane-scope.ts",
+  "find": "      + ` AND ${j('kind')} = '${COMPACTION_SUMMARY_KIND}' AND COALESCE(",
+  "replace": "      + ` AND COALESCE(",
+  "test": "tests/worker-compaction-summary.test.ts",
+  "filter": "each lane counts the workers",
+  "note": "u46-summary-preview-workers, 2026-12-26"
+ },
+ {
+  "name": "u46 D1913 [14]: an entry of beta.5 in a worker's session is not counted",
+  "file": "src/persistence/lane-scope.ts",
+  "find": "AND COALESCE(${j('_writer_agent_id')}, '${WORKER_AGENT_ID}') = '${WORKER_AGENT_ID}')`",
+  "replace": "AND ${j('_writer_agent_id')} = '${WORKER_AGENT_ID}')`",
+  "test": "tests/worker-compaction-summary.test.ts",
+  "filter": "kept in a worker's own session",
+  "note": "u46-summary-preview-workers, 2026-12-26"
+ },
+ {
+  "name": "u46 D1913 [15]: a lane whose only helpers are workers reads no trail",
+  "file": "src/flat-store.ts",
+  "find": "      || (hasLegColumns(this.db) && held('h.parent_session', \"h.kind = 'worker'\"))",
+  "replace": "      || false",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "worker's own compaction summary is found in the worker's lane",
+  "note": "u46-summary-preview-workers, 2026-12-26"
+ },
+ {
+  "name": "u46 D1913 [16]: two workers are one lane",
+  "file": "src/flat-store.ts",
+  "find": "        const session = g.session_key ?? ''\n",
+  "replace": "        const session = 'w'\n",
+  "test": "tests/worker-compaction-summary.test.ts",
+  "filter": "each lane counts the workers",
+  "note": "u46-summary-preview-workers, 2026-12-26"
+ },
+ {
+  "name": "u46 D1913 [17]: a reply of workers alone offers a search by an agent id",
+  "file": "src/search-aside.ts",
+  "find": "    if (!ofSubagents) return out\n",
+  "replace": "    // taken out\n",
+  "test": "tests/worker-compaction-summary.test.ts",
+  "filter": "alone, it offers no way",
+  "note": "u46-summary-preview-workers, 2026-12-26"
+ },
+ {
+  "name": "u46 D1913 [18]: workers past the room are counted as outside any run",
+  "file": "src/search-aside.ts",
+  "find": "  if (workers.length > 0) parts.push(",
+  "replace": "  if (workers.length < 0) parts.push(",
+  "test": "tests/worker-compaction-summary.test.ts",
+  "filter": "past the room",
+  "note": "u46-summary-preview-workers, 2026-12-26"
+ },
+ {
+  "name": "u46 D1913 [19]: a merged worker's tool calls are counted as compaction summaries",
+  "file": "src/flat-store.ts",
+  "find": "        if (g.agent !== null && leg === null) {",
+  "replace": "        if (g.agent !== null && g.agent !== WORKER_AGENT_ID) {",
+  "test": "tests/worker-compaction-summary.test.ts",
+  "filter": "that a merge brought",
+  "note": "u46-summary-preview-workers, the review's finding 1, 2026-12-26"
+ }
+]

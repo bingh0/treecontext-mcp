@@ -79,6 +79,20 @@ async function search(w: W, query: string, extra: Record<string, unknown> = {}):
   }
   return parseTool(await w.client!.callTool({ name: 'treecontext_query', arguments: { query, top_k: 20, ...extra } }))
 }
+/** What a hit shows of a real summary (D1911), worked out here from the text
+ *  the client sent and never by the code under test: it wrote its notes, then
+ *  the summary, and the part starts at the line after the opening tag. */
+export function summaryPart(text: string, width: number): { part: string; before: number; after: number } {
+  expect(text.startsWith('<analysis>\n'), 'the client wrote its notes first').toBe(true)
+  const [notes, summary, ...more] = text.split('<summary>\n')
+  expect(more, 'one opening tag').toEqual([])
+  const before = notes!.length + '<summary>\n'.length
+  return { part: summary!.slice(0, width), before, after: Math.max(0, summary!.length - width) }
+}
+export function previewOfSummary(text: string): string {
+  const { part, before, after } = summaryPart(text, 1_000)
+  return `${part}…[preview; full content ${text.length} chars via treecontext_export; left out: the ${before} before it, Claude Code's working notes, and ${after} after it]`
+}
 type Hit = { nodeId: string; whose?: string; metadata?: Record<string, unknown> | null; window?: unknown }
 
 export function postCompactSteps(reg: Registry<W>): void {
@@ -153,7 +167,7 @@ export function postCompactSteps(reg: Registry<W>): void {
     for (const s of w.fx20!.summaries!) {
       expect(s.text.length, 'a summary longer than its preview').toBeGreaterThan(1_000)
       const hit = ((await search(w, wordsOf(s.text.split('<summary>')[1] ?? s.text)))['results'] as Array<Hit & { content: string }>).find((h) => h.nodeId === s.nodeId)
-      expect(hit!.content).toBe(`${s.text.slice(0, 1_000)}…[preview; full content ${s.text.length} chars via treecontext_export]`)
+      expect(hit!.content).toBe(previewOfSummary(s.text))
       const whole = parseTool(await w.client!.callTool({ name: 'treecontext_export', arguments: { node_id: s.nodeId } }))
       expect((whole['nodes'] as Array<{ content: string }>).map((n) => n.content)).toEqual([s.text])
     }

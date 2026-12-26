@@ -1,0 +1,65 @@
+[
+ {
+  "name": "u46 D1911 [1]: the preview begins at the entry's start",
+  "file": "src/compaction-preview.ts",
+  "find": "  return end < text.length ? end : 0\n",
+  "replace": "  return end < 0 ? end : 0\n",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "a hit on a compaction summary shows the summary, not the working notes",
+  "note": "u46-summary-preview-workers, 2026-12-26"
+ },
+ {
+  "name": "u46 D1911 [2]: a tag quoted alone, in the notes, is taken for the summary's",
+  "file": "src/compaction-preview.ts",
+  "find": "/<\\/analysis>\\s*<summary>(?:\\r?\\n)?/",
+  "replace": "/<summary>(?:\\r?\\n)?/",
+  "test": "tests/summary-preview-workers.test.ts",
+  "filter": "for every shape",
+  "note": "u46-summary-preview-workers, 2026-12-26"
+ },
+ {
+  "name": "u46 D1911 [3]: the pair quoted in a text without notes is taken for the summary's",
+  "file": "src/compaction-preview.ts",
+  "find": "  if (!/^\\s*<analysis>/.test(text)) return 0\n",
+  "replace": "  // taken out\n",
+  "test": "tests/summary-preview-workers.test.ts",
+  "filter": "for every shape",
+  "note": "u46-summary-preview-workers, 2026-12-26"
+ },
+ {
+  "name": "u46 D1911 [4]: nothing after the tag shows nothing",
+  "file": "src/compaction-preview.ts",
+  "find": "  return end < text.length ? end : 0\n",
+  "replace": "  return end\n",
+  "test": "tests/summary-preview-workers.test.ts",
+  "filter": "for every shape",
+  "note": "u46-summary-preview-workers, 2026-12-26"
+ },
+ {
+  "name": "u46 D1911 [5]: the marker does not say what was left out before",
+  "file": "src/flat-store.ts",
+  "find": "  return part.before > 0 ? `; left out:",
+  "replace": "  return part.before < 0 ? `; left out:",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "a hit on a compaction summary shows the summary, not the working notes",
+  "note": "u46-summary-preview-workers, 2026-12-26"
+ },
+ {
+  "name": "u46 D1911 [6]: what is left out after is counted from the start",
+  "file": "src/flat-store.ts",
+  "find": "after: decoded.length - before - text.length }",
+  "replace": "after: decoded.length - text.length }",
+  "test": "tests/summary-preview-workers.test.ts",
+  "filter": "for every shape",
+  "note": "u46-summary-preview-workers, 2026-12-26"
+ },
+ {
+  "name": "u46 D1911 [7]: a window begins at the notes",
+  "file": "src/flat-store.ts",
+  "find": "  const part = summaryPartOf(decoded, meta, cap)\n",
+  "replace": "  const part = null as ReturnType<typeof summaryPartOf>\n",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "a hit on a compaction summary shows the summary, not the working notes",
+  "note": "u46-summary-preview-workers, 2026-12-26"
+ }
+]

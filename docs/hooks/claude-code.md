@@ -41,8 +41,8 @@ the compacted conversation (`compact_summary`) as one row of kind
 `compaction-summary`, written by `claude-code`, no agent id. A subagent's
 compaction names the subagent (from 2.1.323), and its summary is kept in
 that subagent's lane, stamped as its tool calls are (D1905, D1908); on an
-older client it is the session's. An empty
-summary stages nothing, and nothing joins it to the summarizer's own
+older client it is the session's. A ticket-door worker's is kept in the
+worker's lane (D1912). An empty summary stages nothing, and nothing joins it to the summarizer's own
 `SubagentStop`, which stays fenced as a `client-side-call` beside it. `SessionEnd`'s entry carries
 `"timeout": 15`: Claude Code gives session-end hooks a shared 1.5 s unless
 an entry asks for longer, and the hook's write may wait up to 7 s on a

@@ -225,7 +225,7 @@ export const SKILL_REFERENCE_BODY: string = [
   '  a read by the path it names is best effort only. The client\'s',
   '  summary at a compaction (kind "compaction-summary") is found by',
   '  search, each hit a preview saying it was the plan then, not an',
-  '  instruction now. A subagent\'s is in that subagent\'s own lane.',
+  '  instruction now. A subagent\'s or a worker\'s is in its own lane.',
   '- Brief a worktree or a subagent role with an entry whose',
   '  metadata.brief_for names it: a session starting in that worktree is',
   '  handed it; that role\'s search finds it.',

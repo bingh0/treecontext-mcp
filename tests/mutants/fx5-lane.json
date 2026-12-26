@@ -83,8 +83,8 @@
  {
   "name": "D1140 guard: the main lane's trail counts leave out a fork's sessions",
   "file": "src/persistence/lane-scope.ts",
-  "find": "      + ` AND ${j('_writer_agent_id')} IS NOT NULL AND ${notReport})`,",
-  "replace": "      + ` AND ${j('_writer_agent_id')} IS NOT NULL AND ${notReport} AND ${p}session_key NOT IN (SELECT substr(key, 14) FROM store_config WHERE key LIKE 'session_fork:%'))`,",
+  "find": "      + ` AND ${j('_writer_agent_id')} IS NOT NULL AND ${notReport})${workers}))`,",
+  "replace": "      + ` AND ${j('_writer_agent_id')} IS NOT NULL AND ${notReport} AND ${p}session_key NOT IN (SELECT substr(key, 14) FROM store_config WHERE key LIKE 'session_fork:%'))${workers}))`,",
   "test": "tests/forks-followups-events.test.ts",
   "filter": "main lane",
   "note": "fx5-lane, D1140 (owner's answer of 2026-11-26, item 9), 2026-11-26"
