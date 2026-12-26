@@ -89,6 +89,7 @@ async function generated(): Promise<Recording> {
     const runner = corpus.runnerOver(g.store, g.dbPath)
     const cases: Recording['cases'] = {}
     for (const c of corpus.generatedCases()) cases[corpus.caseKey(c)] = corpus.recordOf(corpus.canonical(await runner.run(c), g.ordinals))
+    cases[corpus.SURFACE_KEY] = corpus.recordOf(await corpus.querySurface(g.store))
     await runner.close()
     await g.close()
     return { made: 'the generated journal of tests/search-page/corpus.ts', cases }

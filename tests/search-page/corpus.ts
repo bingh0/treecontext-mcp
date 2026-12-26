@@ -448,6 +448,25 @@ export function runnerOver(store: FlatStore, dbPath: string): Runner {
   }
 }
 
+/** The name the query tool's own description is recorded under. */
+export const SURFACE_KEY = 'the query tool as a client is told of it'
+
+/** The query tool as `tools/list` gives it: its description, every parameter's words and every default a client reads. */
+export async function querySurface(store: FlatStore): Promise<string> {
+  const server = createServer(store, {})
+  const [ct, st] = InMemoryTransport.createLinkedPair()
+  const client = new Client({ name: 'search-page-diff', version: '0' })
+  await server.connect(st)
+  await client.connect(ct)
+  try {
+    const tools = (await client.listTools()).tools
+    return JSON.stringify(tools.find((t) => t.name === 'treecontext_query') ?? null)
+  } finally {
+    await client.close()
+    await server.close()
+  }
+}
+
 /** A score as two builds, or two machines' math libraries, must agree on it. */
 function roundScore(v: number): number {
   return Number.isFinite(v) ? Number(v.toPrecision(12)) : v

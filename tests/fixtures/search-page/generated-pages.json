@@ -4888,6 +4888,10 @@
   "[\"library\",null,\"zzpool\",{\"topK\":3,\"sortBy\":\"chronological\"}]": {
    "page": "#673@2.88160516491 #719@1.25469065521 #742@0.978474153256",
    "sha": "5357256813f311b5"
+  },
+  "the query tool as a client is told of it": {
+   "page": "no page",
+   "sha": "3780790b270e9631"
   }
  }
 }

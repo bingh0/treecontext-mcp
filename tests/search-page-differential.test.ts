@@ -6,7 +6,8 @@
  * (`npx tsx scripts/search-page-diff.ts record-generated <file>` at the unit's
  * base) and holds, for each search, the page in short and a hash of the whole
  * reply: every hit, its order, its score, its text, its window, the adaptive
- * decision and every aside.
+ * decision and every aside. One more record holds the query tool as a client
+ * is told of it: its description, every parameter's words and every default.
  *
  * A search that differs is a change of behaviour. Re-record only with the
  * ruling that changes it, and read which pages moved.
@@ -21,7 +22,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { buildGeneratedStore, canonical, caseKey, freezeClock, generatedCases, recordOf, runnerOver, type Recorded } from './search-page/corpus.js'
+import { buildGeneratedStore, canonical, caseKey, freezeClock, generatedCases, querySurface, recordOf, runnerOver, SURFACE_KEY, type Recorded } from './search-page/corpus.js'
 
 const RECORDING = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'search-page', 'generated-pages.json')
 
@@ -39,6 +40,7 @@ describe('every search of the generated journal replies as it did before the one
       const runner = runnerOver(g.store, g.dbPath)
       try {
         for (const c of cases) now.set(caseKey(c), recordOf(canonical(await runner.run(c), g.ordinals)))
+        now.set(SURFACE_KEY, recordOf(await querySurface(g.store)))
       } finally {
         await runner.close()
         await g.close()
