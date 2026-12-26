@@ -301,7 +301,7 @@ function exportNode(r: Record<string, unknown>): ExportedNode {
 
 /** D1617: an exported row of a client kind with its line saying whose it is. */
 function withWhose(n: ExportedNode): ExportedNode {
-  const whose = clientKindLine(n.metadata?.['kind'], n.createdAt)
+  const whose = clientKindLine(n.metadata?.['kind'], n.createdAt, n.metadata?.['_writer_agent_id'])
   return whose !== null ? { ...n, whose } : n
 }
 
@@ -407,7 +407,7 @@ function toWindowEntry(row: WindowRow, cap: number, view: ReadView): WindowEntry
     if (typeof toolName === 'string') entry.toolName = toolName
   } else entry.role = 'note'
   // D1617: a neighbour of a client kind says whose it is.
-  const whose = clientKindLine(meta?.['kind'], row.created_at)
+  const whose = clientKindLine(meta?.['kind'], row.created_at, meta?.['_writer_agent_id'])
   if (whose !== null) entry.whose = whose
   return entry
 }
@@ -445,6 +445,14 @@ function boundaryOf(meta: Record<string, unknown> | null, key: string, contentLe
   const len = meta?.[key]
   if (typeof len === 'number' && Number.isFinite(len) && len >= 0 && len < contentLength) return len
   return null
+}
+
+/** The agent id a row names, its own or, on an imported one, its file's
+ *  claim; '' where it names none (the session's own agent). */
+function agentNamed(meta: Record<string, unknown> | null): string {
+  const claims = meta?.[HANDOFF_CLAIMS_KEY]
+  const id = meta?.['_writer_agent_id'] ?? (claims !== null && typeof claims === 'object' ? (claims as Record<string, unknown>)['_writer_agent_id'] : undefined)
+  return typeof id === 'string' ? id : ''
 }
 
 /** The DISPLAY boundary of a row: `_preview_len` when present (schema 18+,
@@ -736,7 +744,7 @@ export class FlatStore implements MemoryStore {
     if (cls === 'auto') {
       // D1784: a merge's two copies of one summary are one, whichever
       // source they came from (no D1175 keeping apart).
-      if (this.compactionSummaryHeld(treeId, anchorKeyOf(meta), fp, meta, true) !== undefined) return true
+      if (this.compactionSummaryHeld(treeId, fp, meta, true) !== undefined) return true
       const into = this.autoFoldTarget(treeId, anchorKeyOf(meta), fp, meta, createdAt)
       if (into === undefined) return false
       // D1175: a merge copies a source journal whose own fold already ran.
@@ -812,7 +820,7 @@ export class FlatStore implements MemoryStore {
   private autoFoldTarget(
     treeId: number, sessionKey: string, fp: string, meta: Record<string, unknown> | null, createdAt: number,
   ): { nodeId: string; viaAnchor: boolean } | undefined {
-    const summary = this.compactionSummaryHeld(treeId, sessionKey, fp, meta, false)
+    const summary = this.compactionSummaryHeld(treeId, fp, meta, false)
     if (summary !== undefined) return { nodeId: summary, viaAnchor: false }
     const id = callIdOf(meta)
     if (id === null) {
@@ -839,33 +847,39 @@ export class FlatStore implements MemoryStore {
 
   /**
    * D1784: the entry a compaction summary folds into, however long ago it
-   * landed: one of the same session and the same text fingerprint that is a
+   * landed: one of the same lane and the same text fingerprint that is a
    * compaction summary, the oldest first; undefined for any other kind.
    * Claude Code delivers one compaction's summary again, and two
-   * compactions never write the same text.
+   * compactions never write the same text. The lane is the session and,
+   * where the summary is a subagent's, that subagent (D1909): by its agent
+   * id, never by its writer, which the restamp of a lane placed late
+   * changes, and the session by `session_key`, which holds no agent.
    *
    * The drain reads this store's own summaries alone. With `copies` (an
    * import or a merge) a copy that was landed as a side call counts too
    * (D1619): a handoff's by the kind the file claims, a restore's or a
-   * merge's by its naming no agent id, which the summarizer's own stop, of
-   * the same text, does.
+   * merge's by the lane it names: the session's by Claude Code's name with
+   * no agent id, a subagent's by its id. The summarizer's own stop, of the
+   * same text, names an agent id of its own and is neither.
    */
   private compactionSummaryHeld(
-    treeId: number, sessionKey: string, fp: string, meta: Record<string, unknown> | null, copies: boolean,
+    treeId: number, fp: string, meta: Record<string, unknown> | null, copies: boolean,
   ): string | undefined {
     if (meta?.['kind'] !== COMPACTION_SUMMARY_KIND) return undefined
+    const agent = agentNamed(meta)
     const landedCopy = copies
       ? ` OR COALESCE(json_extract(metadata_json, '$._handoff_claims.kind'), '') = '${COMPACTION_SUMMARY_KIND}'
           OR (json_extract(metadata_json, '$.kind') = '${CLIENT_SIDE_CALL_KIND}' AND json_extract(metadata_json, '$._handoff_file') IS NULL
-            AND json_extract(metadata_json, '$._writer') = '${CLIENT_WRITER}' AND json_extract(metadata_json, '$._writer_agent_id') IS NULL)`
+            ${agent === '' ? `AND json_extract(metadata_json, '$._writer') = '${CLIENT_WRITER}'` : ''})`
       : ''
     // idx_nodes_session_key (tree_id, session_key, created_at) bounds the
     // read to the session's rows.
     const row = this.db.prepare(
       `SELECT node_id FROM nodes WHERE tree_id = ? AND session_key = ? AND fingerprint = ? AND dedup_class = 'auto'
          AND (json_extract(metadata_json, '$.kind') = '${COMPACTION_SUMMARY_KIND}'${landedCopy})
+         AND COALESCE(json_extract(metadata_json, '$._writer_agent_id'), json_extract(metadata_json, '$._handoff_claims._writer_agent_id'), '') = ?
        ORDER BY created_at ASC, rowid ASC LIMIT 1`,
-    ).get(treeId, sessionKey, fp) as { node_id: string } | undefined
+    ).get(treeId, sessionOf(meta), fp, agent) as { node_id: string } | undefined
     return row?.node_id
   }
 
@@ -3796,7 +3810,7 @@ export class FlatStore implements MemoryStore {
           metadata: roleShownOf(h.sourceLabel, h.metadata),
           ancestorChain: [],
           // D1617: a hit of a client kind says whose it is.
-          ...((): { whose?: string } => { const w = clientKindLine(h.metadata?.['kind'], h.createdAt); return w !== null ? { whose: w } : {} })(),
+          ...((): { whose?: string } => { const w = clientKindLine(h.metadata?.['kind'], h.createdAt, h.metadata?.['_writer_agent_id']); return w !== null ? { whose: w } : {} })(),
         })
         hitInfo.set(h.nodeId, { rowid: h.rowid, sessionKey: h.sessionKey, turnOpener: isTurnOpener(h.sourceLabel, h.metadata) })
       }
@@ -5097,7 +5111,7 @@ export class FlatStore implements MemoryStore {
         }
         // D1784: a file that carries a compaction's summary a second time,
         // under another id, lands it once.
-        if (this.compactionSummaryHeld(this.treeId, anchorKeyOf(landed), fp, landed, true) !== undefined) {
+        if (this.compactionSummaryHeld(this.treeId, fp, landed, true) !== undefined) {
           alreadyPresent++
           continue
         }

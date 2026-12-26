@@ -118,7 +118,8 @@ journal:
 - `session-end.ts` and `stop-failure.ts` — the client's event, kept whole in
   the store's `held_events` table.
 - `post-compact.ts` — Claude Code's own summary of a compaction
-  (`compact_summary`), kept as one `compaction-summary` row; the
+  (`compact_summary`), kept as one `compaction-summary` row, a subagent's
+  in that subagent's lane; the
   summarizer's stop is fenced beside it, and every hit of the summary says
   it is the client's plan at that compaction, not an instruction now.
 - The two doors of a leg (`subagent-start.ts` for a subagent, the ticket

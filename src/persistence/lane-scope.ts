@@ -11,12 +11,14 @@
  *    checkout, minus each helper's trail: a row carrying
  *    `_writer_agent_id` (a subagent's tool calls and turns, the client's
  *    own side calls') is the lane's only when it is a report, a
- *    `subagent-summary`, or a row of the client's own (CLIENT_KINDS: a side
- *    call, which the fence then holds back unless the search names its
- *    kind, D1615);
+ *    `subagent-summary`, or a side call of the client's (which the fence
+ *    then holds back unless the search names its kind, D1615). A
+ *    subagent's own compaction summary is its trail (D1907); the session's
+ *    carries no agent id and is the lane's;
  *  - each ticket-door worker's report, by the parent link of the worker's
- *    registration (`parent_session` placed in the checkout), never the
- *    rest of the worker's session; a worker whose parent the registry
+ *    registration (`parent_session` placed in the checkout), and the
+ *    client's summary of the worker's own conversation, never the rest of
+ *    the worker's session; a worker whose parent the registry
  *    places nowhere reports into no lane's default search;
  *  - the entries imported (`handoff:` lanes) by a session of the lane, and
  *    for `main` also those imported by no session the registry places;
@@ -45,7 +47,7 @@
 import { HANDOFF_LANE_PREFIX } from '../handoff.js'
 import { SUBAGENT_SUMMARY_KIND } from '../run-kinds.js'
 import {
-  hasRegistry, registryHasColumn, selfOf, CLIENT_KINDS, MAIN_WRITER, WORKTREE_WRITER_PREFIX, type RegistryHandle,
+  hasRegistry, registryHasColumn, selfOf, CLIENT_KINDS, COMPACTION_SUMMARY_KIND, MAIN_WRITER, WORKTREE_WRITER_PREFIX, type RegistryHandle,
 } from './session-registry.js'
 
 /** A placed lane, as a writer names it: `main` or `worktree:<name>`. */
@@ -60,8 +62,9 @@ export const REPORT_KINDS: readonly string[] = [SUBAGENT_SUMMARY_KIND]
  *  itself in the lane's sessions (CLIENT_KINDS). A side call is the lane's,
  *  never a trail: the fence, not the trail cut, holds it back, so the aside
  *  never counts it as a helper's match and names no lane for it (attack F4),
- *  and a search that names its kind finds it in its lane. */
-export const LANE_OWN_KINDS: readonly string[] = [...REPORT_KINDS, ...CLIENT_KINDS]
+ *  and a search that names its kind finds it in its lane. Not a compaction
+ *  summary: one that carries an agent id is that subagent's trail (D1907). */
+export const LANE_OWN_KINDS: readonly string[] = [...REPORT_KINDS, ...[...CLIENT_KINDS].filter((k) => k !== COMPACTION_SUMMARY_KIND)]
 
 /** The checkout a placed lane names: null for the main checkout, the
  *  worktree's registered name otherwise. Throws on a name that is no
@@ -212,10 +215,12 @@ export function laneRowsSql(db: RegistryHandle, lane: PlacedLane, p: string, rea
   // the helpers' trails.
   parts.push(`(${notImported} AND (${p}session_key IN (${placed()})${isMain ? ` OR ${neverHeld}` : ''})`
     + ` AND (${j('_writer_agent_id')} IS NULL OR ${reportKinds}))`)
-  // Each worker's report, by the parent link of its registration.
+  // Each worker's report, by the parent link of its registration, and the
+  // client's summary of the worker's own conversation, which names no agent.
   if (registry && registryHasColumn(db, 'kind') && registryHasColumn(db, 'parent_session')) {
     parts.push(`(${p}session_key IN (SELECT sw.session_id FROM session_registry sw WHERE sw.kind = 'worker'`
-      + ` AND sw.parent_session IN (${placed()})) AND ${reportKinds})`)
+      + ` AND sw.parent_session IN (${placed()}))`
+      + ` AND (${reportKinds} OR (${j('kind')} = '${COMPACTION_SUMMARY_KIND}' AND ${j('_writer_agent_id')} IS NULL)))`)
   }
   // The entries imported by a session of the lane; for main also by no
   // session the registry places.

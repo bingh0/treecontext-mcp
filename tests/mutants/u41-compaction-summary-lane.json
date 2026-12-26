@@ -1,0 +1,119 @@
+[
+ {
+  "name": "u41 D1905 [1]: the hook does not stage the subagent the event names",
+  "file": "src/hooks/post-compact.ts",
+  "find": "    ...(writer.agentId !== undefined ? writer : {}),\n",
+  "replace": "",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "a subagent's compaction summary is found in the subagent's own lane",
+  "note": "u41-compaction-summary-lane, 2026-12-26"
+ },
+ {
+  "name": "u41 D1908 [2]: an agent type alone names a subagent",
+  "file": "src/hooks/post-compact.ts",
+  "find": "    ...(writer.agentId !== undefined ? writer : {}),\n",
+  "replace": "    ...writer,\n",
+  "test": "tests/subagent-compaction-summary.test.ts",
+  "filter": "an agent type with no agent id",
+  "note": "u41-compaction-summary-lane, 2026-12-26"
+ },
+ {
+  "name": "u41 D1908 [3]: a subagent's summary is stamped the client's with an id beside it",
+  "file": "src/server/ingestion.ts",
+  "find": "if (isClientKind(row.kind) && !(row.kind === COMPACTION_SUMMARY_KIND && row.agentId != null)) {",
+  "replace": "if (isClientKind(row.kind)) {",
+  "test": "tests/subagent-compaction-summary.test.ts",
+  "filter": "every PostCompact that names an agent",
+  "note": "u41-compaction-summary-lane, 2026-12-26"
+ },
+ {
+  "name": "u41 D1908 [4]: a side call that names an agent is stamped as that agent's",
+  "file": "src/server/ingestion.ts",
+  "find": "if (isClientKind(row.kind) && !(row.kind === COMPACTION_SUMMARY_KIND && row.agentId != null)) {",
+  "replace": "if (isClientKind(row.kind) && row.agentId == null) {",
+  "test": "tests/client-kinds.test.ts",
+  "filter": "stamps every client kind",
+  "note": "u41-compaction-summary-lane, 2026-12-26"
+ },
+ {
+  "name": "u41 D1907 [5]: the lane's search reads a subagent's compaction summary",
+  "file": "src/persistence/lane-scope.ts",
+  "find": "...[...CLIENT_KINDS].filter((k) => k !== COMPACTION_SUMMARY_KIND)]",
+  "replace": "...CLIENT_KINDS]",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "a subagent's compaction summary is found in the subagent's own lane",
+  "note": "u41-compaction-summary-lane, 2026-12-26"
+ },
+ {
+  "name": "u41 D1910 [6]: a worker's own compaction summary is not found by the session that started it",
+  "file": "src/persistence/lane-scope.ts",
+  "find": " AND (${reportKinds} OR (${j('kind')} = '${COMPACTION_SUMMARY_KIND}' AND ${j('_writer_agent_id')} IS NULL)))`)",
+  "replace": " AND ${reportKinds})`)",
+  "test": "tests/subagent-compaction-summary.test.ts",
+  "filter": "its session's own and its worker's",
+  "note": "u41-compaction-summary-lane, 2026-12-26"
+ },
+ {
+  "name": "u41 D1907 [7]: the summary of a worker's subagent is found by the session that started the worker",
+  "file": "src/persistence/lane-scope.ts",
+  "find": "'${COMPACTION_SUMMARY_KIND}' AND ${j('_writer_agent_id')} IS NULL)",
+  "replace": "'${COMPACTION_SUMMARY_KIND}')",
+  "test": "tests/subagent-compaction-summary.test.ts",
+  "filter": "its session's own and its worker's",
+  "note": "u41-compaction-summary-lane, 2026-12-26"
+ },
+ {
+  "name": "u41 D1909 [8]: the fold looks for a key that holds the agent",
+  "file": "src/flat-store.ts",
+  "find": ").get(treeId, sessionOf(meta), fp, agent) as",
+  "replace": ").get(treeId, anchorKeyOf(meta), fp, agent) as",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "delivered again is one entry in its own lane",
+  "note": "u41-compaction-summary-lane, 2026-12-26"
+ },
+ {
+  "name": "u41 D1909 [9]: the fold reads the session's rows whoever wrote them",
+  "file": "src/flat-store.ts",
+  "find": "         AND COALESCE(json_extract(metadata_json, '$._writer_agent_id'), json_extract(metadata_json, '$._handoff_claims._writer_agent_id'), '') = ?\n",
+  "replace": "         AND ? IS NOT NULL\n",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "delivered again is one entry in its own lane",
+  "note": "u41-compaction-summary-lane, 2026-12-26"
+ },
+ {
+  "name": "u41 D1909 [10]: a handoff's claim of the agent is not read",
+  "file": "src/flat-store.ts",
+  "find": "json_extract(metadata_json, '$._handoff_claims._writer_agent_id'), '') = ?\n",
+  "replace": "'') = ?\n",
+  "test": "tests/subagent-compaction-summary.test.ts",
+  "filter": "a handoff: each lane's second copy",
+  "note": "u41-compaction-summary-lane, 2026-12-26"
+ },
+ {
+  "name": "u41 D1909 [11]: a restored copy of a subagent's summary is told by the client's name",
+  "file": "src/flat-store.ts",
+  "find": "${agent === '' ? `AND json_extract(metadata_json, '$._writer') = '${CLIENT_WRITER}'` : ''})`",
+  "replace": "AND json_extract(metadata_json, '$._writer') = '${CLIENT_WRITER}')`",
+  "test": "tests/subagent-compaction-summary.test.ts",
+  "filter": "a restore: each lane's second copy",
+  "note": "u41-compaction-summary-lane, 2026-12-26"
+ },
+ {
+  "name": "u41 D1910 [16]: a subagent's summary says it is the session's",
+  "file": "src/persistence/session-registry.ts",
+  "find": "    if (typeof agentId === 'string' && agentId !== '') return `Claude Code's summary at a compaction of a subagent",
+  "replace": "    if (false) return `Claude Code's summary at a compaction of a subagent",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "a subagent's compaction summary is found in the subagent's own lane",
+  "note": "u41-compaction-summary-lane, 2026-12-26"
+ },
+ {
+  "name": "u41 D1910 [17]: a neighbour in a window does not say it is a subagent's",
+  "file": "src/flat-store.ts",
+  "find": "clientKindLine(meta?.['kind'], row.created_at, meta?.['_writer_agent_id'])",
+  "replace": "clientKindLine(meta?.['kind'], row.created_at)",
+  "test": "tests/subagent-compaction-summary.test.ts",
+  "filter": "a window round the session's own turn",
+  "note": "u41-compaction-summary-lane, 2026-12-26"
+ }
+]

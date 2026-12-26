@@ -61,7 +61,8 @@ library consumers ─ FlatStore.open()  (no server, no hooks, same store)
   (`applyClaudeHookBlock`, `server/installer.ts`): SessionStart on the
   `startup`, `resume`, `clear` and `compact` matchers (reminder, then
   session-start), PreCompact, PostCompact (Claude Code's block alone: the
-  compaction's summary, one `compaction-summary` row, D1640), PostToolUse,
+  compaction's summary, one `compaction-summary` row, D1640, a subagent's in
+  that subagent's lane, D1905), PostToolUse,
   PostToolUseFailure and
   PostToolBatch (one script for the three, by `hook_event_name`: a failed
   call, D400, and the batch's account of calls no event of their own

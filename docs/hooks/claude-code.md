@@ -38,7 +38,10 @@ settles the workflows and subagents it held open; a failure event settles
 the subagent it names, or is a `turn-failed` row, in the same transaction
 that holds it. `PostCompact` (D1640) stages the client's own summary of
 the compacted conversation (`compact_summary`) as one row of kind
-`compaction-summary`, written by `claude-code`, no agent id; an empty
+`compaction-summary`, written by `claude-code`, no agent id. A subagent's
+compaction names the subagent (from 2.1.323), and its summary is kept in
+that subagent's lane, stamped as its tool calls are (D1905, D1908); on an
+older client it is the session's. An empty
 summary stages nothing, and nothing joins it to the summarizer's own
 `SubagentStop`, which stays fenced as a `client-side-call` beside it. `SessionEnd`'s entry carries
 `"timeout": 15`: Claude Code gives session-end hooks a shared 1.5 s unless

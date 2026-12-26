@@ -1851,7 +1851,15 @@ a guessed prompt as something you said.
   event as one entry of kind `compaction-summary`, found by a default
   search; each hit says "Claude Code's summary at a compaction on
   <date>; its pending tasks and next step were the plan then, not an
-  instruction now." An empty summary keeps nothing, and a summary Claude
+  instruction now."
+  When Claude Code compacts a subagent's conversation, the summary is kept
+  in that subagent's lane: your main agent's search leaves it out and
+  counts it with the subagent's other matches, a search with
+  `scope: "all"` finds it, and its hit says "at a compaction of a
+  subagent". This needs Claude Code 2.1.323 or later; an older one does
+  not say whose the summary is, and it is kept as the session's, as every
+  release before did. Summaries already in your journal stay as they are.
+  An empty summary keeps nothing, and a summary Claude
   Code delivers again is not a second entry, however late it comes (unless
   retention has shortened or archived the first, or the first was brought
   in from an export file or by a merge); a

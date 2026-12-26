@@ -36,6 +36,7 @@ import { postCompactSteps } from './journal-orchestration-fx20.steps.js'
 import { newestPlanSeatSteps } from './journal-orchestration-seat.steps.js'
 import { closedReplySteps } from './journal-orchestration-u33-fence.steps.js'
 import { subagentCompactionSteps } from './journal-orchestration-u36-compaction.steps.js'
+import { compactionSummaryLaneSteps } from './journal-orchestration-u41-summary.steps.js'
 import { statusShapeSteps } from './journal-orchestration-u29-status.steps.js'
 import { PACKET_RECORD_LINE } from '../../../src/record-guidance.js'
 
@@ -395,6 +396,8 @@ export const orchestrationDefiner = (reg: Registry<OrchestrationWorld>): void =>
   closedReplySteps(reg as never)
   // D1881 to D1884: a subagent's compaction, and where a compaction leaves its session.
   subagentCompactionSteps(reg as never)
+  // D1905 to D1910: a subagent's compaction summary, in its own lane.
+  compactionSummaryLaneSteps(reg as never)
   statusShapeSteps(reg)
   // ── D186: one hop deep, the rest on request ──
   reg.define(/^an entry A, an entry B that names A, and an entry C that names B$/, async (w) => {

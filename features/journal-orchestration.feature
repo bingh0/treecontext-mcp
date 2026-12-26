@@ -195,6 +195,32 @@ Feature: Orchestration inside one store — lanes that stay their own
     When every event reaches the hooks and is ingested
     Then the store holds one entry of the kind "compaction-summary" for that compaction, at its first moment, and one for the second compaction
 
+  @D1905 @D1907 @D1908 @D1640 @D1617 @D374
+  Scenario Outline: a subagent's compaction summary is found in the subagent's own lane, not in its session's
+    Given a session of the main checkout as Claude Code sent it, in which a <subagent> was compacted
+    When the hooks install writes receive every event of that session, and ingestion runs
+    Then the store holds one entry of the kind "compaction-summary", holding the summary the client sent, in that subagent's lane as its tool calls are, and none that is the session's
+    And the main agent's search for that summary's words does not return it, and the reply counts it among that subagent's matches
+    And the same search with scope "all" finds it, saying that it is Claude Code's summary at a compaction of a subagent, not of the session
+    And the trail of that subagent holds it, and an export by its id gives it whole
+
+    Examples:
+      | subagent                                   |
+      | subagent working in a worktree of its own  |
+      | subagent working in the main checkout      |
+      | workflow subagent in a worktree of its own |
+    # Claude Code names the subagent in its compaction's events from
+    # 2.1.323. Below that nothing says whose the summary is, and it is kept
+    # as the session's, a known limit. Entries filed that way before stay
+    # as they are.
+
+  @D1909 @D1784
+  Scenario: a subagent's compaction summary delivered again is one entry in its own lane, whatever another lane holds
+    Given a session of the main checkout as Claude Code sent it, in which a subagent working in a worktree of its own was compacted
+    And the hooks install writes received every event of that session, and ingestion ran
+    When an hour later the subagent's summary is delivered again, then the same words as the session's own summary, then as another subagent's, each of them twice
+    Then the store holds three entries of the kind "compaction-summary", one in each of the three lanes, the first subagent's at its first moment
+
   @D1612 @D1615
   Scenario: the client's answer to /btw and its /recap synopsis are fenced
     Given the recorded session "sidecall-others", in which the developer types /btw and then /recap

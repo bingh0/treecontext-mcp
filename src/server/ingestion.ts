@@ -41,7 +41,7 @@ import {
   RECOVERY_HITS_PER_QUERY, RECOVERY_SNAPSHOT_ID_KEY, RECOVERY_STAGING_ID_KEY, type RecoveryHit,
   RECOVERY_QUOTES_FENCED_KEY,
 } from '../persistence/recovery-snapshot.js'
-import { laneWriterOfAgent, isClientKind, CLIENT_WRITER } from '../persistence/session-registry.js'
+import { laneWriterOfAgent, isClientKind, CLIENT_WRITER, COMPACTION_SUMMARY_KIND } from '../persistence/session-registry.js'
 import { SUBAGENT_SUMMARY_KIND } from '../handoff.js'
 import { workerLaneOf, legWriterOf } from '../persistence/leg-registry.js'
 import { placedLaneOf } from '../persistence/lane-scope.js'
@@ -994,8 +994,10 @@ export class IngestionLoop {
           // the SubagentStop hook staged, a compaction summary the
           // PostCompact hook staged with no agent id, the legacy
           // `internal-summary`) is the client's, `claude-code`, never the
-          // unregistered agent id's nor a fork label's.
-          if (isClientKind(row.kind)) {
+          // unregistered agent id's nor a fork label's. D1905: a compaction
+          // summary that names an agent is that subagent's, a row of its
+          // lane like its others, stamped below as they are.
+          if (isClientKind(row.kind) && !(row.kind === COMPACTION_SUMMARY_KIND && row.agentId != null)) {
             meta._writer = CLIENT_WRITER
             if (row.agentId != null) meta._writer_agent_id = row.agentId
             meta._writer_src = 'hook'

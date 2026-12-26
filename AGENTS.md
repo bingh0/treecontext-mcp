@@ -734,9 +734,16 @@ node dist/server/cli.js doctor      # after a build
   subagent's and the main agent's) identical calls keep a row each
 - Content in `nodes.content` may be zstd-encoded — decode with
   `persistence/content-codec.ts`, never assume plain text
+- A subagent's compaction summary is a row of its own lane (D1905 to D1908):
+  the PostCompact hook stages the payload's `agent_id`, and `agent_type` with
+  it only, never alone (`--agent` sets it on the session's own); the drain
+  stamps it by `agentStampOf`, never `claude-code` with an id beside it. The
+  lane's search reads no such row (`LANE_OWN_KINDS`) and counts it with the
+  trail
 - A compaction's summary is one entry, however late the client delivers it
   again (D1784): `compactionSummaryHeld` (flat-store.ts) folds it into the
-  session's summary of the same text with no time limit, the first keeping
+  lane's summary of the same text (session and agent id, D1909, never the
+  writer, which a late placement changes) with no time limit, the first keeping
   its moment; the drain reads this store's own summaries alone, an import
   and a merge also a copy landed as a side call (so a redelivery after a
   restore or a merge brought the first in, or after retention demoted or
