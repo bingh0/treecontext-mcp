@@ -1538,13 +1538,14 @@ export function createServer(
         const relevanceOrdered = sort_by === undefined || sort_by === 'relevance'
         if (recency_weight !== undefined) queryOpts.recencyWeight = recency_weight
         if (sort_by === 'chronological' || sort_by === 'reverse_chronological') queryOpts.listing = sort_by
-        // The weight this call is served at, for the telemetry line below.
-        const effectiveRecency = recencyAsked(queryOpts, SERVED_RULE)
         if (adaptive) {
           queryOpts.adaptive = true
           if (adaptive_max !== undefined) queryOpts.adaptiveMax = adaptive_max
           queryOpts.onAdaptive = (m) => { adaptiveMeta = m }
         }
+        // The weight this call is served at, for the telemetry line below
+        // (read once the call's adaptive and its listing are known).
+        const effectiveRecency = recencyAsked(queryOpts, SERVED_RULE)
         // Spec amendment 2026-07-05: the window is on at the MCP layer only
         // (the served rule's); explicit 0 opts out.
         if (conversation_window !== undefined) queryOpts.conversationWindow = conversation_window

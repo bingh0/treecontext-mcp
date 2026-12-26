@@ -506,5 +506,32 @@
   "test": "tests/search-page-weights.test.ts",
   "filter": "a call that weighs an agent's prose weighs the reports with it",
   "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 wiring [the telemetry's weight]: an adaptive call is recorded at the served recency",
+  "file": "src/server/server.ts",
+  "find": "        const effectiveRecency = recencyAsked(queryOpts, SERVED_RULE)\n",
+  "replace": "        const effectiveRecency = recencyAsked({ ...queryOpts, adaptive: false }, SERVED_RULE)\n",
+  "test": "tests/server/query-telemetry.test.ts",
+  "filter": "an adaptive query is served and recorded without the recency default",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 wiring [the shadow]: the shadow search is re-ranked by namespace",
+  "file": "src/server/server.ts",
+  "find": "              delete shadowOpts.namespaceWeights\n",
+  "replace": "              // taken out by the mutant\n",
+  "test": "tests/server/query-telemetry.test.ts",
+  "filter": "the shadow is the page as ranked",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 wiring [the shadow's weight]: the shadow of a fused reply keeps the reply's recency",
+  "file": "src/server/server.ts",
+  "find": "              const shadowOpts = { ...queryOpts, conversationWindow: 0, recencyWeight: shadowWeight }\n",
+  "replace": "              const shadowOpts = { ...queryOpts, conversationWindow: 0 }\n",
+  "test": "tests/server/query-telemetry.test.ts",
+  "filter": "the shadow of a fused reply is searched at no recency",
+  "note": "s1-one-ranking-function, 2026-12-26"
  }
 ]

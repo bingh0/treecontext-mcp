@@ -38,10 +38,12 @@
  *    rule with recency turned the other way (off where the reply had it, the
  *    served weight where the call turned it off), no adaptive count, no
  *    window and no namespace weights;
- *  - the benches (bench/start-reads.ts, bench/arms/mature-journal.ts): the
- *    library's rule with the served recency named (`SERVED_RULE.recency`);
- *    the other bench arms (lme, code-fixture, cap-cost, the retrievers): the
- *    library's rule as it is.
+ *  - the benches: bench/start-reads.ts the served rule with no window (its
+ *    own check of whether a search matches a pointer: the library's, with no
+ *    placement); bench/arms/mature-journal.ts the library's rule with the
+ *    served recency named (`SERVED_RULE.recency`) or the sweep's; the other
+ *    arms (lme, code-fixture, cap-cost, the retrievers) the library's rule
+ *    as it is.
  *
  * To try another number, hand a search another rule (`QueryOptions.rule`):
  * nothing else has to be written again.
