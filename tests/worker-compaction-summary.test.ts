@@ -16,9 +16,10 @@ import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { CLIENT_WRITER, COMPACTION_SUMMARY_KIND, registerSelf, registerSubagent, type GitSelf } from '../src/persistence/session-registry.js'
 import { composeBreadcrumbs, SEARCH_ASIDE_LIMIT, SEARCH_ONE_LANE, type TrailMatch } from '../src/search-aside.js'
 import { mergeStores } from '../src/tools/store-merge.js'
-import { drainStaging, openCaptureWorld, type CaptureWorld } from './journal/capture-harness.js'
+import { mintTicket, TICKET_ENV } from '../src/ticket.js'
+import { drainStaging, openCaptureWorld, runHook, type CaptureWorld } from './journal/capture-harness.js'
 import { recordedSession, replayRecordedSession } from './journal/standins.js'
-import { summariesIn } from './journal/steps/journal-orchestration-u41-summary.steps.js'
+import { laneStampOf, summariesIn } from './journal/steps/journal-orchestration-u41-summary.steps.js'
 
 const defers: Array<() => unknown> = []
 afterEach(async () => { for (const f of defers.splice(0).reverse()) await f() })
@@ -140,6 +141,30 @@ describe('what a session is told of its workers\' compactions (D1912, D1913)', (
         .toBe("3 more matches lie in subagents' and workers' trails, which this search does not return: 2 outside any workflow run, 1 in the compaction summaries of workers.")
     }
   })
+})
+
+describe('a worker no door started, which claims its ticket through its session-start hook (D1912)', () => {
+  it('its own compaction summary is in its lane as its tool calls are, though the client names an agent type, and is counted to the session it names as its parent', async () => {
+    const w = { defer: (f: () => unknown) => { defers.push(f) } } as CaptureWorld
+    await openCaptureWorld(w)
+    registerSelf(w.store!.store.database, 'm', MAIN, 1)
+    const events = recordedSession('2.1.358', 'cd-into-worktree-then-compact.ndjson')
+    const env = { [TICKET_ENV]: mintTicket({ run: 'r-docs', key: 'doctor-table', role: 'builder', parent: { id: 'm', cli: 'claude-code' } }) }
+    replayRecordedSession(w, events, { env })
+    // The recorded event with what `claude --agent reviewer` puts on every
+    // event of a session (D1881): the type, and no id.
+    const sent = events.find((e) => e['hook_event_name'] === 'PostCompact')!
+    runHook(w, 'post-compact', { ...sent, cwd: w.proj, agent_type: 'reviewer', compact_summary: 'the reviewer\'s okapi' }, env)
+    await drainStaging(w)
+    const call = JSON.parse((w.store!.store.database.prepare("SELECT metadata_json AS m FROM nodes WHERE json_extract(metadata_json, '$.tool_name') = 'Bash' LIMIT 1").get() as { m: string }).m) as Record<string, unknown>
+    const lane = laneStampOf(call)
+    expect(lane).toMatchObject({ writer: 'builder', agent: 'worker', src: 'declared' })
+    expect(summariesIn(w as never).map((r) => [r.text, r.session, laneStampOf(r.meta)])).toEqual([
+      [sent['compact_summary'], sent['session_id'], lane], ['the reviewer\'s okapi', sent['session_id'], lane],
+    ])
+    expect(await w.store!.query('okapi', { topK: 20, lane: 'main' })).toEqual([])
+    expect(w.store!.searchAside('okapi', 'main').trails).toEqual([{ run: null, agent_id: 'worker', writer: 'builder', matches: 1, worker_session: sent['session_id'] }])
+  }, 120_000)
 })
 
 describe('how a reply words the workers\' group (D1913)', () => {
