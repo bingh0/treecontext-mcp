@@ -196,5 +196,14 @@
   "test": "tests/other-hooks.test.ts",
   "filter": "a start of Codex CLI, or of a hook that names no client",
   "note": "u40-other-hooks-told, after the review, 2026-12-26; docs/build/beta.6/u40-other-hooks-told.md"
+ },
+ {
+  "name": "u40 D1896 [9]: a blank text in the answer's place is passed over",
+  "file": "src/other-hooks.ts",
+  "find": "    if (response === undefined) continue\n",
+  "replace": "    if (composeToolText(response) === '') continue\n",
+  "test": "tests/other-hooks.test.ts",
+  "filter": "an answer counts only where it is both short and without the answer's head",
+  "note": "u40-other-hooks-told, after the review, 2026-12-26; docs/build/beta.6/u40-other-hooks-told.md"
  }
 ]

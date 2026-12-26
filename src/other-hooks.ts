@@ -89,8 +89,9 @@ export function sightingsOf(batch: Record<string, unknown>, own: (callId: string
     const m = typeof name === 'string' ? JUDGED_TOOL.exec(name) : null
     if (m === null || typeof id !== 'string') continue
     const at = { tool: m[2]!, server: m[1]! }
+    // Nothing said of what the model was given; a blank text is something said.
+    if (response === undefined) continue
     const given = composeToolText(response)
-    if (given === '') continue
     const row = own(id)
     if (row === undefined) {
       if (given.startsWith(`PreToolUse:${String(name)} hook error:`)) out.push({ sign: 'refused', ...at, words: given.trim().slice(0, REFUSAL_WORDS_CHARS) })

@@ -92,6 +92,9 @@ describe('D1896: what counts', () => {
     expect(signs(call(text(answer.slice(0, 199))))).toEqual(['replaced query'])
     // Another text of over half the length.
     expect(signs(call(text('z'.repeat(Math.ceil(answer.length / 2)))))).toEqual([])
+    // A blank text in the answer's place.
+    expect(signs(call(''))).toEqual(['replaced query'])
+    expect(signs(call(text('')))).toEqual(['replaced query'])
     // Nothing said of what the model was given.
     expect(signs(call(undefined))).toEqual([])
   })
