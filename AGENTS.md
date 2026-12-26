@@ -1149,7 +1149,8 @@ node dist/server/cli.js doctor      # after a build
   write of install's goes through them and reports `unchanged` where they say
   nothing was written. A file install writes whole goes
   through `keepEditedCopy` first (D1762, D1890), which keeps a copy of one
-  the developer edited and of one install's record does not name
+  the developer edited and of one install's record does not name; where it
+  throws no copy could be made, and the file is never replaced (D1892)
 - Every read of a settings file's hooks goes through `hookEntries`, and every
   removal through `stripOwnedHooks` (D1853): a developer's file holds null
   groups, groups with no `hooks` list and entries with no command. Whose a
