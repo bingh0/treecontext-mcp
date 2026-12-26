@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Recency sweep: what does the recency fusion weight do on a mature
- * journal? (D56 ruled 0.5, the served DEFAULT_RECENCY_WEIGHT, for
+ * journal? (D56 ruled 0.5, the served recency of search-page.ts, for
  * orientation; the mature-journal arm is the first to price it on lookups,
  * and D273 lowered it to 0.25 on this sweep.)
  *
@@ -26,7 +26,7 @@
 import { pairedCompare } from './lib/paired.js'
 import { sigmasCell } from './lib/report.js'
 import { scoreMatureJournal, type MatureScore } from './arms/mature-journal.js'
-import { DEFAULT_RECENCY_WEIGHT } from '../src/server/query-telemetry.js'
+import { SERVED_RULE } from '../src/search-page.js'
 
 const DEFAULT_WEIGHTS = [0.5, 0.35, 0.25, 0.1, 0]
 /** How deep the fresh plan's rank is read. */
@@ -39,7 +39,7 @@ const mean = (xs: number[]): number => (xs.length ? xs.reduce((a, b) => a + b, 0
 async function main(): Promise<void> {
   const argv = process.argv
   const arg = (name: string): string | undefined => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined)
-  const reference = Number(arg('--reference') ?? DEFAULT_RECENCY_WEIGHT)
+  const reference = Number(arg('--reference') ?? SERVED_RULE.recency)
   const weights = (arg('--weights') ? arg('--weights')!.split(',').map(Number) : DEFAULT_WEIGHTS)
     .filter(w => Number.isFinite(w) && w >= 0)
   if (!weights.includes(reference)) weights.push(reference)

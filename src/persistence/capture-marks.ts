@@ -83,8 +83,8 @@ export function isToolsDoorRow(meta: Record<string, unknown> | null | undefined)
 export const DOOR_SQL_IMPORT_DEPTH = 3
 
 /**
- * `isToolsDoorRow` as SQL over a metadata column `m` that holds valid JSON,
- * for a reader that cannot parse each row (the search's score, D1916). The
+ * `isToolsDoorRow` as SQL over a metadata column `m`, for a reader that
+ * cannot parse each row (the search's score, D1916). The
  * text test comes first: nearly no row names that door, and a row whose
  * text does not hold it was not written through it at any depth
  * (metadata_json is JSON.stringify's own text). Its limit: the door is

@@ -76,7 +76,7 @@ export function isSummaryRow(meta: Record<string, unknown> | null | undefined): 
 
 /**
  * `isSummaryRow` as SQL (D1916), for a row whose words sit in the prose
- * column and whose metadata `m` is valid JSON: the search reads a subagent's
+ * column (`m` its metadata column): the search reads a subagent's
  * report by the row's own marks, so its weight is a number of its own with
  * no column of its own and no migration.
  *

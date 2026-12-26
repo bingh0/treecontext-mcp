@@ -77,13 +77,14 @@ const PROSE_COLUMN = columnIndex('assistant_text')
  * against a store that has one). `n` is the alias prefix of `nodes`; bind
  * `scoreParams` to its placeholders, in order.
  *
- * CASE, never AND: it alone promises the order of evaluation, so no JSON
- * function reads a row of another column or one whose metadata is not JSON.
+ * CASE, never AND: it alone promises the order of evaluation, so the row's
+ * metadata is read only where its words sit in the prose column. (That it is
+ * JSON the store's own index over it holds: idx_nodes_resume_pointers
+ * refuses a write of any other text.)
  */
 export function scoreSql(n: string = 'n.'): string {
-  const m = `${n}metadata_json`
   return 'bm25(nodes_fts, ?, '
-    + `CASE WHEN ${n}index_col IS NOT ${String(PROSE_COLUMN)} THEN ? WHEN NOT json_valid(${m}) THEN ? WHEN ${summaryRowSql(m)} THEN ? ELSE ? END`
+    + `CASE WHEN ${n}index_col IS NOT ${String(PROSE_COLUMN)} THEN ? WHEN ${summaryRowSql(`${n}metadata_json`)} THEN ? ELSE ? END`
     + ', ?, ?)'
 }
 
@@ -98,5 +99,5 @@ export function scoreParams(overrides: RoleWeights | undefined, weights: Ranking
   // Laid over as `roleWeightVector` lays them: a key the call names wins, whatever it holds.
   const w = { user: weights.user, assistant: weights.assistant, tool: weights.tool, note: weights.note, ...overrides }
   const summary = overrides !== undefined && 'assistant' in overrides ? w.assistant : weights.summary
-  return [w.user, w.assistant, w.assistant, summary, w.assistant, w.tool, w.note]
+  return [w.user, w.assistant, summary, w.assistant, w.tool, w.note]
 }
