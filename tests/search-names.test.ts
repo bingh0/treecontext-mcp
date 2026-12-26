@@ -231,6 +231,17 @@ describe('through the query tool', () => {
     expect(trailsOf(await query({ query: 'csrf _ token __' })).map((l) => l['holds'])).toEqual(['2 of the 2 words'])
   })
 
+  it('a search of a named run by a subagent carries nothing beside its hits, by the session\'s own agent the count line alone (D590, D1929)', async () => {
+    const { db, store, helper, query } = await rig()
+    store.openWorkflowRun({ sessionId: 'S1', launch: { run: 'r7', taskId: 't1', label: null, transcriptDir: null }, at: 2, agentId: null, agentType: null, launchCallId: 'c1', sessionTranscript: null })
+    helperOf(db)
+    await helper('csrf token', 'a1')
+    expect(Object.keys(await query({ query: 'csrf token', run: 'r7' })).sort()).toEqual(['fence', 'lanes_with_no_summary', 'results', 'scope'])
+    // Live and alone: the caller is that subagent.
+    registerSubagent(db as never, 'S1', 'a2', 'tester', where, 4)
+    expect(Object.keys(await query({ query: 'csrf token', run: 'r7' })).sort()).toEqual(['fence', 'results', 'scope'])
+  })
+
   it('a word set aside as too common is said as that, beside a name and at no other time (D54, D1926)', async () => {
     const { db, own, helper, query } = await rig()
     helperOf(db)

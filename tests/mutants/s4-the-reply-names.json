@@ -340,5 +340,14 @@
   "test": "tests/search-names.test.ts",
   "filter": "an underscore standing alone",
   "note": "s4-the-reply-names, after the review, 2026-12-26"
+ },
+ {
+  "name": "s4 D1929 [39]: a subagent's search of a named run is told what the session's own agent is",
+  "file": "src/server/server.ts",
+  "find": "          if (!toldSubagent) aside = { lane: null }\n        } else if (scope !== 'all') {",
+  "replace": "          aside = { lane: null }\n        } else if (scope !== 'all') {",
+  "test": "tests/search-names.test.ts",
+  "filter": "a search of a named run by a subagent",
+  "note": "s4-the-reply-names, after the review, 2026-12-26"
  }
 ]
