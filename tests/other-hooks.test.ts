@@ -6,7 +6,7 @@
  * installed hooks; here the rule reads each recorded event with the entry the
  * hook composes from it. The events below the census are hand-made models.
  */
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -222,5 +222,27 @@ describe('D1895: Claude Code alone', () => {
     }
     expect(starts('cd-into-worktree-then-compact.ndjson', 'compact')).not.toContain('said once on this machine')
     expect(starts('other-hook-replaces-answers.ndjson', 'startup')).toContain('said once on this machine')
+  })
+
+  const REPLACED = 'other-hook-replaces-answers.ndjson'
+  const markOf = (w: CaptureWorld): string => join(w.home!, '.treecontext', 'other-hooks-told')
+  /** What the developer sees at an open Claude Code session's start. */
+  const claudeStart = (w: CaptureWorld, sessionId: string): string =>
+    replayRecordedSession(w, recordedSession('2.1.358', REPLACED).filter((e) => e['hook_event_name'] === 'SessionStart'), { sessionId, env: { CLAUDE_CODE_ENTRYPOINT: 'cli' } })[0]!.stdout.join('')
+  /** Another writer on the store: no other connection can write, readers read on. */
+  const writeLocked = <T>(w: CaptureWorld, run: () => T): T => {
+    const holder = new DatabaseSync(w.dbPath!)
+    holder.exec('BEGIN IMMEDIATE')
+    try { return run() } finally { holder.exec('ROLLBACK'); holder.close() }
+  }
+
+  it('a start that waits for a store another process writes does not say the line and leaves it to the next start', async () => {
+    const w = await world()
+    replayRecordedSession(w, recordedSession('2.1.358', REPLACED))
+    const waiting = writeLocked(w, () => claudeStart(w, 'u40-waits'))
+    expect(waiting).toContain('the start waits beside the store')
+    expect(waiting).not.toContain('said once on this machine')
+    expect(existsSync(markOf(w))).toBe(false)
+    expect(claudeStart(w, 'u40-after')).toContain('said once on this machine')
   })
 })

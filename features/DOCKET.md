@@ -10110,7 +10110,7 @@ D1896 2026-12-26 [I]
 # the figures are the design's (half, two sightings, 7 days, the four tools) and its attack's (200 characters); by length alone the rule spoke falsely of the client's own handling of long answers, 2 of 4 calls, and with both conditions it is quiet there and on every treecontext call recorded in the repository; held by the scenarios tagged `@D1896` of features/journal-install.feature and tests/other-hooks.test.ts; unit u40-other-hooks-told
 
 D1897 2026-12-26 [I]
-  resp:  the line of `D1895` is shown to the developer (the start's `systemMessage`), never put in the agent's packet, and it quotes nothing another tool wrote; it is said by the first start of any session but a compaction's, in a project whose store holds the sightings, and the file `other-hooks-told` in `~/.treecontext` then marks the machine; a start whose `CLAUDE_CODE_ENTRYPOINT` is `sdk-cli` says nothing and leaves no mark, and any other value, or none, is an open session; where the mark cannot be written nothing is said [I]
+  resp:  the line of `D1895` is shown to the developer (the start's `systemMessage`), never put in the agent's packet, and it quotes nothing another tool wrote; it is said by the first start of any session but a compaction's, in a project whose store holds the sightings and takes the start, and the file `other-hooks-told` in `~/.treecontext` then marks the machine; a start whose `CLAUDE_CODE_ENTRYPOINT` is `sdk-cli` says nothing and leaves no mark, and any other value, or none, is an open session; where the mark cannot be written nothing is said [I]
   ->     structural
   sib:   none -- the one notice spent on a script's `claude -p` that nobody reads is what this prevents, not a behaviour
   serves: N9
