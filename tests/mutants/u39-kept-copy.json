@@ -101,10 +101,28 @@
  {
   "name": "u39-kept-copy D1762 [1]: the folder of the copies can be read by every user of the machine",
   "file": "src/server/installer.ts",
-  "find": "mkdirSync(dir, { recursive: true, mode: 0o700 })",
-  "replace": "mkdirSync(dir, { recursive: true })",
+  "find": "  const dir = join(replaced, backupStamp())\n  try {\n    mkdirSync(dir, { recursive: true, mode: 0o700 })",
+  "replace": "  const dir = join(replaced, backupStamp())\n  try {\n    mkdirSync(dir, { recursive: true })",
   "test": "tests/server/install-kept-copy.test.ts",
   "filter": "copies every file install writes whole",
+  "note": "u39-kept-copy, after the review, 2026-12-26"
+ },
+ {
+  "name": "u39-kept-copy D1892 [1]: a file no copy could be made of is replaced all the same",
+  "file": "src/server/installer.ts",
+  "find": "    throw new Error(`${path} was left as it was:",
+  "replace": "    if (why !== '') return null\n    throw new Error(`${path} was left as it was:",
+  "test": "tests/server/install-kept-copy.test.ts",
+  "filter": "leaves a file it cannot keep a copy of",
+  "note": "u39-kept-copy, after the review, 2026-12-26"
+ },
+ {
+  "name": "u39-kept-copy D1892 [2]: the install stops with the system's bare error",
+  "file": "src/server/installer.ts",
+  "find": "    throw new Error(`${path} was left as it was:",
+  "replace": "    throw e\n    throw new Error(`${path} was left as it was:",
+  "test": "tests/server/install-kept-copy.test.ts",
+  "filter": "leaves a file it cannot keep a copy of",
   "note": "u39-kept-copy, after the review, 2026-12-26"
  }
 ]

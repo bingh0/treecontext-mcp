@@ -1372,8 +1372,9 @@ function wholeFileState(path: string, written: readonly WrittenFile[] = readWrit
  * record) an edit cannot be told from an older build's text, so it is kept
  * too. The copy goes under the store's own home, in a folder dated by the UTC
  * moment. Returns the words install's line for the file adds, or null where
- * there is nothing to keep. A dry run copies nothing and says what an install
- * would (D1891).
+ * there is nothing to keep. Where no copy can be made it throws, naming the
+ * file, so the caller never replaces it (D1892). A dry run copies nothing and
+ * says what an install would (D1891).
  */
 function keepEditedCopy(path: string, content: string, written: readonly WrittenFile[], dryRun: boolean): string | null {
   let current: Buffer
@@ -1387,12 +1388,18 @@ function keepEditedCopy(path: string, content: string, written: readonly Written
     : `the file had been edited since install wrote it: your edited copy ${dryRun ? 'would be' : 'is'} kept at ${copy}`
   if (dryRun) return words(join(replaced, '<UTC moment>', stem))
   const dir = join(replaced, backupStamp())
-  mkdirSync(dir, { recursive: true, mode: 0o700 })
-  for (let n = 1; ; n++) {
-    const dest = join(dir, n === 1 ? stem : `${stem}-${n}`)
-    try { copyFileSync(path, dest, fsConstants.COPYFILE_EXCL); return words(dest) } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'EEXIST' || n > 50) throw e
+  try {
+    mkdirSync(dir, { recursive: true, mode: 0o700 })
+    for (let n = 1; ; n++) {
+      const dest = join(dir, n === 1 ? stem : `${stem}-${n}`)
+      try { copyFileSync(path, dest, fsConstants.COPYFILE_EXCL); return words(dest) } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== 'EEXIST' || n > 50) throw e
+      }
     }
+  } catch (e) {
+    // The system's own words up to the path they name, which is said here whole.
+    const why = (e instanceof Error ? e.message : String(e)).split(', ')[0]
+    throw new Error(`${path} was left as it was: it may hold an edit of yours, and install could not keep a copy of it under ${replaced} (${why}). Once a folder can be made there, run install again`, { cause: e })
   }
 }
 

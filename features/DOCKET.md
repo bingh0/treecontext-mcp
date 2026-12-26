@@ -10108,3 +10108,11 @@ D1891 2026-12-26 [I]
   serves: N9
   touches: D1890 D1762 D51
 # the brief of unit u39-kept-copy (batch 12): "at a dry run (it says what it would copy)"; `D1762`'s dry run said nothing of the copy, so this adds words there and changes no file; built in `keepEditedCopy` (src/server/installer.ts), held by tests/server/install-kept-copy.test.ts
+
+D1892 2026-12-26 [I]
+  resp:  an install that cannot make the copy `D1762` and `D1890` ask for (a file stands where the folder goes, the folder cannot be written, the disk is full) leaves the file as it was, says so naming the file, the folder and the system's reason, and fails as an install that could not write does; it never replaces the file without the copy [I]
+  ->     structural
+  sib:   none -- an install that stops with the system's bare error, and leaves the developer to guess whether the edit is still there, is what this prevents, not a behaviour
+  serves: N9
+  touches: D1890 D1762 D1855
+# note 3 of the review of unit u39-kept-copy (docs/build/beta.6/review-u39-kept-copy.md): the file was left as it was before this row too, and only the words are new; a launcher that cannot be copied still ends the run before any client is wired, as before; built in `keepEditedCopy` (src/server/installer.ts), held by tests/server/install-kept-copy.test.ts
