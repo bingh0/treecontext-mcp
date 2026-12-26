@@ -62,7 +62,9 @@ export interface Size {
 }
 
 export interface CopyReading {
-  entries: number
+  /** The entries of the kept copies, side A's and side B's, and how many of each the other does not hold. */
+  entries: [number, number]
+  alone: [number, number]
   /** The kept copies' schemas, side A's and side B's. */
   schemas: [number, number]
   sets: Record<SetId, Tally>
@@ -127,7 +129,9 @@ export async function judge(a: Side, b: Side, o: { sample?: number | undefined; 
   const same = oneCopy && isDeepStrictEqual(a.rule, b.rule)
   const drawn = drawSearches(a.work.db, o.sample)
   const sets = Object.fromEntries(SET_IDS.map((id) => [id, emptyTally()])) as Record<SetId, Tally>
-  const entries = Number((a.work.db.prepare('SELECT COUNT(*) AS c FROM nodes').get() as { c: number }).c)
+  const [idsHeldA, idsHeldB] = [a, b].map((s) => new Set(s.work.arrivals.map((x) => x.id))) as [Set<string>, Set<string>]
+  const entries: CopyReading['entries'] = [idsHeldA.size, idsHeldB.size]
+  const alone: CopyReading['alone'] = [[...idsHeldA].filter((id) => !idsHeldB.has(id)).length, [...idsHeldB].filter((id) => !idsHeldA.has(id)).length]
   const size: Size = { replies: 0, hits: [0, 0], windows: [0, 0], middle: [0, 0], pagesChanged: 0, entriesSwapped: 0 }
   const lengths: [number[], number[]] = [[], []]
   const left = { ...drawn.left, notThere: 0, notRun: 0 }
@@ -181,7 +185,7 @@ export async function judge(a: Side, b: Side, o: { sample?: number | undefined; 
     throw new JudgeError('most searches could not be run on a copy: a copy judged as it was kept may lack something this checkout\'s search reads')
   }
   size.middle = [middle(lengths[0]), middle(lengths[1])]
-  return { entries, schemas: o.schemas ?? [SCHEMA_HEAD, SCHEMA_HEAD], sets, read: drawn.read, size, searches: drawn.searches.length, left }
+  return { entries, alone, schemas: o.schemas ?? [SCHEMA_HEAD, SCHEMA_HEAD], sets, read: drawn.read, size, searches: drawn.searches.length, left }
 }
 
 /** The pointer an orientation search's seat goes to at the copy's moment (D1776, D1777), asked of the store pointer by
@@ -232,6 +236,8 @@ function setRows(sets: Record<SetId, Tally>, read: Record<SetId, Read>): string[
     return `| ${id} | ${SETS[id].says} | ${SETS[id].favours} | ${r.read} of ${r.there} | ${t.n} | ${t.onA} | ${t.onB} | ${t.firstA} | ${t.firstB} | ${t.left} | ${t.came} | ${pText(m.p)} | ${m.leans} | ${said} |`
   })
 }
+/** Said of two copies of different entries, in the words bench/README.md has. */
+export const NOT_THE_SAME = 'Entries that came or went move pages by themselves, so no outcome below is the change\'s alone: compare a copy with its own migration, or two copies of one moment.'
 /** Said of a run that read a sample, in the words bench/README.md has. */
 export const ON_A_SAMPLE = '"holds, on a sample" is not "holds": another sample of the same journal may be flagged, so read the set whole before you build on it.'
 const HEAD = ['| set | looked for | favours | read | n | on page, A | on page, B | first, A | first, B | left | came | p | leans | outcome |', '|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---|']
@@ -251,7 +257,8 @@ export function renderJudgement(r: JudgeReport): string {
   l.push(r.mode === 'rules'
     ? 'two rules over the same copies: A is the rule judged against, B the rule judged'
     : 'one rule over two copies of one journal: A is the copy before, B the copy after')
-  r.copies.forEach((c, i) => l.push(`copy ${letter(i)}: ${c.entries} entries, schema ${c.schemas[0]}${c.schemas[0] === c.schemas[1] ? '' : ` against ${c.schemas[1]}`}; ${c.searches} searches run on each side; left out: ${c.left.repeats} repeated calls, ${c.left.repliesNotRead} recorded calls whose reply does not read whole, ${c.left.notThere} sought entries not there at the moment, ${c.left.notRun} searches that could not be run`))
+  r.copies.forEach((c, i) => l.push(`copy ${letter(i)}: ${c.entries[0]} entries${r.mode === 'copies' ? ` against ${c.entries[1]}` : ''}, schema ${c.schemas[0]}${c.schemas[0] === c.schemas[1] ? '' : ` against ${c.schemas[1]}`}; ${c.searches} searches run on each side; left out: ${c.left.repeats} repeated calls, ${c.left.repliesNotRead} recorded calls whose reply does not read whole, ${c.left.notThere} sought entries not there at the moment, ${c.left.notRun} searches that could not be run`))
+  for (const c of r.copies) if (c.alone[0] + c.alone[1] > 0) l.push(`THE TWO COPIES DO NOT HOLD THE SAME ENTRIES: ${c.alone[0]} are in A alone and ${c.alone[1]} in B alone. ${NOT_THE_SAME}`)
   l.push('', `## All copies together`, '', ...HEAD, ...setRows(together(r.copies), readTogether(r.copies)))
   l.push('', 'The replies to the searches agents made, in characters:', '', '| copy | replies | hits, A | hits, B | windows, A | windows, B | middle reply, A | middle reply, B | pages changed | entries swapped |', '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|')
   r.copies.forEach((c, i) => l.push(`| ${letter(i)} | ${c.size.replies} | ${c.size.hits[0]} | ${c.size.hits[1]} | ${c.size.windows[0]} | ${c.size.windows[1]} | ${c.size.middle[0]} | ${c.size.middle[1]} | ${c.size.pagesChanged} | ${c.size.entriesSwapped} |`))

@@ -182,6 +182,14 @@ rule (a migration that moves words between the index columns):
 npm run bench:judge -- copies --before <kept.db> --after migrated
 ```
 
+`--after` may also name another kept copy. Two copies of different days differ
+by the days as well: a journal that grew for a week loses entries off its pages
+with nothing changed in the search. The judge counts the entries only one side
+holds and says so above the table: Entries that came or went move pages by
+themselves, so no outcome below is the change's alone: compare a copy with its
+own migration, or two copies of one moment. Pointers retired between the two
+moments are not in that count.
+
 A rule is a table of `src/search-page.ts`; its page size and its window are
 parts of it. The named ones are in `bench/rules.ts`. Every entry of every set
 is read: a copy of 20,000 entries takes three to five minutes, and more where

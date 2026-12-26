@@ -240,5 +240,14 @@
   "test": "tests/bench/page-judge.test.ts",
   "filter": "is all of it, unless a sample is asked for",
   "note": "s2-the-judge review, 2026-12-26"
+ },
+ {
+  "name": "s2 two copies of different days are compared in silence",
+  "file": "bench/page-judge.ts",
+  "find": "if (c.alone[0] + c.alone[1] > 0)",
+  "replace": "if (c.alone[0] + c.alone[1] < 0)",
+  "test": "tests/bench/page-judge.test.ts",
+  "filter": "do not hold the same entries",
+  "note": "s2-the-judge review, 2026-12-26"
  }
 ]

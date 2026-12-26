@@ -12,7 +12,7 @@ import { composeToolEntry } from '../../src/hooks/tool-entry.js'
 import { SERVED_RULE } from '../../src/search-page.js'
 import { SCHEMA_HEAD } from '../../src/persistence/schema-head.js'
 import { ORIENTATION_QUERY } from '../../bench/fixtures/mature-journal/shape.js'
-import { errorLine, judge, judgeCopies, judgeRules, optionsOf, pageOf, renderJudgement, ON_A_SAMPLE, run, together, type JudgeReport } from '../../bench/page-judge.js'
+import { errorLine, judge, judgeCopies, judgeRules, optionsOf, pageOf, renderJudgement, NOT_THE_SAME, ON_A_SAMPLE, run, together, type JudgeReport } from '../../bench/page-judge.js'
 import { RULES, ruleOf } from '../../bench/rules.js'
 import { beforeRetirement, JudgeError, keepCopy, keptCopies, keptCopyAt, rewindTo, workOn, type KeptCopy } from '../../bench/lib/judge-copies.js'
 import { count, emptyTally, markOf, OUTCOMES } from '../../bench/lib/judge-mark.js'
@@ -315,6 +315,7 @@ describe('the mark', () => {
     for (const [name, says] of Object.entries(OUTCOMES)) expect(readme, name).toContain(says)
     for (const [id, s] of Object.entries(SETS)) expect(readme, id).toContain(s.says)
     expect(readme).toContain(ON_A_SAMPLE)
+    expect(readme).toContain(NOT_THE_SAME)
   })
 })
 
@@ -386,6 +387,27 @@ describe('one rule over two copies', () => {
     const c = (await judgeCopies(kept, twin, SERVED_RULE)).copies[0]!
     for (const id of SET_IDS) expect(c.sets[id], id).toMatchObject({ left: 0, came: 0 })
     expect(c.left.notThere).toBe(0)
+    expect(c.alone).toEqual([0, 0])
+  })
+
+  it('says that two copies of different days do not hold the same entries, and how many each holds alone', async () => {
+    const file = join(root, 'grown', 'treecontext.db')
+    mkdirSync(join(root, 'grown'), { recursive: true })
+    writeFileSync(file, readFileSync(kept.file))
+    const store = await FlatStore.open({ database: openNodeSqlite(openRaw(file)), ownsDatabase: true, retentionInterval: 1_000_000 })
+    for (let i = 0; i < 3; i++) await store.insert(fresh(8).join(' '), { metadata: { session_id: 'planted-new', _writer: 'main', _writer_src: 'self', type: 'finding' }, createdAt: NOW_S - 60 + i })
+    store.store.deleteNode(planted.ids.notes[0]!)
+    await store.close()
+    const grown = await keepCopy({ store: file, sets: join(root, 'sets-grown') })
+    const r = await judgeCopies(kept, grown, SERVED_RULE)
+    const n = kept.manifest.entries
+    expect(r.copies[0]).toMatchObject({ entries: [n, n + 2], alone: [1, 3] })
+    const text = renderJudgement(r)
+    expect(text).toContain(`${n} entries against ${n + 2}`)
+    expect(text).toContain(`1 are in A alone and 3 in B alone. ${NOT_THE_SAME}`)
+    // Nothing of it where both sides hold the same.
+    expect(await run(['copies', '--before', kept.file, '--after', 'migrated'])).not.toContain(NOT_THE_SAME)
+    expect(renderJudgement(await judgeRules([kept], SERVED_RULE, SERVED_RULE))).not.toContain(NOT_THE_SAME)
   })
 })
 
