@@ -99,19 +99,19 @@
   "note": "fx10-reword-reading, 2026-11-27"
  },
  {
-  "name": "fx10 D551: the breadcrumbs leave out the way to read the run",
+  "name": "fx10 D551: a lane named leaves out the way to read the run",
   "file": "src/search-aside.ts",
-  "find": "      if (r.run !== null) e['read_run'] = readRunWords(r.run)",
-  "replace": "      if (r.run === null) e['read_run'] = ''",
+  "find": "    ...(run !== null ? { read_run: readRunWords(run) } : {}),\n  }",
+  "replace": "  }",
   "test": "tests/journal/shards/journal-workflow-reading.test.ts",
   "filter": "returns its own rows and the summaries and points into the trail",
   "note": "fx10-reword-reading, 2026-11-27"
  },
  {
-  "name": "fx10 D551: the breadcrumbs name a lane without its label",
+  "name": "fx10 D551: a lane is named without its label",
   "file": "src/search-aside.ts",
-  "find": "          if (label !== null) lane['label'] = clientLabel(label)\n          lane['matches']",
-  "replace": "          lane['matches']",
+  "find": "    ...(label !== null ? { label: clientLabel(label) } : {}),\n    ...(run",
+  "replace": "    ...(run",
   "test": "tests/journal/shards/journal-workflow-reading.test.ts",
   "filter": "returns its own rows and the summaries and points into the trail",
   "note": "fx10-reword-reading, 2026-11-27"
@@ -128,8 +128,8 @@
  {
   "name": "fx10 D554: a search that misses everywhere does not say so",
   "file": "src/server/server.ts",
-  "find": "        else if (found.anywhere === false) out[NOTHING_KEY] = NOTHING_ANYWHERE",
-  "replace": "        else if (found.anywhere === false) out['said'] = NOTHING_ANYWHERE",
+  "find": "found.anywhere === false) out[NOTHING_KEY] = NOTHING_ANYWHERE",
+  "replace": "found.anywhere === false) out['said'] = NOTHING_ANYWHERE",
   "test": "tests/journal/shards/journal-workflow-reading.test.ts",
   "filter": "a search that misses everywhere carries the count line alone",
   "note": "fx10-reword-reading, 2026-11-27"
@@ -146,8 +146,8 @@
  {
   "name": "fx10 D554: a search that misses everywhere lists the runs to walk",
   "file": "src/server/server.ts",
-  "find": "        if (crumbs !== null) out[BREADCRUMBS_KEY] = crumbs\n        else if (found.anywhere === false)",
-  "replace": "        out['trails'] = { runs: [] }\n        if (crumbs !== null) out[BREADCRUMBS_KEY] = crumbs\n        else if (found.anywhere === false)",
+  "find": "        Object.assign(out, names)\n",
+  "replace": "        out['trails'] = { lanes: [] }\n        Object.assign(out, names)\n",
   "test": "tests/journal/shards/journal-workflow-reading.test.ts",
   "filter": "a search that misses everywhere carries the count line alone",
   "note": "fx10-reword-reading, 2026-11-27"

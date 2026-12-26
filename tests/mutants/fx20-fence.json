@@ -104,7 +104,7 @@
   "find": "        const where: string[] = [clientFenceSql('n.metadata_json', opened)]\n",
   "replace": "        const where: string[] = []\n",
   "test": "tests/client-kinds.test.ts",
-  "filter": "the aside counts no side call",
+  "filter": "the aside names no side call",
   "note": "fx20-fence, 2026-11-29"
  },
  {
@@ -113,7 +113,7 @@
   "find": "  const notReport = `COALESCE(${j('kind')}, '') NOT IN (${LANE_OWN_KINDS.map((k) => `'${k}'`).join(', ')})`",
   "replace": "  const notReport = `COALESCE(${j('kind')}, '') NOT IN (${REPORT_KINDS.map((k) => `'${k}'`).join(', ')})`",
   "test": "tests/client-kinds.test.ts",
-  "filter": "the aside counts no side call",
+  "filter": "the aside names no side call",
   "note": "fx20-fence, 2026-11-29"
  },
  {

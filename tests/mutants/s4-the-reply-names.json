@@ -1,0 +1,326 @@
+[
+ {
+  "name": "s4 D1925 [1]: a lane is named that holds as many words as a hit",
+  "file": "src/search-names.ts",
+  "find": "held.get(r)! > most",
+  "replace": "held.get(r)! >= most",
+  "test": "tests/search-names.test.ts",
+  "filter": "never where it holds as many",
+  "note": "s4-the-reply-names, 2026-12-26"
+ },
+ {
+  "name": "s4 D1925 [2]: the hits are not looked at",
+  "file": "src/search-names.ts",
+  "find": "const most = Math.max(0, ...hits.map((r) => held.get(r) ?? 0))",
+  "replace": "const most = 0",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "trails that only repeat words",
+  "note": "s4-the-reply-names, 2026-12-26"
+ },
+ {
+  "name": "s4 D1925 [3]: the lane is not named where the page is full and holds each word somewhere but one",
+  "file": "src/search-names.ts",
+  "find": "  if (most < words.length) {",
+  "replace": "  if (hits.length === 0) {",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "though the page is full",
+  "note": "s4-the-reply-names, 2026-12-26"
+ },
+ {
+  "name": "s4 D1925 [4]: an entry of the search's own lane is named as a trail's",
+  "file": "src/search-names.ts",
+  "find": "> most)), 'trails', (entry)",
+  "replace": "> most)), 'store', (entry)",
+  "test": "tests/search-names.test.ts",
+  "filter": "is no trail's",
+  "note": "s4-the-reply-names, 2026-12-26"
+ },
+ {
+  "name": "s4 D1926 [5]: ties go to the oldest entry",
+  "file": "src/search-names.ts",
+  "find": "|| b - a)",
+  "replace": "|| a - b)",
+  "test": "tests/search-names.test.ts",
+  "filter": "the most words first, then the rarer",
+  "note": "s4-the-reply-names, 2026-12-26"
+ },
+ {
+  "name": "s4 D1926 [6]: ties do not go to the rarer words",
+  "file": "src/search-names.ts",
+  "find": "|| rarity.get(b)! - rarity.get(a)! ",
+  "replace": "",
+  "test": "tests/search-names.test.ts",
+  "filter": "the most words first, then the rarer",
+  "note": "s4-the-reply-names, 2026-12-26"
+ },
+ {
+  "name": "s4 D1926 [7]: a lane is named once for each of its entries",
+  "file": "src/search-names.ts",
+  "find": "      if (lanes.has(key)) return false\n",
+  "replace": "",
+  "test": "tests/search-names.test.ts",
+  "filter": "the most words first, then the rarer",
+  "note": "s4-the-reply-names, 2026-12-26"
+ },
+ {
+  "name": "s4 D1926 [8]: a fourth lane is left out with no word of it",
+  "file": "src/search-names.ts",
+  "find": "{ out.moreLanes = true; return true }",
+  "replace": "{ return true }",
+  "test": "tests/search-names.test.ts",
+  "filter": "the most words first, then the rarer",
+  "note": "s4-the-reply-names, 2026-12-26"
+ },
+ {
+  "name": "s4 D1926 [9]: four lanes are named",
+  "file": "src/search-names.ts",
+  "find": "export const NAMED_AT_MOST = 3",
+  "replace": "export const NAMED_AT_MOST = 4",
+  "test": "tests/search-names.test.ts",
+  "filter": "the most words first, then the rarer",
+  "note": "s4-the-reply-names, 2026-12-26"
+ },
+ {
+  "name": "s4 D1926 [10]: the orientation search's words count",
+  "file": "src/search-names.ts",
+  "find": "ORIENTATION_WORDS.has(f) ? out.orientation",
+  "replace": "ORIENTATION_WORDS.has('') ? out.orientation",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "orientation search names nowhere else",
+  "note": "s4-the-reply-names, 2026-12-26"
+ },
+ {
+  "name": "s4 D1926 [11]: a word spelled two ways counts twice",
+  "file": "src/search-names.ts",
+  "find": ".normalize('NFD').replace(/\\p{M}/gu, '')",
+  "replace": "",
+  "test": "tests/search-names.test.ts",
+  "filter": "each once, whatever its case",
+  "note": "s4-the-reply-names, 2026-12-26"
+ },
+ {
+  "name": "s4 D1927 [12]: a frequent word is answered",
+  "file": "src/search-names.ts",
+  "find": "rows.size > 0 && rows.size <= atMost && ",
+  "replace": "rows.size > 0 && ",
+  "test": "tests/search-names.test.ts",
+  "filter": "not a word more than one entry in ten",
+  "note": "s4-the-reply-names, 2026-12-26"
+ },
+ {
+  "name": "s4 D1927 [13]: a small store has no rare word",
+  "file": "src/search-names.ts",
+  "find": "Math.max(entries, rule.commonWords.minRows)",
+  "replace": "entries",
+  "test": "tests/search-names.test.ts",
+  "filter": "not a word more than one entry in ten",
+  "note": "s4-the-reply-names, 2026-12-26"
+ },
+ {
+  "name": "s4 D1927 [14]: one entry in two is rare",
+  "file": "src/search-names.ts",
+  "find": "RARE_WORD_SHARE = 0.1",
+  "replace": "RARE_WORD_SHARE = 0.5",
+  "test": "tests/search-names.test.ts",
+  "filter": "not a word more than one entry in ten",
+  "note": "s4-the-reply-names, 2026-12-26"
+ },
+ {
+  "name": "s4 D1927 [15]: a word a hit holds is answered",
+  "file": "src/search-names.ts",
+  "find": "hits.some((r) => rows.has(r)) || ",
+  "replace": "",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "rare word that no hit holds is answered",
+  "note": "s4-the-reply-names, 2026-12-26"
+ },
+ {
+  "name": "s4 D1927 [16]: a word a named lane holds is said again",
+  "file": "src/search-names.ts",
+  "find": " || out.lanes.some((l) => rows.has(l.entry.rowid))",
+  "replace": "",
+  "test": "tests/search-names.test.ts",
+  "filter": "the attack's case",
+  "note": "s4-the-reply-names, 2026-12-26"
+ },
+ {
+  "name": "s4 D1927 [17]: the trails are looked in before the search's own lane",
+  "file": "src/search-names.ts",
+  "find": "of ['lane', 'trails', 'store'] as const",
+  "replace": "of ['trails', 'lane', 'store'] as const",
+  "test": "tests/search-names.test.ts",
+  "filter": "in the search's own lane first",
+  "note": "s4-the-reply-names, 2026-12-26"
+ },
+ {
+  "name": "s4 D1927 [18]: the rest of the store is not looked in",
+  "file": "src/search-names.ts",
+  "find": "of ['lane', 'trails', 'store'] as const",
+  "replace": "of ['lane', 'trails'] as const",
+  "test": "tests/search-names.test.ts",
+  "filter": "in the search's own lane first",
+  "note": "s4-the-reply-names, 2026-12-26"
+ },
+ {
+  "name": "s4 D1927 [19]: words one entry holds are said apart",
+  "file": "src/search-names.ts",
+  "find": "      for (const w of together) said.add(w)\n",
+  "replace": "      said.add(word)\n",
+  "test": "tests/search-names.test.ts",
+  "filter": "words one entry holds are said together",
+  "note": "s4-the-reply-names, 2026-12-26"
+ },
+ {
+  "name": "s4 D1927 [20]: more words are claimed before one is found to be shown",
+  "file": "src/search-names.ts",
+  "find": "      if (found === undefined) continue\n",
+  "replace": "      if (found === undefined) { if (out.words.length === NAMED_AT_MOST) out.moreWords = true; continue }\n",
+  "test": "tests/search-names.test.ts",
+  "filter": "three entries at most",
+  "note": "s4-the-reply-names, 2026-12-26"
+ },
+ {
+  "name": "s4 D1615 [21]: what is named passes the fence",
+  "file": "src/flat-store.ts",
+  "find": "        where: ['n.tree_id = ?', ...e.where, ...narrowed.where].join(' AND '),",
+  "replace": "        where: ['n.tree_id = ?', ...e.where.slice(1), ...narrowed.where].join(' AND '),",
+  "test": "tests/search-names.test.ts",
+  "filter": "nothing named passes the fence",
+  "note": "s4-the-reply-names, 2026-12-26"
+ },
+ {
+  "name": "s4 D1917 [22]: what is named passes the filter SQL cannot say",
+  "file": "src/flat-store.ts",
+  "find": "            if (metadata === false) continue\n            if (visit({ rowid, nodeId: r.node_id, sessionKey: r.session_key, metadata })) return",
+  "replace": "            if (visit({ rowid, nodeId: r.node_id, sessionKey: r.session_key, metadata: metadata === false ? null : metadata })) return",
+  "test": "tests/search-aside.test.ts",
+  "filter": "rows that cannot pass",
+  "note": "s4-the-reply-names, 2026-12-26"
+ },
+ {
+  "name": "s4 D1917 [23]: the walk leaves the scope's own predicates out",
+  "file": "src/flat-store.ts",
+  "find": "IN (SELECT value FROM json_each(?)) AND ${scope.where}`",
+  "replace": "IN (SELECT value FROM json_each(?)) AND (1 OR ${scope.where})`",
+  "test": "tests/search-names.test.ts",
+  "filter": "nothing named passes the fence",
+  "note": "s4-the-reply-names, 2026-12-26"
+ },
+ {
+  "name": "s4 D1925 [24]: the page's entries are not handed to the store",
+  "file": "src/server/server.ts",
+  "find": "{ ...filters, hits, anywhere:",
+  "replace": "{ ...filters, anywhere:",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "trails that only repeat words",
+  "note": "s4-the-reply-names, 2026-12-26"
+ },
+ {
+  "name": "s4 D1929 [25]: a lane is told of nothing while it has hits",
+  "file": "src/server/server.ts",
+  "find": "if (lane !== null || hits.length === 0) {",
+  "replace": "if (hits.length === 0) {",
+  "test": "tests/journal/shards/journal-workflow-reading.test.ts",
+  "filter": "though the page is full",
+  "note": "s4-the-reply-names, 2026-12-26"
+ },
+ {
+  "name": "s4 D1929 [26]: a search of the whole store is told as the main lane's is",
+  "file": "src/server/server.ts",
+  "find": "          if (!toldSubagent) aside = { lane: null }\n        }\n",
+  "replace": "          if (!toldSubagent) aside = { lane: 'main' as never }\n        }\n",
+  "test": "tests/search-names.test.ts",
+  "filter": "in which no helper ever worked",
+  "note": "s4-the-reply-names, 2026-12-26"
+ },
+ {
+  "name": "s4 D1929 [27]: names pass the limit",
+  "file": "src/search-aside.ts",
+  "find": "  while (size() > room && lanes",
+  "replace": "  while (size() > Infinity && lanes",
+  "test": "tests/search-names.test.ts",
+  "filter": "past the room",
+  "note": "s4-the-reply-names, 2026-12-26"
+ },
+ {
+  "name": "s4 D1929 [28]: a name gives way unsaid",
+  "file": "src/search-aside.ts",
+  "find": "{ words.pop(); moreWords = true }",
+  "replace": "{ words.pop() }",
+  "test": "tests/search-names.test.ts",
+  "filter": "past the room",
+  "note": "s4-the-reply-names, 2026-12-26"
+ },
+ {
+  "name": "s4 D1926 [29]: what was set aside is said with nothing named",
+  "file": "src/search-aside.ts",
+  "find": "  if (names === null) return {}\n",
+  "replace": "  if (names === null) return {}\n  if (names.lanes.length + names.words.length === 0) return { [SET_ASIDE_KEY]: setAsideLine(names) }\n",
+  "test": "tests/search-names.test.ts",
+  "filter": "said once, and only beside",
+  "note": "s4-the-reply-names, 2026-12-26"
+ },
+ {
+  "name": "s4 D1927 [30]: an entry of another lane is not said to be",
+  "file": "src/search-aside.ts",
+  "find": "w.place === 'trails' ? IN_A_TRAIL : inAnotherLane(",
+  "replace": "w.place !== 'lane' ? IN_A_TRAIL : inAnotherLane(",
+  "test": "tests/search-names.test.ts",
+  "filter": "in which no helper ever worked",
+  "note": "s4-the-reply-names, 2026-12-26"
+ },
+ {
+  "name": "s4 D1860 [31]: an id is printed raw",
+  "file": "src/search-aside.ts",
+  "find": "const id = printedId(worker ? lane.worker_session : lane.agent_id)",
+  "replace": "const id = String(worker ? lane.worker_session : lane.agent_id)",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "what a search's reply names",
+  "note": "s4-the-reply-names, 2026-12-26"
+ },
+ {
+  "name": "s4 D1860 [32]: a type is printed raw",
+  "file": "src/search-aside.ts",
+  "find": "{ type: printedName(type, PRINTED_NAME_CHARS) }",
+  "replace": "{ type }",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "what a search's reply names",
+  "note": "s4-the-reply-names, 2026-12-26"
+ },
+ {
+  "name": "s4 D1860 [33]: a run is printed raw",
+  "file": "src/search-aside.ts",
+  "find": "const run = lane.run === null ? null : printedId(lane.run)",
+  "replace": "const run = lane.run",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "what a search's reply names",
+  "note": "s4-the-reply-names, 2026-12-26"
+ },
+ {
+  "name": "s4 D1860 [34]: another lane's name is printed raw",
+  "file": "src/search-aside.ts",
+  "find": "inAnotherLane(printedName(w.lane, PRINTED_NAME_CHARS))",
+  "replace": "inAnotherLane(String(w.lane))",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "what a search's reply names",
+  "note": "s4-the-reply-names, 2026-12-26"
+ },
+ {
+  "name": "s4 D1860 [35]: a word of the search is printed raw",
+  "file": "src/search-aside.ts",
+  "find": "const wordNamed = (word: string): string => printedId(word)",
+  "replace": "const wordNamed = (word: string): string => word",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "what a search's reply names",
+  "note": "s4-the-reply-names, 2026-12-26"
+ },
+ {
+  "name": "s4 D1860 [36]: an entry's id is printed raw",
+  "file": "src/search-aside.ts",
+  "find": "best_entry: printedId(w.entry)",
+  "replace": "best_entry: w.entry",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "what a search's reply names",
+  "note": "s4-the-reply-names, 2026-12-26"
+ }
+]
