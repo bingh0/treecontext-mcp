@@ -86,6 +86,9 @@ describe('the pages say what beta.6 does (u38-docs, the audit of 2026-12-24)', (
     expect(says).toContain('your edit is replaced and a copy of it is kept under `~/.treecontext/replaced/`, in a folder named by the UTC moment')
     expect(says).toContain('it keeps a copy of every such file it replaces, edited or not')
     expect(entry(next(), 'The first install over an older release keeps a copy')).toContain('edited or not, under `~/.treecontext/replaced/`, in a folder named by the UTC moment')
+    // Back to an older release and forward again: its text is not what the record says install wrote (run, u39's review).
+    expect(says).toContain('If you go back to beta.5 and then upgrade again, it does so once more, and its line then calls each file edited.')
+    expect(entry(next(), 'The first install over an older release keeps a copy')).toContain('copies only what you edited, unless you went back to an older release between the two: install then copies each file whose text it changes once more')
     for (const page of [upgrade, next()]) expect(page).not.toMatch(/replaces your edit without a copy|without keeping a copy: copy it first|copy it before this install/)
     expect(oneLine(read('docs/security.md'))).toContain('from the first install over `0.1.0-beta.5` or earlier, a copy of each such file it replaced, edited or not')
   })

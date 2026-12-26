@@ -88,5 +88,14 @@
   "test": "tests/release-notes-words.test.ts",
   "filter": "an edit made before the upgrade",
   "note": "u39-kept-copy, 2026-12-26"
+ },
+ {
+  "name": "u39-kept-copy D1890 [9]: the changelog promises that only edits are copied after a return to an older release",
+  "file": "CHANGELOG.md",
+  "find": ", unless you went back to an older release between the two:",
+  "replace": ":",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "an edit made before the upgrade",
+  "note": "u39-kept-copy, after the review, 2026-12-26"
  }
 ]

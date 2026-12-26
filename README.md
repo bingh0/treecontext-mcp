@@ -236,7 +236,8 @@ every open session**. What an upgrade changes:
   named by the UTC moment; the file's line in install's output says where.
   beta.5 kept no record of what it wrote there, so this one install cannot
   tell your edit from an older version's text: it keeps a copy of every such
-  file it replaces, edited or not.
+  file it replaces, edited or not. If you go back to beta.5 and then upgrade
+  again, it does so once more, and its line then calls each file edited.
 
 **Upgrading to `0.1.0-beta.5`.** Run `treecontext install --force`, then
 **restart every open Claude Code session**. What an upgrade changes:
