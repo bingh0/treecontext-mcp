@@ -48,7 +48,7 @@
   "name": "s4 D1926 [6]: ties do not go to the rarer words",
   "file": "src/search-names.ts",
   "find": "|| rarity.get(b)! - rarity.get(a)! ",
-  "replace": "",
+  "replace": "|| 0 ",
   "test": "tests/search-names.test.ts",
   "filter": "the most words first, then the rarer",
   "note": "s4-the-reply-names, 2026-12-26"
@@ -57,7 +57,7 @@
   "name": "s4 D1926 [7]: a lane is named once for each of its entries",
   "file": "src/search-names.ts",
   "find": "      if (lanes.has(key)) return false\n",
-  "replace": "",
+  "replace": "      void key\n",
   "test": "tests/search-names.test.ts",
   "filter": "the most words first, then the rarer",
   "note": "s4-the-reply-names, 2026-12-26"
@@ -93,7 +93,7 @@
   "name": "s4 D1926 [11]: a word spelled two ways counts twice",
   "file": "src/search-names.ts",
   "find": ".normalize('NFD').replace(/\\p{M}/gu, '')",
-  "replace": "",
+  "replace": ".normalize('NFC')",
   "test": "tests/search-names.test.ts",
   "filter": "each once, whatever its case",
   "note": "s4-the-reply-names, 2026-12-26"
@@ -129,7 +129,7 @@
   "name": "s4 D1927 [15]: a word a hit holds is answered",
   "file": "src/search-names.ts",
   "find": "hits.some((r) => rows.has(r)) || ",
-  "replace": "",
+  "replace": "false || ",
   "test": "tests/journal/shards/journal-workflow-reading.test.ts",
   "filter": "rare word that no hit holds is answered",
   "note": "s4-the-reply-names, 2026-12-26"
@@ -138,7 +138,7 @@
   "name": "s4 D1927 [16]: a word a named lane holds is said again",
   "file": "src/search-names.ts",
   "find": " || out.lanes.some((l) => rows.has(l.entry.rowid))",
-  "replace": "",
+  "replace": " || false",
   "test": "tests/search-names.test.ts",
   "filter": "the attack's case",
   "note": "s4-the-reply-names, 2026-12-26"
