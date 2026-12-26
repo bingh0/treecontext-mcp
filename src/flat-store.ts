@@ -1299,14 +1299,17 @@ export class FlatStore implements MemoryStore {
 
       // D1913: a worker's lane is its session, and every worker bears one
       // agent id (or, on an entry kept before, none): told apart by the
-      // session, each with the role its registration holds.
-      const ofWorkers = grouped.filter((g) => g.agent === null || g.agent === WORKER_AGENT_ID)
-      const ofSubagents = grouped.filter((g): g is GroupedTrail & { agent: string } => g.agent !== null && g.agent !== WORKER_AGENT_ID)
+      // session, each with the role its registration holds. Only a worker the
+      // registry holds is counted by its summary alone: a merge brings a
+      // worker's rows and no registration, and those are its whole trail,
+      // counted beside the subagents' as before.
+      const ofSubagents: Array<GroupedTrail & { agent: string }> = []
       const workers = new Map<string, TrailMatch>()
-      for (const g of ofWorkers) {
+      for (const g of grouped) {
         const session = g.session_key ?? ''
+        const leg = g.agent === null || g.agent === WORKER_AGENT_ID ? legOf(this.db, { sessionId: session, agentId: WORKER_AGENT_ID }) : null
+        if (g.agent !== null && leg === null) { ofSubagents.push({ ...g, agent: g.agent }); continue }
         const cur = workers.get(session)
-        const leg = legOf(this.db, { sessionId: session, agentId: WORKER_AGENT_ID })
         if (cur) cur.matches += g.matches
         else workers.set(session, { run: null, agent_id: WORKER_AGENT_ID, writer: leg === null ? null : legWriterOf(leg), matches: g.matches, worker_session: session })
       }

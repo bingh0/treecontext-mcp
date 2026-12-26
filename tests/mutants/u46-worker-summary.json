@@ -97,5 +97,14 @@
   "test": "tests/worker-compaction-summary.test.ts",
   "filter": "past the room",
   "note": "u46-summary-preview-workers, 2026-12-26"
+ },
+ {
+  "name": "u46 D1913 [19]: a merged worker's tool calls are counted as compaction summaries",
+  "file": "src/flat-store.ts",
+  "find": "        if (g.agent !== null && leg === null) {",
+  "replace": "        if (g.agent !== null && g.agent !== WORKER_AGENT_ID) {",
+  "test": "tests/worker-compaction-summary.test.ts",
+  "filter": "that a merge brought",
+  "note": "u46-summary-preview-workers, the review's finding 1, 2026-12-26"
  }
 ]

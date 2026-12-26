@@ -6,15 +6,16 @@
  * Temp stores only.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { FlatStore } from '../src/flat-store.js'
 import { IngestionLoop } from '../src/server/ingestion.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { CLIENT_WRITER, COMPACTION_SUMMARY_KIND, registerSelf, registerSubagent, type GitSelf } from '../src/persistence/session-registry.js'
 import { composeBreadcrumbs, SEARCH_ASIDE_LIMIT, SEARCH_ONE_LANE, type TrailMatch } from '../src/search-aside.js'
+import { mergeStores } from '../src/tools/store-merge.js'
 import { drainStaging, openCaptureWorld, type CaptureWorld } from './journal/capture-harness.js'
 import { recordedSession, replayRecordedSession } from './journal/standins.js'
 import { summariesIn } from './journal/steps/journal-orchestration-u41-summary.steps.js'
@@ -22,10 +23,19 @@ import { summariesIn } from './journal/steps/journal-orchestration-u41-summary.s
 const defers: Array<() => unknown> = []
 afterEach(async () => { for (const f of defers.splice(0).reverse()) await f() })
 const MAIN: GitSelf = { worktree: null, branch: 'main', cwd: '/x', toplevel: '/x', commonDir: '/x/.git' }
-async function fresh(): Promise<FlatStore> {
+const tempDir = (): string => {
   const dir = mkdtempSync(join(tmpdir(), 'tc-worker-summary-'))
-  const s = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(join(dir, 'treecontext.db'))), ownsDatabase: true, namespace: 'project', retentionInterval: 1_000_000_000 })
-  defers.push(async () => { await s.close(); rmSync(dir, { recursive: true, force: true }) })
+  defers.push(() => { rmSync(dir, { recursive: true, force: true }) })
+  return dir
+}
+async function openAt(file: string): Promise<FlatStore> {
+  mkdirSync(dirname(file), { recursive: true })
+  const s = await FlatStore.open({ database: openNodeSqlite(new DatabaseSync(file)), ownsDatabase: true, namespace: 'project', retentionInterval: 1_000_000_000 })
+  defers.push(() => s.close())
+  return s
+}
+async function fresh(file = join(tempDir(), 'treecontext.db')): Promise<FlatStore> {
+  const s = await openAt(file)
   registerSelf(s.store.database, 'm', MAIN, 1)
   return s
 }
@@ -40,8 +50,8 @@ async function stage(s: FlatStore, rows: Staged[]): Promise<void> {
 const WORKTREE: GitSelf = { ...MAIN, worktree: 'side', branch: 'side', cwd: '/x/side', toplevel: '/x/side' }
 /** The main checkout's `m`, a worktree's `wt`, a worker of each and one no
  *  session started, each with a session of its own. */
-async function withWorkers(): Promise<FlatStore> {
-  const s = await fresh()
+async function withWorkers(file?: string): Promise<FlatStore> {
+  const s = await fresh(file)
   registerSelf(s.store.database, 'wt', WORKTREE, 1)
   const reg = s.store.database.prepare("INSERT INTO session_registry (session_id, agent_id, agent_type, started_at, kind, parent_session) VALUES (?, 'worker', ?, 3, 'worker', ?)")
   for (const [id, role, parent] of [['w1', 'writer', 'm'], ['w2', 'reader', 'wt'], ['w3', 'orphan', null]] as const) reg.run(id, role, parent)
@@ -100,6 +110,35 @@ describe('what a session is told of its workers\' compactions (D1912, D1913)', (
     await stage(s, [{ content: 'okapi of the tester', timestamp: 11, sessionId: 'w1', agentId: 'a2', agentType: 'tester' }])
     expect(metaWhere(s, 'okapi of the tester')).toMatchObject({ _writer: 'tester', _writer_agent_id: 'a2' })
     expect(s.searchAside('okapi', 'main').trails).toEqual([])
+  })
+
+  it('a worker\'s entries that a merge brought, with no registration of the worker, are not called compaction summaries', async () => {
+    const stores = tempDir()
+    const at = (name: string): string => join(stores, name, 'treecontext.db')
+    const src = await fresh(at('src'))
+    src.store.database.prepare("INSERT INTO session_registry (session_id, agent_id, agent_type, started_at, kind, parent_session) VALUES ('w9', 'worker', 'builder', 3, 'worker', 'm')").run()
+    await stage(src, [
+      { content: 'the builder looks for the okapi', timestamp: 11, sessionId: 'w9', kind: undefined },
+      { content: 'the builder finds the okapi', timestamp: 12, sessionId: 'w9', kind: undefined },
+    ])
+    await src.close()
+    const dst = await withWorkers(at('dst'))
+    await stage(dst, [{ content: 'okapi of the writer', timestamp: 11, sessionId: 'w1' }])
+    await dst.close()
+    const log: string[] = []
+    const merged = await mergeStores({ src: 'src', dst: 'dst', storesDir: stores, yes: true, backup: false, repoint: false, log: (l) => log.push(l), countBindings: () => 0 })
+    expect(merged.status, log.join('\n')).toBe('merged')
+    const s = await openAt(at('dst'))
+    expect(s.store.database.prepare("SELECT 1 FROM session_registry WHERE session_id = 'w9'").all()).toEqual([])
+    for (const o of [{}, { metadataFilter: {} }]) {
+      const { trails } = s.searchAside('okapi', 'main', o)
+      expect([...trails].sort((a, b) => b.matches - a.matches)).toEqual([
+        { run: null, agent_id: 'worker', writer: 'builder', matches: 2 },
+        { run: null, agent_id: 'worker', writer: 'writer', matches: 1, worker_session: 'w1' },
+      ])
+      expect(composeBreadcrumbs(trails, () => ({ run: null, lanes: new Map() }), SEARCH_ASIDE_LIMIT)!['says'])
+        .toBe("3 more matches lie in subagents' and workers' trails, which this search does not return: 2 outside any workflow run, 1 in the compaction summaries of workers.")
+    }
   })
 })
 
