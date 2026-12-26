@@ -11,7 +11,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
-import { delimiter, join } from 'node:path'
+import { delimiter, dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawnCli } from '../helpers/cli-spawn.js'
 import { writeFakeClaude } from '../journal/standins.js'
@@ -83,6 +83,8 @@ describe('D1890, D1891: an install whose record does not name the files it repla
       return copy
     })
     expect(h.copies()).toEqual(said.sort())
+    // A copy may hold anything the developer wrote: its folders are his alone, whatever the umask (a mode Windows does not keep).
+    if (process.platform !== 'win32') for (const dir of new Set(said.flatMap((c) => [dirname(c), dirname(dirname(c))]))) expect((statSync(dir).mode & 0o777).toString(8), dir).toBe('700')
 
     // The next install has a record: nothing is copied, whatever way it is run.
     for (const args of [[], ['--force'], ['--dry-run']]) expect(h.install(...args)).not.toMatch(/(?:is|would be) kept at/)
