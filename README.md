@@ -231,10 +231,13 @@ every open session**. What an upgrade changes:
   global files of Codex CLI, Antigravity CLI and OpenCode, but not the block
   in a project: run `treecontext init` again in each project whose
   `AGENTS.md` carries it.
-- If you edited the reference skill or a hook script, copy it before this
-  install. beta.5 kept no record of what it wrote there, so this one install
-  replaces your edit without a copy; from then on an edited copy is kept
-  (§3, `replaced/`).
+- If you edited the reference skill or a hook script, your edit is replaced
+  and a copy of it is kept under `~/.treecontext/replaced/`, in a folder
+  named by the UTC moment; the file's line in install's output says where.
+  beta.5 kept no record of what it wrote there, so this one install cannot
+  tell your edit from an older version's text: it keeps a copy of every such
+  file it replaces, edited or not. If you go back to beta.5 and then upgrade
+  again, it does so once more, and its line then calls each file edited.
 
 **Upgrading to `0.1.0-beta.5`.** Run `treecontext install --force`, then
 **restart every open Claude Code session**. What an upgrade changes:
@@ -493,7 +496,7 @@ This detects your installed agents and wires treecontext into them. Add
 | `~/.gemini/config/hooks.json` | from Antigravity CLI 1.5.3: the one named hook `treecontext`, beside yours (§6, "Antigravity CLI capture") |
 | `~/.gemini/GEMINI.md` | the instruction block of Antigravity CLI |
 | `~/.treecontext/config.toml` | treecontext's own settings |
-| `~/.treecontext/install-state.db` | install's record, a small SQLite database (an older build's `install-state.json` is imported once and left as it was): the `idleCompaction` key it wrote and in which settings file, the tool approvals it wrote in each client's file, your choice to turn them off, and the files it created (Antigravity CLI's), and, from beta.6, every file it wrote, by real path, with what went there (an MCP entry, a hooks block, an instruction block, approval rules, or a whole file and its SHA-256), so uninstall and `config tool-approvals` remove only what install wrote, from any shell. A whole file you edited after install wrote it (the reference skill, a hook script) is kept by uninstall, which names it; a reinstall replaces it and keeps your edited copy under `~/.treecontext/replaced/`, in a folder named by the UTC moment, and says where. A script in `~/.claude/hooks` is removed only if its name starts `tc-` (or `cbm-`, which treecontext also owns as a prefix) and its first lines carry `Installed by: treecontext install`; one of yours that starts that way is kept by both: uninstall names it, and install names a `cbm-` one. Uninstall removes the reference skill's own `SKILL.md` (when you have not edited it) and its folder only if nothing else is left in it; a file of yours beside it stays, and is named. Beside the record, `install-state.made` marks that it has existed, so a lost record reads as unknown |
+| `~/.treecontext/install-state.db` | install's record, a small SQLite database (an older build's `install-state.json` is imported once and left as it was): the `idleCompaction` key it wrote and in which settings file, the tool approvals it wrote in each client's file, your choice to turn them off, and the files it created (Antigravity CLI's), and, from beta.6, every file it wrote, by real path, with what went there (an MCP entry, a hooks block, an instruction block, approval rules, or a whole file and its SHA-256), so uninstall and `config tool-approvals` remove only what install wrote, from any shell. A whole file you edited after install wrote it (the reference skill, a hook script) is kept by uninstall, which names it; a reinstall replaces it and keeps your edited copy under `~/.treecontext/replaced/`, in a folder named by the UTC moment, and says where. It does the same, once, for such a file its record does not name (one from `0.1.0-beta.5` or earlier), edited or not. A script in `~/.claude/hooks` is removed only if its name starts `tc-` (or `cbm-`, which treecontext also owns as a prefix) and its first lines carry `Installed by: treecontext install`; one of yours that starts that way is kept by both: uninstall names it, and install names a `cbm-` one. Uninstall removes the reference skill's own `SKILL.md` (when you have not edited it) and its folder only if nothing else is left in it; a file of yours beside it stays, and is named. Beside the record, `install-state.made` marks that it has existed, so a lost record reads as unknown |
 
 For each other agent it detects (or the one `--agent` names) install
 writes that client's MCP entry (and, for OpenCode, the instruction block in

@@ -512,7 +512,7 @@ describe('D1858: a reinstall writes only what changes, and replaces that whole',
     const hooks = join(h.home, '.claude', 'hooks')
     const files = readdirSync(hooks).filter((n) => n.startsWith('tc-')).map((n) => join(hooks, n))
     expect(files).toHaveLength(15)
-    // An install from before the record: nothing says these bytes were edited by hand.
+    // An install from before the record: nothing says whether these bytes were edited, so each is copied (D1890).
     forgetRecord(h.home)
     for (const f of files) writeFileSync(f, `${readFileSync(f, 'utf8')}\n`)
     const data = readJson(h.settings) as { hooks: Record<string, unknown> }
@@ -520,7 +520,7 @@ describe('D1858: a reinstall writes only what changes, and replaces that whole',
     writeJson(h.settings, data)
     const { out, changes } = watchedInstall(h)
     for (const f of [...files, h.settings]) expect(changes(f), f).toEqual(REPLACED_WHOLE)
-    expect(out.match(/tc-[a-z-]+(\.cmd)? \[updated\]/g)).toHaveLength(15)
+    expect(out.match(/tc-[a-z-]+(\.cmd)? \[updated — the file is from an earlier install/g)).toHaveLength(15)
     expect(scriptsNamed(h.settings)).toBe(BLOCK_COMMANDS)
   }, 180_000)
 
