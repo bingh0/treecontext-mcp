@@ -344,11 +344,19 @@ describe('every full-text reader carries the fence (D1615, attack F3)', () => {
     const hits = walk('src').flatMap((p) => readFileSync(p, 'utf8').split('\n').map((l, i) => ({ p, i: i + 1, l })).filter((x) => x.l.includes('nodes_fts MATCH')))
     // WHEN THIS FAILS: a new reader of the full-text index; AND clientFenceSql at
     // the top of its WHERE, outside every OR of its scope, and list it here.
-    expect(hits.map((h) => h.p)).toEqual(Array(5).fill(join('src', 'flat-store.ts')))
-    for (const h of hits) expect(h.l.includes('${filterSql}') || h.l.trim() === "where.unshift('nodes_fts MATCH ?')", `${h.p}:${h.i}`).toBe(true)
+    // Since the one assembly of a search's predicates (D1917) the readers are
+    // two: the search, and the aside's one WHERE for its trails and its
+    // "anywhere" probe. Each takes its predicates from `eligibility(...).sql`,
+    // whose first is the fence.
+    expect(hits.map((h) => h.p)).toEqual(Array(2).fill(join('src', 'flat-store.ts')))
+    for (const h of hits) {
+      expect(h.l.trim() === "where.unshift('nodes_fts MATCH ?')"
+        || h.l.trim() === "where: ['nodes_fts MATCH ?', 'n.tree_id = ?', ...e.where, ...narrowed.where].join(' AND '),", `${h.p}:${h.i}`).toBe(true)
+    }
     const src = readFileSync(join('src', 'flat-store.ts'), 'utf8')
-    expect(src).toContain("const filters: string[] = [clientFenceSql('n.metadata_json', fenceOpenedBy(o.metadataFilter))]")
-    expect(src).toContain("const where: string[] = ['n.tree_id = ?', clientFenceSql('n.metadata_json', opened)]")
+    expect(src).toContain("        const where: string[] = [clientFenceSql('n.metadata_json', opened)]\n")
+    expect(src).toContain("    const eligibleSql = eligible.sql(this.scopeSql(opts, 'n.', laneIds))\n    const where: string[] = ['n.tree_id = ?', ...eligibleSql.where]\n")
+    expect(src).toContain("      const e = eligible.sql(scope)\n")
   })
 })
 

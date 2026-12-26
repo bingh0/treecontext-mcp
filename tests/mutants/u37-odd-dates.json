@@ -226,9 +226,9 @@
  },
  {
   "name": "u37 D1889 [26]: an impossible date ranks as the newest",
-  "file": "src/flat-store.ts",
-  "find": "(onCalendar(h.createdAt) ? h.createdAt : -Number.MAX_VALUE)",
-  "replace": "h.createdAt",
+  "file": "src/search-page.ts",
+  "find": "  return onCalendar(createdAt) ? createdAt : -Number.MAX_VALUE\n",
+  "replace": "  return createdAt\n",
   "test": "tests/odd-dates.test.ts",
   "filter": "of three entries that match a search alike",
   "note": "u37-odd-dates, 2026-12-25"
@@ -244,9 +244,9 @@
  },
  {
   "name": "u37 D1889 [29]: the ranking sorts an impossible date as the newest and ranks it as the oldest",
-  "file": "src/flat-store.ts",
-  "find": "[...hits].sort((a, b) => newness(b) - newness(a))",
-  "replace": "[...hits].sort((a, b) => b.createdAt - a.createdAt)",
+  "file": "src/search-page.ts",
+  "find": "[...lexical].sort((a, b) => newnessOf(b.createdAt) - newnessOf(a.createdAt))",
+  "replace": "[...lexical].sort((a, b) => b.createdAt - a.createdAt)",
   "test": "tests/odd-dates.test.ts",
   "filter": "of three entries that match a search alike",
   "note": "u37-odd-dates, 2026-12-25, after its review"

@@ -92,8 +92,8 @@
  {
   "name": "D1140 guard: a search filtered by agent id cut to the sessions registering a subagent",
   "file": "src/flat-store.ts",
-  "find": "    if (metaSql && metaSql.where.length > 0) { where.push(...metaSql.where); params.push(...metaSql.params) }\n\n    let orderBy: string",
-  "replace": "    if (metaSql && metaSql.where.length > 0) { where.push(...metaSql.where, \"n.session_key IN (SELECT session_id FROM session_registry WHERE agent_id != '')\"); params.push(...metaSql.params) }\n\n    let orderBy: string",
+  "find": "        if (metaSql && metaSql.where.length > 0) { where.push(...metaSql.where); params.push(...metaSql.params) }\n",
+  "replace": "        if (metaSql && metaSql.where.length > 0) { where.push(...metaSql.where, \"n.session_key IN (SELECT session_id FROM session_registry WHERE agent_id != '')\"); params.push(...metaSql.params) }\n",
   "test": "tests/forks-followups-events.test.ts",
   "filter": "a search made as the subagent",
   "note": "fx5-lane, D1140 (owner's answer of 2026-11-26, item 9), 2026-11-26"

@@ -74,8 +74,8 @@
  {
   "name": "D1615: the search's fence is ANDed at the top of its WHERE",
   "file": "src/flat-store.ts",
-  "find": "const where: string[] = ['n.tree_id = ?', clientFenceSql('n.metadata_json', opened)]",
-  "replace": "const where: string[] = ['n.tree_id = ?']",
+  "find": "        const where: string[] = [clientFenceSql('n.metadata_json', opened)]\n",
+  "replace": "        const where: string[] = []\n",
   "test": "tests/journal/shards/journal-orchestration.test.ts",
   "filter": "side call is kept whole and fenced",
   "note": "fx20-fence, 2026-11-29"
@@ -83,8 +83,8 @@
  {
   "name": "D1615: a search under any scope finds no side call (library)",
   "file": "src/flat-store.ts",
-  "find": "const where: string[] = ['n.tree_id = ?', clientFenceSql('n.metadata_json', opened)]",
-  "replace": "const where: string[] = ['n.tree_id = ?', '1']",
+  "find": "        const where: string[] = [clientFenceSql('n.metadata_json', opened)]\n",
+  "replace": "        const where: string[] = ['1']\n",
   "test": "tests/client-kinds.test.ts",
   "filter": "a search finds no side call under any scope",
   "note": "fx20-fence, 2026-11-29"
@@ -101,8 +101,8 @@
  {
   "name": "D1615: the aside's trails and its anywhere probe are fenced",
   "file": "src/flat-store.ts",
-  "find": "const filters: string[] = [clientFenceSql('n.metadata_json', fenceOpenedBy(o.metadataFilter))]",
-  "replace": "const filters: string[] = []",
+  "find": "        const where: string[] = [clientFenceSql('n.metadata_json', opened)]\n",
+  "replace": "        const where: string[] = []\n",
   "test": "tests/client-kinds.test.ts",
   "filter": "the aside counts no side call",
   "note": "fx20-fence, 2026-11-29"

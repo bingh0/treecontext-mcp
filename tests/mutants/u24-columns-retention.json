@@ -362,8 +362,8 @@
  {
   "name": "u24 words: the tool weight's words leave out the deliveries",
   "file": "src/server/server.ts",
-  "find": "Weight for tool-event text, for what the client delivered into the conversation (a subagent\\'s report, a task\\'s result) and for the journal\\'s own notices. Default 0.1.",
-  "replace": "Weight for tool-event text. Default 0.1.",
+  "find": "Weight for tool-event text, for what the client delivered into the conversation (a subagent's report, a task's result) and for the journal's own notices. Default ${said(SERVED_RULE.weights.tool)}.",
+  "replace": "Weight for tool-event text. Default ${said(SERVED_RULE.weights.tool)}.",
   "test": "tests/row-columns-by-writer.test.ts",
   "filter": "what the search tool says of role_weights",
   "note": "D1829 (u24-columns-retention, after the second review)"
@@ -371,8 +371,8 @@
  {
   "name": "u24 words: the assistant weight's words leave out the summaries",
   "file": "src/server/server.ts",
-  "find": "Weight for assistant prose, a subagent\\'s summary included. Default 0.25.",
-  "replace": "Weight for assistant prose text. Default 0.25.",
+  "find": "Weight for assistant prose, a subagent's summary included. Default ${said(SERVED_RULE.weights.assistant)}.",
+  "replace": "Weight for assistant prose text. Default ${said(SERVED_RULE.weights.assistant)}.",
   "test": "tests/row-columns-by-writer.test.ts",
   "filter": "what the search tool says of role_weights",
   "note": "D1829 (u24-columns-retention, after the second review)"
