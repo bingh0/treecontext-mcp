@@ -56,7 +56,7 @@
  {
   "name": "u9-install-record D1762 [1]: a reinstall over an edited file keeps no copy",
   "file": "src/server/installer.ts",
-  "find": "  if (sha256Of(current) === rec.sha256 || current.toString('utf8') === content) return null",
+  "find": "  if (sha256Of(current) === recorded || current.toString('utf8') === content) return null",
   "replace": "  if (true) return null",
   "test": "tests/server/install-beside-developer-hooks.test.ts",
   "filter": "a reinstall over an edited skill replaces it",
@@ -65,7 +65,7 @@
  {
   "name": "u9-install-record D1762 [2]: the same, aimed at the charter scenario",
   "file": "src/server/installer.ts",
-  "find": "  if (sha256Of(current) === rec.sha256 || current.toString('utf8') === content) return null",
+  "find": "  if (sha256Of(current) === recorded || current.toString('utf8') === content) return null",
   "replace": "  if (true) return null",
   "test": "tests/journal/shards/journal-install.test.ts",
   "filter": "a reinstall over a file the developer edited keeps the edited copy and says where",
@@ -74,7 +74,7 @@
  {
   "name": "u9-install-record D1762 [3]: a reinstall keeps a copy of a file nobody edited",
   "file": "src/server/installer.ts",
-  "find": "  if (sha256Of(current) === rec.sha256 || current.toString('utf8') === content) return null",
+  "find": "  if (sha256Of(current) === recorded || current.toString('utf8') === content) return null",
   "replace": "  if (current.toString('utf8') === content) return null",
   "test": "tests/server/installer.test.ts",
   "filter": "D1762: a reinstall keeps an edited copy",

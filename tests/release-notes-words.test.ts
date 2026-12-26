@@ -79,6 +79,17 @@ describe('the pages say what beta.6 does (u38-docs, the audit of 2026-12-24)', (
     expect(back).toContain('beta.5 cannot open that journal. Move its whole folder out of `stores/` as it is')
   })
 
+  it('an edit made before the upgrade is kept as a copy, and the pages say so with the folder install uses (D1890)', () => {
+    // What install does is tests/server/install-kept-copy.test.ts; here, that no page still says the edit is lost.
+    const upgrade = oneLine(read('README.md'))
+    const says = upgrade.slice(upgrade.indexOf('- If you edited the reference skill or a hook script'), upgrade.indexOf('**Upgrading to `0.1.0-beta.5`.**'))
+    expect(says).toContain('your edit is replaced and a copy of it is kept under `~/.treecontext/replaced/`, in a folder named by the UTC moment')
+    expect(says).toContain('it keeps a copy of every such file it replaces, edited or not')
+    expect(entry(next(), 'The first install over an older release keeps a copy')).toContain('edited or not, under `~/.treecontext/replaced/`, in a folder named by the UTC moment')
+    for (const page of [upgrade, next()]) expect(page).not.toMatch(/replaces your edit without a copy|without keeping a copy: copy it first|copy it before this install/)
+    expect(oneLine(read('docs/security.md'))).toContain('from the first install over `0.1.0-beta.5` or earlier, a copy of each such file it replaced, edited or not')
+  })
+
   it('the README\'s two edges of a task notification are the ones the prompt hook\'s reader has', () => {
     const readme = oneLine(read('README.md'))
     expect(readme).toContain('so what you type after it stays your turn, whatever tags it holds. Two edges remain')

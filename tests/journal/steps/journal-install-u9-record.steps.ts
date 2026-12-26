@@ -13,12 +13,12 @@
  * that it reads them is tests/server/claude-config-dir.test.ts's header).
  */
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
-import { join, sep } from 'node:path'
+import { basename, join, sep } from 'node:path'
 import { expect } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { type InstallWorld, openInstallWorld, tcCli } from '../install-harness.js'
 import { storesDirIn } from '../../helpers/store-fixtures.js'
-import { readRecord } from '../../helpers/install-record.js'
+import { readRecord, writeRecord } from '../../helpers/install-record.js'
 import { skillFileContent } from '../../../src/server/installer.js'
 
 const readJson = (p: string): Record<string, unknown> => JSON.parse(readFileSync(p, 'utf8')) as Record<string, unknown>
@@ -214,6 +214,69 @@ export const installU9RecordDefiner = (reg: Registry<InstallWorld>): void => {
     const copy = join(replaced, folders[0]!, 'treecontext-reference-SKILL.md')
     expect(readFileSync(copy, 'utf8'), 'the kept copy is not the developer\'s edited file').toBe(w.iDeveloperBefore)
     expect(w.irun!.out).toContain(`your edited copy is kept at ${copy}`)
+  })
+
+  // ── u39: the first install over one that kept no record of its files (D1890) ──
+  // This build's install, taken back to what 0.1.0-beta.5 leaves (run: its record is there and has no `written`),
+  // with an older text in one script no one edited. The run over the published release itself is in the unit's
+  // hand-over: no test may count on a release installed on the machine.
+  const recordless = new WeakMap<object, { asBuilt: Map<string, string>; replaced: Map<string, string> }>()
+  const wholeFiles = (w: InstallWorld): string[] => [
+    join(skillDirIn(join(w.ihome!, '.claude')), 'SKILL.md'),
+    ...readdirSync(hooksDirOf(w)).filter((f) => f.startsWith('tc-')).map((f) => join(hooksDirOf(w), f)),
+  ]
+  const keptCopies = (w: InstallWorld): string[] => readdirSync(join(w.ihome!, '.treecontext', 'replaced'), { recursive: true, withFileTypes: true })
+    .filter((d) => d.isFile()).map((d) => join(d.parentPath, d.name)).sort()
+
+  reg.define(/^treecontext as an earlier release installed it, with no record of its files, and the developer's edits in the reference skill and one hook script$/, async (w: InstallWorld) => {
+    const skill = await installedHome(w)
+    const ext = process.platform === 'win32' ? '.cmd' : ''
+    const asBuilt = new Map(wholeFiles(w).map((p) => [p, readFileSync(p, 'utf8')]))
+    // Every script this build writes and the launcher: more than the three changed below.
+    expect(asBuilt.size).toBeGreaterThan(10)
+    appendFileSync(skill, EDIT)
+    appendFileSync(join(hooksDirOf(w), `tc-stop${ext}`), '# my own line\n')
+    const older = join(hooksDirOf(w), `tc-pre-compact${ext}`)
+    writeFileSync(older, asBuilt.get(older)!.replace('pre-compact hook', 'pre-compact hook of an older release'))
+    const state = readRecord<Record<string, unknown>>(w.ihome!)!
+    expect(state['written'], 'install recorded nothing, so taking it out shows nothing').toBeDefined()
+    delete state['written']
+    writeRecord(w.ihome!, state)
+    const replaced = new Map([...asBuilt.keys()].map((p) => [p, readFileSync(p, 'utf8')] as const).filter(([p, now]) => now !== asBuilt.get(p)))
+    expect(replaced.size).toBe(3)
+    recordless.set(w, { asBuilt, replaced })
+  })
+
+  reg.define(/^the reference skill and every hook script are as this build writes them$/, (w: InstallWorld) => {
+    const { asBuilt } = recordless.get(w)!
+    expect(new Map(wholeFiles(w).map((p) => [p, readFileSync(p, 'utf8')]))).toEqual(asBuilt)
+  })
+
+  reg.define(/^each file it replaced is kept, byte for byte, in a dated folder under the store's home, and install says where and why$/, (w: InstallWorld) => {
+    const lines = w.irun!.out.split('\n')
+    const said: string[] = []
+    for (const [path, bytes] of recordless.get(w)!.replaced) {
+      const line = lines.find((l) => l.includes(`${path} [updated`))
+      expect(line, w.irun!.out).toContain("the file is from an earlier install that left no record of it, so install cannot tell an edit of yours from an older build's text")
+      const copy = /a copy of it as it was is kept at (.*)\]$/.exec(line!)![1]!
+      expect(copy.slice(join(w.ihome!, '.treecontext', 'replaced').length + 1).split(sep)[0]).toMatch(/^\d{8}T\d{6}Z$/)
+      expect(readFileSync(copy, 'utf8'), path).toBe(bytes)
+      said.push(copy)
+    }
+    // Those and no other: a file that was already right is not copied.
+    expect(keptCopies(w)).toEqual(said.sort())
+  })
+
+  reg.define(/^the install after that one keeps no further copy$/, (w: InstallWorld) => {
+    const before = keptCopies(w)
+    expect(before.length).toBeGreaterThan(0)
+    const run = tcCli(w, ['install', '--yes'])
+    expect(run.status, run.out).toBe(0)
+    expect(keptCopies(w)).toEqual(before)
+    // Each line is the file's name and its state, with nothing said beside it.
+    for (const path of recordless.get(w)!.replaced.keys()) {
+      expect(run.out).toMatch(path.endsWith('SKILL.md') ? /skill: .*SKILL\.md \[skipped — already present\]/ : new RegExp(`${basename(path)} \\[unchanged\\]`))
+    }
   })
 
   // ── u13: a file of the developer's beside the skill, and a `cbm-` script of the developer's (D1768, D1769) ──

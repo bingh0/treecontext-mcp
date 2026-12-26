@@ -1,0 +1,106 @@
+/**
+ * Unit u39-kept-copy (D1890, D1891): the first install over one whose record
+ * names none of the files it wrote whole (`0.1.0-beta.5` and earlier) keeps a
+ * copy of each it replaces. The real CLI in a scratch home (spawnCli), read
+ * back off disk and off what the command printed.
+ *
+ * What such a release leaves is made here from this build's own install: the
+ * same files, with older or edited text, and install's record without its
+ * `written` list. The upgrade from the published release was run by hand
+ * (docs/build/beta.6/u39-kept-copy.md).
+ */
+import { afterEach, describe, expect, it } from 'vitest'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
+import { delimiter, join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { spawnCli } from '../helpers/cli-spawn.js'
+import { writeFakeClaude } from '../journal/standins.js'
+import { readRecord, writeRecord } from '../helpers/install-record.js'
+
+const dirs: string[] = []
+afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }) })
+
+const WHY = "the file is from an earlier install that left no record of it, so install cannot tell an edit of yours from an older build's text"
+/** The file's folder and name, as a copy is named. */
+const stemOf = (p: string): string => p.split(/[\\/]/).slice(-2).join('-')
+
+function mkInstalled(): { home: string; files: string[]; skill: string; install: (...args: string[]) => string; copies: () => string[]; tree: () => string[] } {
+  const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'tc-u39-'))); dirs.push(home)
+  mkdirSync(join(home, '.claude', 'projects'), { recursive: true })
+  const bin = join(home, 'client-bin')
+  mkdirSync(bin)
+  writeFakeClaude(bin, '2.1.358')
+  const PATH = `${bin}${delimiter}${process.env['PATH'] ?? ''}`
+  const install = (...args: string[]): string => {
+    const r = spawnCli(['install', '--yes', ...args], { home, cwd: home, env: { PATH } })
+    expect(r.status, r.out).toBe(0)
+    return r.out
+  }
+  install()
+  const hooks = join(home, '.claude', 'hooks')
+  const skill = join(home, '.claude', 'skills', 'treecontext-reference', 'SKILL.md')
+  const walk = (dir: string): string[] => existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter((d) => d.isFile()).map((d) => join(d.parentPath, d.name)).sort() : []
+  return {
+    home, skill, install,
+    files: [skill, ...readdirSync(hooks).map((n) => join(hooks, n))],
+    copies: () => walk(join(home, '.treecontext', 'replaced')),
+    // Every file but the logs, each with its bytes' place in time.
+    tree: () => walk(home).filter((p) => !p.includes(join('.treecontext', 'logs'))).map((p) => `${p} ${statSync(p, { bigint: true }).mtimeNs}`),
+  }
+}
+/** Install's record as a release up to 0.1.0-beta.5 leaves it: there, and naming no file. */
+function unname(home: string): void {
+  const state = readRecord<Record<string, unknown>>(home)!
+  expect(Array.isArray(state['written'])).toBe(true)
+  delete state['written']
+  writeRecord(home, state)
+}
+
+describe('D1890, D1891: an install whose record does not name the files it replaces', () => {
+  it('copies every file install writes whole, the skill, each script and the launcher, once, and a dry run names each and copies none', () => {
+    const h = mkInstalled()
+    // The list is install's own record: what it says it wrote whole is what is in the two folders.
+    const recorded = (readRecord<{ written: Array<{ real: string; what: string }> }>(h.home)!.written).filter((w) => w.what === 'whole-file').map((w) => w.real)
+    expect([...h.files].sort()).toEqual(recorded.sort())
+    expect(h.files.map(stemOf).some((s) => s.startsWith('hooks-tc-mcp-serve'))).toBe(true)
+    const good = new Map(h.files.map((p) => [p, readFileSync(p, 'utf8')]))
+    for (const p of h.files) appendFileSync(p, `older or edited: ${stemOf(p)}\n`)
+    const was = new Map(h.files.map((p) => [p, readFileSync(p, 'utf8')]))
+    unname(h.home)
+
+    const before = h.tree()
+    const plan = h.install('--dry-run').split('\n')
+    expect(h.tree()).toEqual(before)
+    for (const p of h.files) expect(plan.find((l) => l.includes(`${p} [`)), p).toContain(`${p} [dry-run — ${WHY}: a copy of it as it was would be kept at ${join(h.home, '.treecontext', 'replaced', '<UTC moment>', stemOf(p))}]`)
+
+    const out = h.install().split('\n')
+    const said = h.files.map((p) => {
+      const line = out.find((l) => l.includes(`${p} [updated`))
+      expect(line, p).toContain(`${WHY}: a copy of it as it was is kept at `)
+      const copy = line!.slice(line!.indexOf(' is kept at ') + ' is kept at '.length, -1)
+      expect(readFileSync(copy, 'utf8')).toBe(was.get(p))
+      expect(readFileSync(p, 'utf8')).toBe(good.get(p))
+      return copy
+    })
+    expect(h.copies()).toEqual(said.sort())
+
+    // The next install has a record: nothing is copied, whatever way it is run.
+    for (const args of [[], ['--force'], ['--dry-run']]) expect(h.install(...args)).not.toMatch(/(?:is|would be) kept at/)
+    expect(h.copies()).toEqual(said)
+  }, 240_000)
+
+  it('copies nothing where the files are already as this build writes them, and names them in its record from then on', () => {
+    const h = mkInstalled()
+    unname(h.home)
+    expect(h.install()).not.toContain(WHY)
+    expect(h.copies()).toEqual([])
+    appendFileSync(h.skill, 'my own line\n')
+    const plan = h.install('--dry-run')
+    expect(plan).toContain(`${h.skill} [dry-run — the file had been edited since install wrote it: your edited copy would be kept at ${join(h.home, '.treecontext', 'replaced', '<UTC moment>', stemOf(h.skill))}]`)
+    expect(h.copies()).toEqual([])
+    const out = h.install()
+    expect(out).toContain('the file had been edited since install wrote it: your edited copy is kept at ')
+    expect(out).not.toContain(WHY)
+    expect(h.copies()).toHaveLength(1)
+  }, 240_000)
+})

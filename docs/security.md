@@ -40,7 +40,7 @@ Data on disk, per store (`src/server/cli.ts`, `src/session-beacon.ts`,
 | `~/.treecontext/config.toml.corrupt` (a later one `config.toml.corrupt-<UTC timestamp>`) | your `config.toml` as it was, kept by an install that could not parse it and wrote a fresh one; treecontext never deletes it |
 | `~/.treecontext/install-state.db` | install's own record (a small SQLite database; an older build's `install-state.json` is imported once and left as it was) of what it wrote: the Claude Code settings file it wrote `idleCompaction` into, the tool approvals it wrote for each client, the hooks it wrote into Codex's and Antigravity CLI's hooks files, and every file install wrote, by its real path, with the SHA-256 of a file it wrote whole, so uninstall takes back that and nothing else (`src/server/install-state.ts`) |
 | `~/.treecontext/install-state.made` | a mark that the record has existed, so a lost record reads as unknown |
-| `~/.treecontext/replaced/<UTC moment>/` | your edited copy of a file a reinstall replaced (the reference skill, a hook script); treecontext never deletes it |
+| `~/.treecontext/replaced/<UTC moment>/` | your edited copy of a file a reinstall replaced (the reference skill, a hook script, the server's launcher), and, from the first install over `0.1.0-beta.5` or earlier, a copy of each such file it replaced, edited or not; treecontext never deletes it |
 | `~/.treecontext/shield/` | shielded oversize tool responses — **only if** shielding is enabled, see §3 |
 | `~/.treecontext/logs/` | debug logs (paths and event names, never message bodies), `0o700` |
 

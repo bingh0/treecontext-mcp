@@ -812,7 +812,7 @@
  {
   "name": "u30 D1858 [11]: the launcher's kept copy is not in its result",
   "file": "src/server/installer.ts",
-  "find": "return { type: 'hook-script', path: scriptPath, status, ...(copy ? { detail: editedCopyDetail(copy) } : {}) }",
+  "find": "return { type: 'hook-script', path: scriptPath, status, ...(kept ? { detail: kept } : {}) }",
   "replace": "return { type: 'hook-script', path: scriptPath, status }",
   "test": "tests/server/install-u30-fixes.test.ts",
   "filter": "a launcher edited since install wrote it",

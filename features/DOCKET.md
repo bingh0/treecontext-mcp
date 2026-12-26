@@ -10092,3 +10092,19 @@ D1889 2026-12-25 [I]
   serves: N4 N23
   touches: D1887 D273 D56 D184 D221
 # the brief of unit u37-odd-dates (batch 10): bound what such an entry does to the ranking only if that is a few lines; `D273`'s weight and its rank fusion are unchanged; a date a calendar holds that is ahead of this clock (a year `2096`) still ranks as the newest, and the lists that give the newest first still begin with such an entry: both are under "For the owner" in docs/build/beta.6/u37-odd-dates.md; the sweep's part is the builder's: before `D1887` such an entry made the sweep fail, and mended, the sweep moved the present session out (run); held by tests/odd-dates.test.ts and two rows of tests/mutants/u37-odd-dates.json
+
+D1890 2026-12-26 [V] amends D1762
+  resp:  `D1762` as it stands, except its words "or that the record does not name": an install about to replace a file it writes whole, where its record does not name the file (`0.1.0-beta.5` and earlier kept no record of these files) and the file's bytes differ from the content install is about to write, first keeps a copy of the file as it was, in the same dated folder, and says in the line it prints for that file where the copy is and why it was kept: the file is from an earlier install, so install cannot tell an edit of the developer's from an older build's text; a file no one edited is copied too, once, since the next install has a record; the copies are never deleted by treecontext [V]
+  ->     structural
+  sib:   none -- a developer's edit of the skill or of a hook script lost at the one install that upgrades to beta.6, with no copy and no word, is what this prevents, not a behaviour
+  serves: N9
+  touches: D1762 D1758 D1858
+# the owner's ruling of 2026-12-26, in chat, "fix lost edits as proposed", on the coordinator's proposal after the case against it (it also copies every unedited old file, once) was put to him; the proposal is item 1 of "For the owner" in docs/build/beta.6/u38-docs.md, and the words above are the coordinator's and the builder's; no hash of an earlier build's file is shipped to tell the two apart; the files are the reference skill's SKILL.md, each hook script and the server's launcher; built in `keepEditedCopy` (src/server/installer.ts), held by the journal-install scenario tagged `@D1890`, tests/server/install-kept-copy.test.ts and rows of tests/mutants/u39-kept-copy.json; unit u39-kept-copy (docs/build/beta.6/u39-kept-copy.md)
+
+D1891 2026-12-26 [I]
+  resp:  a dry run of install says, in the line of each file it would replace, that a copy would be kept and where (the folder's date written as `<UTC moment>`), with the same reason an install gives, whether the record names the file or not; it still keeps and writes nothing [I]
+  ->     structural
+  sib:   none -- a plan that shows an edited file only as one more file to write is what this prevents, not a behaviour
+  serves: N9
+  touches: D1890 D1762 D51
+# the brief of unit u39-kept-copy (batch 12): "at a dry run (it says what it would copy)"; `D1762`'s dry run said nothing of the copy, so this adds words there and changes no file; built in `keepEditedCopy` (src/server/installer.ts), held by tests/server/install-kept-copy.test.ts

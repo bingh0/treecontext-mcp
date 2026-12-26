@@ -110,8 +110,8 @@
  {
   "name": "u38 docs [13]: an edited copy is kept in a folder no page names",
   "file": "src/server/installer.ts",
-  "find": "join(dirname(installStatePath()), 'replaced', backupStamp())",
-  "replace": "join(dirname(installStatePath()), 'kept-edits', backupStamp())",
+  "find": "join(dirname(installStatePath()), 'replaced')",
+  "replace": "join(dirname(installStatePath()), 'kept-edits')",
   "test": "tests/server/readme-commands.test.ts",
   "filter": "docs/security.md has a row for each thing",
   "note": "u38-docs, 2026-12-25"

@@ -1365,32 +1365,36 @@ function wholeFileState(path: string, written: readonly WrittenFile[] = readWrit
 }
 
 /**
- * D1762: a reinstall over a whole file the developer edited since install
- * wrote it (its bytes differ from the record's fingerprint and from the new
- * content) replaces it, and first keeps the edited copy under the store's own
- * home in a folder dated by the UTC moment. Returns where the copy is, or null
- * where there is nothing to keep (no record of the file, or it is as install
- * wrote it, or already the new content).
+ * D1762, D1890: install is about to replace a whole file whose bytes are not
+ * the new content. Where its record says what it wrote there, a file that is
+ * still that needs no copy, and any other is the developer's edit. Where the
+ * record does not name the file (`0.1.0-beta.5` and earlier kept no such
+ * record) an edit cannot be told from an older build's text, so it is kept
+ * too. The copy goes under the store's own home, in a folder dated by the UTC
+ * moment. Returns the words install's line for the file adds, or null where
+ * there is nothing to keep. A dry run copies nothing and says what an install
+ * would (D1891).
  */
-function keepEditedCopy(path: string, content: string, written: readonly WrittenFile[]): string | null {
-  const rec = wholeFileRecord(path, written)
-  if (rec?.sha256 === undefined) return null
+function keepEditedCopy(path: string, content: string, written: readonly WrittenFile[], dryRun: boolean): string | null {
   let current: Buffer
   try { current = readFileSync(path) } catch { return null }
-  if (sha256Of(current) === rec.sha256 || current.toString('utf8') === content) return null
-  const dir = join(dirname(installStatePath()), 'replaced', backupStamp())
-  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  const recorded = wholeFileRecord(path, written)?.sha256
+  if (sha256Of(current) === recorded || current.toString('utf8') === content) return null
+  const replaced = join(dirname(installStatePath()), 'replaced')
   const stem = `${basename(dirname(path))}-${basename(path)}`
+  const words = (copy: string): string => recorded === undefined
+    ? `the file is from an earlier install that left no record of it, so install cannot tell an edit of yours from an older build's text: a copy of it as it was ${dryRun ? 'would be' : 'is'} kept at ${copy}`
+    : `the file had been edited since install wrote it: your edited copy ${dryRun ? 'would be' : 'is'} kept at ${copy}`
+  if (dryRun) return words(join(replaced, '<UTC moment>', stem))
+  const dir = join(replaced, backupStamp())
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
   for (let n = 1; ; n++) {
     const dest = join(dir, n === 1 ? stem : `${stem}-${n}`)
-    try { copyFileSync(path, dest, fsConstants.COPYFILE_EXCL); return dest } catch (e) {
+    try { copyFileSync(path, dest, fsConstants.COPYFILE_EXCL); return words(dest) } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== 'EEXIST' || n > 50) throw e
     }
   }
 }
-
-/** The words a reinstall adds where it kept an edited copy. */
-const editedCopyDetail = (copy: string): string => `the file had been edited since install wrote it: your edited copy is kept at ${copy}`
 
 /** Whether a script carries install's marker line among its first lines (D1761). */
 function carriesInstallMarker(path: string): boolean {
@@ -1681,13 +1685,12 @@ function writeOwnScript(path: string, content: string): 'created' | 'updated' | 
  */
 function installMcpLauncher(dryRun: boolean): ActionResult {
   const scriptPath = mcpLauncherPath()
-  if (dryRun) return { type: 'hook-script', path: scriptPath, status: 'dry-run' }
-  const existed = existsSync(scriptPath)
   const content = mcpLauncherScriptContent()
-  const copy = existed ? keepEditedCopy(scriptPath, content, readWritten()) : null
+  const kept = keepEditedCopy(scriptPath, content, readWritten(), dryRun)
+  if (dryRun) return { type: 'hook-script', path: scriptPath, status: 'dry-run', ...(kept ? { detail: kept } : {}) }
   const status = writeOwnScript(scriptPath, content)
   recordInstalled(false, [writtenEntry(scriptPath, 'shared', 'whole-file')])
-  return { type: 'hook-script', path: scriptPath, status, ...(copy ? { detail: editedCopyDetail(copy) } : {}) }
+  return { type: 'hook-script', path: scriptPath, status, ...(kept ? { detail: kept } : {}) }
 }
 
 // Exported so the loop-closing test can drive the real writer against a
@@ -1748,25 +1751,22 @@ export function installClaudeHookScripts(dryRun: boolean, debug = false): Action
     return [basename(p), body]
   })
 
-  const written = dryRun ? [] : readWritten()
+  const written = readWritten()
   const entries: Array<WrittenFile | null> = []
   for (const [name, content] of scripts) {
     const scriptPath = join(hooksDir, name)
+    // D1762, D1890: a copy of what may be the developer's edit is kept before the script is replaced.
+    const kept = keepEditedCopy(scriptPath, content, written, dryRun)
     if (dryRun) {
-      results.push({ type: 'hook-script', path: scriptPath, status: 'dry-run' })
+      results.push({ type: 'hook-script', path: scriptPath, status: 'dry-run', ...(kept ? { detail: kept } : {}) })
       continue
     }
-    // Sample existence BEFORE the write — checking after it always reports
-    // "updated", which hides whether an install was fresh or a repair.
-    const existed = existsSync(scriptPath)
-    // D1762: a script the developer edited since install wrote it is kept, as a copy, before it is replaced.
-    const copy = existed ? keepEditedCopy(scriptPath, content, written) : null
     const status = writeOwnScript(scriptPath, content)
     entries.push(writtenEntry(scriptPath, 'claude', 'whole-file'))
     results.push({
       type: 'hook-script', path: scriptPath,
       status,
-      ...(copy ? { detail: editedCopyDetail(copy) } : {}),
+      ...(kept ? { detail: kept } : {}),
     })
   }
   recordInstalled(dryRun, entries)
@@ -3429,12 +3429,12 @@ export function installClaudeSkill(dryRun: boolean): ActionResult {
   }
   const existed = existsSync(path)
   const status = existed ? 'updated' : 'created'
-  if (dryRun) return { type: 'skill', path, status: 'dry-run' }
-  // D1762: an edited skill is kept, as a copy, before it is replaced.
-  const copy = existed ? keepEditedCopy(path, content, readWritten()) : null
+  // D1762, D1890: a copy of what may be the developer's edit is kept before the skill is replaced.
+  const kept = keepEditedCopy(path, content, readWritten(), dryRun)
+  if (dryRun) return { type: 'skill', path, status: 'dry-run', ...(kept ? { detail: kept } : {}) }
   atomicWrite(path, content)
   recordInstalled(dryRun, [writtenEntry(path, 'claude', 'whole-file', profile)])
-  return { type: 'skill', path, status, ...(copy ? { detail: editedCopyDetail(copy) } : {}) }
+  return { type: 'skill', path, status, ...(kept ? { detail: kept } : {}) }
 }
 
 /**

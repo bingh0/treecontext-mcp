@@ -1,0 +1,92 @@
+[
+ {
+  "name": "u39-kept-copy D1890 [1]: a file the record does not name is replaced with no copy",
+  "file": "src/server/installer.ts",
+  "find": "  if (sha256Of(current) === recorded || current.toString('utf8') === content) return null",
+  "replace": "  if (recorded === undefined || sha256Of(current) === recorded || current.toString('utf8') === content) return null",
+  "test": "tests/server/install-kept-copy.test.ts",
+  "filter": "copies every file install writes whole",
+  "note": "u39-kept-copy, 2026-12-26"
+ },
+ {
+  "name": "u39-kept-copy D1890 [2]: the same, aimed at the charter scenario",
+  "file": "src/server/installer.ts",
+  "find": "  if (sha256Of(current) === recorded || current.toString('utf8') === content) return null",
+  "replace": "  if (recorded === undefined || sha256Of(current) === recorded || current.toString('utf8') === content) return null",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "keeps a copy of each file it replaces, and says why",
+  "note": "u39-kept-copy, 2026-12-26"
+ },
+ {
+  "name": "u39-kept-copy D1890 [3]: a file already as this build writes it is copied",
+  "file": "src/server/installer.ts",
+  "find": "  if (sha256Of(current) === recorded || current.toString('utf8') === content) return null",
+  "replace": "  if (sha256Of(current) === recorded) return null",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "keeps a copy of each file it replaces, and says why",
+  "note": "u39-kept-copy, 2026-12-26"
+ },
+ {
+  "name": "u39-kept-copy D1890 [4]: the line does not say why the copy was kept",
+  "file": "src/server/installer.ts",
+  "find": "  const words = (copy: string): string => recorded === undefined\n",
+  "replace": "  const words = (copy: string): string => recorded === 'never'\n",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "keeps a copy of each file it replaces, and says why",
+  "note": "u39-kept-copy, 2026-12-26"
+ },
+ {
+  "name": "u39-kept-copy D1890 [5]: the launcher is replaced with no copy",
+  "file": "src/server/installer.ts",
+  "find": "  const kept = keepEditedCopy(scriptPath, content, readWritten(), dryRun)",
+  "replace": "  const kept = null as string | null",
+  "test": "tests/server/install-kept-copy.test.ts",
+  "filter": "copies every file install writes whole",
+  "note": "u39-kept-copy, 2026-12-26"
+ },
+ {
+  "name": "u39-kept-copy D1890 [6]: a hook script is replaced with no copy",
+  "file": "src/server/installer.ts",
+  "find": "    const kept = keepEditedCopy(scriptPath, content, written, dryRun)",
+  "replace": "    const kept = null as string | null",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "keeps a copy of each file it replaces, and says why",
+  "note": "u39-kept-copy, 2026-12-26"
+ },
+ {
+  "name": "u39-kept-copy D1890 [7]: the skill is replaced with no copy",
+  "file": "src/server/installer.ts",
+  "find": "  const kept = keepEditedCopy(path, content, readWritten(), dryRun)",
+  "replace": "  const kept = null as string | null",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "keeps a copy of each file it replaces, and says why",
+  "note": "u39-kept-copy, 2026-12-26"
+ },
+ {
+  "name": "u39-kept-copy D1891 [1]: a dry run keeps a copy",
+  "file": "src/server/installer.ts",
+  "find": "  if (dryRun) return words(join(replaced, '<UTC moment>', stem))",
+  "replace": "  void 'a dry run goes on'",
+  "test": "tests/server/install-kept-copy.test.ts",
+  "filter": "copies every file install writes whole",
+  "note": "u39-kept-copy, 2026-12-26"
+ },
+ {
+  "name": "u39-kept-copy D1891 [2]: a dry run says nothing of a recorded file's copy",
+  "file": "src/server/installer.ts",
+  "find": "  if (dryRun) return words(join(replaced, '<UTC moment>', stem))",
+  "replace": "  if (dryRun) return recorded === undefined ? words(join(replaced, '<UTC moment>', stem)) : null",
+  "test": "tests/server/install-kept-copy.test.ts",
+  "filter": "copies nothing where the files are already",
+  "note": "u39-kept-copy, 2026-12-26"
+ },
+ {
+  "name": "u39-kept-copy D1890 [8]: the README tells the developer his edit is lost",
+  "file": "README.md",
+  "find": "and a copy of it is kept under `~/.treecontext/replaced/`, in a folder\n",
+  "replace": "without a copy, unlike `~/.treecontext/replaced/`, in a folder\n",
+  "test": "tests/release-notes-words.test.ts",
+  "filter": "an edit made before the upgrade",
+  "note": "u39-kept-copy, 2026-12-26"
+ }
+]

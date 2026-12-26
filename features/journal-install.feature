@@ -445,6 +445,16 @@ Feature: Journal install — setup is auditable, reversible, and honest
     Then the reference skill is as this build writes it
     And the edited copy is kept in a dated folder under the store's home, and install says where
 
+  @D1890 @D1762
+  Scenario: the first install over one that kept no record of its files keeps a copy of each file it replaces, and says why
+    Given treecontext as an earlier release installed it, with no record of its files, and the developer's edits in the reference skill and one hook script
+    When install is run again over what it wrote
+    Then the reference skill and every hook script are as this build writes them
+    And each file it replaced is kept, byte for byte, in a dated folder under the store's home, and install says where and why
+    And the install after that one keeps no further copy
+    # 0.1.0-beta.5 and earlier left no record of these files, so an edit
+    # cannot be told from an older build's text: both are kept, once.
+
   @D51
   Scenario: hooks-only uninstall keeps the launcher its MCP registration points at
     Given a machine with treecontext installed for the reference agent
