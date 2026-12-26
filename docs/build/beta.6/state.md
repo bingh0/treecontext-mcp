@@ -1,6 +1,6 @@
 # Where the beta.6 build stands (kept by the coordinator; read this first after a /clear)
 
-Written 2026-12-25 10:05 UTC. The branch is `beta.6/scoping`, ahead of its remote; nothing since 1546e98 is pushed.
+Written 2026-12-25 10:05 UTC; batch 12 added 2026-12-26. The branch is `beta.6/scoping`, ahead of its remote; nothing since 1546e98 is pushed.
 Batches 7, 8 and 10 passed their gates and are merged at 86776d4: `gate-batch7.md` (second part), `gate-batch8.md`, `gate-batch10.md`.
 "The notes folder" is the coordinator's, outside the repository; the journal's newest chapter names it.
 The journal's entries of this night: chapter `5c127ba8`, bookmark `edc045b7`. A subagent's compaction may have left the session that wrote them registered
@@ -55,19 +55,29 @@ The workflows go on by themselves after a `/clear` and write their reviews to th
    notes of D430, a `settings.json` that does not parse, Codex's trust of another tool's hook at an uninstall, the second
    sentence of the hooks ruling).
 
-## Batch 12 (2026-12-26): the owner's rulings of the day
+## Batch 12 (2026-12-26): merged; and the owner's direction of the day
 
-Ruled in chat: the kept copy for an edit made before the upgrade (u39); another tool's hook, option C with the attack's
-changes (u40, which first runs the real plugin and stops at a README section if it does not cut our answers); a subagent's
-compaction summary in its own lane with a bounded preview (u41). Briefs: `batch12/`, base c6e82c5. Build, review and one
-fix round run as workflow `wf_bfeb4b46-abd` on Opus; branches `b6/u39-kept-copy`, `b6/u40-other-hooks-told`,
-`b6/u41-compaction-summary-lane`. Each needs its gate, then the whole suite once on the merged head.
+**Direction (his words are in the journal, bookmark `bea128ef`):** intent kept in the docket and the feature files is the
+guide, not a release date; he will say when to rush; the general solution with its refactor and tests over a fix for each
+finding. Models by a triage table: Opus scouts, reviews and attacks; the strongest model designs and re-architects where
+that is justified, briefed from `features/USER-NEEDS.md` and the docket read as a register (`docketry parse`); effort
+medium, high at need, anything above only after asking him. The layers of intent need more justification to change the
+higher they stand: `DESIGN.md` and the fence, the feature files, the docket, the needs.
 
-Put to him the same day, attacked by a second agent first, NOT yet ruled (the journal's bookmark `714336f9` has each
-with what held and what changed): D430's recovery notes (u42: yes; 28 wait here); a report off a short page (build
-nothing); the pass mark (accept, a new mark); the packet's line (name the end of the chain; with u45); a settings file
-that does not parse, `~/.claude.json` too (u43, after u39); Codex's empty group (u44); the handoff door's three faults
-(u45). Briefs for u42 to u45 are not written.
+**Merged at f96f44b** (gate: `gate-batch12.md`): u39 (a kept copy at the upgrade), u40 (another tool's hook, told),
+u41 (a subagent's compaction summary in its own lane). **The whole suite on the merged head: 347 files, 6101 passed,
+1 skipped, 0 failed.** u40 lacks two recordings (a nested client run was refused by the session's automatic check): they
+need the owner's allowance or the tmux driver.
+
+**Building:** u46 (`batch12/u46-summary-preview-workers.md`): the preview starts at the summary; a worker's own compaction
+summary follows the subagent rule. Rows `[I]`, the coordinator's reading of the ruling.
+
+**Being designed** (scout on Opus, design on the strongest model, attack on Opus; files in the notes folder, `batch13/`):
+what a search's page holds; install never rewrites a developer's file (u39 and the gate's item 8 go into it); an imported
+entry's place in time. Nothing is built from them before the owner has read each as feature-file and docket changes.
+The seven recommendations put to him earlier in the day (bookmark `714336f9`) are withdrawn as written. Beside the designs,
+not briefed: D430's recovery notes (42db6e5 back in), Codex's trust kept at uninstall, take-back and reinstall, the
+packet's line naming the end of a replacement chain.
 
 ## With the owner now, not answered
 
