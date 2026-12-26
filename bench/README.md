@@ -244,7 +244,8 @@ run in which it did stops.
 the page. "As of" a moment is the copy taken back to it, later entries gone
 from the index too and pointers retired later live again; what retention
 shortened or removed, a text changed since and the registry of sessions stay
-as they are now. Codex's searches are read only where they were journaled
+as they are now. An entry a merge brought in carries no moment of the merge
+and counts as there from its own; an imported one counts from its import. Codex's searches are read only where they were journaled
 under treecontext's own tool name, Antigravity CLI's not at all.
 
 It replaces the mark `bench/start-reads.ts` had (no more than two of eighty

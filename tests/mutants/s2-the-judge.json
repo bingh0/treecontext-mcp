@@ -267,5 +267,32 @@
   "test": "tests/bench/page-judge.test.ts",
   "filter": "spreads a sample from the first",
   "note": "s2-the-judge review, 2026-12-26"
+ },
+ {
+  "name": "s2 an imported entry is there before its import",
+  "file": "bench/lib/judge-copies.ts",
+  "find": "meta?.['_handoff_imported_at']].filter",
+  "replace": "undefined].filter",
+  "test": "tests/bench/page-judge.test.ts",
+  "filter": "before it reached the store",
+  "note": "s2-the-judge review, 2026-12-26"
+ },
+ {
+  "name": "s2 a captured entry is there before its drain",
+  "file": "bench/lib/judge-copies.ts",
+  "find": "[meta?.['ingested_at'], ",
+  "replace": "[undefined, ",
+  "test": "tests/bench/page-judge.test.ts",
+  "filter": "before it reached the store",
+  "note": "s2-the-judge review, 2026-12-26"
+ },
+ {
+  "name": "s2 a pointer retired twice goes back once",
+  "file": "bench/lib/judge-copies.ts",
+  "find": "if (still !== null) earlier.push({ id, at: still })",
+  "replace": "if (still !== null && still < 0) earlier.push({ id, at: still })",
+  "test": "tests/bench/page-judge.test.ts",
+  "filter": "makes a pointer retired twice",
+  "note": "s2-the-judge review, 2026-12-26"
  }
 ]

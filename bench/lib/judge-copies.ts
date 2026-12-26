@@ -168,8 +168,9 @@ export async function workOn(kept: KeptCopy, how: 'migrated' | 'as kept'): Promi
     const retired: Work['retired'] = []
     for (const r of rows) {
       const meta = parseMeta(r.metadata_json)
-      const drained = meta?.['ingested_at']
-      arrivals.push({ id: r.node_id, at: typeof drained === 'number' ? Math.max(drained, r.created_at) : r.created_at })
+      // The drain's moment of a captured row, the import's of an imported one; a merge leaves none.
+      const came = [meta?.['ingested_at'], meta?.['_handoff_imported_at']].filter((x): x is number => typeof x === 'number')
+      arrivals.push({ id: r.node_id, at: Math.max(r.created_at, ...came) })
       const at = retiredAt(meta)
       if (at !== null) retired.push({ id: r.node_id, at })
     }
@@ -201,7 +202,8 @@ export function beforeRetirement(meta: Record<string, unknown>): Record<string, 
  * again. Only ever backwards. So a search "as of" a moment is the store's own
  * search and nothing is written a second time. What it cannot take back: what
  * retention shortened or removed, a text changed since, the registry of
- * sessions.
+ * sessions, and an entry a merge brought in, which carries no moment of the
+ * merge and counts as there from its own.
  */
 export function rewindTo(w: Work, at: number): void {
   if (w.at !== null && at > w.at) throw new JudgeError('a copy is taken back in time, never forward')

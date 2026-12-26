@@ -26,7 +26,8 @@
  * foresee is named by its kind alone, since its message may quote a search.
  * WHAT IT CANNOT SAY. "As of" a moment is a copy taken back to it
  * (lib/judge-copies.ts `rewindTo`): what retention shortened or removed, a
- * text changed since and the registry of sessions stay as they are now. It
+ * text changed since and the registry of sessions stay as they are now, and an
+ * entry a merge brought in counts as there from its own moment. It
  * measures whether an entry is on the page, never whether it helped.
  */
 import { isDeepStrictEqual } from 'node:util'

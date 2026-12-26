@@ -142,6 +142,17 @@ async function plant(name: string): Promise<Planted> {
   return { file, ids, all }
 }
 
+/** An empty journal of a test's own. */
+async function emptyJournal(name: string): Promise<FlatStore> {
+  mkdirSync(join(root, name), { recursive: true })
+  return await FlatStore.open({ database: openNodeSqlite(openRaw(join(root, name, 'treecontext.db'))), ownsDatabase: true, retentionInterval: 1_000_000 })
+}
+/** Close it and keep a copy of it. */
+async function keptOf(name: string, store: FlatStore): Promise<KeptCopy> {
+  await store.close()
+  return await keepCopy({ store: join(root, name, 'treecontext.db'), sets: join(root, `sets-${name}`) })
+}
+
 let planted: Planted
 let kept: KeptCopy
 let sets: string
@@ -506,6 +517,38 @@ describe('a copy taken back to a moment', () => {
     rewindTo(w, NOW_S - 40 * DAY + 60)
     expect(live()).toEqual([planted.ids.retired[0]])
     expect(() => { rewindTo(w, at) }).toThrow(/never forward/)
+  })
+
+  it('holds no entry before it reached the store: a captured one at its drain, an imported one at its import', async () => {
+    const store = await emptyJournal('arrivals')
+    const at = NOW_S - 9 * DAY
+    const put = async (metadata: Record<string, unknown>): Promise<string> => (await store.insert(fresh(8).join(' '), { metadata: { session_id: 'arrivals-s', ...metadata }, createdAt: at })).nodeId
+    const plain = await put({ type: 'finding' })
+    const drainedLate = await put({ source: 'auto-capture', role: 'assistant', ingested_at: at + 3 * DAY })
+    const importedLate = await put({ _door: 'import', _handoff_imported_at: at + 5 * DAY })
+    const w = await workOn(await keptOf('arrivals', store), 'migrated')
+    open.push(w.close)
+    const held = (): string[] => (w.db.prepare('SELECT node_id AS id FROM nodes').all() as Array<{ id: string }>).map((r) => r.id).sort()
+    rewindTo(w, at + 6 * DAY)
+    expect(held()).toEqual([plain, drainedLate, importedLate].sort())
+    rewindTo(w, at + 4 * DAY)
+    expect(held()).toEqual([plain, drainedLate].sort())
+    rewindTo(w, at + DAY)
+    expect(held()).toEqual([plain])
+  })
+
+  it('makes a pointer retired twice what it was at each moment: retired once, then live', async () => {
+    const store = await emptyJournal('twice')
+    const t0 = NOW_S - 9 * DAY
+    const pointer = (await store.insert(fresh(8).join(' '), { metadata: { session_id: 'twice-s', superseded_by: 'y', superseded_at: t0 + 4 * DAY, _superseded_prior: { superseded_by: 'x', superseded_at: t0 + 2 * DAY, prior: { next_session: true } } }, createdAt: t0 })).nodeId
+    const w = await workOn(await keptOf('twice', store), 'migrated')
+    open.push(w.close)
+    const now = (): Record<string, unknown> => JSON.parse((w.db.prepare('SELECT metadata_json AS j FROM nodes WHERE node_id = ?').get(pointer) as { j: string }).j) as Record<string, unknown>
+    rewindTo(w, t0 + 3 * DAY)
+    expect(now()).toMatchObject({ superseded_by: 'x' })
+    rewindTo(w, t0 + DAY)
+    expect(now()).toMatchObject({ next_session: true })
+    expect(now()).not.toHaveProperty('superseded_by')
   })
 
   it('undoes one retirement at a time', () => {
