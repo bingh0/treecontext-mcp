@@ -55,9 +55,10 @@ export function searchCheckpointKindOf(
   return meta['next_session'] === true || meta['status'] === 'active' ? 'chapter' : null
 }
 
-/** The chapter-over-bookmark placement (D275, amending D262) is a stage of
- *  the one ranking function (search-page.ts), named here for its readers. */
-export { placeChaptersAboveBookmarks } from './search-page.js'
+// The chapter-over-bookmark placement itself (D275, amending D262) is a
+// stage of the one ranking function: search-page.ts
+// `placeChaptersAboveBookmarks`. Not re-exported here: the stop hook loads
+// this module at every fire and has no use for the ranking.
 
 /** A checkpoint kind in words: the packet's later lines and the stop hook's
  *  request. Status, the packet's opening line and a fresh start's own lines

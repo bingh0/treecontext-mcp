@@ -442,10 +442,9 @@ export interface QueryOptions {
   /**
    * D275: on a relevance-ordered phrase query the store places each live
    * chapter summary above the bookmarks it shares a match with. `false`
-   * skips that placement, for a caller that re-orders the page itself
-   * (the MCP surface time-sorts the relevance page for a sort_by temporal
-   * listing, which must hold the strongest lexical matches). Default
-   * true. FlatStore only.
+   * skips that placement, and the seat with it (D1777), for a caller that
+   * wants the strongest lexical matches as they ranked. A `listing` skips
+   * both by itself. Default true. FlatStore only.
    */
   chapterPlacement?: boolean
   /**
