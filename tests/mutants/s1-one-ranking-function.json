@@ -605,5 +605,61 @@
   "replace": "    : computeAdaptiveCount(ordered.map((c) => c.similarity), budget, ceiling, SERVED_RULE.adaptive)\n",
   "test": "tests/search-page.test.ts",
   "note": "s1-one-ranking-function, after the review (N1), 2026-12-26"
+ },
+ {
+  "name": "s1 table [commonWords.minRows]: 257, a store of 256 rows sets no word aside (the review's mutant)",
+  "file": "src/search-page.ts",
+  "find": "  commonWords: { minRows: 256, share: 0.5 },\n",
+  "replace": "  commonWords: { minRows: 257, share: 0.5 },\n",
+  "test": "tests/search-page-common-words.test.ts",
+  "note": "s1-one-ranking-function, after the review (N2), 2026-12-26"
+ },
+ {
+  "name": "s1 table [commonWords.minRows]: 255, a store of 255 rows sets a word aside",
+  "file": "src/search-page.ts",
+  "find": "  commonWords: { minRows: 256, share: 0.5 },\n",
+  "replace": "  commonWords: { minRows: 255, share: 0.5 },\n",
+  "test": "tests/search-page-common-words.test.ts",
+  "note": "s1-one-ranking-function, after the review (N2), 2026-12-26"
+ },
+ {
+  "name": "s1 table [commonWords.share]: 0.51, a word 129 of 256 rows hold is kept",
+  "file": "src/search-page.ts",
+  "find": "  commonWords: { minRows: 256, share: 0.5 },\n",
+  "replace": "  commonWords: { minRows: 256, share: 0.51 },\n",
+  "test": "tests/search-page-common-words.test.ts",
+  "note": "s1-one-ranking-function, after the review (N2), 2026-12-26"
+ },
+ {
+  "name": "s1 table [commonWords.share]: 0.49, a word half the rows hold is set aside",
+  "file": "src/search-page.ts",
+  "find": "  commonWords: { minRows: 256, share: 0.5 },\n",
+  "replace": "  commonWords: { minRows: 256, share: 0.49 },\n",
+  "test": "tests/search-page-common-words.test.ts",
+  "note": "s1-one-ranking-function, after the review (N2), 2026-12-26"
+ },
+ {
+  "name": "s1 wiring [the common words' rule]: a search sets words aside by the library's rule whatever rule it is handed",
+  "file": "src/flat-store.ts",
+  "find": "    const phrase = this.matchOf(text, rule)\n",
+  "replace": "    const phrase = this.matchOf(text, LIBRARY_RULE)\n",
+  "test": "tests/search-page-common-words.test.ts",
+  "note": "s1-one-ranking-function, after the review (N2), 2026-12-26"
+ },
+ {
+  "name": "s1 wiring [the common words' edge]: a word exactly the share of the rows hold is set aside",
+  "file": "src/flat-store.ts",
+  "find": "    const kept = unique.filter((t) => dfs.get(t)! <= cutoff)\n",
+  "replace": "    const kept = unique.filter((t) => dfs.get(t)! < cutoff)\n",
+  "test": "tests/search-page-common-words.test.ts",
+  "note": "s1-one-ranking-function, after the review (N2), 2026-12-26"
+ },
+ {
+  "name": "s1 wiring [the common words' floor]: a store of exactly the floor sets no word aside",
+  "file": "src/flat-store.ts",
+  "find": "    if (total < rule.commonWords.minRows) return unique\n",
+  "replace": "    if (total <= rule.commonWords.minRows) return unique\n",
+  "test": "tests/search-page-common-words.test.ts",
+  "note": "s1-one-ranking-function, after the review (N2), 2026-12-26"
  }
 ]
