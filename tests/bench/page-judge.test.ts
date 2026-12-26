@@ -208,6 +208,71 @@ describe('what each set finds', () => {
   })
 })
 
+describe('what each set leaves out, and from where and when it is looked for', () => {
+  it('a note looks only for what was older than it, as of its own moment; a bookmark is no note', async () => {
+    const store = await emptyJournal('links')
+    open.push(async () => { await store.close() })
+    registerSelf(store.store.database as never, 'links-s', MAIN, NOW_S - 9 * DAY)
+    const at = NOW_S - 8 * DAY
+    const put = async (metadata: Record<string, unknown>, createdAt: number): Promise<string> =>
+      (await store.insert(fresh(16).join(' '), { metadata: { session_id: 'links-s', _writer: 'main', _writer_src: 'self', ...metadata }, createdAt })).nodeId
+    const older = await put({ type: 'finding' }, at)
+    const younger = await put({ type: 'finding' }, at + 7200)
+    const both = await put({ type: 'finding', refs: [younger, older] }, at + 3600)
+    const onlyYounger = await put({ type: 'finding', refs: [younger] }, at + 3601)
+    const bookmark = await put({ next_session: true, kind: 'bookmark' }, at + 9000)
+    const { searches, read } = drawSearches(store.store.database)
+    const links = searches.filter((s) => s.golds.some((g) => g.set === 'R'))
+    expect(links.map((s) => [s.at, s.golds, s.by])).toEqual([[at + 3600, [{ set: 'R', id: older }], { kind: 'lane', lane: 'main', session: 'links-s' }]])
+    expect(read.R).toEqual({ read: 1, there: 1 })
+    const notes = searches.flatMap((s) => s.golds.filter((g) => g.set === 'N').map((g) => g.id!))
+    expect(notes.sort()).toEqual([older, younger, both, onlyYounger].sort())
+    expect(notes).not.toContain(bookmark)
+  })
+
+  it('an orientation search is one of the lane, with no filter and a page that has a seat; a hit is young for a day', async () => {
+    const store = await emptyJournal('orient')
+    registerSelf(store.store.database as never, 'orient-s', MAIN, NOW_S - 20 * DAY)
+    const own = { session_id: 'orient-s', _writer: 'main', _writer_src: 'self' }
+    const t0 = NOW_S - 7 * DAY
+    await store.insert(`${ORIENTATION_QUERY} ${fresh(1).join(' ')}`, { metadata: { ...own, next_session: true, kind: 'plan' }, createdAt: t0 - 1.5 * DAY })
+    const ask = async (args: Record<string, unknown>, at: number, stamp: Record<string, unknown> = {}): Promise<unknown> =>
+      await store.insert(composeToolEntry('mcp__treecontext__treecontext_query', { query: ORIENTATION_QUERY, ...args }, [{ type: 'text', text: JSON.stringify({ results: [] }) }]).content,
+        { sourceLabel: 'auto-capture', createdAt: at, metadata: { ...own, source: 'auto-capture', role: 'assistant', tool_name: 'mcp__treecontext__treecontext_query', ...stamp } })
+    await ask({ top_k: 4 }, t0)
+    await ask({ top_k: 1 }, t0 + 1)
+    await ask({ metadata_filter: { type: 'finding' } }, t0 + 2)
+    await ask({ scope: 'all' }, t0 + 3)
+    await ask({}, t0 + 4, { _writer: 'Explore', _writer_src: 'hook', _writer_agent_id: 'sub1' })
+    const setsAt = (searches: Search[]): Record<string, SetId[]> => Object.fromEntries(searches.filter((s) => s.recorded).map((s) => [String(s.at! - t0), s.golds.map((g) => g.set)]))
+    expect(setsAt(drawSearches(store.store.database).searches)).toEqual({ 0: ['O1', 'O2'], 1: ['O2'], 2: [], 3: [], 4: [] })
+    // The plan is a day and a half old at the search: on the page, and not a young hit.
+    const c = (await judgeRules([await keptOf('orient', store)], SERVED_RULE, SERVED_RULE)).copies[0]!
+    expect(c.sets.O1).toMatchObject({ n: 1, onA: 1 })
+    expect(c.sets.O2).toMatchObject({ n: 2, onA: 0 })
+  })
+
+  it("a subagent's search is made in the subagent's own scope, and an id in the words of a further search is no use of it", async () => {
+    const store = await emptyJournal('scopes')
+    open.push(async () => { await store.close() })
+    registerSelf(store.store.database as never, 'scopes-s', MAIN, NOW_S - 9 * DAY)
+    const own = { session_id: 'scopes-s', _writer: 'main', _writer_src: 'self' }
+    const t0 = NOW_S - 8 * DAY
+    const seen = (await store.insert(fresh(8).join(' '), { metadata: { ...own, type: 'finding' }, createdAt: t0 - 60 })).nodeId
+    const ask = async (query: string, results: unknown[], at: number, stamp: Record<string, unknown> = {}): Promise<unknown> =>
+      await store.insert(composeToolEntry('mcp__treecontext__treecontext_query', { query }, [{ type: 'text', text: JSON.stringify({ results }) }]).content,
+        { sourceLabel: 'auto-capture', createdAt: at, metadata: { ...own, source: 'auto-capture', role: 'assistant', tool_name: 'mcp__treecontext__treecontext_query', ...stamp } })
+    await ask(fresh(3).join(' '), [{ nodeId: seen }], t0)
+    await ask(`${seen} ${fresh(2).join(' ')}`, [], t0 + 60)
+    await ask(fresh(3).join(' '), [], t0 + 120, { _writer: 'Explore', _writer_src: 'hook', _writer_agent_id: 'sub1' })
+    const { searches } = drawSearches(store.store.database)
+    const at = (s: number): Search => searches.find((x) => x.recorded && x.at === t0 + s)!
+    expect(at(0).golds).toEqual([])
+    expect(at(0).by).toEqual({ kind: 'lane', lane: 'main', session: 'scopes-s' })
+    expect(at(120).by).toEqual({ kind: 'subagent', session: 'scopes-s', writer: 'Explore', agentId: 'sub1', run: null })
+  })
+})
+
 describe('what an agent went on to use', () => {
   it('is an entry its search first showed, opened or named by the same agent within the half hour, and nothing else', async () => {
     const dir = join(root, 'used')

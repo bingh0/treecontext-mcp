@@ -286,10 +286,12 @@ export function drawSearches(db: Database, sample = Infinity): Drawn {
 
   // R: what a note names in its refs, by the note's own opening, as of the note's moment.
   const then: Search[] = []
-  const linking = written.filter((r) => refIdsOf(r.meta).some((id) => byId.has(id) && byId.get(id)!.at < r.at))
+  /** What a note names that the journal holds and that is older than the note. */
+  const olderNamed = (r: Row): string[] => refIdsOf(r.meta).filter((id) => byId.has(id) && byId.get(id)!.at < r.at)
+  const linking = written.filter((r) => olderNamed(r).length > 0)
   for (const r of drawn(['R'], linking)) {
     const words = opening(text(r))
-    const golds = refIdsOf(r.meta).filter((id) => byId.has(id) && byId.get(id)!.at < r.at).slice(0, REFS_READ).map((id) => ({ set: 'R' as const, id }))
+    const golds = olderNamed(r).slice(0, REFS_READ).map((id) => ({ set: 'R' as const, id }))
     const lane = laneOf(r.session)
     if (words !== null) then.push({ text: words, ask: {}, by: lane !== null ? { kind: 'lane', lane, session: r.session! } : { kind: 'whole store' }, at: r.at, pages: 1, recorded: false, golds })
   }
@@ -379,7 +381,7 @@ function usedAfter(rows: readonly Row[], texts: readonly string[], i: number, fr
     if (r.source === 'auto-capture' && r.meta['role'] === 'user' && typeof r.meta['tool_name'] !== 'string') continue // the developer's words
     if (isSummaryRow(r.meta) || isStoreNotice(r.meta)) continue
     const echo = echoToolOf(r.meta['tool_name'])
-    // What a read returned is the journal's word, not the agent's: only what it asked for counts.
+    // An id in the words of a further search, or of a status call, is looking for it still and not using it.
     if (echo === 'treecontext_query' || echo === 'treecontext_status') continue
     const said = typeof r.meta['tool_name'] === 'string' ? callOf(texts[j]!).input
       : `${texts[j]!} ${refIdsOf(r.meta).join(' ')}`

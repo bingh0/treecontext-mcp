@@ -294,5 +294,86 @@
   "test": "tests/bench/page-judge.test.ts",
   "filter": "makes a pointer retired twice",
   "note": "s2-the-judge review, 2026-12-26"
+ },
+ {
+  "name": "s2 a note's links are looked for as of now",
+  "file": "bench/lib/judge-sets.ts",
+  "find": "at: r.at, pages: 1, recorded: false, golds })",
+  "replace": "at: 1e12, pages: 1, recorded: false, golds })",
+  "test": "tests/bench/page-judge.test.ts",
+  "filter": "a note looks only for what was older",
+  "note": "s2-the-judge review, 2026-12-26"
+ },
+ {
+  "name": "s2 a note looks for an entry younger than it",
+  "file": "bench/lib/judge-sets.ts",
+  "find": "byId.has(id) && byId.get(id)!.at < r.at)",
+  "replace": "byId.has(id))",
+  "test": "tests/bench/page-judge.test.ts",
+  "filter": "a note looks only for what was older",
+  "note": "s2-the-judge review, 2026-12-26"
+ },
+ {
+  "name": "s2 a bookmark is taken for a note",
+  "file": "bench/lib/judge-sets.ts",
+  "find": " && r.meta['kind'] !== 'bookmark')",
+  "replace": ")",
+  "test": "tests/bench/page-judge.test.ts",
+  "filter": "a note looks only for what was older",
+  "note": "s2-the-judge review, 2026-12-26"
+ },
+ {
+  "name": "s2 a page of one is a test of the seat",
+  "file": "bench/lib/judge-sets.ts",
+  "find": "if (ask.topK !== 1) golds.push",
+  "replace": "golds.push",
+  "test": "tests/bench/page-judge.test.ts",
+  "filter": "an orientation search is one of the lane",
+  "note": "s2-the-judge review, 2026-12-26"
+ },
+ {
+  "name": "s2 a filtered search is an orientation search",
+  "file": "bench/lib/judge-sets.ts",
+  "find": "by.kind === 'lane' && plain && text",
+  "replace": "by.kind === 'lane' && text",
+  "test": "tests/bench/page-judge.test.ts",
+  "filter": "an orientation search is one of the lane",
+  "note": "s2-the-judge review, 2026-12-26"
+ },
+ {
+  "name": "s2 a hit a week old is young",
+  "file": "bench/page-judge.ts",
+  "find": "h.createdAt > s.at! - DAY)",
+  "replace": "h.createdAt > s.at! - 7 * DAY)",
+  "test": "tests/bench/page-judge.test.ts",
+  "filter": "an orientation search is one of the lane",
+  "note": "s2-the-judge review, 2026-12-26"
+ },
+ {
+  "name": "s2 a subagent's search is not known for a subagent's",
+  "file": "bench/lib/judge-sets.ts",
+  "find": "!isPlacedLane(r.meta['_writer']) && lane !== null",
+  "replace": "!isPlacedLane(r.meta['_writer']) && lane === null",
+  "test": "tests/bench/page-judge.test.ts",
+  "filter": "in the subagent's own scope",
+  "note": "s2-the-judge review, 2026-12-26"
+ },
+ {
+  "name": "s2 an id in a further search's words is a use of it",
+  "file": "bench/lib/judge-sets.ts",
+  "find": "if (echo === 'treecontext_query' || echo === 'treecontext_status') continue",
+  "replace": "if (echo === 'treecontext_status') continue",
+  "test": "tests/bench/page-judge.test.ts",
+  "filter": "an id in the words of a further search",
+  "note": "s2-the-judge review, 2026-12-26"
+ },
+ {
+  "name": "s2 a subagent's search is made in its session's lane",
+  "file": "bench/page-judge.ts",
+  "find": "return { laneScope: store.subagentScopeFor(by.session, by.writer, { agentId: by.agentId, run: by.run }) }",
+  "replace": "return { lane: 'main', laneSession: by.session }",
+  "test": "tests/bench/page-judge.test.ts",
+  "filter": "gives the page the real query tool gives",
+  "note": "s2-the-judge review, 2026-12-26"
  }
 ]
