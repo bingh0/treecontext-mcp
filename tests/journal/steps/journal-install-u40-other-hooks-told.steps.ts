@@ -8,7 +8,7 @@
  * session starts are the recorded start under a session id of its own, with
  * the variable the client hands its hooks.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -26,8 +26,15 @@ const REPLACES = 'other-hook-replaces-answers.ndjson'
 const REFUSES = 'other-hook-refuses-calls.ndjson'
 const SET_ASIDE = 'large-answers-set-aside.ndjson'
 
-interface Told { c: CaptureWorld; starts: string[]; doctor: string; settings: string; before: string }
+interface Told { c: CaptureWorld; starts: string[]; doctor: string; before: Record<string, string> }
 const worlds = new WeakMap<object, Told>()
+
+/** Every file of Claude Code's in this home, with its bytes: all of `.claude`, and `.claude.json` beside it. */
+const clientFiles = (home: string): Record<string, string> => {
+  const dir = join(home, '.claude')
+  const inDir = readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => !e.isDirectory()).map((e) => join(e.parentPath, e.name))
+  return Object.fromEntries([...inDir, join(home, '.claude.json')].filter((f) => existsSync(f)).sort().map((f) => [f, readFileSync(f, 'latin1')]))
+}
 
 /** A home with treecontext's hooks installed in Claude Code's settings beside another tool's. */
 const open = async (w: InstallWorld): Promise<Told> => {
@@ -35,9 +42,11 @@ const open = async (w: InstallWorld): Promise<Told> => {
   await openCaptureWorld(c)
   const settings = join(c.home!, '.claude', 'settings.json')
   mkdirSync(dirname(settings), { recursive: true })
-  const before = JSON.stringify({ hooks: { PostToolUse: [{ matcher: '^(Bash|mcp__.*)$', hooks: [{ type: 'command', command: 'node other.mjs' }] }] } })
-  writeFileSync(settings, before)
-  const t = { c, starts: [], doctor: '', settings, before }
+  writeFileSync(settings, JSON.stringify({ hooks: { PostToolUse: [{ matcher: '^(Bash|mcp__.*)$', hooks: [{ type: 'command', command: 'node other.mjs' }] }] } }))
+  writeFileSync(join(c.home!, '.claude', 'settings.local.json'), '{"permissions":{"allow":["Bash(ls:*)"]}}')
+  writeFileSync(join(c.home!, '.claude.json'), '{"mcpServers":{"treecontext":{"command":"treecontext","args":["serve"]}}}')
+  const t = { c, starts: [], doctor: '', before: clientFiles(c.home!) }
+  expect(Object.keys(t.before)).toHaveLength(3)
   worlds.set(w, t)
   return t
 }
@@ -111,8 +120,8 @@ export const installU40OtherHooksToldDefiner = (reg: Registry<InstallWorld>): vo
     expect(ways[2]).toContain('treecontext uninstall --agent claude (the journal is kept); to undo, treecontext install --agent claude.')
   })
   reg.define(/^no file of Claude Code's has changed$/, (w: InstallWorld) => {
-    const { settings, before } = worlds.get(w)!
-    expect(readFileSync(settings, 'utf8')).toBe(before)
+    const { c, before } = worlds.get(w)!
+    expect(clientFiles(c.home!)).toEqual(before)
   })
   reg.define(/^doctor's row on other hooks quotes Claude Code's words for the refusal and says that a refused note is not saved$/, (w: InstallWorld) => {
     const { row, fix } = rowOf(worlds.get(w)!.doctor)!

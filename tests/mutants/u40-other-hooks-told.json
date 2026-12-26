@@ -169,5 +169,14 @@
   "test": "tests/other-hooks.test.ts",
   "filter": "a compaction's start does not say the line and leaves it to the next start",
   "note": "u40-other-hooks-told, 2026-12-26; docs/build/beta.6/u40-other-hooks-told.md"
+ },
+ {
+  "name": "u40 D1895 [7]: the mark is left in Claude Code's own directory",
+  "file": "src/other-hooks.ts",
+  "find": "join(home, '.treecontext', 'other-hooks-told')",
+  "replace": "join(home, '.claude', 'other-hooks-told')",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "Journal install — setup is auditable, reversible, and honest :: another tool's hook that takes the place of treecontext's answers is told once, and doctor gives the ways to choose",
+  "note": "u40-other-hooks-told, after the review, 2026-12-26; docs/build/beta.6/u40-other-hooks-told.md"
  }
 ]
