@@ -755,7 +755,9 @@ node dist/server/cli.js doctor      # after a build
   retention keeps of it
 - A ticket-door worker's compaction summary is a row of the worker's lane
   (D1912): the event names no agent, so the drain knows the worker by its
-  session (`workerLaneOf`), as it does the worker's other captures; a side call
+  session (`workerLaneOf`), as it does the worker's other captures (not yet
+  those of a worker run with `claude --agent`: a row with an agent type and no
+  id is read as no worker's, a known gap); a side call
   there stays `claude-code`. The starting session's search counts it in
   `trails` by the worker's session (`worker_session`, D1913), never by the
   agent id `worker`, which every worker bears. It is not the worker's own write
