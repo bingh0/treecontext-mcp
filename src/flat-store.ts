@@ -120,6 +120,7 @@ import {
   MAX_STORE_BYTES_DEFAULT,
   MAX_SESSIONS_DEFAULT,
   activeIndexCap,
+  COMPACTION_SUMMARY_PREVIEW_CAP,
 } from './persistence/capture-constants.js'
 
 /** The text of a hooks-door first-moment row (D298, D320): the door sees
@@ -463,6 +464,18 @@ function agentNamed(meta: Record<string, unknown> | null): string {
  *  narrower than the content as a display cut (a D261 echo indexes its
  *  arguments only, yet a hit on it shows its output). */
 function displayLenOf(meta: Record<string, unknown> | null, contentLength: number): number | null {
+  const stamped = stampedDisplayLenOf(meta, contentLength)
+  // D1906: Claude Code's summary at a compaction, 18,000 to 31,000 characters
+  // on a real journal, is a bounded preview on a hit, whoever's it is. Read
+  // from the kind, not from a boundary stamped at capture, so an entry an
+  // earlier release kept is bounded with no change to it, and what retention
+  // keeps of one is as before.
+  if (meta?.['kind'] !== COMPACTION_SUMMARY_KIND || contentLength <= COMPACTION_SUMMARY_PREVIEW_CAP) return stamped
+  return Math.min(stamped ?? contentLength, COMPACTION_SUMMARY_PREVIEW_CAP)
+}
+
+/** The display boundary the row itself carries (displayLenOf). */
+function stampedDisplayLenOf(meta: Record<string, unknown> | null, contentLength: number): number | null {
   const preview = meta?.[EXPLICIT_PREVIEW_LEN_KEY]
   if (typeof preview === 'number' && Number.isFinite(preview) && preview >= contentLength) return null
   return (
@@ -494,7 +507,11 @@ function presentStored(decoded: string, meta: Record<string, unknown> | null): s
       // The path itself stays in metadata (_archive_path) — hits carry
       // metadata, and an absolute path in content would outlive file
       // moves and leak host layout into every reader (round-2 R11).
-      return decoded + `…[demoted; full content ${fullLen} chars archived — path in _archive_path]`
+      // D1906: what retention kept of a compaction summary is still longer
+      // than a hit's preview; the rest of that is read by its id.
+      const kept = meta['kind'] === COMPACTION_SUMMARY_KIND ? displayLenOf(meta, decoded.length) : null
+      const shown = kept === null ? decoded : `${decoded.slice(0, kept)}…[preview; the ${decoded.length} chars kept via treecontext_export]`
+      return shown + `…[demoted; full content ${fullLen} chars archived — path in _archive_path]`
     }
     return decoded
   }

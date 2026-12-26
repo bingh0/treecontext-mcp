@@ -99,6 +99,42 @@
   "note": "u41-compaction-summary-lane, 2026-12-26"
  },
  {
+  "name": "u41 D1906 [12]: a hit gives a compaction summary whole",
+  "file": "src/flat-store.ts",
+  "find": "  return Math.min(stamped ?? contentLength, COMPACTION_SUMMARY_PREVIEW_CAP)\n",
+  "replace": "  return stamped\n",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "after a compaction, the client's summary is one entry",
+  "note": "u41-compaction-summary-lane, 2026-12-26"
+ },
+ {
+  "name": "u41 D1910 [13]: every long row is cut as a compaction summary is",
+  "file": "src/flat-store.ts",
+  "find": "  if (meta?.['kind'] !== COMPACTION_SUMMARY_KIND || contentLength <= COMPACTION_SUMMARY_PREVIEW_CAP) return stamped\n",
+  "replace": "  if (contentLength <= COMPACTION_SUMMARY_PREVIEW_CAP) return stamped\n",
+  "test": "tests/subagent-compaction-summary.test.ts",
+  "filter": "a summary that fits is shown whole",
+  "note": "u41-compaction-summary-lane, 2026-12-26"
+ },
+ {
+  "name": "u41 D1910 [14]: the preview is longer than the row's own narrower boundary",
+  "file": "src/flat-store.ts",
+  "find": "  return Math.min(stamped ?? contentLength, COMPACTION_SUMMARY_PREVIEW_CAP)\n",
+  "replace": "  return COMPACTION_SUMMARY_PREVIEW_CAP\n",
+  "test": "tests/subagent-compaction-summary.test.ts",
+  "filter": "an index cap narrower than the preview",
+  "note": "u41-compaction-summary-lane, 2026-12-26"
+ },
+ {
+  "name": "u41 D1910 [15]: what retention kept of a summary is shown whole",
+  "file": "src/flat-store.ts",
+  "find": "const kept = meta['kind'] === COMPACTION_SUMMARY_KIND ? displayLenOf(meta, decoded.length) : null",
+  "replace": "const kept = null as number | null",
+  "test": "tests/subagent-compaction-summary.test.ts",
+  "filter": "what retention kept of one is bounded too",
+  "note": "u41-compaction-summary-lane, 2026-12-26"
+ },
+ {
   "name": "u41 D1910 [16]: a subagent's summary says it is the session's",
   "file": "src/persistence/session-registry.ts",
   "find": "    if (typeof agentId === 'string' && agentId !== '') return `Claude Code's summary at a compaction of a subagent",

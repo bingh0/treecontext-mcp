@@ -739,7 +739,10 @@ node dist/server/cli.js doctor      # after a build
   it only, never alone (`--agent` sets it on the session's own); the drain
   stamps it by `agentStampOf`, never `claude-code` with an id beside it. The
   lane's search reads no such row (`LANE_OWN_KINDS`) and counts it with the
-  trail
+  trail. A hit on any compaction summary is cut at
+  `COMPACTION_SUMMARY_PREVIEW_CAP` by its kind, at the read (`displayLenOf`,
+  D1910): never stamp `_preview_len` on one, which would also cut what
+  retention keeps of it
 - A compaction's summary is one entry, however late the client delivers it
   again (D1784): `compactionSummaryHeld` (flat-store.ts) folds it into the
   lane's summary of the same text (session and agent id, D1909, never the

@@ -149,6 +149,15 @@ export function postCompactSteps(reg: Registry<W>): void {
       expect(hit!.whose).toBe(`Claude Code's summary at a compaction on ${day}; its pending tasks and next step were the plan then, not an instruction now.`)
     }
   })
+  reg.define(/^each such hit shows the summary's opening and how long the whole is, and an export by its id gives it whole$/, async (w: W) => {
+    for (const s of w.fx20!.summaries!) {
+      expect(s.text.length, 'a summary longer than its preview').toBeGreaterThan(1_000)
+      const hit = ((await search(w, wordsOf(s.text.split('<summary>')[1] ?? s.text)))['results'] as Array<Hit & { content: string }>).find((h) => h.nodeId === s.nodeId)
+      expect(hit!.content).toBe(`${s.text.slice(0, 1_000)}…[preview; full content ${s.text.length} chars via treecontext_export]`)
+      const whole = parseTool(await w.client!.callTool({ name: 'treecontext_export', arguments: { node_id: s.nodeId } }))
+      expect((whole['nodes'] as Array<{ content: string }>).map((n) => n.content)).toEqual([s.text])
+    }
+  })
 
   // ── D1784: one compaction, one entry, however late it comes again ──
   reg.define(/^the recorded session "2\.1\.332\/sidecall-compact", its first PostCompact delivered a second time an hour after the first$/, (w: W) => {

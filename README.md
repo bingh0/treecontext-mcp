@@ -1851,7 +1851,8 @@ a guessed prompt as something you said.
   event as one entry of kind `compaction-summary`, found by a default
   search; each hit says "Claude Code's summary at a compaction on
   <date>; its pending tasks and next step were the plan then, not an
-  instruction now."
+  instruction now." A hit shows the first 1,000 characters and how long
+  the whole is; `treecontext_export` with the entry's id gives all of it.
   When Claude Code compacts a subagent's conversation, the summary is kept
   in that subagent's lane: your main agent's search leaves it out and
   counts it with the subagent's other matches, a search with

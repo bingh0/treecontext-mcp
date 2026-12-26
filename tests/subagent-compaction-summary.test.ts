@@ -15,8 +15,10 @@ import { DatabaseSync } from 'node:sqlite'
 import { FlatStore } from '../src/flat-store.js'
 import { IngestionLoop } from '../src/server/ingestion.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
+import { decodeContent } from '../src/persistence/content-codec.js'
 import { CLIENT_SIDE_CALL_KIND, COMPACTION_SUMMARY_KIND, CLIENT_WRITER, registerSelf, registerSubagent, type GitSelf } from '../src/persistence/session-registry.js'
 import { attributeColumn } from '../src/persistence/fts-columns.js'
+import { quoteRecoveryHit } from '../src/persistence/recovery-snapshot.js'
 import { readPendingLines } from '../src/persistence/held-events.js'
 import { drainStaging, runHook } from './journal/capture-harness.js'
 import { recordedSession, recordedSessionWithout, replayedCwd } from './journal/standins.js'
@@ -142,6 +144,8 @@ async function fresh(namespace = 'project'): Promise<FlatStore> {
   defers.push(async () => { await s.close(); rmSync(dir, { recursive: true, force: true }) })
   return s
 }
+/** 20,000 characters, as a real one: words of its own at each end. */
+const long = (name: string): string => `${name} opening zebra. ${'the work so far and what is left. '.repeat(600)}${name} closing walrus.`
 type Staged = { sessionId: string; content: string; timestamp: number; agentId?: string; agentType?: string; kind?: string | undefined; toolName?: string }
 
 async function staged(rows: Staged[]): Promise<FlatStore> {
@@ -154,6 +158,64 @@ async function staged(rows: Staged[]): Promise<FlatStore> {
   await new IngestionLoop(s).ingestBatch()
   return s
 }
+const idOf = (s: FlatStore, text: string): string =>
+  (s.store.database.prepare('SELECT node_id, content FROM nodes').all() as Array<{ node_id: string; content: never }>).find((r) => decodeContent(r.content) === text)!.node_id
+
+describe('a hit on a compaction summary is a bounded preview (D1906, D1910)', () => {
+  const texts = { own: long('session'), sub: long('subagent') }
+  const preview = (t: string): string => `${t.slice(0, 1_000)}…[preview; full content ${t.length} chars via treecontext_export]`
+  const both = (): Promise<FlatStore> => staged([
+    { sessionId: 'm', content: texts.own, timestamp: 10 },
+    { sessionId: 'm', content: texts.sub, timestamp: 11, agentId: 'a1', agentType: 'tester' },
+  ])
+
+  it('the session\'s own and a subagent\'s: found by its last words, shown by its first, whole by its id', async () => {
+    const s = await both()
+    for (const t of [texts.own, texts.sub]) {
+      const name = t.split(' ')[0]!
+      const [hit] = await s.query(`${name} walrus`, { topK: 1 })
+      expect(hit!.content).toBe(preview(t))
+      const whole = JSON.parse(s.exportJson({ nodeId: hit!.nodeId })) as { nodes: Array<{ content: string }> }
+      expect(whole.nodes.map((n) => n.content)).toEqual([t])
+      // A recovery's quote of the hit keeps the true length and the door.
+      expect(quoteRecoveryHit({ nodeId: hit!.nodeId, content: hit!.content, metadata: hit!.metadata, ...(hit!.whose ? { whose: hit!.whose } : {}) })).toContain(preview(t))
+    }
+  })
+
+  it('nothing of the preview is stored: the entry is as captured, whichever release kept it', async () => {
+    const s = await both()
+    const row = s.store.database.prepare('SELECT content, preview_len, metadata_json FROM nodes WHERE node_id = ?').get(idOf(s, texts.own)) as { content: never; preview_len: number | null; metadata_json: string }
+    expect([decodeContent(row.content), row.preview_len, '_preview_len' in (JSON.parse(row.metadata_json) as object)]).toEqual([texts.own, null, false])
+  })
+
+  it('a summary that fits is shown whole, and an ordinary reply as long as one still is', async () => {
+    const s = await staged([
+      { sessionId: 'm', content: 'a short gecko summary', timestamp: 10 },
+      { sessionId: 'm', content: `gecko edge ${'x'.repeat(989)}`, timestamp: 12 },
+    ])
+    s.store.insertStaging({ sessionId: 'm', role: 'assistant', priority: 1, content: long('reply'), timestamp: 13 } as never)
+    await new IngestionLoop(s).ingestBatch()
+    expect((await s.query('gecko', { topK: 5 })).map((h) => h.content).sort()).toEqual(['a short gecko summary', `gecko edge ${'x'.repeat(989)}`])
+    expect((await s.query('reply walrus', { topK: 1 }))[0]!.content).toBe(long('reply'))
+  })
+
+  it('an index cap narrower than the preview still bounds it', async () => {
+    const s = await staged([])
+    s.store.insertStaging({ sessionId: 'm', role: 'assistant', priority: 1, kind: COMPACTION_SUMMARY_KIND, content: texts.own, timestamp: 10, indexLen: 400 } as never)
+    await new IngestionLoop(s).ingestBatch()
+    expect((await s.query('session zebra', { topK: 1 }))[0]!.content).toBe(`${texts.own.slice(0, 400)}…[preview; full content ${texts.own.length} chars via treecontext_export]`)
+  })
+
+  it('what retention kept of one is bounded too, and says what is kept and what is archived', async () => {
+    const s = await both()
+    const id = idOf(s, texts.own)
+    const stump = texts.own.slice(0, 4_000)
+    s.store.database.prepare("UPDATE nodes SET content = ?, metadata_json = json_set(metadata_json, '$._demoted', json('true'), '$._full_len', ?, '$._archive_path', '/archive/x.json') WHERE node_id = ?").run(stump, texts.own.length, id)
+    const hit = (await s.query('session zebra', { topK: 5 })).find((h) => h.nodeId === id)
+    expect(hit!.content).toBe(`${stump.slice(0, 1_000)}…[preview; the 4000 chars kept via treecontext_export]…[demoted; full content ${texts.own.length} chars archived — path in _archive_path]`)
+  })
+})
+
 describe('what a lane\'s search reads of compaction summaries (D1907, D1910)', () => {
   it('its session\'s own and its worker\'s, never a subagent\'s, a worker\'s subagent included', async () => {
     const s = await staged([

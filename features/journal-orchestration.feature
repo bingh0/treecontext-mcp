@@ -170,12 +170,13 @@ Feature: Orchestration inside one store — lanes that stay their own
     When the agent inserts a note with the metadata session_id "cc-another-session" and next_session true
     Then the note is keyed to the agent's own session and keeps "cc-another-session" as its claimed session, and the reply says the session it named was ignored
 
-  @D1640 @D1641 @D1617 @D1612 @D1615
+  @D1640 @D1641 @D1617 @D1612 @D1615 @D1906
   Scenario Outline: after a compaction, the client's summary is one entry found by search and saying whose it is, and the client's side calls stay fenced
     Given the recorded session "<recording>", in which Claude Code compacts the conversation <times>, <how>
     When every event of the session reaches the hooks install wires and is ingested
     Then the store holds one entry of the kind "compaction-summary" for each compaction, holding the summary the client sent at its end, written by "claude-code" with no agent id
     And the orchestrator searching a summary's own words finds it, saying that it is Claude Code's summary at a compaction and that its next step was the plan then, not an instruction now
+    And each such hit shows the summary's opening and how long the whole is, and an export by its id gives it whole
     And the client's side calls kept from the session are its summarizer's report of each compaction and every prompt suggestion that carried text, each of the kind "client-side-call"
     And the orchestrator searching the words of each side call finds none of them, nor with scope "all", nor in any hit's window
     And the orchestrator searching those words with the kind "client-side-call" named finds each of them, saying that the developer did not type it
@@ -195,7 +196,7 @@ Feature: Orchestration inside one store — lanes that stay their own
     When every event reaches the hooks and is ingested
     Then the store holds one entry of the kind "compaction-summary" for that compaction, at its first moment, and one for the second compaction
 
-  @D1905 @D1907 @D1908 @D1640 @D1617 @D374
+  @D1905 @D1906 @D1907 @D1908 @D1640 @D1617 @D374
   Scenario Outline: a subagent's compaction summary is found in the subagent's own lane, not in its session's
     Given a session of the main checkout as Claude Code sent it, in which a <subagent> was compacted
     When the hooks install writes receive every event of that session, and ingestion runs

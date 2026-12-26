@@ -10101,6 +10101,13 @@ D1905 2026-12-26 [V] amends D1640
   touches: D1617 D374 D1883 D1881
 # the owner's ruling of 2026-12-26, in chat, on the coordinator's recommendation after the case against it was put to him: option A, of the three in the design note of 2026-12-25 on a subagent's compaction as its attack corrected them (outside the repository, in the coordinator's notes); roads he left: the summary in both lanes (a long text on half-finished work among the session's own results), and no entry of its own (the same words are kept as the summarizer's fenced stop, which says nothing of whose compaction it was); counted on one machine on 2026-12-25: 48 of 48 such summaries filed as the session's, over six sessions; since `0.1.0-beta.5`, the first release with the hook; built in src/hooks/post-compact.ts and the drain, src/server/ingestion.ts; held by the journal-orchestration scenarios tagged `@D1905`, tests/subagent-compaction-summary.test.ts and tests/mutants/u41-compaction-summary-lane.json; unit u41-compaction-summary-lane (docs/build/beta.6/u41-compaction-summary-lane.md)
 
+D1906 2026-12-26 [V] amends D1617
+  resp:  `D1617` as it stands, with two changes: a search's hit on a compaction summary, the session's own or a subagent's, is a bounded preview that says how long the whole is and that `treecontext_export` gives it; and what stays found by a session's default search is the session's own summary, a subagent's being found in its lane (`D1905`) or with `scope: "all"` [V]
+  ->     structural
+  serves: N21 N1 N5
+  touches: D1905 D1640 D4
+# the owner's ruling of 2026-12-26, with D1905: a hit on a compaction summary is a bounded preview; a summary of 18,000 to 31,000 characters took up to half of a search's reply; the length of the preview and how it is read are D1910's; src/flat-store.ts `displayLenOf`; held by the journal-orchestration scenarios tagged `@D1906` and tests/subagent-compaction-summary.test.ts
+
 D1907 2026-12-26 [V] amends D374
   trig:  the session's own agent, in the main checkout or a linked worktree, searches its lane by words that a subagent's compaction summary holds [V]
   resp:  `D374` as it stands, as `D429` ratified it, with one kind of row moved from what a lane's search reads to what it leaves out: the client's summary of a subagent's compaction is that subagent's trail; the search of the session's own agent does not return it, and the reply counts it as it counts the rest of a subagent's trail (`D553`) [V]
@@ -10123,3 +10130,10 @@ D1909 2026-12-26 [I]
   serves: N21 N14
   touches: D1784 D1905 D1619 D509
 # the attack of 2026-12-25 on the design, its sixth finding: `D1784` need not change, its reader compared a key that holds the agent with a column that holds the session alone, so an id on the row was enough to break the fold; src/flat-store.ts `compactionSummaryHeld`; held by the journal-orchestration scenario tagged `@D1909` and tests/subagent-compaction-summary.test.ts
+
+D1910 2026-12-26 [I]
+  resp:  what `D1905` to `D1907` leave to the build: the preview is the summary's first `1000` characters, as of a tool call's output, read from the entry's kind at the search, so an entry kept before is bounded too and its stored text and what retention keeps of it are as they were; the whole text stays searchable; a subagent's summary says on every hit "Claude Code's summary at a compaction of a subagent on <date>, not of the session; its pending tasks and next step were that subagent's plan then, not an instruction now."; entries already filed as a session's stay where they are, with no word that they may be a subagent's; the summary of a ticket-door worker's own compaction is found by the session that started it, as before; a client below `2.1.323` names no subagent, and its summary is kept as the session's [I]
+  ->     structural
+  serves: N21 N1 N5
+  touches: D1906 D1905 D1617 D1640 D295
+# the brief of unit u41-compaction-summary-lane and the attack of 2026-12-25 on the design (its fifth finding: a mark that says "the session's" would record a guess on a client below 2.1.323, and the line as it was is true of every row already kept); what the preview shows first is the client's own `<analysis>` where it wrote one, put to the owner in the hand-over; a restored, imported or merged copy lands as a fenced side call (D1619), whoever's it was
