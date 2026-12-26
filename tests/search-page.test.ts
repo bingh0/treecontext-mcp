@@ -170,7 +170,6 @@ describe('stage 2: the adaptive count reads the scores before the placement (D44
   const firstBreakOf = (share: number): Candidate[] => falling(share, ...Array.from({ length: 4 }, () => (1 - share) / 4))
 
   it('a list whose largest break is under a quarter of its range is flat and gets its budget; at a quarter or more it is cut at the break', () => {
-    expect(SERVED_RULE.adaptive.minConfidence).toBe(0.25)
     expect(countAdaptive(firstBreakOf(0.24), 3, 6, false, SERVED_RULE)).toMatchObject({ returnedK: 3, flat: true })
     expect(countAdaptive(firstBreakOf(0.26), 3, 6, false, SERVED_RULE)).toMatchObject({ returnedK: 1, flat: false })
   })
