@@ -155,7 +155,8 @@ export async function buildGeneratedStore(dbPath: string): Promise<GeneratedStor
       // A tool call; in the main checkout's sessions every third is a helper's (its trail).
       const helper = session === 'm1' && i % 3 === 0 ? (i % 2 === 0 ? ['a1', 'Explore'] : ['a2', 'reviewer'])
         : session === 'm2' && i % 3 === 0 ? ['a3', 'Explore'] : session === 'w1' && i % 4 === 0 ? ['a4', 'reviewer'] : null
-      const stamp = helper ? { _writer: helper[1], _writer_src: 'hook', _writer_agent_id: helper[0] } : lane(session)
+      // Every other call of a helper's trail is tagged with a namespace, for a search that leaves one out (the aside counts trails too).
+      const stamp = helper ? { _writer: helper[1], _writer_src: 'hook', _writer_agent_id: helper[0], ...(i % 2 === 0 ? { _namespace: 'alpha' } : {}) } : lane(session)
       await add(`Tool: ${pick(['Bash', 'Read', 'Grep'])}\nInput: ${sentence(topic, 4)}\nOutput: ${text} ${sentence(topic, 12)}`,
         { source: 'auto-capture', role: 'assistant', tool_name: pick(['Bash', 'Read', 'Grep']), session_id: session, ...stamp }, at)
     } else if (kind === 8) {
@@ -226,6 +227,10 @@ export async function buildGeneratedStore(dbPath: string): Promise<GeneratedStor
   await add(`A date past the calendar: gasket amber tiebreak ${sentence(TOPICS[10]!, 4)}`, { source: 'auto-capture', role: 'user', session_id: 'm2', ...lane('m2') }, 9e15)
   await add(`A date before the calendar: gasket amber tiebreak ${sentence(TOPICS[10]!, 4)}`, { source: 'auto-capture', role: 'user', session_id: 'm2', ...lane('m2') }, -9e15)
   await add(`The oldest entry: gasket amber tiebreak ${sentence(TOPICS[10]!, 4)}`, { type: 'note', session_id: 'u1' }, 1)
+
+  // A word only entries of one namespace hold: left out, nothing matches anywhere.
+  await add('alphaonlyword in a note of the alpha namespace', { type: 'note', session_id: 'm2', ...lane('m2'), _namespace: 'alpha' }, NOW_S - 7 * day)
+  await add('Tool: Bash\nInput: echo\nOutput: alphaonlyword in a helper\'s call', { source: 'auto-capture', role: 'assistant', tool_name: 'Bash', session_id: 'm2', _writer: 'Explore', _writer_src: 'hook', _writer_agent_id: 'a3', _namespace: 'alpha' }, NOW_S - 2 * day + 90)
 
   // One word in 110 entries of a second worktree, each a little weaker than the one before (one word
   // longer), so that an entry's place in the candidates is known: the newest stands 46th, the next
@@ -376,6 +381,13 @@ export function generatedCases(): Case[] {
     { lane: 'worktree:wt2', laneSession: 'w2', topK: 3, recencyWeight: 0.25 }, { lane: 'worktree:wt2', laneSession: 'w2', topK: 3 }, { lane: 'worktree:wt2', topK: 2, recencyWeight: 2 },
     { lane: 'worktree:wt2', laneSession: 'w2', topK: 3, adaptive: true }, { lane: 'worktree:wt2', topK: 1 }, { topK: 60 }, { topK: 3, sortBy: 'chronological' }]) {
     cases.push({ door: 'library', text: 'zzpool', args })
+  }
+  // A namespace left out, where the aside reads: the helpers' trails, and whether anything matched anywhere.
+  for (const caller of ['m2', 'm1', 'none'] as const) {
+    for (const args of [{ exclude_namespaces: ['alpha'] }, { exclude_namespaces: ['beta'] }, {}, { exclude_namespaces: ['alpha'], metadata_filter: { 'gen-tag': 'deep' } }]) {
+      cases.push({ door: 'tool', caller, text: 'alphaonlyword', args })
+      cases.push({ door: 'tool', caller, text: 'csrf token mismatch', args })
+    }
   }
   const seen = new Set<string>()
   return cases.filter((c) => { const k = caseKey(c); if (seen.has(k)) return false; seen.add(k); return true })
