@@ -124,5 +124,14 @@
   "test": "tests/server/install-kept-copy.test.ts",
   "filter": "leaves a file it cannot keep a copy of",
   "note": "u39-kept-copy, after the review, 2026-12-26"
+ },
+ {
+  "name": "u39-kept-copy D1891 [3]: a dry run says the copy of a script again under each client",
+  "file": "src/server/installer.ts",
+  "find": "      if (planned.has(scriptPath)) {",
+  "replace": "      if (planned.has(`never ${scriptPath}`)) {",
+  "test": "tests/server/install-kept-copy.test.ts",
+  "filter": "says once of each script",
+  "note": "u39-kept-copy, after the review, 2026-12-26"
  }
 ]

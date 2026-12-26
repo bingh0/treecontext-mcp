@@ -14,7 +14,7 @@ import { appendFileSync, writeFileSync, existsSync, mkdirSync, mkdtempSync, read
 import { delimiter, dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawnCli } from '../helpers/cli-spawn.js'
-import { writeFakeClaude } from '../journal/standins.js'
+import { writeFakeAgy, writeFakeClaude, writeFakeCodex } from '../journal/standins.js'
 import { readRecord, writeRecord } from '../helpers/install-record.js'
 
 const dirs: string[] = []
@@ -104,6 +104,22 @@ describe('D1890 to D1892: an install whose record does not name the files it rep
     expect(out).toContain('the file had been edited since install wrote it: your edited copy is kept at ')
     expect(out).not.toContain(WHY)
     expect(h.copies()).toHaveLength(1)
+  }, 240_000)
+
+  it('says once of each script that a copy would be kept, though three clients run it, as the install copies it once', () => {
+    const h = mkInstalled()
+    for (const dir of ['.codex', join('.gemini', 'antigravity-cli')]) mkdirSync(join(h.home, dir), { recursive: true })
+    writeFakeCodex(join(h.home, 'client-bin'), { version: '0.167.0', sandbox: { exit: 0, stderr: '' } })
+    writeFakeAgy(join(h.home, 'client-bin'), '1.5.3')
+    for (const p of h.files) appendFileSync(p, 'older or edited\n')
+    unname(h.home)
+    const plan = h.install('--dry-run').split('\n')
+    const stop = h.files.find((p) => stemOf(p).startsWith('hooks-tc-stop') && !p.includes('failure'))!
+    // The script's own line stands under each client; the copy is said under the first.
+    expect(plan.filter((l) => l.includes(`${stop} [dry-run`))).toHaveLength(3)
+    expect(plan.filter((l) => l.includes(' would be kept at '))).toHaveLength(h.files.length)
+    expect(h.install().match(/ is kept at /g)).toHaveLength(h.files.length)
+    expect(h.copies()).toHaveLength(h.files.length)
   }, 240_000)
 
   it('leaves a file it cannot keep a copy of as it was, names it, and fails', () => {

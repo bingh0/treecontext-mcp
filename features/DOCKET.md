@@ -10102,7 +10102,7 @@ D1890 2026-12-26 [V] amends D1762
 # the owner's ruling of 2026-12-26, in chat, "fix lost edits as proposed", on the coordinator's proposal after the case against it (it also copies every unedited old file, once) was put to him; the proposal is item 1 of "For the owner" in docs/build/beta.6/u38-docs.md, and the words above are the coordinator's and the builder's; no hash of an earlier build's file is shipped to tell the two apart; the files are the reference skill's SKILL.md, each hook script and the server's launcher; built in `keepEditedCopy` (src/server/installer.ts), held by the journal-install scenario tagged `@D1890`, tests/server/install-kept-copy.test.ts and rows of tests/mutants/u39-kept-copy.json; unit u39-kept-copy (docs/build/beta.6/u39-kept-copy.md)
 
 D1891 2026-12-26 [I]
-  resp:  a dry run of install says, in the line of each file it would replace, that a copy would be kept and where (the folder's date written as `<UTC moment>`), with the same reason an install gives, whether the record names the file or not; it still keeps and writes nothing [I]
+  resp:  a dry run of install says, in the line of each file it would replace, that a copy would be kept and where (the folder's date written as `<UTC moment>`), with the same reason an install gives, whether the record names the file or not, and says it once in a run for a script several clients run, under the first of them, as an install copies it once; it still keeps and writes nothing [I]
   ->     structural
   sib:   none -- a plan that shows an edited file only as one more file to write is what this prevents, not a behaviour
   serves: N9

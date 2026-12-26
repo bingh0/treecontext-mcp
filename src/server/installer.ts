@@ -1704,7 +1704,11 @@ function installMcpLauncher(dryRun: boolean): ActionResult {
 // sandboxed HOME: whatever install writes has to satisfy the check that
 // grades it, and asserting that against a hand-rolled imitation of what
 // install writes would only ever prove the imitation right.
-export function installClaudeHookScripts(dryRun: boolean, debug = false): ActionResult[] {
+export function installClaudeHookScripts(
+  dryRun: boolean, debug = false,
+  /** The scripts a dry run has already said a copy of would be kept, for another client (D1891). */
+  planned: Set<string> = new Set(),
+): ActionResult[] {
   const results: ActionResult[] = []
   const hooksDir = join(homedir(), '.claude', HOOK_SCRIPTS_DIR_NAME)
 
@@ -1765,6 +1769,9 @@ export function installClaudeHookScripts(dryRun: boolean, debug = false): Action
     // D1762, D1890: a copy of what may be the developer's edit is kept before the script is replaced.
     const kept = keepEditedCopy(scriptPath, content, written, dryRun)
     if (dryRun) {
+      // An install copies once, at the first client that runs the script: the plan says it once.
+      if (planned.has(scriptPath)) { results.push({ type: 'hook-script', path: scriptPath, status: 'dry-run' }); continue }
+      planned.add(scriptPath)
       results.push({ type: 'hook-script', path: scriptPath, status: 'dry-run', ...(kept ? { detail: kept } : {}) })
       continue
     }
@@ -4361,6 +4368,7 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
     console.log(`  ${launcherResult.path} [${launcherResult.status}${launcherResult.detail ? ` — ${launcherResult.detail}` : ''}]\n`)
   }
 
+  const plannedScripts = new Set<string>()
   let ccsMcpSynced = false
   // D1758: every file this run writes into, by real path and what went there,
   // recorded once after the agents (the scripts, the launcher and the skill
@@ -4432,7 +4440,7 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
         // names a script install did not write (D406: wherever a hook
         // install writes runs them, Claude Code wired or not).
         beforeWrite: () => {
-          const scriptResults = installClaudeHookScripts(opts.dryRun, opts.debug)
+          const scriptResults = installClaudeHookScripts(opts.dryRun, opts.debug, plannedScripts)
           agentResult.actions.push(...scriptResults)
           for (const s of scriptResults) codexScriptLines.push(`  hooks: ${s.path} [${s.status}${s.detail ? ` — ${s.detail}` : ''}]`)
         },
@@ -4447,7 +4455,7 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
       agyStep = agyCapture.state === 'capture'
         ? installAgyHooks(opts.dryRun, () => {
           // The scripts the named hook runs, written first (D406, D413).
-          const scriptResults = installClaudeHookScripts(opts.dryRun, opts.debug)
+          const scriptResults = installClaudeHookScripts(opts.dryRun, opts.debug, plannedScripts)
           agentResult.actions.push(...scriptResults)
           for (const s of scriptResults) agyScriptLines.push(`  hooks: ${s.path} [${s.status}${s.detail ? ` — ${s.detail}` : ''}]`)
         })
@@ -4612,7 +4620,7 @@ export async function install(opts: InstallOptions): Promise<AgentInstallResult[
       const settingsPath = getHookSettingsPath(agent, platform)
       if (agent.hooks.format === 'claude-settings' && settingsPath) {
         // Claude-format hooks (shared by Claude Code, VS Code, Cursor)
-        const scriptResults = installClaudeHookScripts(opts.dryRun, opts.debug)
+        const scriptResults = installClaudeHookScripts(opts.dryRun, opts.debug, plannedScripts)
         agentResult.actions.push(...scriptResults)
         // The user's key, read before the hooks step touches the file (D361).
         const idleBefore = agent.slug === 'claude' ? readIdleCompaction(settingsPath) : null
