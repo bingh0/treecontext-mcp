@@ -88,13 +88,16 @@ export const CLIENT_WRITER = 'claude-code'
 export const CLIENT_SIDE_CALL_KIND = 'client-side-call'
 
 /** D1613: the compaction summary, staged by the PostCompact hook alone from
- *  the payload's `compact_summary` (one row per event, no agent id). Found
- *  by search, every hit saying whose it is (D1617). */
+ *  the payload's `compact_summary` (one row per event). Found by search,
+ *  every hit saying whose it is (D1617). With no agent id it is the
+ *  session's own; one that names a subagent is a row of that subagent's lane
+ *  (D1905), stamped as its other rows are. */
 export const COMPACTION_SUMMARY_KIND = 'compaction-summary'
 
 /** D1613: every kind of a row the client wrote by itself: the drain stamps
- *  each `claude-code`, never a subagent's or a worker's, and an import
- *  lands each as a side call (D1619). */
+ *  each `claude-code`, never a subagent's or a worker's (but a subagent's own
+ *  compaction summary, D1905), and an import lands each as a side call
+ *  (D1619). */
 export const CLIENT_KINDS: ReadonlySet<string> = new Set([CLIENT_SIDE_CALL_KIND, COMPACTION_SUMMARY_KIND, INTERNAL_SUMMARY_KIND])
 
 /** D1615: the kinds the fence holds back from every reader that did not
@@ -173,10 +176,13 @@ export function clientFenceSql(column: string, opened: string | null = null): st
 /** D1617: the line a returned row of a client kind carries, saying whose it
  *  is (D1665: and of the client's envelope; D1767: and of another Claude
  *  session's message); null for every other row.
- *  `createdAt` in unix seconds. */
-export function clientKindLine(kind: unknown, createdAt: unknown): string | null {
+ *  `createdAt` in unix seconds. `agentId` is the row's own: a compaction
+ *  summary that carries one is a subagent's, and its line says so (D1910).
+ *  The id itself is not printed: the entry carries it. */
+export function clientKindLine(kind: unknown, createdAt: unknown, agentId?: unknown): string | null {
   if (kind === COMPACTION_SUMMARY_KIND) {
     const at = typeof createdAt === 'number' && onCalendar(createdAt) ? new Date(createdAt * 1000).toISOString().slice(0, 10) : 'an unknown date'
+    if (typeof agentId === 'string' && agentId !== '') return `Claude Code's summary at a compaction of a subagent on ${at}, not of the session; its pending tasks and next step were that subagent's plan then, not an instruction now.`
     return `Claude Code's summary at a compaction on ${at}; its pending tasks and next step were the plan then, not an instruction now.`
   }
   if (isFencedKind(kind)) {

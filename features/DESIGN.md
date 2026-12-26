@@ -587,7 +587,21 @@ ratification. [ruled: D253] The constraints the build must not cross:
   by the capture dedup. An event that waits beside the store waits
   whole and the drain replays it; an install without the hook captures
   no compaction summary, and the doctor names the missing event.
-  [ruled: D1640, D1641, D1642] A record authorises nothing new: the
+  [ruled: D1640, D1641, D1642] Amended 2026-12-26: a subagent's
+  compaction names the subagent (Claude Code from 2.1.323), and its
+  summary is a row of that subagent's lane, staged with its agent id and
+  type and stamped by the one spelling every row of a subagent's is
+  (`agentStampOf`), so its trail, its role's search and its run's read
+  hold it and the restamp of a lane placed late carries it. The lane's
+  search reads a helper's report and the client's side calls, never such
+  a summary, and the reply counts it with the helper's trail; the
+  session's own names no agent and is the lane's, as is the summary of a
+  worker's own compaction. [ruled: D1905, D1907, D1908] The fold of a
+  summary delivered again is read by the session and the agent id,
+  never by the writer. [ruled: D1909] A hit on any compaction summary is
+  its first 1000 characters and the marker that names the export, a
+  display boundary read from the kind and stored on no row, so rows kept
+  before are bounded and none is rewritten. [ruled: D1906, D1910] A record authorises nothing new: the
   query and export tool descriptions say so in one sentence, and one
   line of the packet at a fresh start and after /clear, and the block
   install writes into AGENTS.md, say it after opening with "a chapter

@@ -56,7 +56,7 @@
  {
   "name": "D1613: the drain stamps every client kind claude-code",
   "file": "src/server/ingestion.ts",
-  "find": "          if (isClientKind(row.kind)) {",
+  "find": "          if (isClientKind(row.kind) && !(row.kind === COMPACTION_SUMMARY_KIND && row.agentId != null)) {",
   "replace": "          if (row.kind === 'internal-summary') {",
   "test": "tests/client-kinds.test.ts",
   "filter": "stamps every client kind",
@@ -236,7 +236,7 @@
  {
   "name": "D1617: a hit carries its whose line",
   "file": "src/flat-store.ts",
-  "find": "          ...((): { whose?: string } => { const w = clientKindLine(h.metadata?.['kind'], h.createdAt); return w !== null ? { whose: w } : {} })(),",
+  "find": "          ...((): { whose?: string } => { const w = clientKindLine(h.metadata?.['kind'], h.createdAt, h.metadata?.['_writer_agent_id']); return w !== null ? { whose: w } : {} })(),",
   "replace": "          ...({}),",
   "test": "tests/journal/shards/journal-orchestration.test.ts",
   "filter": "side call is kept whole and fenced",

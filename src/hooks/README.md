@@ -182,9 +182,10 @@ never a dependency of the other two hooks on that signal.
   (no stdout); none for a subagent's compaction (D1883)
 - `post-compact.ts` — Claude Code's `PostCompact` (D1640, D1641): stages
   the payload's `compact_summary` as one row, kind `compaction-summary`,
-  role `assistant`, no agent id, at the event's moment; the drain stamps
-  it `_writer: "claude-code"`, a default search finds it and every hit
-  says whose it is (D1617). An empty or missing summary stages nothing;
+  role `assistant`, at the event's moment; the drain stamps the session's
+  own `_writer: "claude-code"`, a default search finds it and every hit
+  says whose it is (D1617). A subagent's, which names its agent, is staged
+  with it and is a row of that subagent's lane (D1905, D1908). An empty or missing summary stages nothing;
   the same summary delivered again, however late, is one row (D1784,
   `compactionSummaryHeld`). Nothing joins it to the summarizer's own `SubagentStop`, which
   stays fenced beside it; nothing is updated in place, nothing locked. An

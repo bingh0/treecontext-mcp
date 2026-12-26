@@ -2,8 +2,8 @@
  {
   "name": "D1640: the PostCompact row is of the kind compaction-summary",
   "file": "src/hooks/post-compact.ts",
-  "find": "    kind: COMPACTION_SUMMARY_KIND,\n  })",
-  "replace": "  })",
+  "find": "    kind: COMPACTION_SUMMARY_KIND,\n",
+  "replace": "    // taken out\n",
   "test": "tests/post-compact-hook.test.ts",
   "filter": "2 manual compaction",
   "note": "fx20-postcompact, 2026-11-29"
@@ -83,8 +83,8 @@
  {
   "name": "D1640: the recorded compactions each leave one compaction-summary row (scenario)",
   "file": "src/hooks/post-compact.ts",
-  "find": "    kind: COMPACTION_SUMMARY_KIND,\n  })",
-  "replace": "  })",
+  "find": "    kind: COMPACTION_SUMMARY_KIND,\n",
+  "replace": "    // taken out\n",
   "test": "tests/journal/shards/journal-orchestration.test.ts",
   "filter": "after a compaction, the client's summary is one entry",
   "note": "fx20-postcompact, 2026-11-29"
@@ -92,8 +92,8 @@
  {
   "name": "D1640, D650: the compaction while a workflow runs leaves one compaction-summary row",
   "file": "src/hooks/post-compact.ts",
-  "find": "    kind: COMPACTION_SUMMARY_KIND,\n  })",
-  "replace": "  })",
+  "find": "    kind: COMPACTION_SUMMARY_KIND,\n",
+  "replace": "    // taken out\n",
   "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
   "filter": "a compaction while a workflow runs",
   "note": "fx20-postcompact, 2026-11-29"
@@ -200,7 +200,7 @@
  {
   "name": "D1784: an import with ids lands the second copy once",
   "file": "src/flat-store.ts",
-  "find": "if (this.compactionSummaryHeld(this.treeId, anchorKeyOf(landed), fp, landed, true) !== undefined) {",
+  "find": "if (this.compactionSummaryHeld(this.treeId, fp, landed, true) !== undefined) {",
   "replace": "if (false) {",
   "test": "tests/post-compact-hook.test.ts",
   "filter": "carries the second copy",
@@ -209,7 +209,7 @@
  {
   "name": "D1784: a merge lands the second copy once, however the source held it",
   "file": "src/flat-store.ts",
-  "find": "if (this.compactionSummaryHeld(treeId, anchorKeyOf(meta), fp, meta, true) !== undefined) return true",
+  "find": "if (this.compactionSummaryHeld(treeId, fp, meta, true) !== undefined) return true",
   "replace": "void 0",
   "test": "tests/post-compact-hook.test.ts",
   "filter": "a merge of a namespace",
@@ -236,8 +236,8 @@
  {
   "name": "D1784: the summarizer's own stop, which names an agent id, is never a copy of the summary",
   "file": "src/flat-store.ts",
-  "find": "AND json_extract(metadata_json, '$._writer') = '${CLIENT_WRITER}' AND json_extract(metadata_json, '$._writer_agent_id') IS NULL)",
-  "replace": "AND json_extract(metadata_json, '$._writer') = '${CLIENT_WRITER}')",
+  "find": "         AND COALESCE(json_extract(metadata_json, '$._writer_agent_id'), json_extract(metadata_json, '$._handoff_claims._writer_agent_id'), '') = ?\n",
+  "replace": "         AND ? IS NOT NULL\n",
   "test": "tests/post-compact-hook.test.ts",
   "filter": "a restore of a file that carries",
   "note": "u18-journal-smalls, 2026-12-24"
@@ -254,8 +254,8 @@
  {
    "name": "D1784: the drain's fold reads this store's own summaries alone, never a fenced copy",
    "file": "src/flat-store.ts",
-   "find": "const summary = this.compactionSummaryHeld(treeId, sessionKey, fp, meta, false)",
-   "replace": "const summary = this.compactionSummaryHeld(treeId, sessionKey, fp, meta, true)",
+   "find": "const summary = this.compactionSummaryHeld(treeId, fp, meta, false)",
+   "replace": "const summary = this.compactionSummaryHeld(treeId, fp, meta, true)",
    "test": "tests/post-compact-hook.test.ts",
    "filter": "delivered again after a restore",
    "note": "u18-journal-smalls fix round, 2026-12-24"

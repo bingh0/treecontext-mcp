@@ -74,7 +74,8 @@ describe('PostCompact stages the compaction summary as one row (D1640)', () => {
       const words = 'Primary Request and Intent'
       const hits = await w.store!.query(words, { topK: 20 })
       const found = hits.filter((h) => h.metadata?.['kind'] === COMPACTION_SUMMARY_KIND)
-      expect(found.map((h) => h.content).sort()).toEqual(posts.map((e) => String(e['compact_summary'])).sort())
+      // Each hit the summary's opening and its whole length (D1906).
+      expect(found.map((h) => h.content).sort()).toEqual(posts.map((e) => String(e['compact_summary'])).map((t) => `${t.slice(0, 1_000)}…[preview; full content ${t.length} chars via treecontext_export]`).sort())
       for (const h of found) expect(h.whose).toBe(clientKindLine(COMPACTION_SUMMARY_KIND, h.createdAt))
       expect(hits.some((h) => h.metadata?.['kind'] === CLIENT_SIDE_CALL_KIND)).toBe(false)
     }, LONG)

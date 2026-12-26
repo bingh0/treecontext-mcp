@@ -120,6 +120,7 @@ import {
   MAX_STORE_BYTES_DEFAULT,
   MAX_SESSIONS_DEFAULT,
   activeIndexCap,
+  COMPACTION_SUMMARY_PREVIEW_CAP,
 } from './persistence/capture-constants.js'
 
 /** The text of a hooks-door first-moment row (D298, D320): the door sees
@@ -301,7 +302,7 @@ function exportNode(r: Record<string, unknown>): ExportedNode {
 
 /** D1617: an exported row of a client kind with its line saying whose it is. */
 function withWhose(n: ExportedNode): ExportedNode {
-  const whose = clientKindLine(n.metadata?.['kind'], n.createdAt)
+  const whose = clientKindLine(n.metadata?.['kind'], n.createdAt, n.metadata?.['_writer_agent_id'])
   return whose !== null ? { ...n, whose } : n
 }
 
@@ -407,7 +408,7 @@ function toWindowEntry(row: WindowRow, cap: number, view: ReadView): WindowEntry
     if (typeof toolName === 'string') entry.toolName = toolName
   } else entry.role = 'note'
   // D1617: a neighbour of a client kind says whose it is.
-  const whose = clientKindLine(meta?.['kind'], row.created_at)
+  const whose = clientKindLine(meta?.['kind'], row.created_at, meta?.['_writer_agent_id'])
   if (whose !== null) entry.whose = whose
   return entry
 }
@@ -447,6 +448,14 @@ function boundaryOf(meta: Record<string, unknown> | null, key: string, contentLe
   return null
 }
 
+/** The agent id a row names, its own or, on an imported one, its file's
+ *  claim; '' where it names none (the session's own agent). */
+function agentNamed(meta: Record<string, unknown> | null): string {
+  const claims = meta?.[HANDOFF_CLAIMS_KEY]
+  const id = meta?.['_writer_agent_id'] ?? (claims !== null && typeof claims === 'object' ? (claims as Record<string, unknown>)['_writer_agent_id'] : undefined)
+  return typeof id === 'string' ? id : ''
+}
+
 /** The DISPLAY boundary of a row: `_preview_len` when present (schema 18+,
  *  where the FTS view can extend past the preview), else `_index_len` (the
  *  pre-018 shape, where one number was both boundaries). A stamped
@@ -455,6 +464,18 @@ function boundaryOf(meta: Record<string, unknown> | null, key: string, contentLe
  *  narrower than the content as a display cut (a D261 echo indexes its
  *  arguments only, yet a hit on it shows its output). */
 function displayLenOf(meta: Record<string, unknown> | null, contentLength: number): number | null {
+  const stamped = stampedDisplayLenOf(meta, contentLength)
+  // D1906: Claude Code's summary at a compaction, 18,000 to 31,000 characters
+  // on a real journal, is a bounded preview on a hit, whoever's it is. Read
+  // from the kind, not from a boundary stamped at capture, so an entry an
+  // earlier release kept is bounded with no change to it, and what retention
+  // keeps of one is as before.
+  if (meta?.['kind'] !== COMPACTION_SUMMARY_KIND || contentLength <= COMPACTION_SUMMARY_PREVIEW_CAP) return stamped
+  return Math.min(stamped ?? contentLength, COMPACTION_SUMMARY_PREVIEW_CAP)
+}
+
+/** The display boundary the row itself carries (displayLenOf). */
+function stampedDisplayLenOf(meta: Record<string, unknown> | null, contentLength: number): number | null {
   const preview = meta?.[EXPLICIT_PREVIEW_LEN_KEY]
   if (typeof preview === 'number' && Number.isFinite(preview) && preview >= contentLength) return null
   return (
@@ -486,7 +507,11 @@ function presentStored(decoded: string, meta: Record<string, unknown> | null): s
       // The path itself stays in metadata (_archive_path) — hits carry
       // metadata, and an absolute path in content would outlive file
       // moves and leak host layout into every reader (round-2 R11).
-      return decoded + `…[demoted; full content ${fullLen} chars archived — path in _archive_path]`
+      // D1906: what retention kept of a compaction summary is still longer
+      // than a hit's preview; the rest of that is read by its id.
+      const kept = meta['kind'] === COMPACTION_SUMMARY_KIND ? displayLenOf(meta, decoded.length) : null
+      const shown = kept === null ? decoded : `${decoded.slice(0, kept)}…[preview; the ${decoded.length} chars kept via treecontext_export]`
+      return shown + `…[demoted; full content ${fullLen} chars archived — path in _archive_path]`
     }
     return decoded
   }
@@ -496,9 +521,12 @@ function presentStored(decoded: string, meta: Record<string, unknown> | null): s
 }
 
 /** Window base text: the display view without the marker (the window's own
- *  caps and truncation notices apply on top). */
+ *  caps and truncation notices apply on top). It starts from the boundary the
+ *  row itself carries, never from a compaction summary's preview (D1910): a
+ *  neighbour's own cap is narrower, and its notice says how much was left
+ *  out of the whole, not of the preview. */
 function indexViewOf(decoded: string, meta: Record<string, unknown> | null): string {
-  const len = displayLenOf(meta, decoded.length)
+  const len = stampedDisplayLenOf(meta, decoded.length)
   return len === null ? decoded : decoded.slice(0, len)
 }
 
@@ -736,7 +764,7 @@ export class FlatStore implements MemoryStore {
     if (cls === 'auto') {
       // D1784: a merge's two copies of one summary are one, whichever
       // source they came from (no D1175 keeping apart).
-      if (this.compactionSummaryHeld(treeId, anchorKeyOf(meta), fp, meta, true) !== undefined) return true
+      if (this.compactionSummaryHeld(treeId, fp, meta, true) !== undefined) return true
       const into = this.autoFoldTarget(treeId, anchorKeyOf(meta), fp, meta, createdAt)
       if (into === undefined) return false
       // D1175: a merge copies a source journal whose own fold already ran.
@@ -812,7 +840,7 @@ export class FlatStore implements MemoryStore {
   private autoFoldTarget(
     treeId: number, sessionKey: string, fp: string, meta: Record<string, unknown> | null, createdAt: number,
   ): { nodeId: string; viaAnchor: boolean } | undefined {
-    const summary = this.compactionSummaryHeld(treeId, sessionKey, fp, meta, false)
+    const summary = this.compactionSummaryHeld(treeId, fp, meta, false)
     if (summary !== undefined) return { nodeId: summary, viaAnchor: false }
     const id = callIdOf(meta)
     if (id === null) {
@@ -839,33 +867,39 @@ export class FlatStore implements MemoryStore {
 
   /**
    * D1784: the entry a compaction summary folds into, however long ago it
-   * landed: one of the same session and the same text fingerprint that is a
+   * landed: one of the same lane and the same text fingerprint that is a
    * compaction summary, the oldest first; undefined for any other kind.
    * Claude Code delivers one compaction's summary again, and two
-   * compactions never write the same text.
+   * compactions never write the same text. The lane is the session and,
+   * where the summary is a subagent's, that subagent (D1909): by its agent
+   * id, never by its writer, which the restamp of a lane placed late
+   * changes, and the session by `session_key`, which holds no agent.
    *
    * The drain reads this store's own summaries alone. With `copies` (an
    * import or a merge) a copy that was landed as a side call counts too
    * (D1619): a handoff's by the kind the file claims, a restore's or a
-   * merge's by its naming no agent id, which the summarizer's own stop, of
-   * the same text, does.
+   * merge's by the lane it names: the session's by Claude Code's name with
+   * no agent id, a subagent's by its id. The summarizer's own stop, of the
+   * same text, names an agent id of its own and is neither.
    */
   private compactionSummaryHeld(
-    treeId: number, sessionKey: string, fp: string, meta: Record<string, unknown> | null, copies: boolean,
+    treeId: number, fp: string, meta: Record<string, unknown> | null, copies: boolean,
   ): string | undefined {
     if (meta?.['kind'] !== COMPACTION_SUMMARY_KIND) return undefined
+    const agent = agentNamed(meta)
     const landedCopy = copies
       ? ` OR COALESCE(json_extract(metadata_json, '$._handoff_claims.kind'), '') = '${COMPACTION_SUMMARY_KIND}'
           OR (json_extract(metadata_json, '$.kind') = '${CLIENT_SIDE_CALL_KIND}' AND json_extract(metadata_json, '$._handoff_file') IS NULL
-            AND json_extract(metadata_json, '$._writer') = '${CLIENT_WRITER}' AND json_extract(metadata_json, '$._writer_agent_id') IS NULL)`
+            ${agent === '' ? `AND json_extract(metadata_json, '$._writer') = '${CLIENT_WRITER}'` : ''})`
       : ''
     // idx_nodes_session_key (tree_id, session_key, created_at) bounds the
     // read to the session's rows.
     const row = this.db.prepare(
       `SELECT node_id FROM nodes WHERE tree_id = ? AND session_key = ? AND fingerprint = ? AND dedup_class = 'auto'
          AND (json_extract(metadata_json, '$.kind') = '${COMPACTION_SUMMARY_KIND}'${landedCopy})
+         AND COALESCE(json_extract(metadata_json, '$._writer_agent_id'), json_extract(metadata_json, '$._handoff_claims._writer_agent_id'), '') = ?
        ORDER BY created_at ASC, rowid ASC LIMIT 1`,
-    ).get(treeId, sessionKey, fp) as { node_id: string } | undefined
+    ).get(treeId, sessionOf(meta), fp, agent) as { node_id: string } | undefined
     return row?.node_id
   }
 
@@ -3796,7 +3830,7 @@ export class FlatStore implements MemoryStore {
           metadata: roleShownOf(h.sourceLabel, h.metadata),
           ancestorChain: [],
           // D1617: a hit of a client kind says whose it is.
-          ...((): { whose?: string } => { const w = clientKindLine(h.metadata?.['kind'], h.createdAt); return w !== null ? { whose: w } : {} })(),
+          ...((): { whose?: string } => { const w = clientKindLine(h.metadata?.['kind'], h.createdAt, h.metadata?.['_writer_agent_id']); return w !== null ? { whose: w } : {} })(),
         })
         hitInfo.set(h.nodeId, { rowid: h.rowid, sessionKey: h.sessionKey, turnOpener: isTurnOpener(h.sourceLabel, h.metadata) })
       }
@@ -5097,7 +5131,7 @@ export class FlatStore implements MemoryStore {
         }
         // D1784: a file that carries a compaction's summary a second time,
         // under another id, lands it once.
-        if (this.compactionSummaryHeld(this.treeId, anchorKeyOf(landed), fp, landed, true) !== undefined) {
+        if (this.compactionSummaryHeld(this.treeId, fp, landed, true) !== undefined) {
           alreadyPresent++
           continue
         }

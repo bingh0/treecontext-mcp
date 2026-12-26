@@ -83,6 +83,11 @@ export function envIndexCapOverride(): number | null {
 export const TOOL_INPUT_PREVIEW_CAP = 500
 export const TOOL_OUTPUT_PREVIEW_CAP = 1000
 
+/** D1906: how much of Claude Code's summary at a compaction a search's hit
+ *  shows (chars): what it shows of a tool call's output. The whole text is
+ *  indexed, and `treecontext_export` gives it by its id. */
+export const COMPACTION_SUMMARY_PREVIEW_CAP = 1000
+
 /** Hard per-row safety cap (bytes) applied when staging content, independent
  *  of the FTS index caps above. Guards against a single pathological event
  *  (e.g. a runaway tool output) blowing up the store. */

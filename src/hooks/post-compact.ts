@@ -3,17 +3,22 @@
  * at the end of a compaction, whose payload carries the client's own
  * summary of the compacted conversation (`compact_summary`). That summary
  * is staged here as ONE row, kind `compaction-summary`, role `assistant`,
- * no agent id, at the event's moment; the drain stamps it `claude-code`
- * (ingestion.ts, CLIENT_KINDS), and a default search finds it, every hit
- * saying whose it is (D1617).
+ * at the event's moment. The session's own names no agent; the drain stamps
+ * it `claude-code` (ingestion.ts, CLIENT_KINDS), and a default search finds
+ * it, every hit saying whose it is (D1617).
+ *
+ * A subagent's compaction names the subagent (Claude Code from 2.1.323), and
+ * its summary is staged with that agent, as the subagent's other events are,
+ * so the drain files it in the subagent's own lane (D1905). A client below
+ * names no one and the summary reads as the session's, a known limit.
  *
  * One fact per event (D1641): nothing here looks for, joins or updates the
  * summarizer's own SubagentStop, which stays a fenced `client-side-call`
  * beside it (D1612); no state is kept between events and nothing is
  * locked. The same event delivered again stages the same text in the same
- * session, and the store keeps one row however late it comes (D1784,
- * flat-store.ts `compactionSummaryHeld`: the session's summary of that
- * text, no time limit). An empty or missing summary stages nothing.
+ * session, and the store keeps one row however late it comes (D1784, D1909,
+ * flat-store.ts `compactionSummaryHeld`: the lane's summary of that text,
+ * no time limit). An empty or missing summary stages nothing.
  *
  * Claude Code only: Codex CLI's PostCompact carries no summary and its
  * block wires none (codex-hooks.ts); a Codex command that reaches this hook
@@ -25,7 +30,7 @@
  * its moment (door-replay.ts `post-compact`). A store that refuses the
  * row's own write keeps the event whole the same way (admission.ts).
  */
-import { parseHookInput, resolveDbPath, writeStaging, isDirectInvocation } from './shared.js'
+import { parseHookInput, payloadWriter, resolveDbPath, writeStaging, isDirectInvocation } from './shared.js'
 import { STORE_SAFETY_CAP, activeIndexCap } from '../persistence/capture-constants.js'
 import { COMPACTION_SUMMARY_KIND } from '../persistence/session-registry.js'
 import { isCodexHook } from './hook-client.js'
@@ -50,11 +55,15 @@ export function stageCompactionSummary(input: Record<string, unknown>, at: numbe
     return
   }
   const capped = summary.substring(0, STORE_SAFETY_CAP)
+  // The subagent's id alone says the summary is a subagent's: a session
+  // started with `--agent` carries an agent type on its own events (D1881).
+  const writer = payloadWriter(input)
   writeStaging(resolveDbPath(typeof input['cwd'] === 'string' ? input['cwd'] : undefined), {
     sessionId: typeof input['session_id'] === 'string' && input['session_id'] !== '' ? input['session_id'] : null,
     role: 'assistant', content: capped, timestamp: at, priority: 1,
     indexLen: Math.min(activeIndexCap('assistant'), capped.length),
     kind: COMPACTION_SUMMARY_KIND,
+    ...(writer.agentId !== undefined ? writer : {}),
   })
 }
 
