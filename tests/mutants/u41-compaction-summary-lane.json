@@ -3,7 +3,7 @@
   "name": "u41 D1905 [1]: the hook does not stage the subagent the event names",
   "file": "src/hooks/post-compact.ts",
   "find": "    ...(writer.agentId !== undefined ? writer : {}),\n",
-  "replace": "",
+  "replace": "    // taken out\n",
   "test": "tests/journal/shards/journal-orchestration.test.ts",
   "filter": "a subagent's compaction summary is found in the subagent's own lane",
   "note": "u41-compaction-summary-lane, 2026-12-26"

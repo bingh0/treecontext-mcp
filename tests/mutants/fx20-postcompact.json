@@ -3,7 +3,7 @@
   "name": "D1640: the PostCompact row is of the kind compaction-summary",
   "file": "src/hooks/post-compact.ts",
   "find": "    kind: COMPACTION_SUMMARY_KIND,\n",
-  "replace": "",
+  "replace": "    // taken out\n",
   "test": "tests/post-compact-hook.test.ts",
   "filter": "2 manual compaction",
   "note": "fx20-postcompact, 2026-11-29"
@@ -84,7 +84,7 @@
   "name": "D1640: the recorded compactions each leave one compaction-summary row (scenario)",
   "file": "src/hooks/post-compact.ts",
   "find": "    kind: COMPACTION_SUMMARY_KIND,\n",
-  "replace": "",
+  "replace": "    // taken out\n",
   "test": "tests/journal/shards/journal-orchestration.test.ts",
   "filter": "after a compaction, the client's summary is one entry",
   "note": "fx20-postcompact, 2026-11-29"
@@ -93,7 +93,7 @@
   "name": "D1640, D650: the compaction while a workflow runs leaves one compaction-summary row",
   "file": "src/hooks/post-compact.ts",
   "find": "    kind: COMPACTION_SUMMARY_KIND,\n",
-  "replace": "",
+  "replace": "    // taken out\n",
   "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
   "filter": "a compaction while a workflow runs",
   "note": "fx20-postcompact, 2026-11-29"

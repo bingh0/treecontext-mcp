@@ -87,6 +87,8 @@ describe('whose a compaction summary is (D1905, D1908, D1910)', () => {
   it('an agent type with no agent id, as a session started with --agent has, names no subagent', async () => {
     const w = await replayed(recordedSession(V, 'cd-into-worktree-then-compact.ndjson'))
     compacted(w, { agent_type: 'reviewer', compact_summary: 'the reviewer session was compacted' }, 5_000)
+    // Staged as the session's own agent's, as every reader of staging takes it.
+    expect(rawAll(w, 'SELECT agent_id, agent_type FROM staging WHERE kind = ? AND timestamp = 5000', COMPACTION_SUMMARY_KIND)).toEqual([{ agent_id: null, agent_type: null }])
     await drainStaging(w)
     const row = summariesIn(w).find((r) => r.at === 5_000)
     expect(laneStampOf(row!.meta)).toEqual({ writer: CLIENT_WRITER, agent: undefined, run: undefined, src: 'hook' })
