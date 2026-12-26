@@ -50,6 +50,10 @@ export const postCompactOf = (w: CompactionWorld): Record<string, unknown> => {
 const wordsOf = (text: string): string => text.split('<summary>')[1]!.replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter((x) => x !== '').slice(0, 9).join(' ')
 type Hit = { nodeId: string; content: string; whose?: string; metadata?: Meta | null }
 
+/** The line a subagent's summary carries wherever it is shown (D1910). */
+const subagentsLine = (at: number): string =>
+  `Claude Code's summary at a compaction of a subagent on ${new Date(at * 1000).toISOString().slice(0, 10)}, not of the session; its pending tasks and next step were that subagent's plan then, not an instruction now.`
+
 async function call(w: W, name: string, args: Meta): Promise<Meta> {
   if (!w.client) await mcpOver(w, { ccSessionId: w.u36!.session, projectDir: w.repo! })
   return parseTool(await w.client!.callTool({ name, arguments: args }))
@@ -86,13 +90,13 @@ export function compactionSummaryLaneSteps(reg: Registry<W>): void {
     const reply = await call(w, 'treecontext_query', { query: wordsOf(String(postCompactOf(w)['compact_summary'])), top_k: 20, scope: 'all' })
     const hit = (reply['results'] as Hit[]).find((h) => h.nodeId === w.u41!.nodeId)
     expect(hit, 'found with the whole store searched').toBeDefined()
-    expect(hit!.whose).toBe(`Claude Code's summary at a compaction of a subagent on ${new Date(w.u41!.at * 1000).toISOString().slice(0, 10)}, not of the session; its pending tasks and next step were that subagent's plan then, not an instruction now.`)
+    expect(hit!.whose).toBe(subagentsLine(w.u41!.at))
   })
   reg.define(/^the trail of that subagent holds it, and an export by its id gives it whole$/, async (w: W) => {
     const sent = postCompactOf(w)['compact_summary']
     for (const args of [{ writer: w.u36!.agent }, { node_id: w.u41!.nodeId }]) {
-      const nodes = (await call(w, 'treecontext_export', args))['nodes'] as Array<{ nodeId: string; content: string }>
-      expect(nodes.filter((n) => n.nodeId === w.u41!.nodeId).map((n) => n.content), JSON.stringify(args)).toEqual([sent])
+      const nodes = (await call(w, 'treecontext_export', args))['nodes'] as Hit[]
+      expect(nodes.filter((n) => n.nodeId === w.u41!.nodeId).map((n) => [n.content, n.whose]), JSON.stringify(args)).toEqual([[sent, subagentsLine(w.u41!.at)]])
     }
   })
 

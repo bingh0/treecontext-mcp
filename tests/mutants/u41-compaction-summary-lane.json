@@ -160,5 +160,14 @@
   "test": "tests/subagent-compaction-summary.test.ts",
   "filter": "a window beside a hit counts",
   "note": "u41-compaction-summary-lane, after the review, 2026-12-26"
+ },
+ {
+  "name": "u41 D1910 [19]: an export and a trail do not say that a summary is a subagent's",
+  "file": "src/flat-store.ts",
+  "find": "clientKindLine(n.metadata?.['kind'], n.createdAt, n.metadata?.['_writer_agent_id'])",
+  "replace": "clientKindLine(n.metadata?.['kind'], n.createdAt)",
+  "test": "tests/journal/shards/journal-orchestration.test.ts",
+  "filter": "a subagent's compaction summary is found in the subagent's own lane",
+  "note": "u41-compaction-summary-lane, after the review, 2026-12-26"
  }
 ]
