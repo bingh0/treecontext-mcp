@@ -175,6 +175,9 @@ describe('stage 3: chapter over bookmark, after fusion and before the cut (D275)
     // By words the old bookmark leads; fused, the new row passes it, and the chapter goes above the bookmark, not above the new row.
     const fused = [c('mark', 5, 300, { checkpoint: 'bookmark' }), c('new', 5, 0), c('chap', 4.9, 200, { checkpoint: 'chapter' })]
     expect(ids(rankPage(fused, plan({ topK: 3, recencyWeight: 0.25 }), null).ranked)).toBe('new chap mark')
+    // And it runs after it: a chapter stands above the bookmark it follows though the bookmark is the newest of all.
+    const newest = [c('mark', 9, 0, { checkpoint: 'bookmark' }), c('a', 8, 5), c('chap', 7, 300, { checkpoint: 'chapter' })]
+    expect(ids(rankPage(newest, plan({ topK: 3, recencyWeight: 0.25 }), null).ranked)).toBe('chap mark a')
   })
 })
 
@@ -273,6 +276,9 @@ describe('the one order of the stages', () => {
     const ranked = rankPage(list, plan({ topK: 3 }, IN_LANE), seat)
     expect(ids(ranked.ranked)).toBe('new chap plan')
     expect(ranked.listed).toBe(ranked.ranked)
+    // The seat is given after the placement: a pointer in the seat is not lifted above a bookmark the page holds.
+    const pointer = c('plan', 0.2, 50, { checkpoint: 'chapter' })
+    expect(ids(rankPage(list, plan({ topK: 4 }, IN_LANE), pointer).ranked)).toBe('new chap mark plan')
     // The namespaces come after the seat: 'new' at a weight of 0 falls to the end.
     expect(ids(rankPage(list, plan({ topK: 3, namespaceWeights: { n: 0 } }, IN_LANE), seat).listed)).toBe('chap plan new')
   })
