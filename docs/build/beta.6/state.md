@@ -55,6 +55,20 @@ The workflows go on by themselves after a `/clear` and write their reviews to th
    notes of D430, a `settings.json` that does not parse, Codex's trust of another tool's hook at an uninstall, the second
    sentence of the hooks ruling).
 
+## Batch 12 (2026-12-26): the owner's rulings of the day
+
+Ruled in chat: the kept copy for an edit made before the upgrade (u39); another tool's hook, option C with the attack's
+changes (u40, which first runs the real plugin and stops at a README section if it does not cut our answers); a subagent's
+compaction summary in its own lane with a bounded preview (u41). Briefs: `batch12/`, base c6e82c5. Build, review and one
+fix round run as workflow `wf_bfeb4b46-abd` on Opus; branches `b6/u39-kept-copy`, `b6/u40-other-hooks-told`,
+`b6/u41-compaction-summary-lane`. Each needs its gate, then the whole suite once on the merged head.
+
+Put to him the same day, attacked by a second agent first, NOT yet ruled (the journal's bookmark `714336f9` has each
+with what held and what changed): D430's recovery notes (u42: yes; 28 wait here); a report off a short page (build
+nothing); the pass mark (accept, a new mark); the packet's line (name the end of the chain; with u45); a settings file
+that does not parse, `~/.claude.json` too (u43, after u39); Codex's empty group (u44); the handoff door's three faults
+(u45). Briefs for u42 to u45 are not written.
+
 ## With the owner now, not answered
 
 1. How a developer learns that another tool's hook interferes: A README, B doctor, C one line and doctor, D C and an editing command.
