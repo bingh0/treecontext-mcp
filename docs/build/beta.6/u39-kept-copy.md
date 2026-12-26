@@ -1,7 +1,8 @@
 # u39-kept-copy: an edit made before the upgrade is kept as a copy
 
 Branch `b6/u39-kept-copy`, from c6e82c5. Brief: `docs/build/beta.6/batch12/u39-kept-copy.md`. Rows D1890 (`[V]`, the
-owner's ruling of 2026-12-26) and D1891 (`[I]`). D1892 to D1894 are not used. No migration.
+owner's ruling of 2026-12-26) and D1891 (`[I]`). D1892 (`[I]`) came after the review; D1893 and
+D1894 are not used. No migration.
 
 ## Built
 
@@ -89,3 +90,42 @@ upgrade is more noise. Recommendation: leave it. It was there before this unit, 
 
 hollow 0, half-lit 0, vacuous 0, narrowed 1 (the earlier install is made from this build's, not a published one), unlit 0,
 absent 1 (Windows: the paths and `.cmd` names are written for it, not run), mirror 0.
+
+## After the review
+
+Review: `review-u39-kept-copy.md`, mergeable with notes. Each note was run before anything was changed, in throw-away homes,
+against the published `0.1.0-beta.5` where it names it. All five came out as the review says.
+
+| Note | Seen before | Done |
+| --- | --- | --- |
+| 1, back to beta.5 and forward | the last install calls 15 files edited and makes 15 more copies | the changelog and the README's upgrade note say so; `release-notes-words` holds both. The line install prints is unchanged: see below |
+| 2, a dry run with three clients | 41 lines for 15 files | 15 lines: the copy is said under the first client that runs the script, and the script's own line still stands under each. D1891's row says so (`installClaudeHookScripts`, its third argument) |
+| 3, no copy can be made | `ENOTDIR ... mkdir`, the file not named | the error says the file was left as it was, the folder, the reason and what to do; the install still fails (`keepEditedCopy`; new row D1892, `[I]`) |
+| 4, the folder's mode | held by no test | the test reads 0700 on both folders. It runs install under umask 022: under this machine's 077 the first form of the test passed with the mode taken out, and the mutant showed it |
+| 5, a script of mode 000 | `[updated]`, the edit gone, no copy | not changed, as the review advises: see below |
+
+**Known, not changed.** Where no copy of the launcher can be made, the run still ends before any client is wired. Where the
+folder fails halfway through the scripts (a full disk), the copies already made are kept, but the lines that name them are not
+printed, since the agent's step ends at the error. This is read in the source, not run.
+
+**Run.** `install-kept-copy` (now 4 tests), `installer`, `install-u30-fixes`, `install-beside-developer-hooks`,
+`release-notes-words`, `readme-commands`, `feature-guards`, `mutation-table-guard`, the shards `journal-install` and
+`journal-clients`: 587 passed. `mutation-check --changed b0f1d7d`: every selected row RED, after the one survivor named in
+note 4 was fixed. Five rows are new: D1890 [9], D1762 [1], D1892 [1] and [2], D1891 [3]. They are also the revert checks.
+Typecheck, lint and release-scan clean. Docket lint with the corpus: 208, one more than before, D1892's `[I]`. Not run: the
+full suite, Windows, macOS, a live client.
+
+**Counts, the bindings added here:** hollow 0, half-lit 0, vacuous 0, narrowed 1 (Codex and Antigravity CLI are the
+stand-ins that answer a version), unlit 0, absent 1 (Windows; the mode is not asserted there), mirror 0.
+
+### For the owner, from the notes
+
+1. **The line that says "the file had been edited since install wrote it" can be wrong after a return to an older release.**
+   Example: you install beta.6, go back to beta.5, and upgrade again. All 15 files are called edited, though you touched none.
+   The words are D1762's, your ruling. They could read: "the file is not as install's record says it was written: you
+   edited it, or another version's install wrote it since". Against: the sentence is longer and less plain for the usual case,
+   a real edit, to be right in a rare one. No text is lost either way. Recommendation: leave the line; the changelog and the
+   README now say when it is wrong.
+2. **A hook script install cannot read is replaced with no copy and no word.** Example: `chmod 000` on `tc-stop` after an
+   edit; the next install writes its own text over it. Install could refuse instead, as D1892 does. Against: such a script
+   runs no hook, and an install that puts it right today would fail. Recommendation: leave it.
