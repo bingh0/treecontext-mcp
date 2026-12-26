@@ -80,8 +80,12 @@ worker, a worker started with `--agent`.
 **Ruled by the owner** ("A, as long as we finish the measurement part"; `batch13/COMMON.md` has the five parts and what
 was ruled out). **S1, the one ranking function, is merged** (gate: `gate-batch13.md`; no page changed). **The whole suite
 on the merged head: 353 files passed and 1 skipped (it runs only when asked), 6184 tests passed, 6 skipped, 0 failed.**
-**Building:** S2 the judge and S4 the reply's names (briefs in `batch13/`). **Then:** S5, the two numbers (a report at 0.5,
-recency 0.1, `summary` in `role_weights`; `src/server/instructions.ts` spells the numbers too), judged by S2.
+**S2 (the judge) and S4 (the reply names where else to look, and counts nothing) are merged** (gate: the second
+section of `gate-batch13.md`). **The whole suite on the merged head: 356 files passed and 1 skipped, 6238 tests passed, 6
+skipped, 0 failed.** **S5 waits for the owner:** the judge's first finding is that recency 0.1 takes entries a note links
+to off pages (21 left, 3 came, of 944), while every other set gains; the builder recommends keeping 0.1, not yet attacked.
+Also his: a folder for kept copies outside every repository; the five scenario sentences S4 changed (two with a word
+added to the recorded search).
 
 **The measurement he made a condition is done** (notes folder, `batch13/measure-one-report.md`, `design-one-report.md`,
 `attack-one-report.md`): no real page holds one report twice under the ruled numbers; nobody was seen searching a report
@@ -111,3 +115,15 @@ Never push without his yes.
 Merged: every unit. Then the two designs if ruled, the documentation unit (its brief is the table of `7-docs-verified.md`), the
 full mutation table, the outside gate, smoke tests, the version, the release. The worker skills' formal scope has not started: remind the
 owner at each batch.
+
+## The reassessment of 2026-12-26 (the owner: "is everything solid, well designed, and not piecemeal")
+
+Eight scouts, one area each, then a verifier of the faults and an attacker of the synthesis, all Opus; nothing in the
+repository changed for it. What survived is `REPORT.md` in the notes folder, `reassess-2026-12-26/`, with the scouts'
+reports, `VERIFY-faults.md` and `ATTACK-synthesis.md` beside it. In short: nobody found a way the journal loses a stored
+entry; of 140 rows in the scouts' maps 59 are one design, 25 converging, 36 piecemeal, 18 more than the need asks; ten
+faults are confirmed that no ruling accepts (first: two projects whose remotes end in the same repository name share one
+journal); the small general cures stand (a table of kinds in code, one rule for a caller's `_` keys, SQL views as the
+plain-SQL promise, a worker's own id), the large rebuilds do not. Put to the owner with one open question: what 0.1 is.
+No current document says; his words of 2026-11-27 are only in the journal. Section 8 of the report lists the decisions in
+order and what needs no ruling.
