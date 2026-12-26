@@ -73,7 +73,10 @@ describe('D1890 to D1892: an install whose record does not name the files it rep
     expect(h.tree()).toEqual(before)
     for (const p of h.files) expect(plan.find((l) => l.includes(`${p} [`)), p).toContain(`${p} [dry-run — ${WHY}: a copy of it as it was would be kept at ${join(h.home, '.treecontext', 'replaced', '<UTC moment>', stemOf(p))}]`)
 
-    const out = h.install().split('\n')
+    // Under a umask that lets others read, so a folder's mode below is install's own doing.
+    const umask = process.umask(0o022)
+    let out: string[]
+    try { out = h.install().split('\n') } finally { process.umask(umask) }
     const said = h.files.map((p) => {
       const line = out.find((l) => l.includes(`${p} [updated`))
       expect(line, p).toContain(`${WHY}: a copy of it as it was is kept at `)
@@ -83,7 +86,7 @@ describe('D1890 to D1892: an install whose record does not name the files it rep
       return copy
     })
     expect(h.copies()).toEqual(said.sort())
-    // A copy may hold anything the developer wrote: its folders are his alone, whatever the umask (a mode Windows does not keep).
+    // A copy may hold anything the developer wrote: its folders are his alone, whatever the umask (the install above ran under 022; a mode Windows does not keep).
     if (process.platform !== 'win32') for (const dir of new Set(said.flatMap((c) => [dirname(c), dirname(dirname(c))]))) expect((statSync(dir).mode & 0o777).toString(8), dir).toBe('700')
 
     // The next install has a record: nothing is copied, whatever way it is run.
