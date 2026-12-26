@@ -258,5 +258,14 @@
   "test": "tests/bench/page-judge.test.ts",
   "filter": "are tables of the one search",
   "note": "s2-the-judge review, 2026-12-26"
+ },
+ {
+  "name": "s2 a sample leaves out the newest entry",
+  "file": "bench/lib/journal-reads.ts",
+  "find": "list[Math.floor((i * (list.length - 1)) / (n - 1))]!",
+  "replace": "list[Math.floor((i * list.length) / n)]!",
+  "test": "tests/bench/page-judge.test.ts",
+  "filter": "spreads a sample from the first",
+  "note": "s2-the-judge review, 2026-12-26"
  }
 ]

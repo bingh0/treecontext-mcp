@@ -15,6 +15,7 @@ import { ORIENTATION_QUERY } from '../../bench/fixtures/mature-journal/shape.js'
 import { errorLine, judge, judgeCopies, judgeRules, optionsOf, pageOf, renderJudgement, NOT_THE_SAME, ON_A_SAMPLE, run, together, type JudgeReport } from '../../bench/page-judge.js'
 import { RULES, ruleOf } from '../../bench/rules.js'
 import { beforeRetirement, JudgeError, keepCopy, keptCopies, keptCopyAt, rewindTo, workOn, type KeptCopy } from '../../bench/lib/judge-copies.js'
+import { spreadOver } from '../../bench/lib/journal-reads.js'
 import { count, emptyTally, markOf, OUTCOMES } from '../../bench/lib/judge-mark.js'
 import { argumentsOf, askOf, callOf, drawSearches, SETS, type Search, type Searcher, type SetId } from '../../bench/lib/judge-sets.js'
 import { buildGeneratedStore, freezeClock, generatedCases, NOW_S, runnerOver } from '../search-page/corpus.js'
@@ -320,6 +321,17 @@ describe('the mark', () => {
 })
 
 describe('how much of a set was read', () => {
+  it('spreads a sample from the first entry to the last, each drawn once', () => {
+    for (const [length, n] of [[81, 80], [1000, 80], [9, 2], [3, 3], [2, 5]] as const) {
+      const list = Array.from({ length }, (_, i) => i)
+      const some = spreadOver(list, n)
+      expect(some).toHaveLength(Math.min(length, n))
+      expect([some[0], some.at(-1)], `${n} of ${length}`).toEqual([0, length - 1])
+      expect(new Set(some).size).toBe(some.length)
+    }
+    expect(spreadOver([1, 2, 3], 1)).toEqual([3])
+  })
+
   it('is all of it, unless a sample is asked for, and a sample is said beside the outcome', async () => {
     const whole = await run(['rules', '--a', 'served', '--b', 'served', '--sets', sets])
     const json = join(root, 'sampled.json')

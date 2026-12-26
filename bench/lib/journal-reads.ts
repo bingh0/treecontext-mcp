@@ -100,7 +100,8 @@ export function developerTurnsOf(raw: DatabaseSync): DeveloperTurn[] {
   return turns
 }
 
-/** At most `n` of a list, spread evenly from its first to its last: the same list gives the same sample. */
+/** At most `n` of a list, spread evenly from its first to its last, both among them (its last alone where `n` is 1): the same list gives the same sample. */
 export function spreadOver<T>(list: readonly T[], n: number): T[] {
-  return list.length <= n ? [...list] : Array.from({ length: n }, (_, i) => list[Math.floor((i * list.length) / n)]!)
+  if (list.length <= n) return [...list]
+  return n === 1 ? [list.at(-1)!] : Array.from({ length: n }, (_, i) => list[Math.floor((i * (list.length - 1)) / (n - 1))]!)
 }
