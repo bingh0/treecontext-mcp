@@ -15,8 +15,9 @@
  *
  * `--sets` may stand in TREECONTEXT_JUDGE_SETS. `--only <word>[,<word>]` takes
  * the kept copies whose file name starts so (else the newest of each store);
- * `--sample <n>` the most entries of each set drawn from a copy; `--json
- * <file>` writes the counts.
+ * `--sample <n>` draws at most n entries of each set from a copy, for a quick
+ * look: every entry is read otherwise, and a set read in part says so beside
+ * its outcome; `--json <file>` writes the counts.
  *
  * WHAT RUNS THE SEARCH. `FlatStore.query` with the side's rule in it, and so
  * `rankPage` (src/search-page.ts): no search is written a second time here.
@@ -38,11 +39,9 @@ import { ORIENTATION_QUERY } from './fixtures/mature-journal/shape.js'
 import { RULES, ruleOf } from './rules.js'
 import { JudgeError, keepCopy, keptCopies, keptCopyAt, rewindTo, setsFolder, workOn, type KeptCopy, type Work } from './lib/judge-copies.js'
 import { addTally, count, emptyTally, markOf, OUTCOMES, type Tally } from './lib/judge-mark.js'
-import { drawSearches, SETS, type Search, type Searcher, type SetId } from './lib/judge-sets.js'
+import { drawSearches, SETS, type Read, type Search, type Searcher, type SetId } from './lib/judge-sets.js'
 import { livePointersOf, seatTargetOf } from './lib/journal-reads.js'
 
-/** The most entries of each set drawn from one copy. */
-export const SAMPLE = 80
 /** Every so many searches one is asked again, and must give the same page. */
 const ASK_AGAIN_EVERY = 10
 const DAY = 86_400
@@ -67,6 +66,8 @@ export interface CopyReading {
   /** The kept copies' schemas, side A's and side B's. */
   schemas: [number, number]
   sets: Record<SetId, Tally>
+  /** How many of each set's entries were read, of how many there are. */
+  read: Record<SetId, Read>
   size: Size
   searches: number
   left: { repliesNotRead: number; repeats: number; notThere: number; notRun: number }
@@ -121,10 +122,10 @@ const middle = (v: number[]): number => v.length === 0 ? 0 : [...v].sort((a, b) 
  * side A's copy. The two sides may share one private copy (two rules over
  * one copy); each copy is taken back in time as the searches are.
  */
-export async function judge(a: Side, b: Side, o: { sample?: number; schemas?: [number, number] } = {}): Promise<CopyReading> {
+export async function judge(a: Side, b: Side, o: { sample?: number | undefined; schemas?: [number, number] } = {}): Promise<CopyReading> {
   const oneCopy = a.work === b.work
   const same = oneCopy && isDeepStrictEqual(a.rule, b.rule)
-  const drawn = drawSearches(a.work.db, o.sample ?? SAMPLE)
+  const drawn = drawSearches(a.work.db, o.sample)
   const sets = Object.fromEntries(SET_IDS.map((id) => [id, emptyTally()])) as Record<SetId, Tally>
   const entries = Number((a.work.db.prepare('SELECT COUNT(*) AS c FROM nodes').get() as { c: number }).c)
   const size: Size = { replies: 0, hits: [0, 0], windows: [0, 0], middle: [0, 0], pagesChanged: 0, entriesSwapped: 0 }
@@ -180,7 +181,7 @@ export async function judge(a: Side, b: Side, o: { sample?: number; schemas?: [n
     throw new JudgeError('most searches could not be run on a copy: a copy judged as it was kept may lack something this checkout\'s search reads')
   }
   size.middle = [middle(lengths[0]), middle(lengths[1])]
-  return { entries, schemas: o.schemas ?? [SCHEMA_HEAD, SCHEMA_HEAD], sets, size, searches: drawn.searches.length, left }
+  return { entries, schemas: o.schemas ?? [SCHEMA_HEAD, SCHEMA_HEAD], sets, read: drawn.read, size, searches: drawn.searches.length, left }
 }
 
 /** The pointer an orientation search's seat goes to at the copy's moment (D1776, D1777), asked of the store pointer by
@@ -197,7 +198,7 @@ async function seatOf(w: Work, s: Search): Promise<string | null> {
 // ── The two modes ─────────────────────────────────────────────────────
 
 /** Two rules over each kept copy, the copy as this build opens it. */
-export async function judgeRules(kept: readonly KeptCopy[], a: RankingRule, b: RankingRule, sample = SAMPLE): Promise<JudgeReport> {
+export async function judgeRules(kept: readonly KeptCopy[], a: RankingRule, b: RankingRule, sample?: number): Promise<JudgeReport> {
   const copies: CopyReading[] = []
   for (const k of kept) {
     const work = await workOn(k, 'migrated')
@@ -207,7 +208,7 @@ export async function judgeRules(kept: readonly KeptCopy[], a: RankingRule, b: R
 }
 
 /** One rule over two copies of one journal: as `before` was kept, against `after` as it was kept, or against `before` with this build's migrations run. */
-export async function judgeCopies(before: KeptCopy, after: KeptCopy | 'migrated', rule: RankingRule, sample = SAMPLE): Promise<JudgeReport> {
+export async function judgeCopies(before: KeptCopy, after: KeptCopy | 'migrated', rule: RankingRule, sample?: number): Promise<JudgeReport> {
   const a = await workOn(before, 'as kept')
   try {
     const b = after === 'migrated' ? await workOn(before, 'migrated') : await workOn(after, 'as kept')
@@ -222,18 +223,27 @@ export async function judgeCopies(before: KeptCopy, after: KeptCopy | 'migrated'
 const letter = (i: number): string => i < 26 ? String.fromCharCode(65 + i) : `A${String(i)}`
 const pText = (p: number): string => p < 0.0001 ? '<0.0001' : p.toFixed(4)
 
-function setRows(sets: Record<SetId, Tally>): string[] {
+function setRows(sets: Record<SetId, Tally>, read: Record<SetId, Read>): string[] {
   return SET_IDS.map((id) => {
     const t = sets[id]
     const m = markOf(t, SETS[id].guard)
-    return `| ${id} | ${SETS[id].says} | ${SETS[id].favours} | ${t.n} | ${t.onA} | ${t.onB} | ${t.firstA} | ${t.firstB} | ${t.left} | ${t.came} | ${pText(m.p)} | ${m.leans} | ${m.outcome ?? 'nothing to look for'} |`
+    const r = read[id]
+    const said = m.outcome === null ? 'nothing to look for' : r.read < r.there ? `${m.outcome}, on a sample` : m.outcome
+    return `| ${id} | ${SETS[id].says} | ${SETS[id].favours} | ${r.read} of ${r.there} | ${t.n} | ${t.onA} | ${t.onB} | ${t.firstA} | ${t.firstB} | ${t.left} | ${t.came} | ${pText(m.p)} | ${m.leans} | ${said} |`
   })
 }
-const HEAD = ['| set | looked for | favours | n | on page, A | on page, B | first, A | first, B | left | came | p | leans | outcome |', '|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|']
+/** Said of a run that read a sample, in the words bench/README.md has. */
+export const ON_A_SAMPLE = '"holds, on a sample" is not "holds": another sample of the same journal may be flagged, so read the set whole before you build on it.'
+const HEAD = ['| set | looked for | favours | read | n | on page, A | on page, B | first, A | first, B | left | came | p | leans | outcome |', '|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---|']
 
 /** All the copies' pairs together, set by set. */
 export function together(copies: readonly CopyReading[]): Record<SetId, Tally> {
   return Object.fromEntries(SET_IDS.map((id) => [id, copies.map((c) => c.sets[id]).reduce(addTally, emptyTally())])) as Record<SetId, Tally>
+}
+
+/** What was read of each set, over all the copies. */
+export function readTogether(copies: readonly CopyReading[]): Record<SetId, Read> {
+  return Object.fromEntries(SET_IDS.map((id) => [id, copies.map((c) => c.read[id]).reduce((x, y) => ({ read: x.read + y.read, there: x.there + y.there }), { read: 0, there: 0 })])) as Record<SetId, Read>
 }
 
 export function renderJudgement(r: JudgeReport): string {
@@ -242,12 +252,13 @@ export function renderJudgement(r: JudgeReport): string {
     ? 'two rules over the same copies: A is the rule judged against, B the rule judged'
     : 'one rule over two copies of one journal: A is the copy before, B the copy after')
   r.copies.forEach((c, i) => l.push(`copy ${letter(i)}: ${c.entries} entries, schema ${c.schemas[0]}${c.schemas[0] === c.schemas[1] ? '' : ` against ${c.schemas[1]}`}; ${c.searches} searches run on each side; left out: ${c.left.repeats} repeated calls, ${c.left.repliesNotRead} recorded calls whose reply does not read whole, ${c.left.notThere} sought entries not there at the moment, ${c.left.notRun} searches that could not be run`))
-  l.push('', `## All copies together`, '', ...HEAD, ...setRows(together(r.copies)))
+  l.push('', `## All copies together`, '', ...HEAD, ...setRows(together(r.copies), readTogether(r.copies)))
   l.push('', 'The replies to the searches agents made, in characters:', '', '| copy | replies | hits, A | hits, B | windows, A | windows, B | middle reply, A | middle reply, B | pages changed | entries swapped |', '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|')
   r.copies.forEach((c, i) => l.push(`| ${letter(i)} | ${c.size.replies} | ${c.size.hits[0]} | ${c.size.hits[1]} | ${c.size.windows[0]} | ${c.size.windows[1]} | ${c.size.middle[0]} | ${c.size.middle[1]} | ${c.size.pagesChanged} | ${c.size.entriesSwapped} |`))
-  if (r.copies.length > 1) r.copies.forEach((c, i) => l.push('', `## Copy ${letter(i)}`, '', ...HEAD, ...setRows(c.sets)))
+  if (r.copies.length > 1) r.copies.forEach((c, i) => l.push('', `## Copy ${letter(i)}`, '', ...HEAD, ...setRows(c.sets, c.read)))
   l.push('', 'Outcomes:')
   for (const [name, says] of Object.entries(OUTCOMES)) l.push(`- ${name}: ${says}`)
+  if (r.copies.some((c) => SET_IDS.some((id) => c.read[id].read < c.read[id].there))) l.push(`A sample was read of some sets: ${ON_A_SAMPLE}`)
   l.push('It reports and gates nothing; which way each set leans is shown, never averaged.')
   return l.join('\n')
 }
@@ -268,8 +279,8 @@ export async function run(argv: readonly string[], env: NodeJS.ProcessEnv = proc
     try { return ruleOf(spelling) } catch (err) { throw new JudgeError((err as Error).message) }
   }
   const sampled = arg('--sample')
-  const sample = sampled === undefined ? SAMPLE : Number(sampled)
-  if (!Number.isInteger(sample) || sample < 1) throw new JudgeError('--sample is a whole number of 1 or more')
+  const sample = sampled === undefined ? undefined : Number(sampled)
+  if (sample !== undefined && (!Number.isInteger(sample) || sample < 1)) throw new JudgeError('--sample is a whole number of 1 or more')
   const sets = arg('--sets') ?? env['TREECONTEXT_JUDGE_SETS']
   let report: JudgeReport
   switch (argv[0]) {

@@ -12,7 +12,7 @@ import { composeToolEntry } from '../../src/hooks/tool-entry.js'
 import { SERVED_RULE } from '../../src/search-page.js'
 import { SCHEMA_HEAD } from '../../src/persistence/schema-head.js'
 import { ORIENTATION_QUERY } from '../../bench/fixtures/mature-journal/shape.js'
-import { errorLine, judge, judgeCopies, judgeRules, optionsOf, pageOf, renderJudgement, run, together, type JudgeReport } from '../../bench/page-judge.js'
+import { errorLine, judge, judgeCopies, judgeRules, optionsOf, pageOf, renderJudgement, ON_A_SAMPLE, run, together, type JudgeReport } from '../../bench/page-judge.js'
 import { RULES, ruleOf } from '../../bench/rules.js'
 import { beforeRetirement, JudgeError, keepCopy, keptCopies, keptCopyAt, rewindTo, workOn, type KeptCopy } from '../../bench/lib/judge-copies.js'
 import { count, emptyTally, markOf, OUTCOMES } from '../../bench/lib/judge-mark.js'
@@ -159,7 +159,7 @@ describe('what each set finds', () => {
   it('looks for what was planted for it, and for nothing else', async () => {
     const w = await workOn(kept, 'migrated')
     open.push(w.close)
-    const { searches, left } = drawSearches(w.db, 80)
+    const { searches, left } = drawSearches(w.db)
     const sought = (set: SetId): string[] => searches.flatMap((s) => s.golds.filter((g) => g.set === set).map((g) => g.id!)).sort()
     const { ids } = planted
     // The four turns with the orientation search's words have three words of their own at most besides them, and are turns too.
@@ -225,7 +225,7 @@ describe('what an agent went on to use', () => {
     // The same call again, which showed nothing new; and one whose reply was cut.
     await call(Q, ask, { results: [{ nodeId: opened }] }, t0 + 1900)
     await call(Q, { query: fresh(3).join(' ') }, '{"results": [{"nodeId": "', t0 + 2000)
-    const { searches, left } = drawSearches(store.store.database, 80)
+    const { searches, left } = drawSearches(store.store.database)
     const recorded = searches.filter((s) => s.recorded)
     expect(recorded).toHaveLength(1)
     expect(recorded[0]).toMatchObject({ text: ask.query, ask: { topK: 9 }, at: t0, by: { kind: 'lane', lane: 'main', session: 'used-s' } })
@@ -273,7 +273,7 @@ describe('the mark', () => {
   it('looks for a report by its task on twice the page of the rule', async () => {
     const w = await workOn(kept, 'migrated')
     open.push(w.close)
-    const { searches } = drawSearches(w.db, 80)
+    const { searches } = drawSearches(w.db)
     const asked = (set: SetId, spelling: string): number | undefined => optionsOf(w.store, searches.find((s) => s.golds.some((g) => g.set === set))!, ruleOf(spelling)).topK
     expect(asked('L', 'served')).toBe(6)
     expect(asked('L', 'served,page=5')).toBe(10)
@@ -314,6 +314,30 @@ describe('the mark', () => {
     const readme = readFileSync(join(REPO, 'bench', 'README.md'), 'utf8').replace(/\s+/g, ' ')
     for (const [name, says] of Object.entries(OUTCOMES)) expect(readme, name).toContain(says)
     for (const [id, s] of Object.entries(SETS)) expect(readme, id).toContain(s.says)
+    expect(readme).toContain(ON_A_SAMPLE)
+  })
+})
+
+describe('how much of a set was read', () => {
+  it('is all of it, unless a sample is asked for, and a sample is said beside the outcome', async () => {
+    const whole = await run(['rules', '--a', 'served', '--b', 'served', '--sets', sets])
+    const json = join(root, 'sampled.json')
+    const some = await run(['rules', '--a', 'served', '--b', 'served,summary=0', '--sets', sets, '--sample', '3', '--json', json])
+    const cells = (text: string, id: SetId): string[] => new RegExp(`^\\| ${id} \\|.*$`, 'm').exec(text)![0].split(' | ')
+    for (const id of ['N', 'S', 'V', 'V14', 'R', 'L'] as const) {
+      const all = cells(whole, id)
+      expect(all[3], id).toMatch(/^(\d+) of \1$/)
+      expect(all.at(-1), id).toBe('holds |')
+      expect(cells(some, id)[3], id).toBe(`3 of ${all[3]!.split(' ')[0]!}`)
+      expect(cells(some, id).at(-1), id).toBe('holds, on a sample |')
+    }
+    expect(cells(whole, 'R')[3]).toBe(`${EACH} of ${EACH}`)
+    // What agents searched is whole either way.
+    expect(cells(some, 'U')[3]).toBe(`${EACH} of ${EACH}`)
+    expect(cells(some, 'U').at(-1)).toBe('guard failed |')
+    expect(whole).not.toContain('sample')
+    expect(some).toContain(ON_A_SAMPLE)
+    expect((JSON.parse(readFileSync(json, 'utf8')) as JudgeReport).copies[0]!.read.R).toEqual({ read: 3, there: EACH })
   })
 })
 

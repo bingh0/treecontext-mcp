@@ -201,18 +201,24 @@ const USE_SECONDS = 1800
 /** The most entries of a note's `refs` that are looked for. */
 const REFS_READ = 3
 
+/** How many of a set's entries were read, of how many the journal holds (R's are the notes, which may name several). */
+export interface Read { read: number; there: number }
+
 export interface Drawn {
   searches: Search[]
+  /** Set by set. An entry read whose words make no search is among them and is not looked for. */
+  read: Record<SetId, Read>
   /** What was met and left out, in counts. */
   left: { repliesNotRead: number; repeats: number }
 }
 
 /**
  * Every search of a copy, those made as of now first and then backwards in
- * time, so that the copy is only ever taken back. `sample` is the most entries
- * of each set drawn from a copy; what agents searched is taken whole.
+ * time, so that the copy is only ever taken back. Every entry of every set is
+ * read, unless `sample` names the most of each to draw; what agents searched
+ * is whole either way.
  */
-export function drawSearches(db: Database, sample: number): Drawn {
+export function drawSearches(db: Database, sample = Infinity): Drawn {
   const rows = (db.prepare(
     `SELECT node_id AS id, created_at AS at, session_key AS session, source_label AS source, content, metadata_json, index_col FROM nodes ORDER BY created_at, rowid`,
   ).all() as Array<Omit<Row, 'meta'>>).map((r): Row => ({ ...r, meta: parseMeta(r.metadata_json) ?? {} }))
@@ -233,13 +239,21 @@ export function drawSearches(db: Database, sample: number): Drawn {
     return lane !== null && own !== undefined ? { kind: 'lane', lane, session: own } : { kind: 'whole store' }
   }
 
+  const read = Object.fromEntries(Object.keys(SETS).map((id) => [id, { read: 0, there: 0 }])) as Record<SetId, Read>
+  /** The entries of a set that are read, counted against those there are. */
+  const drawn = <T>(ids: readonly SetId[], all: readonly T[]): T[] => {
+    const some = spreadOver(all, sample)
+    for (const id of ids) read[id] = { read: some.length, there: all.length }
+    return some
+  }
+
   const now: Search[] = []
   const look = (set: SetId, words: string | null, id: string, by: Searcher, pages = 1): void => {
     if (words !== null) now.push({ text: words, ask: {}, by, at: null, pages, recorded: false, golds: [{ set, id }] })
   }
 
   // P2: the developer's turns.
-  for (const t of spreadOver(developerTurnsOf(db as unknown as DatabaseSync), sample)) look('P2', rarest(t.text.slice(0, PROMPT_CHARS), frequency), t.id, today(t.session))
+  for (const t of drawn(['P2'], developerTurnsOf(db as unknown as DatabaseSync))) look('P2', rarest(t.text.slice(0, PROMPT_CHARS), frequency), t.id, today(t.session))
 
   // N: the agent's curated notes, a live pointer among them; bookmarks, a run's rows and the store's own lines are none,
   // and a retired pointer is V's.
@@ -247,16 +261,16 @@ export function drawSearches(db: Database, sample: number): Drawn {
     && !isStoreNotice(r.meta) && runRowKindOf(r.meta) === null && laneOf(r.session) !== null)
   const retired = written.filter((r) => typeof r.meta['superseded_by'] === 'string')
   const notes = written.filter((r) => typeof r.meta['superseded_by'] !== 'string' && r.meta['kind'] !== 'bookmark')
-  for (const r of spreadOver(notes, sample)) look('N', rarest(text(r).slice(0, READ_CHARS), frequency), r.id, today(r.session))
+  for (const r of drawn(['N'], notes)) look('N', rarest(text(r).slice(0, READ_CHARS), frequency), r.id, today(r.session))
   // V and V14: the same retired pointers, by two sets of words.
-  for (const r of spreadOver(retired, sample)) {
+  for (const r of drawn(['V', 'V14'], retired)) {
     look('V', rarest(text(r).slice(0, READ_CHARS), frequency), r.id, today(r.session))
     look('V14', opening(text(r)), r.id, today(r.session))
   }
 
   // S: the helpers' reports. L: the same kind of entry, by the name the agent gave the task when it started the helper.
   const reports = rows.filter((r) => isSummaryRow(r.meta))
-  for (const r of spreadOver(reports, sample)) look('S', rarest(text(r).slice(0, READ_CHARS), frequency), r.id, today(r.session))
+  for (const r of drawn(['S'], reports)) look('S', rarest(text(r).slice(0, READ_CHARS), frequency), r.id, today(r.session))
   const lastReport = new Map<string, Row>()
   for (const r of reports) if (typeof r.meta['_writer_agent_id'] === 'string') lastReport.set(r.meta['_writer_agent_id'], r)
   const named: Array<{ label: string; report: Row }> = []
@@ -268,12 +282,12 @@ export function drawSearches(db: Database, sample: number): Drawn {
     const report = lastReport.get(/\bagentId"?:\s*"?([0-9A-Za-z_-]+)/.exec(call.output)?.[1] ?? '')
     if (report !== undefined && new Set(wordsOf(label.toLowerCase())).size >= 2) named.push({ label, report })
   }
-  for (const n of spreadOver(named, sample)) look('L', n.label, n.report.id, today(n.report.session), 2)
+  for (const n of drawn(['L'], named)) look('L', n.label, n.report.id, today(n.report.session), 2)
 
   // R: what a note names in its refs, by the note's own opening, as of the note's moment.
   const then: Search[] = []
   const linking = written.filter((r) => refIdsOf(r.meta).some((id) => byId.has(id) && byId.get(id)!.at < r.at))
-  for (const r of spreadOver(linking, sample)) {
+  for (const r of drawn(['R'], linking)) {
     const words = opening(text(r))
     const golds = refIdsOf(r.meta).filter((id) => byId.has(id) && byId.get(id)!.at < r.at).slice(0, REFS_READ).map((id) => ({ set: 'R' as const, id }))
     const lane = laneOf(r.session)
@@ -283,7 +297,8 @@ export function drawSearches(db: Database, sample: number): Drawn {
   const recorded = recordedSearches(rows, laneOf)
   then.push(...recorded.searches)
   then.sort((a, b) => b.at! - a.at!)
-  return { searches: [...now, ...then], left: recorded.left }
+  for (const g of recorded.searches.flatMap((s) => s.golds)) { read[g.set].read++; read[g.set].there++ }
+  return { searches: [...now, ...then], read, left: recorded.left }
 }
 
 /** Each placed lane's newest session, as its self registrations have it. */
@@ -297,7 +312,7 @@ function newestSessions(db: Database): Map<PlacedLane, string> {
 }
 
 /** The searches agents made, from the journal's own record of each call, with what each agent went on to use. */
-function recordedSearches(rows: readonly Row[], laneOf: (s: string | null) => PlacedLane | null): Drawn {
+function recordedSearches(rows: readonly Row[], laneOf: (s: string | null) => PlacedLane | null): Omit<Drawn, 'read'> {
   const sessions = new Map<string, Row[]>()
   for (const r of rows) {
     if (r.session === null || r.session === '') continue

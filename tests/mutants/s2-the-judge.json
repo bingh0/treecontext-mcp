@@ -213,5 +213,32 @@
   "replace": "\n",
   "test": "tests/bench/mature-arm.test.ts",
   "note": "s2-the-judge, 2026-12-26"
+ },
+ {
+  "name": "s2 an outcome read on a sample does not say so",
+  "file": "bench/page-judge.ts",
+  "find": "r.read < r.there ? `${m.outcome}, on a sample` : m.outcome",
+  "replace": "m.outcome",
+  "test": "tests/bench/page-judge.test.ts",
+  "filter": "is all of it, unless a sample is asked for",
+  "note": "s2-the-judge review, 2026-12-26"
+ },
+ {
+  "name": "s2 a sample is counted as all there is",
+  "file": "bench/lib/judge-sets.ts",
+  "find": "there: all.length }",
+  "replace": "there: some.length }",
+  "test": "tests/bench/page-judge.test.ts",
+  "filter": "is all of it, unless a sample is asked for",
+  "note": "s2-the-judge review, 2026-12-26"
+ },
+ {
+  "name": "s2 a run that names no sample reads one",
+  "file": "bench/lib/judge-sets.ts",
+  "find": "sample = Infinity): Drawn {",
+  "replace": "sample = 3): Drawn {",
+  "test": "tests/bench/page-judge.test.ts",
+  "filter": "is all of it, unless a sample is asked for",
+  "note": "s2-the-judge review, 2026-12-26"
  }
 ]

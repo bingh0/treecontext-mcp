@@ -183,8 +183,10 @@ npm run bench:judge -- copies --before <kept.db> --after migrated
 ```
 
 A rule is a table of `src/search-page.ts`; its page size and its window are
-parts of it. The named ones are in `bench/rules.ts`. A copy of 20,000 entries
-takes about two minutes, and about twice that where two copies are compared.
+parts of it. The named ones are in `bench/rules.ts`. Every entry of every set
+is read: a copy of 20,000 entries takes three to five minutes, and more where
+two copies are compared. `--sample <n>` draws at most n entries of each set,
+for a quick look.
 
 **3. Read it.** Each set looks for something the journal itself says should
 be found.
@@ -215,6 +217,14 @@ outcomes and only three:
 - **flagged**: the set loses more than it gains, p below 0.05
 - **guard failed**: U lost an entry, or an orientation page of the judged rule
   is without the pointer its seat goes to (O, first line)
+
+The column `read` says how many of the set's entries were read, of how many the
+copies hold: "80 of 742" is a sample. For R they are the notes, and n the
+entries those notes name; an entry whose words make no search is read and not
+in n. "holds, on a sample" is not "holds": another sample of the same journal
+may be flagged, so read the set whole before you build on it. The two numbers
+of 2026-12-26 showed it: 80 notes a journal said R holds, every note said it is
+flagged.
 
 The sets favour different things on purpose: an entry's own words favour word
 match, a note's links favour nearness in time, what an agent went on to use
