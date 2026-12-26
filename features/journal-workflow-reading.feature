@@ -9,12 +9,13 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
   packet section on them, each subagent "not yet ended" named; when the
   packet would overflow the briefs, then the names, then the runs least
   recently heard from give way, never the chapter or the bookmark. A read
-  of a run explains its own counts at any size. An ordinary search leaves
-  breadcrumbs and a count of lanes with no summary; a subagent's own search
+  of a run explains its own counts at any size. An ordinary search names the
+  lane that holds more of its words than any hit, and counts the lanes with
+  no summary; a subagent's own search
   stays in its lane and launch. Exports leave the script's replies and
   prompts out unless asked; a harness reads a workflow's run as its own.
 
-  Rulings D369, D479, D481, D491, D496, D498, D522, D539, D545, D551, D554, D556, D567, D573, D589, D590, D591, D630, D631, D646 of the beta.5 interview, 2026-11-15 to 2026-11-18.
+  Rulings D369, D479, D481, D491, D496, D498, D522, D539, D545, D551, D554, D556, D567, D573, D589, D590, D591, D630, D631, D646 of the beta.5 interview, 2026-11-15 to 2026-11-18; D1925 to D1929 of 2026-12-26.
   Every Then here reads a hook's emitted context, a tool's reply, an exported file or the store, never a live reply.
 
   @D496
@@ -284,7 +285,7 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
     When the main agent searches "CSRF token mismatch" without asking for the whole store
     Then the main agent's search reply says no match lies anywhere in the store
 
-  @D552
+  @D552 @D1925
   Scenario: a match held only in a subagent's trail does not come back as a bare empty result
     Given the finished workflow run "r7" whose subagent "agent-a17" holds the only match for "visible", in a tool call's output
     When the main agent searches "visible" without asking for the whole store
@@ -384,7 +385,7 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
     When the main agent searches "login bug CSRF token"
     Then the main agent's search reply returns the row that says "CSRF token mismatch"
 
-  @D590
+  @D590 @D1929
   Scenario: the breadcrumbs and the count line go to a session's own agent and to no subagent
     Given a session in the worktree "wt1" that launched the workflow run "r7", still going, whose subagent "agent-a17" echoed "CSRF token mismatch" in a tool call's output and stopped, the only subagent lane that holds a match for it, and the only entry of the store that holds "stdout" beside it
     And 2 subagent lanes of the worktree session's chain that have no summary and are not yet ended: the subagent "agent-a05" of the run "r7" and a third subagent of it

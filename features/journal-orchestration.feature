@@ -239,7 +239,7 @@ Feature: Orchestration inside one store — lanes that stay their own
     When an hour later the subagent's summary is delivered again, then the same words as the session's own summary, then as another subagent's, each of them twice
     Then the store holds three entries of the kind "compaction-summary", one in each of the three lanes, the first subagent's at its first moment
 
-  @D1912 @D1913 @D1909 @D374
+  @D1912 @D1913 @D1928 @D1909 @D374
   Scenario: a worker's own compaction summary is found in the worker's lane, not in the lane of the session that started it
     Given a main checkout session that starts a "builder" worker through the ticket door, a headless Claude Code whose events are those of the recorded session "2.1.358/cd-into-worktree-then-compact"
     When every event reaches the hooks install wires while the worker runs, the worker reports "the doctor table is written", and ingestion runs
