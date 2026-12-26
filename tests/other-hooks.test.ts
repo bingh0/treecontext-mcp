@@ -192,6 +192,19 @@ describe('D1895, D1896: the record', () => {
     expect(readFileSync(mark, 'utf8')).toBe(`${new Date(NOW * 1000).toISOString()}\n`)
     expect(takeOtherHooksLine(db as never, NOW, mark)).toBeNull()
   })
+
+  it('of two starts at once the one that leaves the mark second says nothing', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tc-u40-race-'))
+    defers.push(() => rmSync(dir, { recursive: true, force: true }))
+    const db = open()
+    noteOtherHook(db as never, cut, NOW)
+    noteOtherHook(db as never, cut, NOW)
+    const mark = join(dir, 'told')
+    // The other start leaves its mark after this one found none and before it leaves its own.
+    const raced = { prepare: (sql: string) => { writeFileSync(mark, 'the other start'); return db.prepare(sql) } }
+    expect(takeOtherHooksLine(raced as never, NOW, mark)).toBeNull()
+    expect(readFileSync(mark, 'utf8')).toBe('the other start')
+  })
 })
 
 describe('D1895: Claude Code alone', () => {

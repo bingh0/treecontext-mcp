@@ -214,5 +214,14 @@
   "test": "tests/other-hooks.test.ts",
   "filter": "a sighting waits about a second for a store another process writes",
   "note": "u40-other-hooks-told, after the review, 2026-12-26; docs/build/beta.6/u40-other-hooks-told.md"
+ },
+ {
+  "name": "u40 D1897 [8]: the second of two starts at once writes over the mark and says the line",
+  "file": "src/other-hooks.ts",
+  "find": "{ flag: 'wx' }",
+  "replace": "{ flag: 'w' }",
+  "test": "tests/other-hooks.test.ts",
+  "filter": "of two starts at once the one that leaves the mark second says nothing",
+  "note": "u40-other-hooks-told, after the review, 2026-12-26; docs/build/beta.6/u40-other-hooks-told.md"
  }
 ]
