@@ -187,8 +187,8 @@
  {
   "name": "s1 order [2 after 3]: the adaptive count reads the placed order",
   "file": "src/search-page.ts",
-  "find": "    adaptive = countAdaptive(ordered, plan.places, plan.adaptiveCeiling, plan.recency > 0)\n",
-  "replace": "    adaptive = countAdaptive(plan.placement ? placeChaptersAboveBookmarks(ordered, (c) => c.checkpoint) : ordered, plan.places, plan.adaptiveCeiling, plan.recency > 0)\n",
+  "find": "    adaptive = countAdaptive(ordered, plan.places, plan.adaptiveCeiling, plan.recency > 0, plan.rule)\n",
+  "replace": "    adaptive = countAdaptive(plan.placement ? placeChaptersAboveBookmarks(ordered, (c) => c.checkpoint) : ordered, plan.places, plan.adaptiveCeiling, plan.recency > 0, plan.rule)\n",
   "test": "tests/search-page.test.ts",
   "filter": "a chapter lifted above a bookmark does not change the count",
   "note": "s1-one-ranking-function, 2026-12-26"
@@ -196,8 +196,8 @@
  {
   "name": "s1 order [2 after 3], through the journal",
   "file": "src/search-page.ts",
-  "find": "    adaptive = countAdaptive(ordered, plan.places, plan.adaptiveCeiling, plan.recency > 0)\n",
-  "replace": "    adaptive = countAdaptive(plan.placement ? placeChaptersAboveBookmarks(ordered, (c) => c.checkpoint) : ordered, plan.places, plan.adaptiveCeiling, plan.recency > 0)\n",
+  "find": "    adaptive = countAdaptive(ordered, plan.places, plan.adaptiveCeiling, plan.recency > 0, plan.rule)\n",
+  "replace": "    adaptive = countAdaptive(plan.placement ? placeChaptersAboveBookmarks(ordered, (c) => c.checkpoint) : ordered, plan.places, plan.adaptiveCeiling, plan.recency > 0, plan.rule)\n",
   "test": "tests/search-page-differential.test.ts",
   "note": "s1-one-ranking-function, 2026-12-26"
  },
@@ -533,5 +533,77 @@
   "test": "tests/server/query-telemetry.test.ts",
   "filter": "the shadow of a fused reply is searched at no recency",
   "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 table [adaptive.minConfidence]: a break of a fifth of the range is trusted",
+  "file": "src/search-page.ts",
+  "find": "  adaptive: { minConfidence: 0.25, positionLambda: 0.15, tieDelta: 0.08 },\n",
+  "replace": "  adaptive: { minConfidence: 0.2, positionLambda: 0.15, tieDelta: 0.08 },\n",
+  "test": "tests/search-page.test.ts",
+  "note": "s1-one-ranking-function, after the review (N1), 2026-12-26"
+ },
+ {
+  "name": "s1 table [adaptive.minConfidence]: a break of 26 in a hundred of the range is flat",
+  "file": "src/search-page.ts",
+  "find": "  adaptive: { minConfidence: 0.25, positionLambda: 0.15, tieDelta: 0.08 },\n",
+  "replace": "  adaptive: { minConfidence: 0.3, positionLambda: 0.15, tieDelta: 0.08 },\n",
+  "test": "tests/search-page.test.ts",
+  "note": "s1-one-ranking-function, after the review (N1), 2026-12-26"
+ },
+ {
+  "name": "s1 table [adaptive.positionLambda]: a late break pays twice the price (the review's mutant)",
+  "file": "src/search-page.ts",
+  "find": "  adaptive: { minConfidence: 0.25, positionLambda: 0.15, tieDelta: 0.08 },\n",
+  "replace": "  adaptive: { minConfidence: 0.25, positionLambda: 0.3, tieDelta: 0.08 },\n",
+  "test": "tests/search-page.test.ts",
+  "note": "s1-one-ranking-function, after the review (N1), 2026-12-26"
+ },
+ {
+  "name": "s1 table [adaptive.positionLambda]: a late break pays a little less, 0.14",
+  "file": "src/search-page.ts",
+  "find": "  adaptive: { minConfidence: 0.25, positionLambda: 0.15, tieDelta: 0.08 },\n",
+  "replace": "  adaptive: { minConfidence: 0.25, positionLambda: 0.14, tieDelta: 0.08 },\n",
+  "test": "tests/search-page.test.ts",
+  "note": "s1-one-ranking-function, after the review (N1), 2026-12-26"
+ },
+ {
+  "name": "s1 table [adaptive.positionLambda]: a late break pays a little more, 0.16",
+  "file": "src/search-page.ts",
+  "find": "  adaptive: { minConfidence: 0.25, positionLambda: 0.15, tieDelta: 0.08 },\n",
+  "replace": "  adaptive: { minConfidence: 0.25, positionLambda: 0.16, tieDelta: 0.08 },\n",
+  "test": "tests/search-page.test.ts",
+  "note": "s1-one-ranking-function, after the review (N1), 2026-12-26"
+ },
+ {
+  "name": "s1 table [adaptive.tieDelta]: a tie of 0.02 (the review's mutant)",
+  "file": "src/search-page.ts",
+  "find": "  adaptive: { minConfidence: 0.25, positionLambda: 0.15, tieDelta: 0.08 },\n",
+  "replace": "  adaptive: { minConfidence: 0.25, positionLambda: 0.15, tieDelta: 0.02 },\n",
+  "test": "tests/search-page.test.ts",
+  "note": "s1-one-ranking-function, after the review (N1), 2026-12-26"
+ },
+ {
+  "name": "s1 table [adaptive.tieDelta]: a tie a little narrower, 0.07",
+  "file": "src/search-page.ts",
+  "find": "  adaptive: { minConfidence: 0.25, positionLambda: 0.15, tieDelta: 0.08 },\n",
+  "replace": "  adaptive: { minConfidence: 0.25, positionLambda: 0.15, tieDelta: 0.07 },\n",
+  "test": "tests/search-page.test.ts",
+  "note": "s1-one-ranking-function, after the review (N1), 2026-12-26"
+ },
+ {
+  "name": "s1 table [adaptive.tieDelta]: a tie a little wider, 0.09",
+  "file": "src/search-page.ts",
+  "find": "  adaptive: { minConfidence: 0.25, positionLambda: 0.15, tieDelta: 0.08 },\n",
+  "replace": "  adaptive: { minConfidence: 0.25, positionLambda: 0.15, tieDelta: 0.09 },\n",
+  "test": "tests/search-page.test.ts",
+  "note": "s1-one-ranking-function, after the review (N1), 2026-12-26"
+ },
+ {
+  "name": "s1 wiring [the adaptive count's rule]: the count reads the served numbers whatever rule it is handed",
+  "file": "src/search-page.ts",
+  "find": "    : computeAdaptiveCount(ordered.map((c) => c.similarity), budget, ceiling, rule.adaptive)\n",
+  "replace": "    : computeAdaptiveCount(ordered.map((c) => c.similarity), budget, ceiling, SERVED_RULE.adaptive)\n",
+  "test": "tests/search-page.test.ts",
+  "note": "s1-one-ranking-function, after the review (N1), 2026-12-26"
  }
 ]

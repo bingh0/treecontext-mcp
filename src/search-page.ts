@@ -48,7 +48,7 @@
  * To try another number, hand a search another rule (`QueryOptions.rule`):
  * nothing else has to be written again.
  */
-import { computeAdaptiveCount } from './adaptive-count.js'
+import { computeAdaptiveCount, type AdaptiveShape } from './adaptive-count.js'
 import { onCalendar } from './packet-limit.js'
 
 // ── The table ─────────────────────────────────────────────────────────
@@ -85,6 +85,14 @@ export interface RankingRule {
   /** The adaptive count's ceiling when the caller names none, in pages (D44). */
   adaptiveCeilingPages: number
   /**
+   * Where an adaptive page is cut (D44; adaptive-count.ts says how each is
+   * read): a list whose largest break is less than `minConfidence` of its
+   * whole range of scores is flat and gets its budget; `positionLambda` is
+   * what a break costs for standing late in the list; breaks within
+   * `tieDelta` of the best count as one cliff, cut after its last step.
+   */
+  adaptive: AdaptiveShape
+  /**
    * How many candidates are read for a page of `k` (D275, D56, D44, D268):
    * `perPlace` × k and never fewer than `least`; under an adaptive count or
    * recency also `perCeilingPlace` × the adaptive ceiling; where a filter
@@ -119,6 +127,7 @@ export const SERVED_RULE: RankingRule = {
   pageSize: 3,
   window: 2,
   adaptiveCeilingPages: 3,
+  adaptive: { minConfidence: 0.25, positionLambda: 0.15, tieDelta: 0.08 },
   pool: { perPlace: 4, least: 50, perCeilingPlace: 2, siftedPerPlace: 5, siftedLeast: 200 },
   chapterOverBookmark: true,
   seat: { minPlaces: 2 },
@@ -310,12 +319,13 @@ export function fuseRecency<T extends Candidate>(lexical: readonly T[], weight: 
  * of the order as it stands after fusion and BEFORE the placement, which
  * changes the order the count is cut from, never the count. A fused order is
  * rank-shaped and has no score break to find, so where fusion ran the count
- * is the budget and says so (flat), never an invented cut.
+ * is the budget and says so (flat), never an invented cut. Where the cut
+ * falls is the rule's to say (`RankingRule.adaptive`).
  */
-export function countAdaptive<T extends Candidate>(ordered: readonly T[], budget: number, ceiling: number, fused: boolean): AdaptiveDecision {
+export function countAdaptive<T extends Candidate>(ordered: readonly T[], budget: number, ceiling: number, fused: boolean, rule: RankingRule): AdaptiveDecision {
   const applied = fused
     ? { k: Math.min(budget, ordered.length), confidence: 0, flat: true }
-    : computeAdaptiveCount(ordered.map((c) => c.similarity), budget, ceiling)
+    : computeAdaptiveCount(ordered.map((c) => c.similarity), budget, ceiling, rule.adaptive)
   return { returnedK: Math.max(1, Math.min(applied.k, ceiling, ordered.length)), confidence: applied.confidence, flat: applied.flat }
 }
 
@@ -401,7 +411,7 @@ export function rankPage<T extends Candidate>(candidates: readonly T[], plan: Pa
   let places = plan.places
   let adaptive: AdaptiveDecision | null = null
   if (plan.adaptiveCeiling !== null) {
-    adaptive = countAdaptive(ordered, plan.places, plan.adaptiveCeiling, plan.recency > 0)
+    adaptive = countAdaptive(ordered, plan.places, plan.adaptiveCeiling, plan.recency > 0, plan.rule)
     places = adaptive.returnedK
   }
   // 3. Chapter over bookmark.

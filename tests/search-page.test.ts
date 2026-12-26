@@ -146,11 +146,57 @@ describe('stage 1: recency fusion (D56, D273, D1889)', () => {
 describe('stage 2: the adaptive count reads the scores before the placement (D44)', () => {
   it('a clear break cuts the page below the budget; a fused order has none and returns the budget, flat', () => {
     const list = [c('a', 10, 1), c('b', 9.9, 2), c('x', 2, 3), c('y', 1.9, 4), c('z', 1.8, 5)]
-    expect(countAdaptive(list, 3, 9, false)).toMatchObject({ returnedK: 2, flat: false })
-    expect(countAdaptive(list, 3, 9, true)).toEqual({ returnedK: 3, confidence: 0, flat: true })
+    expect(countAdaptive(list, 3, 9, false, SERVED_RULE)).toMatchObject({ returnedK: 2, flat: false })
+    expect(countAdaptive(list, 3, 9, true, SERVED_RULE)).toEqual({ returnedK: 3, confidence: 0, flat: true })
     // Never more than the ceiling, nor than there are; a page of none still says one (as the reply always has).
-    expect(countAdaptive(list, 9, 4, true).returnedK).toBe(4)
-    expect(countAdaptive([], 3, 9, false).returnedK).toBe(1)
+    expect(countAdaptive(list, 9, 4, true, SERVED_RULE).returnedK).toBe(4)
+    expect(countAdaptive([], 3, 9, false, SERVED_RULE).returnedK).toBe(1)
+  })
+
+  // The three numbers of where the cut falls (`RankingRule.adaptive`), each held from both sides by
+  // score lists written from their breaks: `falling(0.5, 0.2)` is three scores, 100, 99.5 and 99.3.
+  const falling = (...breaks: number[]): Candidate[] => {
+    const list = [c('s0', 100, 0)]
+    for (const [i, b] of breaks.entries()) list.push(c(`s${String(i + 1)}`, list[i]!.similarity - b, i + 1))
+    return list
+  }
+  const cutOf = (list: Candidate[], rule: RankingRule = SERVED_RULE): number => countAdaptive(list, 3, list.length, false, rule).returnedK
+  const small = [0.01, 0.01, 0.01, 0.01, 0.01, 0.01]
+  // Ten scores: a break after the second, and the largest break of all after the ninth.
+  const earlyAndLate = (early: number): Candidate[] => falling(0.01, early, ...small, 1)
+  // Ten scores: the largest break first, the next right behind it.
+  const twoSteps = (second: number): Candidate[] => falling(1, second, ...small, 0.01)
+  // Six scores whose first break is `share` of the whole range, the rest of it in four equal breaks.
+  const firstBreakOf = (share: number): Candidate[] => falling(share, ...Array.from({ length: 4 }, () => (1 - share) / 4))
+
+  it('a list whose largest break is under a quarter of its range is flat and gets its budget; at a quarter or more it is cut at the break', () => {
+    expect(SERVED_RULE.adaptive.minConfidence).toBe(0.25)
+    expect(countAdaptive(firstBreakOf(0.24), 3, 6, false, SERVED_RULE)).toMatchObject({ returnedK: 3, flat: true })
+    expect(countAdaptive(firstBreakOf(0.26), 3, 6, false, SERVED_RULE)).toMatchObject({ returnedK: 1, flat: false })
+  })
+
+  it('a second step within the tie of the first is one cliff, cut after it; a smaller one is left below the cut', () => {
+    // The second step scores `second` less a tenth of the position's price, against 1: within 0.08 of it from 0.935 up.
+    expect(cutOf(twoSteps(0.94))).toBe(2)
+    expect(cutOf(twoSteps(0.93))).toBe(1)
+  })
+
+  it('a break late in the list pays for its place: the page is cut there only while an earlier break does not beat it by more than the tie', () => {
+    // The early break scores `early` less 0.1 of the price, the late one 1 less 0.8 of it: at 0.15 a place and
+    // a tie of 0.08 the late break holds the cut while the early one is no more than 0.975.
+    expect(cutOf(earlyAndLate(0.97))).toBe(9)
+    expect(cutOf(earlyAndLate(0.98))).toBe(2)
+  })
+
+  it('a rule that names other numbers is cut by them: the count reads the rule it is handed, no number of its own', () => {
+    const rule = (adaptive: Partial<RankingRule['adaptive']>): RankingRule => ({ ...SERVED_RULE, adaptive: { ...SERVED_RULE.adaptive, ...adaptive } })
+    expect(cutOf(firstBreakOf(0.24), rule({ minConfidence: 0.2 }))).toBe(1)
+    expect(cutOf(twoSteps(0.93), rule({ tieDelta: 0.1 }))).toBe(2)
+    expect(cutOf(earlyAndLate(0.97), rule({ positionLambda: 0.3 }))).toBe(2)
+    // And through the whole function: the plan carries the rule to the stage.
+    const flatter = rankPage(firstBreakOf(0.24), plan({ topK: 3, adaptive: true, adaptiveMax: 6 }, WORDS, rule({ minConfidence: 0.2 })), null)
+    expect(flatter.adaptive).toMatchObject({ returnedK: 1, flat: false })
+    expect(rankPage(firstBreakOf(0.24), plan({ topK: 3, adaptive: true, adaptiveMax: 6 }), null).adaptive).toMatchObject({ returnedK: 3, flat: true })
   })
 
   it('a chapter lifted above a bookmark does not change the count: the break is read from the order fusion left', () => {

@@ -561,7 +561,8 @@ hand-written models, never the client's word.
   (D1915 to D1919), a leaf with no SQL: `SERVED_RULE`, the one table of the
   numbers that shape a page (the column weights and a subagent's report's
   own, recency and the fusion's constant, the candidates read, the seat,
-  chapter over bookmark, the common words, the page size and the window),
+  chapter over bookmark, the common words, the page size and the window,
+  the adaptive count's ceiling and the three numbers of where it cuts),
   and `LIBRARY_RULE`, the same with recency off, a page of five and no
   window; `planPage`, which settles what a call asked against a rule; and
   `rankPage`, the stages in their one order: recency fusion (`newnessOf`,
