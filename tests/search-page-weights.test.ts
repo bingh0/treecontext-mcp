@@ -28,6 +28,7 @@ import { indexTextFor } from '../src/persistence/index-text.js'
 import { attributeColumn, columnForIndex, isSummaryRow, summaryRowSql } from '../src/persistence/fts-columns.js'
 import { DOOR_SQL_IMPORT_DEPTH, toolsDoorSql, isToolsDoorRow } from '../src/persistence/capture-marks.js'
 import { roleWeightVector, scoreParams, scoreSql } from '../src/persistence/fts.js'
+import { ValidationError } from '../src/errors/index.js'
 import { LIBRARY_RULE, SERVED_RULE, type RankingRule } from '../src/search-page.js'
 
 const defers: Array<() => Promise<void> | void> = []
@@ -153,6 +154,41 @@ describe('a report\'s weight is read from the row, and is the score a fifth inde
     expect(() => scoreParams({ tool: 11 }, w)).toThrow(/between 0 and 10/)
     // As many placeholders as weights.
     expect(scoreSql('n.').split('?').length - 1).toBe(scoreParams(undefined, w).length)
+  })
+})
+
+describe('a rule\'s weights get the check a call\'s weights get (FG-8, D1919)', () => {
+  const ruleWith = (over: Record<string, unknown>): RankingRule => ({ ...LIBRARY_RULE, weights: { ...LIBRARY_RULE.weights, ...over } as RankingRule['weights'] })
+
+  it('a weight out of range, or one that is no number, is refused before any SQL runs, by its name; the call\'s own check is the same', async () => {
+    const { s } = await open()
+    await s.insert('the gasket amber quokka', { metadata: { type: 'note' } })
+    const refused: Array<[string, unknown]> = [
+      ['user', 50], ['note', -5], ['summary', Number.NaN], ['assistant', 10.5], ['tool', Number.POSITIVE_INFINITY], ['summary', -0.01],
+      ['tool', undefined], ['user', '1'], ['note', null],
+    ]
+    for (const [key, bad] of refused) {
+      const asked = s.query('gasket', { rule: ruleWith({ [key]: bad }) })
+      await expect(asked, `${key}: ${String(bad)}`).rejects.toThrow(ValidationError)
+      await expect(asked, `${key}: ${String(bad)}`).rejects.toThrow(new RegExp(`the rule's weight "${key}" must be a number between 0 and 10, got ${String(bad).replace('.', '\\.')}$`))
+      // A search with no words reads no score, and is refused all the same, as a call's weight is.
+      await expect(s.query('', { rule: ruleWith({ [key]: bad }) })).rejects.toThrow(ValidationError)
+    }
+    await expect(s.query('gasket', { roleWeights: { user: 50 } })).rejects.toThrow(ValidationError)
+    await expect(s.query('', { roleWeights: { user: 50 } })).rejects.toThrow(ValidationError)
+    // A rule with no weights at all is refused too, never read as a rule of defaults.
+    await expect(s.query('gasket', { rule: { ...LIBRARY_RULE, weights: undefined } as unknown as RankingRule })).rejects.toThrow(/the rule's weight "user"/)
+  })
+
+  it('the edges of the range are served: 0 and 10, for each of the five', async () => {
+    const { s } = await open()
+    await s.insert('the gasket amber quokka', { metadata: { type: 'note' } })
+    for (const key of ['user', 'note', 'summary', 'assistant', 'tool']) {
+      for (const edge of [0, 10]) expect(await s.query('gasket', { rule: ruleWith({ [key]: edge }) }), `${key}: ${String(edge)}`).toHaveLength(1)
+    }
+    expect(() => scoreParams(undefined, ruleWith({ summary: 10.000001 }).weights)).toThrow(ValidationError)
+    // The rule is checked whatever the call lays over it: a call's good weight does not excuse the rule's bad one.
+    expect(() => scoreParams({ user: 1 }, ruleWith({ user: 50 }).weights)).toThrow(/the rule's weight "user"/)
   })
 })
 

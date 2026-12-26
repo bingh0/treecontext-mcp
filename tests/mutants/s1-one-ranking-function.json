@@ -661,5 +661,50 @@
   "replace": "    if (total <= rule.commonWords.minRows) return unique\n",
   "test": "tests/search-page-common-words.test.ts",
   "note": "s1-one-ranking-function, after the review (N2), 2026-12-26"
+ },
+ {
+  "name": "s1 a rule's weights [the check]: a rule's weights are not checked",
+  "file": "src/persistence/fts.ts",
+  "find": "  validateRuleWeights(weights)\n",
+  "replace": "  // taken out by the mutant\n",
+  "test": "tests/search-page-weights.test.ts",
+  "filter": "a rule's weights get the check",
+  "note": "s1-one-ranking-function, after the review (N3), 2026-12-26"
+ },
+ {
+  "name": "s1 a rule's weights [below]: a rule's negative weight is served",
+  "file": "src/persistence/fts.ts",
+  "find": "    const value = given?.[key]\n    if (typeof value !== 'number' || !Number.isFinite(value) || value < ROLE_WEIGHT_MIN || value > ROLE_WEIGHT_MAX) {\n",
+  "replace": "    const value = given?.[key]\n    if (typeof value !== 'number' || !Number.isFinite(value) || value > ROLE_WEIGHT_MAX) {\n",
+  "test": "tests/search-page-weights.test.ts",
+  "filter": "a rule's weights get the check",
+  "note": "s1-one-ranking-function, after the review (N3), 2026-12-26"
+ },
+ {
+  "name": "s1 a rule's weights [above]: a rule's weight past ten is served",
+  "file": "src/persistence/fts.ts",
+  "find": "    const value = given?.[key]\n    if (typeof value !== 'number' || !Number.isFinite(value) || value < ROLE_WEIGHT_MIN || value > ROLE_WEIGHT_MAX) {\n",
+  "replace": "    const value = given?.[key]\n    if (typeof value !== 'number' || !Number.isFinite(value) || value < ROLE_WEIGHT_MIN) {\n",
+  "test": "tests/search-page-weights.test.ts",
+  "filter": "a rule's weights get the check",
+  "note": "s1-one-ranking-function, after the review (N3), 2026-12-26"
+ },
+ {
+  "name": "s1 a rule's weights [no number]: a rule's weight that is not a number is served",
+  "file": "src/persistence/fts.ts",
+  "find": "    const value = given?.[key]\n    if (typeof value !== 'number' || !Number.isFinite(value) || value < ROLE_WEIGHT_MIN || value > ROLE_WEIGHT_MAX) {\n",
+  "replace": "    const value = given?.[key]\n    if (typeof value !== 'number' || value < ROLE_WEIGHT_MIN || value > ROLE_WEIGHT_MAX) {\n",
+  "test": "tests/search-page-weights.test.ts",
+  "filter": "a rule's weights get the check",
+  "note": "s1-one-ranking-function, after the review (N3), 2026-12-26"
+ },
+ {
+  "name": "s1 a rule's weights [each of five]: a report's weight in a rule is not checked",
+  "file": "src/persistence/fts.ts",
+  "find": "const RULE_WEIGHT_KEYS = ['user', 'note', 'summary', 'assistant', 'tool'] as const",
+  "replace": "const RULE_WEIGHT_KEYS = ['user', 'note', 'assistant', 'tool'] as const",
+  "test": "tests/search-page-weights.test.ts",
+  "filter": "a rule's weights get the check",
+  "note": "s1-one-ranking-function, after the review (N3), 2026-12-26"
  }
 ]

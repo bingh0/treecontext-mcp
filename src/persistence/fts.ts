@@ -49,6 +49,26 @@ export function validateRoleWeights(weights: RoleWeights): void {
   }
 }
 
+const RULE_WEIGHT_KEYS = ['user', 'note', 'summary', 'assistant', 'tool'] as const satisfies ReadonlyArray<keyof RankingRule['weights']>
+
+/**
+ * The same check (FG-8) for the weights a rule names: a program may hand a
+ * search a rule of its own (`QueryOptions.rule`, D1919), and a weight that
+ * `role_weights` refuses must not be served because it came in a rule. A rule
+ * is whole: unlike a call's weights, none of the five may be left out.
+ */
+export function validateRuleWeights(weights: RankingRule['weights']): void {
+  const given = weights as Readonly<Record<string, unknown>> | null | undefined
+  for (const key of RULE_WEIGHT_KEYS) {
+    const value = given?.[key]
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < ROLE_WEIGHT_MIN || value > ROLE_WEIGHT_MAX) {
+      throw new ValidationError(
+        `the rule's weight "${key}" must be a number between ${String(ROLE_WEIGHT_MIN)} and ${String(ROLE_WEIGHT_MAX)}, got ${String(value)}`,
+      )
+    }
+  }
+}
+
 /**
  * FG-3: the ONE place that builds the bm25 weight vector of the four index
  * columns. bm25() silently defaults omitted TRAILING weights to 1.0 (pinned in
@@ -90,11 +110,12 @@ export function scoreSql(n: string = 'n.'): string {
 
 /**
  * The weights `scoreSql` binds, in its placeholders' order, from the rule's
- * and what the call laid over them (validated, FG-8). A call that weighs an
- * agent's prose weighs its subagents' reports with it, as it did before a
+ * and what the call laid over them (both validated, FG-8). A call that weighs
+ * an agent's prose weighs its subagents' reports with it, as it did before a
  * report had a number of its own in the rule.
  */
 export function scoreParams(overrides: RoleWeights | undefined, weights: RankingRule['weights']): number[] {
+  validateRuleWeights(weights)
   if (overrides) validateRoleWeights(overrides)
   // Laid over as `roleWeightVector` lays them: a key the call names wins, whatever it holds.
   const w = { user: weights.user, assistant: weights.assistant, tool: weights.tool, note: weights.note, ...overrides }
