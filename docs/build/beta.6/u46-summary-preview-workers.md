@@ -136,3 +136,36 @@ other re-aimed rows: all red. Run by name, not by `--changed`, which would selec
 - **Situation.** A search that names such a run says it searched "every lane of it" and finds only the run's opening line.
 - **Case against.** The worker's trail is one call away, by its role.
 - **Recommendation: yes, with the third question.** At the least the reply should not claim lanes it did not search.
+
+**5. A worker started with `claude --agent <name>`: should its tool calls be in its lane?** (review, finding 2)
+
+- **Situation.** They are filed under that agent's name, in the worker's own Claude Code session, today and in earlier releases. Its compaction
+  summary, its first message and its report are in the lane.
+- **Example.** You start a worker with `claude -p --agent reviewer`. The trail of its role shows what it was asked and its report, and none of its commands.
+- **Case against changing it now.** It changes where a worker's ordinary captures land, which this unit's brief does not cover.
+- **Recommendation: yes,** as a small unit of its own. Until then the changelog names the gap.
+
+## After the review
+
+The review (`review-u46-summary-preview-workers.md`): mergeable with notes. Its three findings and its counts, each reproduced first where I changed something:
+
+| Finding | What I did |
+|---|---|
+| 1. After a merge, a worker's tool calls are called compaction summaries | **Fixed.** `searchAside` (`src/flat-store.ts`) takes a trail as a worker's only where the registry holds that worker. The rest stand beside the subagents' trails, under their role, as before. D1913 says so |
+| 2. `claude --agent <name>`: the summary is in the worker's lane, its tool calls are not | **Reproduced, recorded, not fixed,** as the review asks. D1912, its comment, `AGENTS.md` and the changelog no longer claim more. Fifth question above |
+| 3. The run's read does not hold the summary | **No change.** It is the owner's: fourth question. I did not run it again |
+| Unlit: a worker with no wrapper | **Lit.** The recorded session, with a ticket and no door, through the hooks: it passed with no change to `src/`. The same test sends a summary that names an agent type |
+| Not run: the re-aimed rows of `fx18-reading`, `fx5-lane`, `fx20-fence` | **Run:** 4 of 4 red |
+
+- **Red before the fix.** The new merge test merges two stores with `mergeStores`. Before the fix it read the merged worker's two entries as a worker's
+  compaction summaries, with no role. I reproduced this through the library, not through the built program.
+- **Dropping a fix alone.** The commit for finding 1 and the test of the worker with no wrapper need the second fix. Drop them with it.
+- **Mutants.** One new row, number 19. The 12 rows of `u46-worker-summary.json` and the 4 re-aimed rows: 16 red, controls green. The rows of the preview and
+  of u41 were not run again; the guard that they apply is green.
+- **Tests by name.** `worker-compaction-summary` (20), `search-aside`, `client-kinds`, `subagent-compaction-summary`, `worker-starts`, `trail-preview`,
+  `forks-followups-events`, `tool-words`, the 9 compaction-summary runs of `journal-orchestration`, feature guards, release-notes words, mutation-table guard:
+  pass. Typecheck, lint, release-scan: clean. Docket lint with the corpus: 216, as before. No full suite.
+- **Bindings now.** Hollow 0, half-lit 1 (the worker's scenario), vacuous 0, narrowed 1 (the run's read), unlit 0, absent 1 (no scenario says where an entry kept
+  before stays), mirror 0.
+- **Still missing.** A recording of a real `claude -p` worker that is compacted, and one of a worker run with `--agent`: the agent type in the test and in my
+  run was put on the recorded events by hand.
