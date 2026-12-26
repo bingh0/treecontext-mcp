@@ -339,11 +339,15 @@ describe('fx5-lane: a lane taken back after a /branch reads whole, the branch\'s
     expect(byWord(filtered)).toEqual({ lanewordbefore: [null], lanewordbranch: [branchMark, branchMark], lanewordafter: [null] })
   }, 240_000)
 
-  it('the main lane\'s search (laneRowsSql) cuts the helper\'s trail in every part alike, and its trail counts (laneTrailsSql) hold the branch\'s part', async () => {
+  it('the main lane\'s search (laneRowsSql) cuts the helper\'s trail in every part alike, and what its reply names (laneTrailsSql) holds the branch\'s part', async () => {
     const w = await taken()
     const store = w.store!
     expect(await store.query(WORDS, { topK: 50, lane: 'main', metadataFilter: { _writer_agent_id: 'a1' } }).then((r) => r.filter((h) => !String(h.content).includes('summary')).length)).toBe(0)
-    expect(store.searchAside(WORDS, 'main', { metadataFilter: { _writer_agent_id: 'a1' } }).trails).toEqual([{ run: null, agent_id: 'a1', writer: 'limited', matches: 3 }])
+    // Each part's own word is found in the lane, the branch's and the one after it alike.
+    for (const word of ['lanewordbefore', 'lanewordbranch', 'lanewordafter']) {
+      const names = store.searchAside(word, 'main', { metadataFilter: { _writer_agent_id: 'a1' } }).names
+      expect(names?.lanes.map((l) => [l.lane, l.held]), word).toEqual([[{ run: null, agent_id: 'a1', writer: 'limited' }, 1]])
+    }
   }, 240_000)
 
   it('the list of lanes (subagentLanes, store-wide and by session) gives the lane the branch\'s session, and its row count (laneRowCounts) counts the branch\'s rows', async () => {

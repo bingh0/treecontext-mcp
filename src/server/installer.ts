@@ -6,6 +6,7 @@
  */
 
 import { TICKET_ENV, WORKER_SESSION_ENV } from '../ticket.js'
+import { ORIENTATION_QUERY } from '../orientation-query.js'
 import { HOOK_CLIENT_FLAG, CLAUDE_CODE_CLIENT } from '../hooks/hook-client.js'
 import { CALL_RECORD_MATCHER, CALL_RECORD_TIMEOUT_S } from '../hooks/call-record.js'
 import { BLOCK_RECORD_LINE } from '../record-guidance.js'
@@ -1556,7 +1557,7 @@ export const AS_IS_CLIENTS = new Set(['vscode', 'cursor'])
 export const SESSION_REMINDER_TEXT = `CRITICAL - Treecontext Session Orientation (do this BEFORE responding or calling any other tool):
 1. treecontext_status — check for resume_pointers (nodes tagged next_session=true or status=active)
 2. If resume_pointers exist, treecontext_export(node_id) on each one — these are plans and active threads from the prior session
-3. treecontext_query("what was I working on, what was the next step") — it recovers the thread around those pointers
+3. treecontext_query("${ORIENTATION_QUERY}") — it recovers the thread around those pointers
 Only THEN respond to the user. Skipping this re-litigates prior decisions and loses session continuity.
 When you later write a plan/close-out that replaces one of these pointers, pass supersedes: [old_node_ids] to treecontext_insert.`
 
@@ -3306,7 +3307,7 @@ Elsewhere nothing is captured for you: only what you insert is kept.
 ## Session Start
 1. \`treecontext_status\` — check resume_pointers.
    If resume_pointers non-empty, \`treecontext_export(node_id)\` on each.
-2. \`treecontext_query("what was I working on, what was the next step")\`
+2. \`treecontext_query("${ORIENTATION_QUERY}")\`
 Only then proceed with the user's request.
 A session whose first message opens with "treecontext: you are the … worker of the run", "treecontext: you are a one-off … worker of the run" or "treecontext: your instructions were invalid" is a worker of a run: it skips these Session Start steps and begins from that message.
 

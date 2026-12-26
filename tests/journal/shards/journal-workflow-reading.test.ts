@@ -15,10 +15,11 @@ import { workflowReadingFx14PlaceDefiner } from '../steps/journal-workflow-readi
 import { workflowReadingFx14TidyDefiner } from '../steps/journal-workflow-reading-fx14-tidy.steps.js'
 import { workflowReadingFx15RestDefiner } from '../steps/journal-workflow-reading-fx15-rest.steps.js'
 import { workflowReadingFx17MiscDefiner } from '../steps/journal-workflow-reading-fx17-misc.steps.js'
+import { workflowReadingS4NamesDefiner } from '../steps/journal-workflow-reading-s4-names.steps.js'
 import { workflowReadingFx18Definer } from '../steps/journal-workflow-reading-fx18-reading.steps.js'
 import { workflowReadingU17Definer } from '../steps/journal-workflow-reading-u17.steps.js'
 import { workflowReadingU26Definer } from '../steps/journal-workflow-reading-u26.steps.js'
 
 
 
-runCharterShard('journal-workflow-reading', (reg) => { workflowReadingDefiner(reg); workflowReadingFx10Definer(reg as never); workflowReadingFx11MixDefiner(reg as never); workflowReadingFx11SearchDefiner(reg as never); workflowReadingFx13CallerDefiner(reg as never); workflowReadingFx13Definer(reg as never); workflowReadingFx14ReturnDefiner(reg as never); workflowReadingFx14PlaceDefiner(reg as never); workflowReadingFx14TidyDefiner(reg as never); workflowReadingFx15RestDefiner(reg as never); workflowReadingFx17MiscDefiner(reg as never); workflowReadingFx18Definer(reg as never); workflowReadingU17Definer(reg as never); workflowReadingU26Definer(reg as never) })
+runCharterShard('journal-workflow-reading', (reg) => { workflowReadingDefiner(reg); workflowReadingFx10Definer(reg as never); workflowReadingFx11MixDefiner(reg as never); workflowReadingFx11SearchDefiner(reg as never); workflowReadingFx13CallerDefiner(reg as never); workflowReadingFx13Definer(reg as never); workflowReadingFx14ReturnDefiner(reg as never); workflowReadingFx14PlaceDefiner(reg as never); workflowReadingFx14TidyDefiner(reg as never); workflowReadingFx15RestDefiner(reg as never); workflowReadingFx17MiscDefiner(reg as never); workflowReadingFx18Definer(reg as never); workflowReadingU17Definer(reg as never); workflowReadingU26Definer(reg as never); workflowReadingS4NamesDefiner(reg as never) })

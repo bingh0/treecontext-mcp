@@ -13,6 +13,7 @@
  * (journal-agent-surface.feature).
  */
 import { KEY_LOOKUP_PARAM, LAST_SIZES_SHOWN } from '../key-lookup.js'
+import { ORIENTATION_QUERY } from '../orientation-query.js'
 
 /**
  * TRIGGER_CORE — the canonical session-start orientation protocol.
@@ -62,7 +63,7 @@ export const SKILL_REFERENCE_BODY: string = [
   '## Session start protocol',
   '1. treecontext_status — check resume_pointers.',
   '   Fetch each resume pointer via treecontext_export(node_id).',
-  '2. treecontext_query("what was I working on, what was the next step") recovers the thread around the resume pointers status found.',
+  `2. treecontext_query("${ORIENTATION_QUERY}") recovers the thread around the resume pointers status found.`,
   'Only then respond to the user.',
   '',
   '## Search (treecontext_query)',
@@ -330,7 +331,7 @@ const SESSION_START_LINES: readonly string[] = [
   '1. treecontext_status — check resume_pointers ("newest N of M" means',
   '   stale pointers need supersession cleanup).',
   '   Fetch each resume pointer via treecontext_export(node_id).',
-  '2. treecontext_query("what was I working on, what was the next step") recovers the thread around the resume pointers status found.',
+  `2. treecontext_query("${ORIENTATION_QUERY}") recovers the thread around the resume pointers status found.`,
   'Only then respond to the user.',
   WORKER_SKIP_LINE,
 ]

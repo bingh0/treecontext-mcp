@@ -942,13 +942,17 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
   })
 
   reg.define(/^the main agent's search reply names "agent-a17" with "(a2)", the way to search that one lane and the way to read the run "r7"$/, (w: WorkflowReadingWorld, label: unknown) => {
-    const crumbs = w.searchReply!['trails'] as { runs: Array<Record<string, unknown>>; search_one_lane: string; read_one_lane: string }
-    expect(crumbs.runs).toHaveLength(1)
-    const run = crumbs.runs[0]!
-    expect(run['run']).toBe(w.run)
-    expect(run['lanes']).toEqual([expect.objectContaining({ agent_id: w.agents!['agent-a17'], label: expect.objectContaining({ text: `"${String(label)}"` }) })])
-    expect(run['read_run']).toBe(`treecontext_export with run "${w.run!}"`)
-    expect(crumbs.search_one_lane).toContain('metadata_filter {"_writer_agent_id"')
+    // No lane holds more of the two words than the note and the summary do:
+    // "second2" is the word no hit holds, and its best entry lies in that lane.
+    expect(w.searchReply!['trails']).toBeUndefined()
+    const named = w.searchReply!['words_no_hit_holds'] as Array<Record<string, unknown>>
+    expect(named).toHaveLength(1)
+    expect(named[0]).toMatchObject({
+      words: ['second2'], lies: 'in a trail, which this search does not return', agent_id: w.agents!['agent-a17'],
+      label: { text: `"${String(label)}"` }, run: w.run, read_run: `treecontext_export with run "${w.run!}"`,
+      search_lane: `treecontext_query with scope "all" and metadata_filter {"_writer_agent_id":"${w.agents!['agent-a17']!}"}`,
+    })
+    expect(rawJournal(w).find((n) => n.nodeId === named[0]!['best_entry'])!.metadata['_writer_agent_id']).toBe(w.agents!['agent-a17'])
   })
 
   reg.define(/^no summary and no row of the main agent's mentions it$/, (w: WorkflowReadingWorld) => {
@@ -962,11 +966,10 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
   })
 
   reg.define(/^the main agent's search reply leaves breadcrumbs naming the run "r7" and the (1) lane that holds a match, by its id and its label when known$/, (w: WorkflowReadingWorld, n: unknown) => {
-    const crumbs = w.searchReply!['trails'] as { runs: Array<{ run: string; lanes_holding_a_match: number; lanes: Array<{ agent_id: string; label?: unknown }> }> }
-    expect(crumbs, 'the reply leaves no breadcrumbs').toBeDefined()
-    expect(crumbs.runs.map((r) => r.run)).toEqual([w.run])
-    expect(crumbs.runs[0]!.lanes_holding_a_match).toBe(Number(n))
-    expect(crumbs.runs[0]!.lanes.map((l) => l.agent_id)).toEqual([w.agents!['the lane']])
+    const trails = w.searchReply!['trails'] as { lanes: Array<Record<string, unknown>> } | undefined
+    expect(trails, 'the reply names no lane').toBeDefined()
+    expect(trails!.lanes).toHaveLength(Number(n))
+    expect(trails!.lanes[0]).toMatchObject({ run: w.run, agent_id: w.agents!['the lane'], label: { text: '"a2"' } })
   })
 
   reg.define(/^the main agent searches "(visible|CSRF token mismatch|second2)" without asking for the whole store$/, async (w: WorkflowReadingWorld, words: unknown) => {
@@ -975,14 +978,13 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
     expect(w.searchReply!['scope']).toMatchObject({ lane: 'main' })
   })
 
-  reg.define(/^the main agent's search reply says (1) more match lies in the lane "agent-a17" of the run "r7"$/, (w: WorkflowReadingWorld, n: unknown) => {
+  reg.define(/^the main agent's search reply names the lane "agent-a17" of the run "r7", and says that its best entry holds (1) of the (1) word searched for$/, (w: WorkflowReadingWorld, held: unknown, of: unknown) => {
     expect(hitsOf(w)).toEqual([])
-    const crumbs = w.searchReply!['trails'] as { says: string; runs: Array<{ run: string; matches: number; lanes: Array<{ agent_id: string; matches: number }> }> }
-    expect(crumbs, 'the reply leaves no breadcrumbs').toBeDefined()
-    expect(crumbs.says).toBe(`${String(n)} more match lies in a subagent's trail, which this search does not return: 1 in the workflow run "${w.run!}".`)
-    expect(crumbs.runs).toHaveLength(1)
-    expect(crumbs.runs[0]).toMatchObject({ run: w.run, matches: Number(n) })
-    expect(crumbs.runs[0]!.lanes).toEqual([expect.objectContaining({ agent_id: w.agents!['agent-a17'], matches: Number(n) })])
+    const trails = w.searchReply!['trails'] as { lanes: Array<Record<string, unknown>> } | undefined
+    expect(trails, 'the reply names no lane').toBeDefined()
+    expect(trails!.lanes).toHaveLength(1)
+    expect(trails!.lanes[0]).toMatchObject({ run: w.run, agent_id: w.agents!['agent-a17'], holds: `${String(held)} of the ${String(of)} word` })
+    expect(rawJournal(w).find((n) => n.nodeId === trails!.lanes[0]!['best_entry'])!.metadata['_writer_agent_id']).toBe(w.agents!['agent-a17'])
   })
 
   // D551, no match anywhere: workflow-1-subagent-1-call (2.1.328), in
@@ -1136,7 +1138,7 @@ export const workflowReadingDefiner = (reg: Registry<WorkflowReadingWorld>): voi
 
   reg.define(/^the main agent's search reply carries no list of runs or lanes to walk and no other words to search$/, (w: WorkflowReadingWorld) => {
     // What the reply is made of: the nothing-matched line, the scope and the
-    // count line; a list of runs or lanes would be `trails`, other words
+    // count line; a list of runs or lanes would be `trails` or `words_no_hit_holds`, other words
     // would be a suggestion beside them. (`fence` is the server's one word
     // that this reply opened the fence for nothing, D1623.)
     expect(Object.keys(w.searchReply!).sort()).toEqual(['fence', 'lanes_with_no_summary', 'nothing_matched', 'results', 'scope'].sort())

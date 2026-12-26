@@ -34,7 +34,7 @@ import { openCaptureWorld, drainStaging, type CaptureWorld } from './journal/cap
 import { recordedSession, replayRecordedSession, replayedCwd } from './journal/standins.js'
 import { mcpOver, parseTool } from './journal/world.js'
 import { CALL_RECORDS_DIR } from '../src/hooks/call-record.js'
-import { COUNT_LINE_KEY, BREADCRUMBS_KEY } from '../src/search-aside.js'
+import { COUNT_LINE_KEY, TRAILS_KEY } from '../src/search-aside.js'
 
 const defers: Array<() => unknown> = []
 afterEach(async () => { for (const f of defers.splice(0).reverse()) await f() })
@@ -112,7 +112,7 @@ describe('the searches of r-search (2.1.332), told by their call records', () =>
       expect(String(scope['searched'])).toContain(`its own lane (workflow-subagent@${agent(line)})`)
       expect(scope['caller']).toBeUndefined()
       expect(reply[COUNT_LINE_KEY], `line ${line}: no count line for a subagent`).toBeUndefined()
-      expect(reply[BREADCRUMBS_KEY]).toBeUndefined()
+      expect(reply[TRAILS_KEY]).toBeUndefined()
     }
     // The Agent tool's general-purpose subagents (main checkout, worktree)
     // and the reviewer after the /clear: their role's trail and the plan.

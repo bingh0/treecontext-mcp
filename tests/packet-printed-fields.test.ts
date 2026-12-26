@@ -2,7 +2,8 @@
  * D1860: no name, path, writer, run, key or id adds a line to what
  * treecontext prints unasked, or takes one away: the packet after a /clear,
  * a fresh start's own lines, the sections on workflow runs and briefs, the
- * status's lines, the line beside a tool's result, a fork's lines.
+ * status's lines, the line beside a tool's result, a fork's lines, and what a
+ * search's reply names beside its hits.
  *
  * Every field such a line prints is listed below with the most characters it
  * may take. Each is given a value of line breaks, marks that turn the
@@ -40,6 +41,7 @@ import { legPointerFor } from '../src/hooks/post-tool-door.js'
 import { wentWithForkLines } from '../src/hooks/session-start.js'
 import { copyChapterPointerLine, forkStartLine } from '../src/forks.js'
 import { workflowResultLine, unseenLaunchLine } from '../src/workflow-result-line.js'
+import { composeNames } from '../src/search-aside.js'
 import { PEER_MESSAGE_KIND } from '../src/persistence/capture-marks.js'
 import { printedName } from '../src/packet-limit.js'
 import { PACKET_RECORD_LINE, packetRecordLine } from '../src/record-guidance.js'
@@ -308,6 +310,33 @@ describe('D1860: a printed name or id adds no line and removes none', () => {
   })
 
   // ── The status ───────────────────────────────────────────────────
+
+  it('what a search\'s reply names beside its hits: the lanes, their entries and runs, another lane, the words', async () => {
+    const lane: Fields = { agent: ID, type: NAME, label: WORDS, run: ID, entry: ID, worker: ID, 'worker-run': ID, role: NAME }
+    await holds({ ...lane, word: ID, 'word-entry': ID, 'trail-agent': ID, 'trail-run': ID, 'trail-type': NAME, 'lane-name': NAME, common: ID, filler: ID }, (v) => {
+      const reply = composeNames({
+        of: 2, moreLanes: true, moreWords: true, tooCommon: [v['common']!], orientation: [v['filler']!],
+        lanes: [
+          { lane: { run: v['run']!, agent_id: v['agent']!, writer: v['type']! }, held: 2, entry: v['entry']! },
+          { lane: { run: v['worker-run']!, agent_id: 'worker', writer: v['role']!, worker_session: v['worker']! }, held: 2, entry: 'e2' },
+        ],
+        words: [
+          { words: [v['word']!], entry: v['word-entry']!, place: 'trails', trail: { run: v['trail-run']!, agent_id: v['trail-agent']!, writer: v['trail-type']! } },
+          { words: ['plain'], entry: 'e4', place: 'store', lane: v['lane-name']! },
+        ],
+      }, () => ({ run: null, lanes: new Map([[v['agent']!, v['label']!]]) }), Infinity)
+      // Each text the reply gives, on a line of its own: a value of JSON would hide a break in it.
+      const lines: string[] = []
+      const read = (x: unknown): void => {
+        if (typeof x === 'string') {
+          const call = /^(treecontext_query .* metadata_filter )(\{.*\})$/.exec(x)
+          lines.push(call ? `${call[1]!}${Object.entries(JSON.parse(call[2]!) as object).flat().join(' ')}` : x)
+        } else if (typeof x === 'object' && x !== null) for (const y of Object.values(x)) read(y)
+      }
+      read(reply)
+      return lines.join('\n')
+    })
+  })
 
   it('the status: its lines on briefs and the name of another lane', async () => {
     await holds({ role: WHOLE, run: WHOLE, key: WHOLE, lane: WHOLE }, async (v) => {

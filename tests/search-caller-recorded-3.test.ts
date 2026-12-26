@@ -14,7 +14,7 @@
  * launched from a git worktree: three default subagents echo "CSRF token
  * mismatch"; one hands back and stops, two keep working; the worktree's main
  * agent then searches the phrase (line 129): its own lane, with the three
- * lanes that hold a match named as breadcrumbs and the count line saying 2
+ * lanes that hold more of the words than any hit named (D1925) and the count line saying 2
  * lanes of its chain have no summary, both not yet ended. This is the part of
  * reading:365 (D590) a recording shows. The scenario's other half (a default
  * subagent of the worktree session's run and an Agent-tool tester searching)
@@ -35,7 +35,7 @@ import { openCaptureWorld, drainStaging, type CaptureWorld } from './journal/cap
 import { recordedSession, replayRecordedSession, replayedCwd } from './journal/standins.js'
 import { mcpOver, parseTool } from './journal/world.js'
 import { CALL_RECORDS_DIR } from '../src/hooks/call-record.js'
-import { COUNT_LINE_KEY, BREADCRUMBS_KEY } from '../src/search-aside.js'
+import { COUNT_LINE_KEY, TRAILS_KEY } from '../src/search-aside.js'
 
 const defers: Array<() => unknown> = []
 afterEach(async () => { for (const f of defers.splice(0).reverse()) await f() })
@@ -45,6 +45,8 @@ const CALLS = [6, 70, 72, 73, 102, 129]
 const WORKTREE_MAIN_CALL = 129
 const RUN_REVIEWERS = 'wf_2b062346-003'
 const RUN_LIVE = 'wf_688d14af-72c'
+/** The key of the search asked with one word more. */
+const WITH_STDOUT = -1
 
 async function replayAll(): Promise<{ events: Array<Record<string, unknown>>; told: Map<number, Record<string, unknown>> }> {
   const w: CaptureWorld = { defer: (f) => { defers.push(f) } }
@@ -91,6 +93,10 @@ async function replayAll(): Promise<{ events: Array<Record<string, unknown>>; to
     if (line === WORKTREE_MAIN_CALL) {
       const wide = await (await clientOf(e)).callTool({ name: tool, arguments: { ...(e['tool_input'] as Record<string, unknown>), top_k: 20 } as never })
       told.set(-line, parseTool(wide))
+      // And with one word more, which only the subagents' own calls hold: the
+      // recorded words the developer's prompt holds whole (D1925).
+      const more = await (await clientOf(e)).callTool({ name: tool, arguments: { query: `${String((e['tool_input'] as { query: string }).query)} stdout` } })
+      told.set(WITH_STDOUT, parseTool(more))
     }
   }
   replayTo(events.length - 1)
@@ -115,8 +121,8 @@ describe('the searches of r-search-3 (2.1.332), told by their call records', () 
       expect(hits, `line ${line}: ${JSON.stringify(reply).slice(0, 600)}`).toHaveLength(1)
       expect(hits[0]!.metadata['_writer_agent_id']).toBe(agent)
       expect(hits[0]!.content).toContain('amber gasket mismatch')
-      // A subagent gets neither breadcrumbs nor the count line.
-      expect(reply[BREADCRUMBS_KEY]).toBeUndefined()
+      // A subagent gets neither names nor the count line.
+      expect(reply[TRAILS_KEY]).toBeUndefined()
       expect(reply[COUNT_LINE_KEY]).toBeUndefined()
     }
     // The worktree session's main agent, while two of its run's subagents still work.
@@ -139,12 +145,14 @@ describe('the searches of r-search-3 (2.1.332), told by their call records', () 
     expect(planAt, 'the plan, on the longer page').toBeGreaterThanOrEqual(0)
     expect(summaryAt, 'the first subagent\'s summary, on the longer page').toBeGreaterThan(planAt)
     expect(reach.filter((h) => lanes.slice(1).includes(String(h.metadata['_writer_agent_id'])))).toEqual([])
-    // No tool call of a subagent comes back as a hit: they are breadcrumbs.
+    // No tool call of a subagent comes back as a hit: they are named, not returned.
     expect(hits.filter((h) => lanes.slice(1).includes(String(h.metadata['_writer_agent_id'])))).toEqual([])
-    const trails = main[BREADCRUMBS_KEY] as { runs: Array<{ run: string; matches: number; lanes_holding_a_match: number; lanes: Array<{ agent_id: string; matches: number }> }> }
-    expect(trails.runs, JSON.stringify(trails)).toHaveLength(1)
-    expect(trails.runs[0]).toMatchObject({ run: RUN_LIVE, matches: 3, lanes_holding_a_match: 3 })
-    expect(trails.runs[0]!.lanes.map((l) => l.agent_id).sort()).toEqual([...lanes].sort())
+    // The page holds every word searched for, so the recorded search is told of no lane;
+    // the one word more is in the three lanes' calls and in no hit.
+    expect(main[TRAILS_KEY]).toBeUndefined()
+    const named = (told.get(WITH_STDOUT)![TRAILS_KEY] as { more?: string; lanes: Array<{ run: string; agent_id: string; holds: string }> })
+    expect(named.lanes.map((l) => [l.agent_id, l.run, l.holds]).sort(), JSON.stringify(named)).toEqual([...lanes].sort().map((a) => [a, RUN_LIVE, '4 of the 4 words']))
+    expect(named.more).toBeUndefined()
     const keys = Object.keys(main)
     expect(keys[keys.length - 1], 'the count line is last').toBe(COUNT_LINE_KEY)
     expect(String(main[COUNT_LINE_KEY])).toMatch(/^2 subagent lanes of this session's chain have no summary, 2 of them not yet ended; /)

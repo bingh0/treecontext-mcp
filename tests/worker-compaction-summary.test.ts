@@ -1,5 +1,5 @@
 /**
- * Unit u46-summary-preview-workers (D1912, D1913): what the scenario tagged
+ * Unit u46-summary-preview-workers (D1912, D1913 as D1928 amends it): what the scenario tagged
  * with those rows (features/journal-orchestration.feature) does not reach. Rows
  * are staged as the PostCompact hook stages them and a worker's registration
  * is written as the ticket door leaves it; the census replays the recordings.
@@ -14,7 +14,7 @@ import { FlatStore } from '../src/flat-store.js'
 import { IngestionLoop } from '../src/server/ingestion.js'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { CLIENT_WRITER, COMPACTION_SUMMARY_KIND, registerSelf, registerSubagent, type GitSelf } from '../src/persistence/session-registry.js'
-import { composeBreadcrumbs, SEARCH_ASIDE_LIMIT, SEARCH_ONE_LANE, type TrailMatch } from '../src/search-aside.js'
+import { composeNames, SEARCH_ASIDE_LIMIT } from '../src/search-aside.js'
 import { mergeStores } from '../src/tools/store-merge.js'
 import { mintTicket, TICKET_ENV } from '../src/ticket.js'
 import { drainStaging, openCaptureWorld, runHook, type CaptureWorld } from './journal/capture-harness.js'
@@ -49,6 +49,8 @@ async function stage(s: FlatStore, rows: Staged[]): Promise<void> {
 
 // ── D1912, D1913: a worker's own summary, beside what the scenario runs ──
 const WORKTREE: GitSelf = { ...MAIN, worktree: 'side', branch: 'side', cwd: '/x/side', toplevel: '/x/side' }
+/** The lanes a search of `okapi` in a lane is told of (D1928). */
+const lanesTold = (s: FlatStore, lane: string, o: object = {}): unknown[] => (s.searchAside('okapi', lane as never, o).names?.lanes ?? []).map((l) => l.lane)
 /** The main checkout's `m`, a worktree's `wt`, a worker of each and one no
  *  session started, each with a session of its own. */
 async function withWorkers(file?: string): Promise<FlatStore> {
@@ -58,11 +60,12 @@ async function withWorkers(file?: string): Promise<FlatStore> {
   for (const [id, role, parent] of [['w1', 'writer', 'm'], ['w2', 'reader', 'wt'], ['w3', 'orphan', null]] as const) reg.run(id, role, parent)
   return s
 }
+const idOf = (s: FlatStore, text: string): string => (s.store.database.prepare('SELECT node_id AS i FROM nodes WHERE CAST(content AS TEXT) = ?').get(text) as { i: string }).i
 const metaWhere = (s: FlatStore, text: string): Record<string, unknown> =>
   JSON.parse((s.store.database.prepare('SELECT metadata_json AS m FROM nodes WHERE CAST(content AS TEXT) = ?').get(text) as { m: string }).m) as Record<string, unknown>
 
-describe('what a session is told of its workers\' compactions (D1912, D1913)', () => {
-  it('each lane counts the workers its own sessions started, and finds none of their summaries', async () => {
+describe('what a session is told of its workers\' trails (D1912, D1928)', () => {
+  it('each lane is told of the workers its own sessions started, and finds none of their entries', async () => {
     const s = await withWorkers()
     await stage(s, [
       { content: 'okapi of main', timestamp: 10 },
@@ -76,22 +79,27 @@ describe('what a session is told of its workers\' compactions (D1912, D1913)', (
     expect(await found('main')).toEqual(['okapi of main'])
     expect(await found('worktree:side')).toEqual([])
     expect(await found()).toHaveLength(6)
-    const writers = [{ run: null, agent_id: 'worker', writer: 'writer', matches: 2, worker_session: 'w1' }]
-    expect(s.searchAside('okapi', 'main').trails).toEqual(writers)
+    const [w1, w2] = [{ run: null, agent_id: 'worker', writer: 'writer', worker_session: 'w1' }, { run: null, agent_id: 'worker', writer: 'reader', worker_session: 'w2' }]
+    expect(lanesTold(s, 'main')).toEqual([w1])
     // The same where every row goes through the sift, as an empty filter's do.
-    expect(s.searchAside('okapi', 'main', { metadataFilter: {} }).trails).toEqual(writers)
-    expect(s.searchAside('okapi', 'worktree:side').trails).toEqual([{ run: null, agent_id: 'worker', writer: 'reader', matches: 1, worker_session: 'w2' }])
-    expect([s.laneHasHelpers('main'), s.laneHasHelpers('worktree:side'), s.laneHasHelpers('worktree:none')]).toEqual([true, true, false])
+    expect(lanesTold(s, 'main', { metadataFilter: {} })).toEqual([w1])
+    expect(lanesTold(s, 'worktree:side')).toEqual([w2])
+    // Every entry of the worker's trail is read, not the client's summary alone: its own
+    // reply holds three of the words, the hit one. A trail that holds no more is not named.
+    const hits = (await s.query('okapi', { topK: 20, lane: 'main' })).map((h) => h.nodeId)
+    const beside = s.searchAside('okapi writer turns', 'main', { hits }).names!
+    expect([beside.of, beside.lanes]).toEqual([3, [{ lane: w1, held: 3, entry: idOf(s, 'the writer turns to the okapi') }]])
+    expect(s.searchAside('okapi', 'main', { hits }).names).toBeNull()
   })
 
-  it('an entry 0.1.0-beta.5 kept in a worker\'s own session is left out and counted too, under the worker\'s role', async () => {
+  it('an entry 0.1.0-beta.5 kept in a worker\'s own session is left out and named too, under the worker\'s role', async () => {
     const s = await withWorkers()
     await stage(s, [{ content: 'okapi of the writer', timestamp: 11, sessionId: 'w1' }])
     // As that release stamped it.
     s.store.database.prepare("UPDATE nodes SET metadata_json = json_remove(json_set(metadata_json, '$._writer', ?, '$._writer_src', 'hook'), '$._writer_agent_id')").run(CLIENT_WRITER)
     expect(await s.query('okapi', { topK: 5, lane: 'main' })).toEqual([])
     for (const metadataFilter of [undefined, {}]) {
-      expect(s.searchAside('okapi', 'main', metadataFilter ? { metadataFilter } : {}).trails).toEqual([{ run: null, agent_id: 'worker', writer: 'writer', matches: 1, worker_session: 'w1' }])
+      expect(lanesTold(s, 'main', metadataFilter ? { metadataFilter } : {})).toEqual([{ run: null, agent_id: 'worker', writer: 'writer', worker_session: 'w1' }])
     }
   })
 
@@ -105,15 +113,15 @@ describe('what a session is told of its workers\' compactions (D1912, D1913)', (
     expect(ended()).toBe('invalid')
   })
 
-  it('a worker\'s subagent that was compacted keeps its own lane, and is not counted as the worker', async () => {
+  it('a worker\'s subagent that was compacted keeps its own lane, and is named by its own id, never as the worker', async () => {
     const s = await withWorkers()
     registerSubagent(s.store.database, 'w1', 'a2', 'tester', MAIN, 4)
     await stage(s, [{ content: 'okapi of the tester', timestamp: 11, sessionId: 'w1', agentId: 'a2', agentType: 'tester' }])
     expect(metaWhere(s, 'okapi of the tester')).toMatchObject({ _writer: 'tester', _writer_agent_id: 'a2' })
-    expect(s.searchAside('okapi', 'main').trails).toEqual([])
+    expect(lanesTold(s, 'main')).toEqual([{ run: null, agent_id: 'a2', writer: 'tester' }])
   })
 
-  it('a worker\'s entries that a merge brought, with no registration of the worker, are not called compaction summaries', async () => {
+  it('a worker\'s entries that a merge brought, with no registration of the worker, are named by their session and the role they carry', async () => {
     const stores = tempDir()
     const at = (name: string): string => join(stores, name, 'treecontext.db')
     const src = await fresh(at('src'))
@@ -132,19 +140,17 @@ describe('what a session is told of its workers\' compactions (D1912, D1913)', (
     const s = await openAt(at('dst'))
     expect(s.store.database.prepare("SELECT 1 FROM session_registry WHERE session_id = 'w9'").all()).toEqual([])
     for (const o of [{}, { metadataFilter: {} }]) {
-      const { trails } = s.searchAside('okapi', 'main', o)
-      expect([...trails].sort((a, b) => b.matches - a.matches)).toEqual([
-        { run: null, agent_id: 'worker', writer: 'builder', matches: 2 },
-        { run: null, agent_id: 'worker', writer: 'writer', matches: 1, worker_session: 'w1' },
-      ])
-      expect(composeBreadcrumbs(trails, () => ({ run: null, lanes: new Map() }), SEARCH_ASIDE_LIMIT)!['says'])
-        .toBe("3 more matches lie in subagents' and workers' trails, which this search does not return: 2 outside any workflow run, 1 in the compaction summaries of workers.")
+      expect(lanesTold(s, 'main', o)).toEqual(expect.arrayContaining([
+        { run: null, agent_id: 'worker', writer: 'builder', worker_session: 'w9' },
+        { run: null, agent_id: 'worker', writer: 'writer', worker_session: 'w1' },
+      ]))
+      expect(lanesTold(s, 'main', o)).toHaveLength(2)
     }
   })
 })
 
 describe('a worker no door started, which claims its ticket through its session-start hook (D1912)', () => {
-  it('its own compaction summary is in its lane as its tool calls are, though the client names an agent type, and is counted to the session it names as its parent', async () => {
+  it('its own compaction summary is in its lane as its tool calls are, though the client names an agent type, and is named to the session it names as its parent', async () => {
     const w = { defer: (f: () => unknown) => { defers.push(f) } } as CaptureWorld
     await openCaptureWorld(w)
     registerSelf(w.store!.store.database, 'm', MAIN, 1)
@@ -163,32 +169,20 @@ describe('a worker no door started, which claims its ticket through its session-
       [sent['compact_summary'], sent['session_id'], lane], ['the reviewer\'s okapi', sent['session_id'], lane],
     ])
     expect(await w.store!.query('okapi', { topK: 20, lane: 'main' })).toEqual([])
-    expect(w.store!.searchAside('okapi', 'main').trails).toEqual([{ run: null, agent_id: 'worker', writer: 'builder', matches: 1, worker_session: sent['session_id'] }])
+    expect(lanesTold(w.store!, 'main')).toEqual([{ run: 'r-docs', agent_id: 'worker', writer: 'builder', worker_session: sent['session_id'] }])
   }, 120_000)
 })
 
-describe('how a reply words the workers\' group (D1913)', () => {
-  const noLabels = (): { run: null; lanes: Map<string, null> } => ({ run: null, lanes: new Map() })
-  const worker = (session: string, matches: number): TrailMatch => ({ run: null, agent_id: 'worker', writer: 'builder', matches, worker_session: session })
-  it('beside a subagent\'s trail each keeps its own group and its own way to search', () => {
-    const c = composeBreadcrumbs([{ run: null, agent_id: 'a1', writer: 'tester', matches: 2 }, worker('worker-1', 1), worker('worker-2', 1)], noLabels, SEARCH_ASIDE_LIMIT)!
-    expect(c['says']).toBe("4 more matches lie in subagents' and workers' trails, which this search does not return: 2 outside any workflow run, 2 in the compaction summaries of workers.")
-    expect((c['runs'] as Array<Record<string, unknown>>).map((r) => r['lanes'])).toEqual([
-      [{ agent_id: 'a1', type: 'tester', matches: 2 }],
-      [{ session_id: 'worker-1', type: 'builder', matches: 1 }, { session_id: 'worker-2', type: 'builder', matches: 1 }],
-    ])
-    expect(c['search_one_lane']).toBe(SEARCH_ONE_LANE)
-  })
-  it('alone, it offers no way by an agent id, which every worker shares', () => {
-    const c = composeBreadcrumbs([worker('worker-1', 1)], noLabels, SEARCH_ASIDE_LIMIT)!
-    expect(JSON.stringify(c)).not.toMatch(/agent_id|subagent/)
-  })
-  it('past the room the workers are counted as workers, and the whole stays within it', () => {
-    const runs = Array.from({ length: 200 }, (_, i): TrailMatch => ({ run: `wf_${i}`, agent_id: `a${i}`, writer: `x@a${i}`, matches: 5 }))
-    const c = composeBreadcrumbs([...runs, worker('worker-1', 1)], noLabels, SEARCH_ASIDE_LIMIT)!
-    expect(c['says']).toMatch(/, 1 in the compaction summaries of workers not listed here\.$/)
-    expect(c['more_runs']).toMatch(/\(and 1 match more in lanes outside a known run\) in subagents' and workers' trails/)
-    expect(JSON.stringify(c, null, 2).length).toBeLessThanOrEqual(SEARCH_ASIDE_LIMIT)
+describe('how a reply names a worker (D1928)', () => {
+  it('by its session, with no way by the agent id every worker shares', async () => {
+    const s = await withWorkers()
+    await stage(s, [{ content: 'okapi of the writer', timestamp: 11, sessionId: 'w1' }])
+    const c = composeNames(s.searchAside('okapi', 'main').names, () => ({ run: null, lanes: new Map() }), SEARCH_ASIDE_LIMIT)
+    expect((c['trails'] as { lanes: unknown[] }).lanes).toEqual([{
+      worker_session: 'w1', type: 'writer', best_entry: idOf(s, 'okapi of the writer'), holds: '1 of the 1 word',
+      search_lane: 'treecontext_query with scope "all" and metadata_filter {"session_id":"w1"}',
+    }])
+    expect(JSON.stringify(c)).not.toMatch(/agent_id/)
   })
 })
 

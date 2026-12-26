@@ -69,21 +69,21 @@ export function compactionSummaryLaneSteps(reg: Registry<W>): void {
     expect(rows[0]!.meta['_writer']).not.toBe('claude-code')
     w.u41 = { nodeId: rows[0]!.nodeId, at: rows[0]!.at }
   })
-  reg.define(/^the main agent's search for that summary's words does not return it, and the reply counts it among that subagent's matches$/, async (w: W) => {
+  reg.define(/^the main agent's search for that summary's words does not return it, and the reply names that subagent's lane as holding more of them than any hit$/, async (w: W) => {
     const query = wordsOf(String(postCompactOf(w)['compact_summary']))
     const reply = await call(w, 'treecontext_query', { query, top_k: 20, conversation_window: 10 })
     expect(reply['scope'], JSON.stringify(reply).slice(0, 600)).toMatchObject({ lane: 'main' })
     expect((reply['results'] as Hit[]).length, 'the lane has matches of its own').toBeGreaterThan(0)
-    expect(JSON.stringify(reply), 'nor in any window or list').not.toContain(w.u41!.nodeId)
-    // Counted by itself: the same search for this kind of entry alone.
+    expect(JSON.stringify(reply['results']), 'nor in any window').not.toContain(w.u41!.nodeId)
+    // Named beside the lane's own matches, and by itself: the same search for this kind of entry alone.
     const alone = await call(w, 'treecontext_query', { query, metadata_filter: { kind: 'compaction-summary' } })
     expect(alone['results']).toEqual([])
-    for (const [r, n] of [[reply, expect.any(Number)], [alone, 1]] as const) {
-      const runs = (r['trails'] as { runs: Array<{ lanes: Meta[] }> }).runs
-      expect(runs).toHaveLength(1)
-      expect(runs[0]!.lanes).toHaveLength(1)
-      expect(runs[0]!.lanes[0]).toMatchObject({ agent_id: w.u36!.agent, matches: n })
-      expect(runs[0]!.lanes[0]!['type']).not.toBe('claude-code')
+    for (const r of [reply, alone]) {
+      const lanes = (r['trails'] as { lanes: Meta[] }).lanes
+      expect(lanes.map((l) => [l['agent_id'], l['best_entry']]), JSON.stringify(lanes)).toEqual([[w.u36!.agent, w.u41!.nodeId]])
+      expect(lanes[0]!['type']).not.toBe('claude-code')
+      const [held, of] = /^(\d+) of the (\d+) words?$/.exec(String(lanes[0]!['holds']))!.slice(1).map(Number)
+      expect(held, 'the summary holds every word taken from it').toBe(of)
     }
   })
   reg.define(/^the same search with scope "all" finds it, saying that it is Claude Code's summary at a compaction of a subagent, not of the session$/, async (w: W) => {
