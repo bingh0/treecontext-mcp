@@ -69,28 +69,19 @@ export function validateRuleWeights(weights: RankingRule['weights']): void {
   }
 }
 
-/**
- * FG-3: the ONE place that builds the bm25 weight vector of the four index
- * columns. bm25() silently defaults omitted TRAILING weights to 1.0 (pinned in
- * features/design/role-weighted-fts.feature
- * / the role-weighted-fts scenario "an omitted trailing weight silently
- * means one point zero") — a forgotten fourth argument full-weights a
- * column with no error anywhere. Always returning all four, in column
- * order, from a single total function makes that arity mistake structurally
- * impossible for callers.
- */
-export function roleWeightVector(overrides?: RoleWeights): [number, number, number, number] {
-  if (overrides) validateRoleWeights(overrides)
-  const w = { ...DEFAULT_ROLE_WEIGHTS, ...overrides }
-  return [w.user, w.assistant, w.tool, w.note]
-}
-
 const PROSE_COLUMN = columnIndex('assistant_text')
 
 /**
  * The score of a row, as the search reads it (D1916): the weighted bm25 over
- * the four index columns, all four weights always (FG-3), where the prose
- * column's weight is chosen by the row: a subagent's summary its own
+ * the four index columns, where the prose column's weight is chosen by the
+ * row. With `scoreParams` it is the ONE place a bm25 call over the index is
+ * written and its weights are bound (FG-3): bm25() silently defaults omitted
+ * TRAILING weights to 1.0 (pinned in features/design/role-weighted-fts.feature,
+ * "an omitted trailing weight silently means one point zero"), so a forgotten
+ * last argument full-weights a column with no error anywhere. Every weight is
+ * always passed, in column order, from one total function; the tests' own
+ * helpers read the score here too (tests/helpers), never from a call of
+ * their own. The prose column's weight: a subagent's summary its own
  * (`RankingRule.weights.summary`), any other row of that column an agent's
  * prose. Each row's words sit in exactly one column, so this is the score a
  * fifth index column would give (held by tests/search-page-weights.test.ts
@@ -117,7 +108,7 @@ export function scoreSql(n: string = 'n.'): string {
 export function scoreParams(overrides: RoleWeights | undefined, weights: RankingRule['weights']): number[] {
   validateRuleWeights(weights)
   if (overrides) validateRoleWeights(overrides)
-  // Laid over as `roleWeightVector` lays them: a key the call names wins, whatever it holds.
+  // A key the call names wins, whatever it holds, as it did before the rule.
   const w = { user: weights.user, assistant: weights.assistant, tool: weights.tool, note: weights.note, ...overrides }
   const summary = overrides !== undefined && 'assistant' in overrides ? w.assistant : weights.summary
   return [w.user, w.assistant, summary, w.assistant, w.tool, w.note]

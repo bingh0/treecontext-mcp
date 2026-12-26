@@ -15,9 +15,10 @@
  * the insert tool is written through the insert tool.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
 import { createServer } from '../src/server/server.js'
@@ -27,9 +28,11 @@ import { decodeContent } from '../src/persistence/content-codec.js'
 import { indexTextFor } from '../src/persistence/index-text.js'
 import { attributeColumn, columnForIndex, isSummaryRow, summaryRowSql } from '../src/persistence/fts-columns.js'
 import { DOOR_SQL_IMPORT_DEPTH, toolsDoorSql, isToolsDoorRow } from '../src/persistence/capture-marks.js'
-import { roleWeightVector, scoreParams, scoreSql } from '../src/persistence/fts.js'
+import { scoreParams, scoreSql } from '../src/persistence/fts.js'
 import { ValidationError } from '../src/errors/index.js'
 import { LIBRARY_RULE, SERVED_RULE, type RankingRule } from '../src/search-page.js'
+import { ftsSearch } from './helpers/fts-search.js'
+import { rawOutranking } from './helpers/mature-journal.js'
 
 const defers: Array<() => Promise<void> | void> = []
 afterEach(async () => { for (const d of defers.splice(0).reverse()) await d() })
@@ -42,12 +45,13 @@ function seeded(seed: number): () => number {
   return () => { a = (Math.imul(a, 1664525) + 1013904223) >>> 0; return a / 4294967296 }
 }
 
-async function open(): Promise<{ s: FlatStore; raw: DatabaseSync }> {
+async function open(): Promise<{ s: FlatStore; raw: DatabaseSync; path: string }> {
   const root = mkdtempSync(join(tmpdir(), 'tc-weights-'))
-  const raw = new DatabaseSync(join(root, 'treecontext.db'))
+  const path = join(root, 'treecontext.db')
+  const raw = new DatabaseSync(path)
   const s = await FlatStore.open({ database: openNodeSqlite(raw), ownsDatabase: false })
   defers.push(async () => { await s.close(); raw.close(); rmSync(root, { recursive: true, force: true }) })
-  return { s, raw }
+  return { s, raw, path }
 }
 
 /** Every fourth row a report as the drain writes a SubagentStop's, the rest a turn, a reply, a tool call or a note. */
@@ -115,10 +119,13 @@ describe('a report\'s weight is read from the row, and is the score a fifth inde
   it('at the served rule the score is today\'s: the plain bm25 of the four columns, digit for digit', async () => {
     const { s, raw } = await open()
     await fill(s, 400)
+    // The four weights of the four columns, as the search bound them before a report had a number of its own.
+    const TODAY = SERVED_RULE.weights
+    expect(TODAY.summary).toBe(TODAY.assistant)
     for (const q of QUERIES) {
       const plain = new Map((raw.prepare(
         'SELECT n.node_id AS id, -bm25(nodes_fts, ?, ?, ?, ?) AS score FROM nodes_fts JOIN nodes n ON n.rowid = nodes_fts.rowid WHERE nodes_fts MATCH ?',
-      ).all(...roleWeightVector(), match(q)) as Array<{ id: string; score: number }>).map((r) => [r.id, r.score]))
+      ).all(TODAY.user, TODAY.assistant, TODAY.tool, TODAY.note, match(q)) as Array<{ id: string; score: number }>).map((r) => [r.id, r.score]))
       for (const rule of [SERVED_RULE, LIBRARY_RULE]) {
         const hits = await s.query(q, { topK: 5000, rule, recencyWeight: 0, conversationWindow: 0 })
         expect(hits.length).toBe(plain.size)
@@ -154,6 +161,57 @@ describe('a report\'s weight is read from the row, and is the score a fifth inde
     expect(() => scoreParams({ tool: 11 }, w)).toThrow(/between 0 and 10/)
     // As many placeholders as weights.
     expect(scoreSql('n.').split('?').length - 1).toBe(scoreParams(undefined, w).length)
+  })
+})
+
+describe('the tests\' own helpers read the score the search reads, never a bm25 call of their own', () => {
+  it('`ftsSearch` gives every match the search\'s score under the same weights, a report at its own', async () => {
+    const { s, raw } = await open()
+    await fill(s, 400)
+    let reports = 0
+    for (const summary of [SERVED_RULE.weights.summary, 0.5, 1]) {
+      const rule: RankingRule = { ...LIBRARY_RULE, weights: { ...LIBRARY_RULE.weights, summary } }
+      for (const word of ['cookie', 'report', 'lane']) {
+        const searched = new Map((await s.query(word, { topK: 5000, rule })).map((h) => [h.nodeId, h]))
+        const helped = ftsSearch(openNodeSqlite(raw), word, 5000, undefined, rule.weights)
+        expect(helped.length).toBe(searched.size)
+        expect(helped.length).toBeGreaterThan(40)
+        for (const h of helped) {
+          expect(h.score, `${word} at ${String(summary)}: ${h.nodeId}`).toBe(searched.get(h.nodeId)!.similarity)
+          if (searched.get(h.nodeId)!.metadata?.['kind'] === 'subagent-summary') reports++
+        }
+        // A call's weights are laid over the rule's as the search lays them.
+        const weighed = new Map((await s.query(word, { topK: 5000, rule, roleWeights: { assistant: 2, tool: 0 } })).map((h) => [h.nodeId, h.similarity]))
+        for (const h of ftsSearch(openNodeSqlite(raw), word, 5000, { assistant: 2, tool: 0 }, rule.weights)) expect(h.score).toBe(weighed.get(h.nodeId))
+      }
+    }
+    expect(reports).toBeGreaterThan(100)
+  }, 60_000)
+
+  it('`rawOutranking` scores a row, and counts the rows above it, as the search does at the served weights', async () => {
+    const { s, path } = await open()
+    await fill(s, 400)
+    const words = ['report', 'review', 'lane']
+    const page = await s.query(words.join(' '), { topK: 5000, rule: SERVED_RULE, recencyWeight: 0, conversationWindow: 0 })
+    expect(page.length).toBeGreaterThan(100)
+    for (const at of [0, 7, 60, page.length - 1]) {
+      const hit = page[at]!
+      const read = rawOutranking(path, words, hit.nodeId)
+      expect(read.matching).toBe(page.length)
+      expect(read.score).toBe(hit.similarity)
+      expect(read.better).toBe(page.filter((h) => h.similarity > hit.similarity).length)
+    }
+  }, 60_000)
+
+  it('no file of the tests, the benches or the scripts writes a bm25 call over the journal\'s index, but this one, which holds the search\'s score against it', () => {
+    const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+    const call = ['bm25(', 'nodes_fts'].join('')
+    const files = ['tests', 'bench', 'scripts'].flatMap((dir) => readdirSync(join(root, dir), { recursive: true, encoding: 'utf8' })
+      .filter((f) => /\.(ts|mts|mjs|js)$/.test(f) && !f.split(sep).includes('node_modules'))
+      .map((f) => join(dir, f)))
+    expect(files.length).toBeGreaterThan(500)
+    const writers = files.filter((f) => readFileSync(join(root, f), 'utf8').includes(call)).map((f) => f.split(sep).join('/'))
+    expect(writers).toEqual(['tests/search-page-weights.test.ts'])
   })
 })
 

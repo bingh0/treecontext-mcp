@@ -380,7 +380,7 @@ export const roleWeightedFtsDefiner = (reg: Registry<World>): void => {
   reg.define(/^the note column scores at full weight, pinning why the helper must always pass all four$/, (w) => {
     // The omitted 4th weight silently defaults to 1.0 — identical to
     // passing it explicitly. This is exactly the arity footgun
-    // roleWeightVector() (FG-3) exists to make structurally impossible.
+    // `scoreSql` with `scoreParams` (FG-3) exists to make structurally impossible.
     expect(w.threeArg).toBe(w.fourArg)
   })
 
