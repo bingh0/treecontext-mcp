@@ -46,18 +46,18 @@
  },
  {
    "name": "u16 D1776 [6]: the seat is taken at top_k 1",
-   "file": "src/flat-store.ts",
-   "find": "const SEAT_MIN_PLACES = 2\n",
-   "replace": "const SEAT_MIN_PLACES = 1\n",
+   "file": "src/search-page.ts",
+   "find": "  seat: { minPlaces: 2 },\n",
+   "replace": "  seat: { minPlaces: 1 },\n",
    "test": "tests/newest-plan-seat.test.ts",
    "filter": "never takes the first place",
    "note": "u16-seat, 2026-12-24"
  },
  {
    "name": "u16 D1776 [7]: the seat is the first place",
-   "file": "src/flat-store.ts",
-   "find": "    return [...page.slice(0, page.length - 1), seat]\n",
-   "replace": "    return [seat, ...page.slice(0, page.length - 1)]\n",
+   "file": "src/search-page.ts",
+   "find": "  return [...page.slice(0, page.length - 1), seat]\n",
+   "replace": "  return [seat, ...page.slice(0, page.length - 1)]\n",
    "test": "tests/newest-plan-seat.test.ts",
    "filter": "never takes the first place",
    "note": "u16-seat, 2026-12-24"
@@ -66,7 +66,7 @@
    "name": "u16 D1776 [8]: an older pointer on the page stands in for the newest",
    "file": "src/flat-store.ts",
    "find": "      const inPool = new Map(out.map((h) => [h.nodeId, h]))\n",
-   "replace": "      if (out.slice(0, topK).some((h) => reach.ownPointers.has(h.nodeId))) order.length = 0\n      const inPool = new Map(out.map((h) => [h.nodeId, h]))\n",
+   "replace": "      if (out.slice(0, plan.places).some((h) => reach.ownPointers.has(h.nodeId))) order.length = 0\n      const inPool = new Map(out.map((h) => [h.nodeId, h]))\n",
    "test": "tests/newest-plan-seat.test.ts",
    "filter": "an older live decision on the page does not stand in",
    "note": "u16-seat, 2026-12-24"

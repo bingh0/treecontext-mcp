@@ -17,6 +17,11 @@ export type {
   InsertOptions,
 } from './core/types.js'
 
+// What decides a search's page (D1915): the served rule, the library's, and
+// the type of one, for a program that hands `store.query` a rule of its own.
+export { SERVED_RULE, LIBRARY_RULE } from './search-page.js'
+export type { RankingRule } from './search-page.js'
+
 // Persistence (types only — adapters via subpath exports)
 export type { Database, Statement, RunResult } from './persistence/database.js'
 

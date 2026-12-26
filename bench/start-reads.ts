@@ -58,7 +58,7 @@ import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { decodeContent } from '../src/persistence/content-codec.js'
 import { FlatStore } from '../src/flat-store.js'
 import { createServer } from '../src/server/server.js'
-import { DEFAULT_RECENCY_WEIGHT } from '../src/server/query-telemetry.js'
+import { SERVED_RULE } from '../src/search-page.js'
 import { ORIENTATION_QUERY } from './fixtures/mature-journal/shape.js'
 import { buildMatureJournal, scratchFile, type BuildOptions } from './fixtures/mature-journal/index.js'
 import { MAIN_WRITER, WORKTREE_WRITER_PREFIX } from '../src/persistence/session-registry.js'
@@ -269,7 +269,8 @@ function count(raw: DatabaseSync, sql: string, ...p: Array<string | number>): nu
 
 async function measure(store: FlatStore, raw: DatabaseSync, file: string, nowSec: number): Promise<StartReadsReport> {
   const queryAt = (text: string, topK: number, lane: PlacedLane, session: string): Promise<QueryResult[]> =>
-    store.query(text, { topK, lane, laneSession: session, recencyWeight: DEFAULT_RECENCY_WEIGHT, conversationWindow: 0 })
+    // The served rule itself (search-page.ts), as the query tool hands it to the store; no windows, which the measure does not read.
+    store.query(text, { rule: SERVED_RULE, topK, lane, laneSession: session, conversationWindow: 0 })
   /** Whether the search matches this pointer at all, asked over the rows of its own moment with no seat. */
   const matches = async (text: string, lane: PlacedLane, p: LivePointer): Promise<boolean> =>
     (await store.query(text, { topK: RANK_DEPTH, lane, timeRange: { after: p.createdAt, before: p.createdAt }, chapterPlacement: false, conversationWindow: 0 }))

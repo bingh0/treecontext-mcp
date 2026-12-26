@@ -31,7 +31,7 @@ import { IngestionLoop, isIngestible, type IngestibleStore, type IngestionOption
 import { isVitalsSource, publishSidecarPanes } from './sidecar-blob.js'
 import type { Database } from '../persistence/database.js'
 import type { DeleteResult, QueryResult, InsertOptions, MediaRef, MediaFilter, BackendMode } from '../core/types.js'
-import { DEFAULT_CONVERSATION_WINDOW } from '../core/types.js'
+import { SERVED_RULE, recencyAsked } from '../search-page.js'
 import { ambiguousReply } from '../id-prefix.js'
 import { NodeNotFoundError, SchemaVersionError, StoreLockedError, TreecontextError } from '../errors/index.js'
 import { INSTRUCTIONS_BRIEF_LEXICAL, resolveInstructions } from './instructions.js'
@@ -86,7 +86,7 @@ import {
   INLINE_EXPORT_CAP, SECRETS_WARNING, buildHandoff, exportRun, checkRunForm, importToldMessage, pathNamesFile, resolveProjectPath, writeHandoffFile,
   type HandoffForm,
 } from '../handoff.js'
-import { DEFAULT_RECENCY_WEIGHT, SHADOW_RECENCY_WEIGHT, recordQueryTelemetry, telemetryEnabled } from './query-telemetry.js'
+import { SHADOW_RECENCY_WEIGHT, recordQueryTelemetry, telemetryEnabled } from './query-telemetry.js'
 import { maxSupportedVersion } from '../persistence/migrations/index.js'
 import { newerSchemaLine } from '../persistence/migrations.js'
 import { RECORD_AUTHORISES_NOTHING } from '../record-guidance.js'
@@ -350,6 +350,12 @@ export interface CreateServerOptions {
    * is this binary given one version more. Production never sets it.
    */
   schemaCeiling?: number
+}
+
+/** A number of the served rule as a tool's description says it: a whole
+ *  number with its point (`1.0`), any other as it is (`0.25`). */
+function said(n: number): string {
+  return Number.isInteger(n) ? n.toFixed(1) : String(n)
 }
 
 /**
@@ -1345,7 +1351,7 @@ export function createServer(
         + 'to the return of the leg that wrote it, the run\'s facts, and each leg live or ended. '
         + 'Returns that reply instead of hits; not combined with query.',
       ),
-      top_k: z.number().int().min(1).max(20).default(3).describe(
+      top_k: z.number().int().min(1).max(20).default(SERVED_RULE.pageSize).describe(
         'Number of results to return.',
       ),
       metadata_filter: z.record(z.string(), z.unknown()).optional().describe(
@@ -1376,10 +1382,10 @@ export function createServer(
         + 'Off by default.',
       ),
       adaptive_max: z.number().int().min(1).max(50).optional().describe(
-        'Maximum results when adaptive=true. Default: 3× top_k.',
+        `Maximum results when adaptive=true. Default: ${String(SERVED_RULE.adaptiveCeilingPages)}× top_k.`,
       ),
       recency_weight: z.number().min(0).max(2).optional().describe(
-        'Recency fusion weight. Default 0.25 at this surface (owner ruling '
+        `Recency fusion weight. Default ${said(SERVED_RULE.recency)} at this surface (owner ruling `
         + '2026-08-01, lowered from 0.5 on 2026-10-10: broad orientation queries should favor the latest '
         + 'thread; the library default stays 0). Pass 0 for pure lexical '
         + 'ranking. Re-ranks by reciprocal rank fusion of the BM25 '
@@ -1401,16 +1407,16 @@ export function createServer(
         + 'match may be missing: for a period, use time_range.',
       ),
       role_weights: z.object({
-        user: z.number().min(0).max(10).optional().describe('Weight for user-authored text. Default 1.0.'),
-        assistant: z.number().min(0).max(10).optional().describe('Weight for assistant prose, a subagent\'s summary included. Default 0.25.'),
-        tool: z.number().min(0).max(10).optional().describe('Weight for tool-event text, for what the client delivered into the conversation (a subagent\'s report, a task\'s result) and for the journal\'s own notices. Default 0.1.'),
-        note: z.number().min(0).max(10).optional().describe('Weight for agent-authored (curated) text. Default 1.0.'),
+        user: z.number().min(0).max(10).optional().describe(`Weight for user-authored text. Default ${said(SERVED_RULE.weights.user)}.`),
+        assistant: z.number().min(0).max(10).optional().describe(`Weight for assistant prose, a subagent's summary included. Default ${said(SERVED_RULE.weights.assistant)}.`),
+        tool: z.number().min(0).max(10).optional().describe(`Weight for tool-event text, for what the client delivered into the conversation (a subagent's report, a task's result) and for the journal's own notices. Default ${said(SERVED_RULE.weights.tool)}.`),
+        note: z.number().min(0).max(10).optional().describe(`Weight for agent-authored (curated) text. Default ${said(SERVED_RULE.weights.note)}.`),
       }).optional().describe(
         'Per-role bm25 column weights (0-10 each), this query only. Weight '
         + '0 down-ranks but never hides: MATCH is column-agnostic, so a '
         + 'row matching only through a weight-0 role stays in the results, '
-        + 'ranked lower. Default: {user: 1.0, assistant: 0.25, tool: 0.1, '
-        + 'note: 1.0}.',
+        + `ranked lower. Default: {user: ${said(SERVED_RULE.weights.user)}, assistant: ${said(SERVED_RULE.weights.assistant)}, tool: ${said(SERVED_RULE.weights.tool)}, `
+        + `note: ${said(SERVED_RULE.weights.note)}}.`,
       ),
       scope: z.enum(['all']).optional().describe(
         // D1240: the call's own record names the caller, whatever else runs.
@@ -1445,7 +1451,7 @@ export function createServer(
       ),
       conversation_window: z.number().int().min(0).max(10).optional().describe(
         'Also return up to N same-session entries before and after each '
-        + `hit (0-10, default ${String(DEFAULT_CONVERSATION_WINDOW)}; 0 disables). Neighbors don't count `
+        + `hit (0-10, default ${String(SERVED_RULE.window)}; 0 disables). Neighbors don't count `
         + 'toward top_k and are not scored; each windowed hit also carries '
         + 'window.anchor — the nearest preceding turn the developer typed in its '
         + 'session. time_range filters hits, not their windows.',
@@ -1492,8 +1498,13 @@ export function createServer(
           return maybeShield('treecontext_query', { content: [{ type: 'text' as const, text: serializeUnderCeiling(reply as unknown as Record<string, unknown>) }] })
         }
         if (query === undefined) throw new Error(`query is required unless ${KEY_LOOKUP_PARAM} names a run and a key.`)
+        // D1915: what decides the page is in search-page.ts. The handler
+        // hands the store what the call asked and the served rule; every
+        // default (the recency weight, which an adaptive call and a listing
+        // by time do not get; the window) is settled there, by `planPage`.
         const queryOpts: import('../core/types.js').QueryOptions = {
           topK: top_k,
+          rule: SERVED_RULE,
         }
         if (metadata_filter) queryOpts.metadataFilter = metadata_filter
         if (media_filter) {
@@ -1511,42 +1522,35 @@ export function createServer(
           if (role_weights.note !== undefined) rw.note = role_weights.note
           queryOpts.roleWeights = rw
         }
-        // Search-modes wave (2026-07-26): recency fusion + adaptive count.
-        // Default-on at this surface (owner ruling 2026-08-01): the MCP
-        // layer serves cold-start orientation, where recency is signal —
-        // the shadow arm below measured 0.5 before it became the default
-        // (lowered to 0.25 on 2026-10-10, D273).
-        // Explicit 0 opts out; the library default stays 0.
+        // Recency fusion is on at this surface (owner ruling 2026-08-01, the
+        // weight D273's): the MCP layer serves cold-start orientation, where
+        // recency is signal. Explicit 0 opts out; the library's stays 0.
+        // The served weight is not given to an adaptive call: fusion
+        // suppresses the score-distribution break (documented in the
+        // adaptive param), and the ruling must not silently degrade the
+        // bound adaptive-count promise; passing both explicitly still
+        // composes as documented (budget returned, flat disclosed). Nor to
+        // a sort_by temporal listing (D1872): the page is the strongest
+        // lexical matches, unplaced, then listed by time; an order by time
+        // chooses no entry, so the store is never told to take its
+        // candidates by time (round-3 review, S4).
         let adaptiveMeta: { returnedK: number; confidence: number; flat: boolean } | undefined
-        // The default does NOT apply to adaptive queries: fusion suppresses
-        // the score-distribution break (documented in the adaptive param),
-        // and the ruling must not silently degrade the bound adaptive-count
-        // promise. Passing both explicitly still composes as documented
-        // (budget returned, flat disclosed).
-        // Nor to sort_by temporal queries: the schema promises the weight
-        // applies to relevance ordering only, and the store's own guard is
-        // unreachable here because sortBy never reaches it — fusion was
-        // reshaping which entries a chronological listing even contained
-        // (round-3 review, S4).
         const relevanceOrdered = sort_by === undefined || sort_by === 'relevance'
-        const effectiveRecency = recency_weight ?? (adaptive || !relevanceOrdered ? 0 : DEFAULT_RECENCY_WEIGHT)
-        if (effectiveRecency > 0) queryOpts.recencyWeight = effectiveRecency
-        // Nor the chapter-over-bookmark placement (D275): the surface
-        // time-sorts the relevance page for a temporal listing, so the page
-        // must be the strongest lexical matches, unplaced.
-        if (!relevanceOrdered) queryOpts.chapterPlacement = false
+        if (recency_weight !== undefined) queryOpts.recencyWeight = recency_weight
+        if (sort_by === 'chronological' || sort_by === 'reverse_chronological') queryOpts.listing = sort_by
         if (adaptive) {
           queryOpts.adaptive = true
           if (adaptive_max !== undefined) queryOpts.adaptiveMax = adaptive_max
           queryOpts.onAdaptive = (m) => { adaptiveMeta = m }
         }
-        if (conversation_window !== undefined) {
-          queryOpts.conversationWindow = conversation_window
-        } else {
-          // Spec amendment 2026-07-05: default 2 at the MCP layer only —
-          // explicit 0 opts out.
-          queryOpts.conversationWindow = DEFAULT_CONVERSATION_WINDOW
-        }
+        // The weight this call is served at, for the telemetry line below
+        // (read once the call's adaptive and its listing are known).
+        const effectiveRecency = recencyAsked(queryOpts, SERVED_RULE)
+        // Spec amendment 2026-07-05: the window is on at the MCP layer only
+        // (the served rule's); explicit 0 opts out.
+        if (conversation_window !== undefined) queryOpts.conversationWindow = conversation_window
+        // The last stage of the page: it re-ranks what the others chose.
+        if (namespace_weights) queryOpts.namespaceWeights = namespace_weights
 
         let results: QueryResult[]
         const timeRange: { after?: number; before?: number } | undefined = time_range
@@ -1704,39 +1708,12 @@ export function createServer(
           scopeNote = { searched: 'the whole store, every lane' }
           if (!toldSubagent) aside = { lane: null }
         }
+        // The page as the reply gives it: ranked, listed by time where
+        // sort_by asks, re-ranked by namespace where namespace_weights does
+        // (search-page.ts rankPage, stages 6 and 7). The store has already
+        // kept the hits inside time_range and out of exclude_namespaces,
+        // before the cut and before the windows were claimed.
         results = await liveCtx.query(query, queryOpts)
-        if (time_range) {
-          const { after, before } = time_range
-          results = results.filter(r => {
-            if (after != null && r.createdAt < after) return false
-            if (before != null && r.createdAt > before) return false
-            return true
-          })
-        }
-        if (sort_by === 'chronological') {
-          results.sort((a, b) => a.createdAt - b.createdAt)
-        } else if (sort_by === 'reverse_chronological') {
-          results.sort((a, b) => b.createdAt - a.createdAt)
-        }
-
-        // Namespace-aware re-ranking / filtering (Phase 2).
-        if (exclude_namespaces && exclude_namespaces.length > 0) {
-          const excludeSet = new Set(exclude_namespaces)
-          results = results.filter(r => {
-            const ns = (r.metadata?._namespace as string | undefined) ?? null
-            return ns === null || !excludeSet.has(ns)
-          })
-        }
-        if (namespace_weights && Object.keys(namespace_weights).length > 0) {
-          // Re-rank by multiplying similarity by per-namespace weight.
-          const weighted = results.map(r => {
-            const ns = (r.metadata?._namespace as string | undefined) ?? null
-            const w = ns !== null && namespace_weights[ns] !== undefined ? namespace_weights[ns]! : 1.0
-            return { result: r, weighted: r.similarity * w }
-          })
-          weighted.sort((a, b) => b.weighted - a.weighted)
-          results = weighted.map(x => x.result)
-        }
 
         // A defaulted window (caller omitted the param) must not decorate
         // session-less hits with empty "no-session-key" stubs — pure response
@@ -1778,12 +1755,12 @@ export function createServer(
               // lexical ordering (weight 0); an explicit opt-out shadows
               // what the default would have served.
               const shadowWeight = effectiveRecency > 0 ? 0 : SHADOW_RECENCY_WEIGHT
-              const shadowOpts = { ...queryOpts, conversationWindow: 0 }
-              if (shadowWeight > 0) shadowOpts.recencyWeight = shadowWeight
-              else delete shadowOpts.recencyWeight
+              const shadowOpts = { ...queryOpts, conversationWindow: 0, recencyWeight: shadowWeight }
               delete shadowOpts.adaptive
               delete shadowOpts.adaptiveMax
               delete shadowOpts.onAdaptive
+              // The shadow is the page as ranked, as it always was: no re-rank by namespace.
+              delete shadowOpts.namespaceWeights
               const shadow = await liveCtx.query(query, shadowOpts)
               const shadowIds = shadow.map((r) => r.nodeId)
               const actualIds = results.map((r) => r.nodeId)

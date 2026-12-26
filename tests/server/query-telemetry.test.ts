@@ -118,6 +118,45 @@ describe('query telemetry (recency-ruling instrument)', () => {
     expect(line!.shadow?.ages_d).toHaveLength(2)
   })
 
+  it('an adaptive query is served and recorded without the recency default, its shadow at the served weight', async () => {
+    process.env['TREECONTEXT_QUERY_TELEMETRY'] = '1'
+    await runQuery({ adaptive: true })
+    await runQuery({ adaptive: true, recency_weight: 0.5 })
+    const [plain, fused] = lines()
+    // The served weight is not given to an adaptive call (search-page.ts recencyAsked), and the line says so.
+    expect(plain!.recency_weight).toBe(0)
+    expect(plain!.shadow?.weight).toBe(SHADOW_RECENCY_WEIGHT)
+    // One the call names is kept, and shadowed by the pure lexical order.
+    expect(fused!.recency_weight).toBe(0.5)
+    expect(fused!.shadow?.weight).toBe(0)
+  })
+
+  it('the shadow of a fused reply is searched at no recency: the older, stronger match leads it', async () => {
+    process.env['TREECONTEXT_QUERY_TELEMETRY'] = '1'
+    // By words the old row leads (it holds all four); at a weight of 2 the new one passes it.
+    const res = await client.callTool({ name: 'treecontext_query', arguments: { query: 'turbine schedule revised quarter', top_k: 5, recency_weight: 2 } })
+    const served = (JSON.parse((res as { content: Array<{ text: string }> }).content[0]!.text) as { results: Array<{ content: string }> }).results
+    expect(served.map((h) => h.content)).toEqual(['the turbine schedule holds for this sprint', 'the turbine schedule was revised last quarter'])
+    const [line] = lines()
+    expect(line!.recency_weight).toBe(2)
+    expect(line!.shadow).toMatchObject({ weight: 0, overlap: 2, top1_pos: 1 })
+    expect(line!.shadow!.ages_d[0]).toBeGreaterThan(line!.shadow!.ages_d[1]!)
+  })
+
+  it('the shadow is the page as ranked: namespace weights do not re-rank it', async () => {
+    process.env['TREECONTEXT_QUERY_TELEMETRY'] = '1'
+    const now = Date.now() / 1000
+    await store.insert('the turbine schedule, a weak old mention in a heavy namespace', { metadata: { type: 'note', _namespace: 'heavy' }, createdAt: now - 90 * 86_400 })
+    const response = await runQuery({ recency_weight: 0, namespace_weights: { heavy: 50 } })
+    const served = (response['results'] as Array<{ nodeId: string; metadata?: Record<string, unknown> }>)
+    // The reply is re-ranked: the heavy namespace's entry leads.
+    expect(served[0]!.metadata?.['_namespace']).toBe('heavy')
+    const [line] = lines()
+    // The shadow (the served weight, no namespace weights) holds the same three; the reply's first is not its first.
+    expect(line!.shadow?.overlap).toBe(3)
+    expect(line!.shadow?.top1_pos).toBeGreaterThan(0)
+  })
+
   it('sort_by temporal queries are served without the recency default (round-3 S4)', async () => {
     // Old strong-lexical history rows + fresh weak mentions, more matches
     // than top_k: fusion inside candidate SELECTION would evict the

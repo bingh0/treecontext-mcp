@@ -557,6 +557,22 @@ hand-written models, never the client's word.
   under `.earlier-<ms>-<8hex>`, never an empty name (D1160 to D1164)
 - `src/hooks/workflow-result.ts`, `src/workflow-result-line.ts` — the line
   beside a workflow's result (D496 to D498, D630)
+- `src/search-page.ts` — what decides a page of a search, in one place
+  (D1915 to D1919), a leaf with no SQL: `SERVED_RULE`, the one table of the
+  numbers that shape a page (the column weights and a subagent's report's
+  own, recency and the fusion's constant, the candidates read, the seat,
+  chapter over bookmark, the common words, the page size and the window,
+  the adaptive count's ceiling and the three numbers of where it cuts),
+  and `LIBRARY_RULE`, the same with recency off, a page of five and no
+  window; `planPage`, which settles what a call asked against a rule; and
+  `rankPage`, the stages in their one order: recency fusion (`newnessOf`,
+  the one reading of how new an entry is), the adaptive count, chapter over
+  bookmark, the cut, the seat, a listing by time, the namespace weights.
+  `FlatStore.query` reads the candidates the plan asks for (eligible by
+  `FlatStore.eligibility`, the one assembly the seat's probe and the
+  reply's aside read too) and hands them over; the query tool hands the
+  store what the call asked and `SERVED_RULE`, and does nothing to what
+  comes back. Its header lists every caller and the rule it gets
 - `src/search-aside.ts` — what a search reply carries beside its hits for a
   session's own agent (D551 to D553)
 - `src/run-read.ts`, `src/workflow-run-census.ts`,
@@ -582,10 +598,12 @@ hand-written models, never the client's word.
   calls Antigravity CLI journaled whole (D1792, `echo-reindex.ts`), and 056
   re-indexes what the client delivered as a prompt, subagents' summaries and
   the store's own notices (D1823 to D1825)
-- `src/persistence/fts-columns.ts` — the four index columns, their weights,
-  and which one a row's words go to by who wrote it (`attributeColumn`);
-  what counts as a delivery of the client's (`isMarkedDelivery`,
-  `isDeliveryRow`), a summary or a notice of the store's
+- `src/persistence/fts-columns.ts` — the four index columns and which one a
+  row's words go to by who wrote it (`attributeColumn`); what counts as a
+  delivery of the client's (`isMarkedDelivery`, `isDeliveryRow`), a summary
+  or a notice of the store's; `summaryRowSql`, a summary's marks as the
+  search's score reads them (D1916). The weights are in search-page.ts; the
+  score as SQL (`scoreSql`, `scoreParams`) in `src/persistence/fts.ts`
 - `src/prompt-kind.ts` — whose a prompt is (`promptKindOf`,
   `isClientEnvelope`), read whole; a leaf the prompt hook and migration 056
   share
@@ -704,6 +722,26 @@ node dist/server/cli.js doctor      # after a build
 
 ## Things to watch for
 
+- A number that shapes a search's page lives in `SERVED_RULE`
+  (src/search-page.ts) and nowhere else (src/adaptive-count.ts holds none:
+  where an adaptive page is cut is the rule's `adaptive`). Both tables are
+  frozen: try a number with a rule of your own (`{ ...SERVED_RULE, recency:
+  0.1 }`, its weights checked as `roleWeights` is), never by assignment. A
+  bm25 call over the index is written in `scoreSql` alone, a test helper's
+  too (guarded in tests/search-page-weights.test.ts). The handshake's long
+  form spells the weights and the recency in words
+  (src/server/instructions.ts): a change of either rewords it. A default is settled by `planPage`
+  and never in the server or the store, and a step that moves, adds or
+  drops a hit is a stage of `rankPage`, in its place in the order (D1915,
+  D1918): never sort, filter or re-rank what `store.query` returned. A
+  search reads what makes a row eligible through `FlatStore.eligibility`
+  (D1917), the aside too. Every search of the generated journal is recorded
+  (`tests/fixtures/search-page/generated-pages.json`, held by
+  tests/search-page-differential.test.ts): a page that differs is a change
+  of behaviour; record it again only with the ruling that changes it
+  (`npx tsx scripts/search-page-diff.ts record-generated <the file>`), and
+  read which pages moved. The same script runs two builds over a copy of a
+  real store and prints counts
 - A name, a path, a writer, a run, a key or an id is printed on a line
   through `printedName` or `printedId` (src/packet-limit.ts), or
   `quoteClientText`, never raw: an imported row, a merged one or a caller's

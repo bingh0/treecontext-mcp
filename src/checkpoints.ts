@@ -55,32 +55,10 @@ export function searchCheckpointKindOf(
   return meta['next_session'] === true || meta['status'] === 'active' ? 'chapter' : null
 }
 
-/** The chapter-over-bookmark placement (D275, amending D262): over an
- *  ordered candidate list. It reaches as far as the candidate pool the
- *  query fetched and no further: max(4 × top_k, 50) rows for an
- *  unfiltered search (more under adaptive), max(5 × top_k, 200) when a
- *  residue metadata key, a namespace exclusion or a media filter sifts the
- *  pool, so the same words can place a deep chapter differently by the
- *  filter's shape. Over that list, each chapter summary that some bookmark
- *  precedes is moved to just above the first bookmark that precedes it;
- *  everything else keeps its relative order (a stable pass: bookmarks and
- *  the rows between shift down by one). Returns a new array; scores are
- *  untouched, only order changes. */
-export function placeChaptersAboveBookmarks<T>(items: readonly T[], kindOf: (item: T) => CheckpointKind | null): T[] {
-  const out: T[] = []
-  let firstBookmark = -1
-  for (const item of items) {
-    const kind = kindOf(item)
-    if (kind === 'chapter' && firstBookmark >= 0) {
-      out.splice(firstBookmark, 0, item)
-      firstBookmark++
-      continue
-    }
-    if (kind === 'bookmark' && firstBookmark < 0) firstBookmark = out.length
-    out.push(item)
-  }
-  return out
-}
+// The chapter-over-bookmark placement itself (D275, amending D262) is a
+// stage of the one ranking function: search-page.ts
+// `placeChaptersAboveBookmarks`. Not re-exported here: the stop hook loads
+// this module at every fire and has no use for the ranking.
 
 /** A checkpoint kind in words: the packet's later lines and the stop hook's
  *  request. Status, the packet's opening line and a fresh start's own lines

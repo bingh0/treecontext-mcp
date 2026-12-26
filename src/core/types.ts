@@ -1,4 +1,5 @@
 import type { ReferencedBy } from '../references.js'
+import { SERVED_RULE, type RankingRule } from '../search-page.js'
 // ── Backend ─────────────────────────────────────────────────────────
 
 /** Which memory backend a store uses. 'lexical' = FlatStore (FTS5 bm25, no
@@ -441,10 +442,9 @@ export interface QueryOptions {
   /**
    * D275: on a relevance-ordered phrase query the store places each live
    * chapter summary above the bookmarks it shares a match with. `false`
-   * skips that placement, for a caller that re-orders the page itself
-   * (the MCP surface time-sorts the relevance page for a sort_by temporal
-   * listing, which must hold the strongest lexical matches). Default
-   * true. FlatStore only.
+   * skips that placement, and the seat with it (D1777), for a caller that
+   * wants the strongest lexical matches as they ranked. A `listing` skips
+   * both by itself. Default true. FlatStore only.
    */
   chapterPlacement?: boolean
   /**
@@ -462,6 +462,29 @@ export interface QueryOptions {
    *  flag) when `adaptive` ran — the MCP layer surfaces it as
    *  `_adaptive`. */
   onAdaptive?: (meta: { returnedK: number; confidence: number; flat: boolean }) => void
+  /**
+   * D1872: list the page by time. The page is chosen as a relevance search
+   * chooses it, with no chapter placement and no seat, and then listed in
+   * this order: the same matches, re-ordered (the query tool's `sort_by`).
+   * `sortBy` is the other thing: the first matches in time, whatever their
+   * strength. FlatStore only.
+   */
+  listing?: 'chronological' | 'reverse_chronological'
+  /**
+   * Re-rank the chosen page by each hit's score times its namespace's
+   * weight (`metadata._namespace`; a namespace not named weighs 1). The
+   * last stage: it moves no entry on or off the page (the query tool's
+   * `namespace_weights`). FlatStore only.
+   */
+  namespaceWeights?: Record<string, number>
+  /**
+   * D1915: the rule the page is decided by: every number that shapes it
+   * (search-page.ts). Omitted: `LIBRARY_RULE`, the served rule with recency
+   * off, a page of five and no window. The query tool passes `SERVED_RULE`;
+   * a bench or a judge passes the rule it tries. Every option above is laid
+   * over the rule. FlatStore only.
+   */
+  rule?: RankingRule
 }
 
 /**
@@ -474,7 +497,7 @@ export interface QueryOptions {
  * Applied by the server only for windowing (FlatStore) backends; the
  * library API stays explicit (omitted = off).
  */
-export const DEFAULT_CONVERSATION_WINDOW = 2
+export const DEFAULT_CONVERSATION_WINDOW = SERVED_RULE.window
 
 export interface InsertOptions {
   decayExempt?: boolean

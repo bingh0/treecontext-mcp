@@ -12,7 +12,7 @@
 
 import { ARCHIVED_RUN_KEY, JOURNAL_LINE_KINDS, SUBAGENT_SUMMARY_KIND, RUN_OPEN_KIND, RUN_CLOSE_KIND, runRowKindOf } from '../run-kinds.js'
 import { RECOVERY_SNAPSHOT_SOURCE } from './recovery-snapshot.js'
-import { CLIENT_ENVELOPE_KIND, isToolsDoorRow, writtenThrough } from './capture-marks.js'
+import { CLIENT_ENVELOPE_KIND, isToolsDoorRow, toolsDoorSql, writtenThrough } from './capture-marks.js'
 
 export const FTS_COLUMNS = ['user_text', 'assistant_text', 'tool_text', 'note_text'] as const
 
@@ -72,6 +72,23 @@ export function isSummaryRow(meta: Record<string, unknown> | null | undefined): 
   if (meta?.['kind'] !== SUBAGENT_SUMMARY_KIND) return false
   const door = writtenThrough(meta)
   return door === null ? meta['source'] === 'auto-capture' : door !== 'tools'
+}
+
+/**
+ * `isSummaryRow` as SQL (D1916), for a row whose words sit in the prose
+ * column (`m` its metadata column): the search reads a subagent's
+ * report by the row's own marks, so its weight is a number of its own with
+ * no column of its own and no migration.
+ *
+ * Why the kind and the door are enough there. A row is in the prose column
+ * by rule 0a below (it is a summary) or by rule 4 (a capture, an agent's
+ * reply with no tool). One that names the summary's kind and is no summary
+ * came by rule 4, so it is a capture; and a capture that names the kind is a
+ * summary unless it was written through the insert tool. So: the kind, and
+ * not the insert tool's door (`toolsDoorSql`, with its limit).
+ */
+export function summaryRowSql(m: string): string {
+  return `(json_extract(${m}, '$.kind') = '${SUBAGENT_SUMMARY_KIND}' AND NOT ${toolsDoorSql(m)})`
 }
 
 /** The store's own notice that it archived a session's rows or a workflow

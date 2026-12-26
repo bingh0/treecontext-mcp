@@ -15,7 +15,8 @@ import { DatabaseSync } from 'node:sqlite'
 import { expect } from 'vitest'
 import { openNodeSqlite } from '../../src/persistence/node-sqlite.js'
 import { FlatStore } from '../../src/flat-store.js'
-import { roleWeightVector } from '../../src/persistence/fts.js'
+import { scoreParams, scoreSql } from '../../src/persistence/fts.js'
+import { SERVED_RULE } from '../../src/search-page.js'
 import { type MatureJournal, matureTemplate } from '../../bench/fixtures/mature-journal/index.js'
 import type { CaptureWorld } from '../journal/capture-harness.js'
 import { tsxArgv } from '../journal/proc.js'
@@ -59,8 +60,9 @@ export async function copyMatureJournalTo(dbPath: string): Promise<MatureJournal
 
 /**
  * Raw ranking evidence (verification rule): every row matching any of
- * `words` (the OR match search builds), scored by weighted bm25 at the
- * default role weights straight from SQLite, and how many of them score
+ * `words` (the OR match search builds), scored as the search scores a row
+ * at the served weights (`scoreSql`, a subagent's report at its own weight,
+ * D1916) straight from SQLite, and how many of them score
  * better than `nodeId` would with its score multiplied by `factor` (the
  * retired bookmark factor of D262 was 0.25). Positive-oriented scores.
  */
@@ -69,8 +71,8 @@ export function rawOutranking(dbPath: string, words: string[], nodeId: string, f
   try {
     const match = words.map((t) => `"${t.replace(/"/g, '""')}"`).join(' OR ')
     const rows = raw.prepare(
-      'SELECT n.node_id AS id, -bm25(nodes_fts, ?, ?, ?, ?) AS s FROM nodes_fts JOIN nodes n ON n.rowid = nodes_fts.rowid WHERE nodes_fts MATCH ?',
-    ).all(...roleWeightVector(), match) as Array<{ id: string; s: number }>
+      `SELECT n.node_id AS id, -${scoreSql('n.')} AS s FROM nodes_fts JOIN nodes n ON n.rowid = nodes_fts.rowid WHERE nodes_fts MATCH ?`,
+    ).all(...scoreParams(undefined, SERVED_RULE.weights), match) as Array<{ id: string; s: number }>
     const own = rows.find((r) => r.id === nodeId)
     expect(own, `${nodeId} does not match ${words.join(' ')}`).toBeTruthy()
     const score = own!.s * factor

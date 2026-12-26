@@ -20,19 +20,24 @@
  *
  * Every constant is a bench-tunable shape parameter; the value gate for
  * the feature itself runs on the probe against the post-fusion ranking.
+ *
+ * This file holds no number of its own: the three shape parameters are
+ * handed in, and the served ones stand in the one table
+ * (search-page.ts `SERVED_RULE.adaptive`, D1915).
  */
 
-export interface AdaptiveCountOptions {
+/** The three numbers that decide where an adaptive page is cut. */
+export interface AdaptiveShape {
   /** Below this maxGap/scoreRange ratio the distribution is treated as
-   *  flat. Default 0.25 (the deleted 0.35 gate, cosine-tuned, tripped on
+   *  flat. Served at 0.25 (the deleted 0.35 gate, cosine-tuned, tripped on
    *  10/12 real BM25 queries). */
-  minConfidence?: number
+  readonly minConfidence: number
   /** Position penalty slope: gapScore = gap/maxGap − lambda·i/N.
-   *  Default 0.15. */
-  positionLambda?: number
+   *  Served at 0.15. */
+  readonly positionLambda: number
   /** Gap scores within this of the best tie toward the LATEST position,
-   *  keeping a multi-step cliff intact. Default 0.08. */
-  tieDelta?: number
+   *  keeping a multi-step cliff intact. Served at 0.08. */
+  readonly tieDelta: number
 }
 
 export interface AdaptiveCountResult {
@@ -51,11 +56,9 @@ export function computeAdaptiveCount(
   scoresDesc: readonly number[],
   anchor: number,
   max: number,
-  opts?: AdaptiveCountOptions,
+  shape: AdaptiveShape,
 ): AdaptiveCountResult {
-  const minConfidence = opts?.minConfidence ?? 0.25
-  const positionLambda = opts?.positionLambda ?? 0.15
-  const tieDelta = opts?.tieDelta ?? 0.08
+  const { minConfidence, positionLambda, tieDelta } = shape
 
   const N = Math.min(scoresDesc.length, Math.max(1, max))
   if (N === 0) return { k: 0, confidence: 0, flat: true }

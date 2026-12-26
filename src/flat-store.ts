@@ -51,14 +51,14 @@ import { RECOVERY_SNAPSHOT_SOURCE, RECOVERY_QUOTES_FENCED_KEY, recoveryIdentityO
 import type { MergeCounts, NamespaceCounts } from './persistence/merge-source.js'
 import { hostname } from 'node:os'
 import { NodeNotFoundError } from './errors/index.js'
-import { computeAdaptiveCount } from './adaptive-count.js'
 import { decodeContent, encodeContent } from './persistence/content-codec.js'
 import { demotionTextFor, applyLiftedBoundaries, EXPLICIT_INDEX_LEN_KEY, EXPLICIT_PREVIEW_LEN_KEY } from './persistence/index-text.js'
 import { stampEchoBoundaries, heldEchoView, ECHO_OUTPUT_FENCED_KEY } from './persistence/echo-index.js'
 import { reportsGivenOnce } from './trail-preview.js'
-import { roleWeightVector } from './persistence/fts.js'
+import { scoreParams, scoreSql } from './persistence/fts.js'
+import { LIBRARY_RULE, SERVED_RULE, planPage, rankPage, type Candidate, type RankingRule } from './search-page.js'
 import { isoMoment, onCalendar } from './packet-limit.js'
-import { BOOKMARK_KIND, checkpointKindOf, placeChaptersAboveBookmarks, searchCheckpointKindOf, sessionChainWith } from './checkpoints.js'
+import { BOOKMARK_KIND, checkpointKindOf, searchCheckpointKindOf, sessionChainWith } from './checkpoints.js'
 import { metadataFilterSql, residueNecessarySql, mediaNecessarySql } from './persistence/metadata-filter.js'
 import { RESUME_POINTERS_LISTED, AMBIGUOUS_LANE, UNKNOWN_LANE, UNKNOWN_WRITER_LABEL, UNREGISTERED_SRC, RETIRED_ACROSS_KEY, SUPERSEDES_ACROSS_KEY, PRE_STAMP_HOW, MAIN_LANE, isSessionOwnRow, isUnknownWriter, laneLabelOf, laneOfRow, laneWriterOf, referencedBy, refIdsOf, summarizeLanes, writerOf, type LaneSummary, pointerLabel } from './references.js'
 import { readFindings, noteSighting, noteWorking, type FieldFinding, type Sighting, type AssumptionId } from './field-check.js'
@@ -560,17 +560,23 @@ function buildFtsMatch(tokens: string[]): string {
   return tokens.map((t) => `"${t.replace(/"/g, '""')}"`).join(' OR ')
 }
 
-/** High-DF pruning kicks in only past this corpus size — small stores are
- *  fast regardless and their frequency stats are noise. */
-const DF_PRUNE_MIN_DOCS = 256
-/** A token matching more than this fraction of the corpus carries ~zero
- *  IDF signal but forces every containing row into the bm25 candidate set
- *  — the canonical session-start query is mostly such tokens. */
-const DF_PRUNE_FRACTION = 0.5
-
-/** The fewest places a page must have for its last one to be the seat of
- *  the newest live pointer (D374, D1776): a page of one keeps its best hit. */
-const SEAT_MIN_PLACES = 2
+/**
+ * D1917: what makes a row eligible for a search, whatever its words, as one
+ * reading (FlatStore.eligibility): the fence, a time range, the filter's keys
+ * the query can carry, and what the query cannot say.
+ */
+interface SearchEligibility {
+  /** The fenced kind the filter names, if it names one (D1615): the windows' fence opens with the hits'. */
+  opened: ReturnType<typeof fenceOpenedBy>
+  /** The predicates over `nodes n`, to AND after the tree's, in order: the fence, outside every OR of the scope; the scope, where one is given; the time range; the filter's flat keys (D268). */
+  sql: (scope: { sql: string; params: unknown[] } | null) => { where: string[]; params: unknown[] }
+  /** Whether a reader must sift the rows it reads by `admits`: the candidates are then read wider (RankingRule.pool). */
+  sifts: boolean
+  /** A row's metadata (boundaries lifted) where it passes what the predicates cannot say (the filter's residue, a namespace left out, the media filter), else false. */
+  admits: (metadataJson: string | null, indexLen: number | null, previewLen: number | null) => Record<string, unknown> | null | false
+  /** For a reader that goes through every match and not a list of candidates (the aside): what `admits` decides, as SQL as far as SQL can say it: a namespace left out exactly, of the residue and the media filter what a passing row must hold. `exact`: nothing is left for `admits` to decide. */
+  narrowed: { where: string[]; params: unknown[]; exact: boolean }
+}
 
 /**
  * Fold the cross-writer supersedes targets (D169) into an insert's
@@ -1225,44 +1231,31 @@ export class FlatStore implements MemoryStore {
     } = {},
   ): { trails: TrailMatch[]; anywhere: boolean | null } {
     this.ensureOpen()
-    const phrase = buildFtsMatch(this.pruneHighDfTokens(ftsTokens(text)))
+    // The words as the served search takes them (the aside goes with the query tool's reply).
+    const phrase = this.matchOf(text, SERVED_RULE)
     if (phrase === '') return { trails: [], anywhere: o.anywhere ? false : null }
-    // D1615: the fence first, for the trails and the "anywhere" probe alike:
-    // a side call is never a helper's match, and matches that are all
-    // fenced leave "nothing matched anywhere" true (attack F4).
-    const filters: string[] = [clientFenceSql('n.metadata_json', fenceOpenedBy(o.metadataFilter))]
-    const filterParams: unknown[] = []
-    if (o.timeRange?.after !== undefined) { filters.push('n.created_at >= ?'); filterParams.push(o.timeRange.after) }
-    if (o.timeRange?.before !== undefined) { filters.push('n.created_at <= ?'); filterParams.push(o.timeRange.before) }
-    const metaSql = o.metadataFilter ? metadataFilterSql(o.metadataFilter, 'n.metadata_json') : undefined
-    if (metaSql && metaSql.where.length > 0) { filters.push(...metaSql.where); filterParams.push(...metaSql.params) }
-    if (o.excludeNamespaces && o.excludeNamespaces.length > 0) {
-      const excl = [...new Set(o.excludeNamespaces)]
-      filters.push(
-        `NOT (CASE WHEN json_valid(n.metadata_json) AND json_type(n.metadata_json, '$._namespace') = 'text'`
-        + ` THEN json_extract(n.metadata_json, '$._namespace') IN (${excl.map(() => '?').join(', ')}) ELSE 0 END)`,
-      )
-      filterParams.push(...excl)
-    }
-    const metaFilter = metaSql?.residue
-    const mediaFilter = o.mediaFilter
-    // What the residual filters need of a row, in SQL as far as it can be
-    // said: the rows that cannot pass are never read and parsed. The
-    // residual predicates below still run on every row the query returns.
-    if (metaFilter) { const r = residueNecessarySql(metaFilter, 'n.metadata_json'); filters.push(...r.where); filterParams.push(...r.params) }
-    if (mediaFilter) { const m = mediaNecessarySql(mediaFilter, 'n.metadata_json'); filters.push(...m.where); filterParams.push(...m.params) }
-    const filterSql = filters.map((f) => ` AND ${f}`).join('')
-    const needsSift = metaFilter !== undefined || mediaFilter !== undefined
-    const admits = (metaJson: string | null, indexLen: number | null, previewLen: number | null): Record<string, unknown> | null | false => {
-      const meta = applyLiftedBoundaries(parseMeta(metaJson), indexLen, previewLen)
-      if (metaFilter && !this.matchesMeta(meta, metaFilter)) return false
-      if (mediaFilter && !this.matchesMediaFilter(meta, mediaFilter)) return false
-      return meta
+    // D1917: the search's own eligibility (D1615: the fence first, for the
+    // trails and the "anywhere" probe alike: a side call is never a helper's
+    // match, and matches that are all fenced leave "nothing matched
+    // anywhere" true, attack F4). Every match is gone through here, not a
+    // list of candidates, so what SQL can say of the sift is said in SQL:
+    // the rows that cannot pass are never read and parsed, and `admits`
+    // still runs on every row a narrowed read returns.
+    const eligible = this.eligibility(o)
+    const narrowed = eligible.narrowed
+    const needsSift = !narrowed.exact
+    const admits = eligible.admits
+    const matchSql = (scope: { sql: string; params: unknown[] } | null): { where: string; params: unknown[] } => {
+      const e = eligible.sql(scope)
+      return {
+        where: ['nodes_fts MATCH ?', 'n.tree_id = ?', ...e.where, ...narrowed.where].join(' AND '),
+        params: [phrase, this.treeId, ...e.params, ...narrowed.params],
+      }
     }
 
     let trails: TrailMatch[] = []
     if (lane !== null) {
-      const t = laneTrailsSql(this.db, lane, 'n.')
+      const inTrails = matchSql(laneTrailsSql(this.db, lane, 'n.'))
       type GroupedTrail = { run: string | null; agent: string | null; session_key: string | null; writer: string | null; matches: number }
       let grouped: GroupedTrail[]
       if (!needsSift) {
@@ -1270,16 +1263,16 @@ export class FlatStore implements MemoryStore {
           `SELECT json_extract(n.metadata_json, '$._writer_run') AS run, json_extract(n.metadata_json, '$._writer_agent_id') AS agent,
                   n.session_key AS session_key, json_extract(n.metadata_json, '$._writer') AS writer, COUNT(*) AS matches
              FROM nodes_fts JOIN nodes n ON n.rowid = nodes_fts.rowid
-            WHERE nodes_fts MATCH ? AND n.tree_id = ? AND ${t.sql}${filterSql}
+            WHERE ${inTrails.where}
             GROUP BY run, agent, n.session_key`,
-        ).all(phrase, this.treeId, ...t.params, ...filterParams) as GroupedTrail[])
+        ).all(...inTrails.params) as GroupedTrail[])
           .map((r) => ({ ...r, matches: Number(r.matches) }))
       } else {
         const rows = this.db.prepare(
           `SELECT n.session_key, n.metadata_json, n.index_len, n.preview_len
              FROM nodes_fts JOIN nodes n ON n.rowid = nodes_fts.rowid
-            WHERE nodes_fts MATCH ? AND n.tree_id = ? AND ${t.sql}${filterSql}`,
-        ).all(phrase, this.treeId, ...t.params, ...filterParams) as Array<{
+            WHERE ${inTrails.where}`,
+        ).all(...inTrails.params) as Array<{
           session_key: string | null; metadata_json: string | null; index_len: number | null; preview_len: number | null
         }>
         const acc = new Map<string, GroupedTrail>()
@@ -1372,10 +1365,11 @@ export class FlatStore implements MemoryStore {
 
     let anywhere: boolean | null = null
     if (o.anywhere) {
+      const inStore = matchSql(null)
       if (!needsSift) {
         anywhere = this.db.prepare(
-          `SELECT 1 FROM nodes_fts JOIN nodes n ON n.rowid = nodes_fts.rowid WHERE nodes_fts MATCH ? AND n.tree_id = ?${filterSql} LIMIT 1`,
-        ).get(phrase, this.treeId, ...filterParams) !== undefined
+          `SELECT 1 FROM nodes_fts JOIN nodes n ON n.rowid = nodes_fts.rowid WHERE ${inStore.where} LIMIT 1`,
+        ).get(...inStore.params) !== undefined
       } else {
         // D636: "nothing matched anywhere" is said only of a store that was
         // looked through. Past ANYWHERE_RESIDUAL_ROWS candidate rows the
@@ -1385,9 +1379,9 @@ export class FlatStore implements MemoryStore {
         anywhere = false
         let read = 0
         const stmt = this.db.prepare(
-          `SELECT n.metadata_json, n.index_len, n.preview_len FROM nodes_fts JOIN nodes n ON n.rowid = nodes_fts.rowid WHERE nodes_fts MATCH ? AND n.tree_id = ?${filterSql}`,
+          `SELECT n.metadata_json, n.index_len, n.preview_len FROM nodes_fts JOIN nodes n ON n.rowid = nodes_fts.rowid WHERE ${inStore.where}`,
         )
-        for (const r of stmt.iterate(phrase, this.treeId, ...filterParams) as IterableIterator<{
+        for (const r of stmt.iterate(...inStore.params) as IterableIterator<{
           metadata_json: string | null; index_len: number | null; preview_len: number | null
         }>) {
           if (admits(r.metadata_json, r.index_len, r.preview_len) !== false) { anywhere = true; break }
@@ -3595,20 +3589,25 @@ export class FlatStore implements MemoryStore {
     return row ? Number(row.doc) : 0
   }
 
-  /** Drop near-zero-IDF tokens (df > DF_PRUNE_FRACTION of the corpus) when
+  /** Drop near-zero-IDF tokens (D54: in a store of `commonWords.minRows`
+   *  rows or more, a token more than `commonWords.share` of the rows hold;
+   *  small stores are fast regardless and their frequency stats are noise;
+   *  such a token carries ~zero IDF signal but forces every containing row
+   *  into the bm25 candidate set, and the canonical session-start query is
+   *  mostly such tokens) when
    *  at least one discriminative token remains. Ranking is untouched in
    *  practice — a dropped term's IDF contribution was ~0 — but the FTS
    *  scan no longer visits every row containing "the". Falls back to the
    *  full token list when everything is high-DF (a query of only common
    *  words must still match, just slowly). */
-  private pruneHighDfTokens(tokens: string[]): string[] {
+  private pruneHighDfTokens(tokens: string[], rule: RankingRule): string[] {
     if (tokens.length < 2) return tokens
     const unique = [...new Set(tokens)]
     if (unique.length < 2) return unique
     const totalRow = this.db.prepare('SELECT COUNT(*) AS c FROM nodes').get() as { c: number }
     const total = Number(totalRow.c)
-    if (total < DF_PRUNE_MIN_DOCS) return unique
-    const cutoff = total * DF_PRUNE_FRACTION
+    if (total < rule.commonWords.minRows) return unique
+    const cutoff = total * rule.commonWords.share
     // Terms are stored post-tokenization (unicode61 case-folded); lowercase
     // approximates that (a diacritic-form miss reads as df 0).
     const dfs = new Map(unique.map((t) => [t, this.lookupDf(t.toLowerCase())]))
@@ -3623,48 +3622,100 @@ export class FlatStore implements MemoryStore {
   }
 
   // ── Query (FTS5 bm25, scoped to this namespace) ─────────────────────
-  async query(text: string, opts?: QueryOptions): Promise<QueryResult[]> {
-    this.ensureOpen()
-    const topK = opts?.topK ?? 5
-    const sortBy = opts?.sortBy ?? 'relevance'
-    const phrase = buildFtsMatch(this.pruneHighDfTokens(ftsTokens(text)))
+
+  /** The MATCH a search's text makes: its words, the too common ones set
+   *  aside (D54), any of them matching; empty where the text has no word. */
+  private matchOf(text: string, rule: RankingRule): string {
+    return buildFtsMatch(this.pruneHighDfTokens(ftsTokens(text), rule))
+  }
+
+  /**
+   * D1917: the ONE assembly of what makes a row eligible for a search,
+   * whatever its words. Read by the search itself, by its probe for the
+   * seat past the candidates (the same WHERE with one more term), and by
+   * the reply's aside (the helpers' trails and "nothing matched anywhere"),
+   * so a breadcrumb always points to a row the search takes once only its
+   * scope is widened. The scope is the reader's own, handed to `sql`.
+   */
+  private eligibility(o: Pick<QueryOptions, 'timeRange' | 'metadataFilter' | 'mediaFilter' | 'excludeNamespaces'>): SearchEligibility {
+    // D1615: THE FENCE, ANDed at the top of the WHERE outside every OR of
+    // the scope, under every scope ("all" and `run` included): no row of a
+    // fenced kind unless the filter names that kind. The windows and the
+    // anchor take the same predicate, never null (attack F3).
+    const opened = fenceOpenedBy(o.metadataFilter)
     // D268: the filter's flat scalar keys become WHERE predicates (the
     // candidates are narrowed before the cut); the residue, keys the query
-    // cannot carry, still sifts the pool below with matchesMeta.
-    const metaSql = opts?.metadataFilter ? metadataFilterSql(opts.metadataFilter, 'n.metadata_json') : undefined
+    // cannot carry, still sifts what is read, with matchesMeta.
+    const metaSql = o.metadataFilter ? metadataFilterSql(o.metadataFilter, 'n.metadata_json') : undefined
     const metaFilter = metaSql?.residue
-    const excludeNs = opts?.excludeNamespaces && opts.excludeNamespaces.length > 0
-      ? new Set(opts.excludeNamespaces)
-      : undefined
-    const mediaFilter = opts?.mediaFilter
-    // Recency fusion and adaptive counting both operate on a candidate
-    // pool wider than topK; they only apply to lexical relevance ordering
-    // (an explicit chronological sort already IS a recency decision).
-    const recencyWeight = phrase && sortBy === 'relevance' ? (opts?.recencyWeight ?? 0) : 0
-    const adaptive = !!(phrase && sortBy === 'relevance' && opts?.adaptive)
-    const adaptiveMax = Math.max(1, opts?.adaptiveMax ?? topK * 3)
-    let poolLimit = metaFilter || excludeNs || mediaFilter ? Math.max(topK * 5, 200) : topK
-    if (recencyWeight > 0 || adaptive) {
-      poolLimit = Math.max(poolLimit, topK * 4, adaptiveMax * 2, 50)
-    } else if (phrase && sortBy === 'relevance') {
-      // D275: the chapter-over-bookmark placement reads a candidate list
-      // wider than the page, so a chapter a few ranks behind a bookmark
-      // lands on the page: max(4 × top_k, 50), fusion's pool without its
-      // adaptiveMax term (adaptive is off on this branch).
-      poolLimit = Math.max(poolLimit, topK * 4, 50)
+    const excludeNs = o.excludeNamespaces && o.excludeNamespaces.length > 0 ? new Set(o.excludeNamespaces) : undefined
+    const mediaFilter = o.mediaFilter
+    const narrowed: SearchEligibility['narrowed'] = { where: [], params: [], exact: metaFilter === undefined && mediaFilter === undefined }
+    if (excludeNs) {
+      narrowed.where.push(
+        `NOT (CASE WHEN json_valid(n.metadata_json) AND json_type(n.metadata_json, '$._namespace') = 'text'`
+        + ` THEN json_extract(n.metadata_json, '$._namespace') IN (${[...excludeNs].map(() => '?').join(', ')}) ELSE 0 END)`,
+      )
+      narrowed.params.push(...excludeNs)
     }
-    // FG-8: validated (0-10 per weight) before the vector ever reaches
-    // bm25() — roleWeightVector throws synchronously on an out-of-range
-    // weight, well before any SQL runs.
-    const weights = roleWeightVector(opts?.roleWeights)
+    if (metaFilter) { const r = residueNecessarySql(metaFilter, 'n.metadata_json'); narrowed.where.push(...r.where); narrowed.params.push(...r.params) }
+    if (mediaFilter) { const m = mediaNecessarySql(mediaFilter, 'n.metadata_json'); narrowed.where.push(...m.where); narrowed.params.push(...m.params) }
+    return {
+      opened,
+      sql: (scope) => {
+        const where: string[] = [clientFenceSql('n.metadata_json', opened)]
+        const params: unknown[] = []
+        if (scope) { where.push(scope.sql); params.push(...scope.params) }
+        if (o.timeRange?.after !== undefined) { where.push('n.created_at >= ?'); params.push(o.timeRange.after) }
+        if (o.timeRange?.before !== undefined) { where.push('n.created_at <= ?'); params.push(o.timeRange.before) }
+        if (metaSql && metaSql.where.length > 0) { where.push(...metaSql.where); params.push(...metaSql.params) }
+        return { where, params }
+      },
+      sifts: !!(metaFilter || excludeNs || mediaFilter),
+      admits: (metadataJson, indexLen, previewLen) => {
+        // Columns are authoritative where present (G5): boundaries serve
+        // under their metadata names sourced from the lift, so display
+        // cuts and metadata_filter read the engine's truth.
+        const meta = applyLiftedBoundaries(parseMeta(metadataJson), indexLen, previewLen)
+        if (metaFilter && !this.matchesMeta(meta, metaFilter)) return false
+        if (excludeNs) {
+          const ns = meta?.['_namespace']
+          if (typeof ns === 'string' && excludeNs.has(ns)) return false
+        }
+        if (mediaFilter && !this.matchesMediaFilter(meta, mediaFilter)) return false
+        return meta
+      },
+      narrowed,
+    }
+  }
 
-    // D1615: THE FENCE, ANDed at the top of the WHERE outside every OR of
-    // the scope below, under every scope ("all" and `run` included): no
-    // row of a fenced kind unless the filter names that kind. The windows
-    // and the anchor take the same predicate, never null (attack F3).
-    const opened = fenceOpenedBy(opts?.metadataFilter)
-    const where: string[] = ['n.tree_id = ?', clientFenceSql('n.metadata_json', opened)]
-    const params: unknown[] = [this.treeId]
+  /**
+   * A search (D1915). What decides its page is in search-page.ts and nowhere
+   * else: `planPage` settles what was asked against the rule (the caller's,
+   * else the library's), this method reads the candidates the plan asks for,
+   * eligible by the one assembly above and in lexical order, finds the
+   * pointer the seat goes to where the plan keeps one, and `rankPage` gives
+   * the page. Then the text of the hits on the page and their windows.
+   */
+  async query(text: string, opts?: QueryOptions): Promise<QueryResult[]> {
+    this.ensureOpen()
+    const rule = opts?.rule ?? LIBRARY_RULE
+    const phrase = this.matchOf(text, rule)
+    const eligible = this.eligibility(opts ?? {})
+    const plan = planPage(opts ?? {}, rule, { words: phrase !== '', sifted: eligible.sifts, lane: opts?.lane !== undefined })
+    const poolLimit = plan.pool
+    // FG-8: validated (0-10 per weight) before the weights ever reach
+    // bm25(): scoreParams throws synchronously on an out-of-range weight,
+    // well before any SQL runs.
+    const weights = scoreParams(opts?.roleWeights, rule.weights)
+
+    // The lane's one-hop reach is read once per search: the hits and every
+    // window share it.
+    const reach = opts?.lane !== undefined ? this.laneReach(opts.lane) : undefined
+    const laneIds = reach?.ids
+    const eligibleSql = eligible.sql(this.scopeSql(opts, 'n.', laneIds))
+    const where: string[] = ['n.tree_id = ?', ...eligibleSql.where]
+    const params: unknown[] = [this.treeId, ...eligibleSql.params]
     let fromClause = 'FROM nodes n'
     let scoreExpr = '0.0 AS score'
     // Params that bind to placeholders in the SELECT list (scoreExpr) — these
@@ -3675,28 +3726,20 @@ export class FlatStore implements MemoryStore {
       fromClause = 'FROM nodes_fts JOIN nodes n ON n.rowid = nodes_fts.rowid'
       where.unshift('nodes_fts MATCH ?')
       params.unshift(phrase)
-      // FG-3: always all four weights, via the one shared helper — never a
+      // FG-3: always every weight, via the one shared helper — never a
       // bare `bm25(nodes_fts)` that would silently 1.0-default every column.
       // Raw weighted bm25, nothing else: the bookmark's score factor is
       // retired (D275); a chapter outranks a bookmark by placement after
-      // the candidates are chosen, below, so the ordering that chooses the
-      // candidates limits a bookmark by nothing but its own words (D166).
-      scoreExpr = 'bm25(nodes_fts, ?, ?, ?, ?) AS score'
+      // the candidates are chosen (search-page.ts), so the ordering that
+      // chooses the candidates limits a bookmark by nothing but its own
+      // words (D166).
+      scoreExpr = `${scoreSql('n.')} AS score`
       selectParams.push(...weights)
     }
-    // The lane's one-hop reach is read once per search: the hits and every
-    // window share it.
-    const reach = opts?.lane !== undefined ? this.laneReach(opts.lane) : undefined
-    const laneIds = reach?.ids
-    const scope = this.scopeSql(opts, 'n.', laneIds)
-    if (scope) { where.push(scope.sql); params.push(...scope.params) }
-    if (opts?.timeRange?.after !== undefined) { where.push('n.created_at >= ?'); params.push(opts.timeRange.after) }
-    if (opts?.timeRange?.before !== undefined) { where.push('n.created_at <= ?'); params.push(opts.timeRange.before) }
-    if (metaSql && metaSql.where.length > 0) { where.push(...metaSql.where); params.push(...metaSql.params) }
 
     let orderBy: string
-    if (sortBy === 'chronological') orderBy = captureOrder('ASC', 'n.')
-    else if (sortBy === 'reverse_chronological') orderBy = captureOrder('DESC', 'n.')
+    if (plan.order === 'chronological') orderBy = captureOrder('ASC', 'n.')
+    else if (plan.order === 'reverse_chronological') orderBy = captureOrder('DESC', 'n.')
     else orderBy = phrase ? 'score ASC' : captureOrder('DESC', 'n.') // bm25: more-negative = better
 
     // Rank-then-fetch: the ranked pool query is SLIM — no content column —
@@ -3718,29 +3761,18 @@ export class FlatStore implements MemoryStore {
     }
     const rows = this.db.prepare(sql).all(...selectParams, ...params, poolLimit) as unknown as SlimRow[]
 
-    interface SlimHit {
+    interface SlimHit extends Candidate {
       rowid: number
-      nodeId: string
-      createdAt: number
       metadata: Record<string, unknown> | null
       sessionKey: string | null
       sourceLabel: string | null
-      similarity: number
     }
     /** The candidates the filters admit, in their order. */
     const sift = (from: SlimRow[]): SlimHit[] => {
       const out: SlimHit[] = []
       for (const r of from) {
-        // Columns are authoritative where present (G5): boundaries serve
-        // under their metadata names sourced from the lift, so display
-        // cuts and metadata_filter read the engine's truth.
-        const meta = applyLiftedBoundaries(parseMeta(r.metadata_json), r.index_len, r.preview_len)
-        if (metaFilter && !this.matchesMeta(meta, metaFilter)) continue
-        if (excludeNs) {
-          const ns = meta?.['_namespace']
-          if (typeof ns === 'string' && excludeNs.has(ns)) continue
-        }
-        if (mediaFilter && !this.matchesMediaFilter(meta, mediaFilter)) continue
+        const meta = eligible.admits(r.metadata_json, r.index_len, r.preview_len)
+        if (meta === false) continue
         out.push({
           rowid: r.rowid,
           nodeId: r.node_id,
@@ -3749,6 +3781,8 @@ export class FlatStore implements MemoryStore {
           sessionKey: r.session_key,
           sourceLabel: r.source_label,
           similarity: phrase ? -r.score : 0,
+          checkpoint: searchCheckpointKindOf(meta, r.source_label),
+          namespace: meta?.['_namespace'],
         })
       }
       return out
@@ -3763,11 +3797,10 @@ export class FlatStore implements MemoryStore {
     // rows), so where the pool is full the pointers the seat prefers to the
     // one it found there are matched by a query of their own, over those
     // rows alone. The seated row keeps its own score.
-    // A page of one place keeps its best hit (the seat's own rule): nothing
-    // is read where neither page could take a seat.
-    const seatK = adaptive ? adaptiveMax : topK
+    // Nothing is read where the plan keeps no seat (no lane, a listing, a
+    // page of one place: search-page.ts planPage).
     let seat: SlimHit | null = null
-    if (reach && phrase && sortBy === 'relevance' && opts?.chapterPlacement !== false && seatK >= SEAT_MIN_PLACES) {
+    if (reach && plan.seat) {
       const order = this.seatOrder(reach.ownPointers, opts?.laneSession)
       const inPool = new Map(out.map((h) => [h.nodeId, h]))
       const at = order.findIndex((id) => inPool.has(id))
@@ -3782,62 +3815,12 @@ export class FlatStore implements MemoryStore {
       }
     }
 
-    let hits = out
-    if (recencyWeight > 0) {
-      // Reciprocal rank fusion of the lexical order with the same
-      // candidates ranked by capture time. Rank-space on purpose: BM25
-      // scores are unbounded and corpus-dependent, so a multiplicative
-      // decay's tradeoff slope varies per query (measured: it banished
-      // the strongest lexical hit to #44 where fusion kept it at #4) —
-      // rank fusion pays one uniform price everywhere.
-      const K = 60
-      // Competition ranking: entries with EQUAL scores share a rank, so
-      // recency decides exactly the case the spec names — equal lexical
-      // strength. Insertion-order ranks would freeze ties forever.
-      const lexRank = new Map<string, number>()
-      for (let i = 0, rank = 0; i < hits.length; i++) {
-        if (i > 0 && hits[i]!.similarity < hits[i - 1]!.similarity - 1e-9) rank = i
-        lexRank.set(hits[i]!.nodeId, rank)
-      }
-      // D1889: a date no calendar holds says nothing of how new an entry is,
-      // so it ranks as the oldest there is, never as the newest for ever.
-      const newness = (h: { createdAt: number }): number => (onCalendar(h.createdAt) ? h.createdAt : -Number.MAX_VALUE)
-      const recOrder = [...hits].sort((a, b) => newness(b) - newness(a))
-      const recRank = new Map<string, number>()
-      for (let i = 0, rank = 0; i < recOrder.length; i++) {
-        if (i > 0 && newness(recOrder[i]!) < newness(recOrder[i - 1]!) - 1e-9) rank = i
-        recRank.set(recOrder[i]!.nodeId, rank)
-      }
-      hits = [...hits].sort((a, b) => {
-        const fa = 1 / (K + lexRank.get(a.nodeId)!) + recencyWeight / (K + recRank.get(a.nodeId)!)
-        const fb = 1 / (K + lexRank.get(b.nodeId)!) + recencyWeight / (K + recRank.get(b.nodeId)!)
-        return fb - fa || lexRank.get(a.nodeId)! - lexRank.get(b.nodeId)!
-      })
-    }
-
-    // D275: the chapter-over-bookmark placement runs on the ordered
-    // candidates, after fusion and before the cut. Adaptive counting reads
-    // the score distribution of the order BEFORE placement (the lexical
-    // scores, or the fused ranking's flat disclosure, exactly as before);
-    // placement then changes the order the count is cut from, never the
-    // count or any score. A placed chapter keeps its own similarity, so a
-    // page may show a lower score above a higher one.
-    if (adaptive) {
-      // Break detection reads the lexical score distribution. A fused
-      // ordering is rank-shaped by construction (1/(K+i) terms) and has
-      // no score breaks to find — so when fusion also ran, adaptive
-      // falls back to the budget and says so (flat), rather than faking
-      // a cut. Whether and how to cut a fused list is still an open bench
-      // question.
-      const applied = recencyWeight > 0
-        ? { k: Math.min(topK, hits.length), confidence: 0, flat: true }
-        : computeAdaptiveCount(hits.map((r) => r.similarity), topK, adaptiveMax)
-      const finalK = Math.max(1, Math.min(applied.k, adaptiveMax, hits.length))
-      opts?.onAdaptive?.({ returnedK: finalK, confidence: applied.confidence, flat: applied.flat })
-      hits = this.seatOwnChapter(this.placeChapters(hits, phrase, sortBy, opts?.chapterPlacement), finalK, seat)
-    } else {
-      hits = this.seatOwnChapter(this.placeChapters(hits, phrase, sortBy, opts?.chapterPlacement), topK, seat)
-    }
+    // The page: fusion, the adaptive count, chapter over bookmark, the cut,
+    // the seat, then a listing by time and the namespace weights, in that
+    // one order (search-page.ts rankPage).
+    const page = rankPage(out, plan, seat)
+    if (page.adaptive !== null) opts?.onAdaptive?.(page.adaptive)
+    const hits = page.ranked
 
     // Fetch + decode content for the RETURNED hits only.
     const results: QueryResult[] = []
@@ -3888,9 +3871,14 @@ export class FlatStore implements MemoryStore {
       if (by) r.referencedBy = by
     }
 
-    const n = opts?.conversationWindow
-    if (n !== undefined && n > 0) this.attachWindows(results, n, hitInfo, this.scopeSql(opts, '', laneIds), clientFenceSql('metadata_json', opened))
-    return results
+    // D1918: the windows are claimed in the order the page RANKED, the better
+    // hit first, whatever order the reply lists it in.
+    const n = plan.window
+    const opened = eligible.opened
+    if (n > 0) this.attachWindows(results, n, hitInfo, this.scopeSql(opts, '', laneIds), clientFenceSql('metadata_json', opened))
+    if (page.listed === page.ranked) return results
+    const byId = new Map(results.map((r) => [r.nodeId, r]))
+    return page.listed.flatMap((h) => { const r = byId.get(h.nodeId); return r ? [r] : [] })
   }
 
   // ── conversation_window (W1-W9) ──────────────────────────────────────
@@ -4006,34 +3994,6 @@ export class FlatStore implements MemoryStore {
 
       hit.window = window
     }
-  }
-
-  /** D275 (amends D262): on a relevance-ordered search, each matching
-   *  chapter summary is placed above every matching bookmark that
-   *  precedes it in the ordered candidates; a stable pass. */
-  private placeChapters<T extends { metadata: Record<string, unknown> | null; sourceLabel: string | null }>(
-    hits: T[],
-    phrase: string | null | undefined,
-    sortBy: string,
-    enabled: boolean | undefined,
-  ): T[] {
-    if (!phrase || sortBy !== 'relevance' || enabled === false) return hits
-    return placeChaptersAboveBookmarks(hits, (h) => searchCheckpointKindOf(h.metadata, h.sourceLabel))
-  }
-
-  /** D374 as D1776 amends it: a lane-scoped relevance page of two or more
-   *  places gives its last place to `seat`, the newest of the lane's own
-   *  live pointers (never a bookmark) the search matched, the session's own
-   *  chain's first, unless the page already holds it; an older pointer on
-   *  the page does not stand in for it. Never the first place: a page of
-   *  one keeps its best hit. Never on a temporal listing and never past the
-   *  filters (query() picks `seat` from filtered matches only, and picks
-   *  none for a listing). No score or count changes: the seated entry keeps
-   *  its own score and the page its length. */
-  private seatOwnChapter<T extends { nodeId: string }>(ordered: T[], k: number, seat: T | null): T[] {
-    const page = ordered.slice(0, k)
-    if (seat === null || page.length < SEAT_MIN_PLACES || page.some((h) => h.nodeId === seat.nodeId)) return page
-    return [...page.slice(0, page.length - 1), seat]
   }
 
   private matchesMeta(

@@ -78,6 +78,26 @@ export function isToolsDoorRow(meta: Record<string, unknown> | null | undefined)
   return writtenThrough(meta) === 'tools'
 }
 
+/** How many imports deep `toolsDoorSql` follows a row's door;
+ *  `writtenThrough` follows every one. */
+export const DOOR_SQL_IMPORT_DEPTH = 3
+
+/**
+ * `isToolsDoorRow` as SQL over a metadata column `m`, for a reader that
+ * cannot parse each row (the search's score, D1916). The
+ * text test comes first: nearly no row names that door, and a row whose
+ * text does not hold it was not written through it at any depth
+ * (metadata_json is JSON.stringify's own text). Its limit: the door is
+ * followed through `DOOR_SQL_IMPORT_DEPTH` imports, so a row of the insert
+ * tool imported more times than that reads here as no row of the tool's.
+ */
+export function toolsDoorSql(m: string): string {
+  const doors = Array.from({ length: DOOR_SQL_IMPORT_DEPTH + 1 }, (_, hops) =>
+    `NULLIF(json_extract(${m}, '$${`.${HANDOFF_CLAIMS_KEY}`.repeat(hops)}.${DOOR_META_KEY}'), '${IMPORT_DOOR_VALUE}')`)
+  // CASE, not AND: it alone promises that the JSON is read only where the text holds the door.
+  return `(CASE WHEN instr(${m}, '"${DOOR_META_KEY}":"tools"') = 0 THEN 0 ELSE COALESCE(${doors.join(', ')}) IS 'tools' END)`
+}
+
 /**
  * D415: Antigravity CLI's PostToolUse, staged as the account of a call held
  * until its result is read from agy's transcript (hooks/agy.ts). The drain

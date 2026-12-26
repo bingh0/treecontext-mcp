@@ -18,14 +18,16 @@
  */
 import { appendFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { SERVED_RULE } from '../search-page.js'
 
-/** The MCP query surface's default recency fusion weight (owner ruling
+/** The MCP query surface's default recency fusion weight, read from the
+ *  served rule (search-page.ts, the one home of the number; owner ruling
  *  2026-08-01 at 0.5; lowered to 0.25 on 2026-10-10, D273/D274, when the
  *  mature-journal arm's recency sweep priced what 0.5 cost exact lookups
  *  of older rows: lookups 49.95% to 63.02% MRR@5, orientation unchanged).
  *  The library default stays 0. Explicit recency_weight: 0 opts a call
  *  out. */
-export const DEFAULT_RECENCY_WEIGHT = 0.25
+export const DEFAULT_RECENCY_WEIGHT = SERVED_RULE.recency
 
 /** The shadow arm's fusion weight when a caller explicitly opts out —
  *  measures what the default would have served, so it follows the

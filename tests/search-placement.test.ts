@@ -13,7 +13,8 @@ import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
 import { createServer } from '../src/server/server.js'
 import { parseToolResult } from './helpers/mcp-result.js'
-import { placeChaptersAboveBookmarks, searchCheckpointKindOf, type CheckpointKind } from '../src/checkpoints.js'
+import { searchCheckpointKindOf, type CheckpointKind } from '../src/checkpoints.js'
+import { placeChaptersAboveBookmarks } from '../src/search-page.js'
 
 describe('placeChaptersAboveBookmarks: a stable pass', () => {
   const kinds: Record<string, CheckpointKind | null> = { C1: 'chapter', C2: 'chapter', B1: 'bookmark', B2: 'bookmark' }

@@ -15,7 +15,7 @@
  * shared with the charter suite's journal-recall scenarios). Queries run
  * through `store.query` at the SERVED defaults, mirroring what the MCP
  * query tool does for a call that names no recency: recency fusion at
- * DEFAULT_RECENCY_WEIGHT, default role weights. The scored list is the
+ * recency (search-page.ts SERVED_RULE.recency), default role weights. The scored list is the
  * first five; the served top_k default is 3, and fusion's candidate pool
  * is 50 at either, so the first three here are what the tool returns.
  * The conversation window the tool attaches is left off: it decorates
@@ -33,7 +33,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { openNodeSqlite } from '../../src/persistence/node-sqlite.js'
 import { decodeContent } from '../../src/persistence/content-codec.js'
 import { FlatStore } from '../../src/flat-store.js'
-import { DEFAULT_RECENCY_WEIGHT } from '../../src/server/query-telemetry.js'
+import { SERVED_RULE } from '../../src/search-page.js'
 import { DEFAULT_ROLE_WEIGHTS } from '../../src/persistence/fts.js'
 import type { RoleWeights } from '../../src/core/types.js'
 import { recallAtK, reciprocalRank, type Relevance } from '../lib/metrics.js'
@@ -121,7 +121,7 @@ export async function scoreMatureJournal(opts: {
   max?: number | undefined
   mutation?: Mutation | undefined
   roleWeights?: RoleWeights | undefined
-  /** Defaults to the served DEFAULT_RECENCY_WEIGHT; 0 is pure lexical. */
+  /** Defaults to the served recency (SERVED_RULE.recency); 0 is pure lexical. */
   recencyWeight?: number | undefined
   /** How deep `deepRanked` reads (default 5: no deep query). */
   depth?: number | undefined
@@ -158,7 +158,7 @@ export async function scoreMatureJournal(opts: {
       const ctx = { cluster: q.kind }
       const text = opts.mutation?.onQuery ? opts.mutation.onQuery(q.text, ctx) : q.text
       const queryOpts = {
-        recencyWeight: opts.recencyWeight ?? DEFAULT_RECENCY_WEIGHT,
+        recencyWeight: opts.recencyWeight ?? SERVED_RULE.recency,
         ...(opts.roleWeights ? { roleWeights: opts.roleWeights } : {}),
       }
       const hits = await store.query(text, { topK: 5, ...queryOpts })
@@ -240,7 +240,7 @@ export const matureJournal: Arm = {
       `${rows}, every captured row made through the real hooks and drain; ` +
       'queries built from the generator\'s own content, sliced by kind, scored at the served defaults ' +
       `(role weights user ${DEFAULT_ROLE_WEIGHTS.user}, assistant ${DEFAULT_ROLE_WEIGHTS.assistant}, tool ${DEFAULT_ROLE_WEIGHTS.tool}, ` +
-      `note ${DEFAULT_ROLE_WEIGHTS.note}; recency ${DEFAULT_RECENCY_WEIGHT}; live chapters placed above bookmarks after fusion, D275)`
+      `note ${DEFAULT_ROLE_WEIGHTS.note}; recency ${SERVED_RULE.recency}; live chapters placed above bookmarks after fusion, D275)`
   },
 
   async corpus(opts: { max?: number | undefined }): Promise<ArmCorpus> {

@@ -1,0 +1,737 @@
+[
+ {
+  "name": "s1 table [weights.user]: 1.0 is 0.9",
+  "file": "src/search-page.ts",
+  "find": "  weights: { user: 1.0, note: 1.0, summary: 0.25, assistant: 0.25, tool: 0.1 },\n",
+  "replace": "  weights: { user: 0.9, note: 1.0, summary: 0.25, assistant: 0.25, tool: 0.1 },\n",
+  "test": "tests/search-page-differential.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 table [weights.note]: 1.0 is 0.9",
+  "file": "src/search-page.ts",
+  "find": "  weights: { user: 1.0, note: 1.0, summary: 0.25, assistant: 0.25, tool: 0.1 },\n",
+  "replace": "  weights: { user: 1.0, note: 0.9, summary: 0.25, assistant: 0.25, tool: 0.1 },\n",
+  "test": "tests/search-page-differential.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 table [weights.summary]: 0.25 is 0.5",
+  "file": "src/search-page.ts",
+  "find": "  weights: { user: 1.0, note: 1.0, summary: 0.25, assistant: 0.25, tool: 0.1 },\n",
+  "replace": "  weights: { user: 1.0, note: 1.0, summary: 0.5, assistant: 0.25, tool: 0.1 },\n",
+  "test": "tests/search-page-differential.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 table [weights.assistant]: 0.25 is 0.3",
+  "file": "src/search-page.ts",
+  "find": "  weights: { user: 1.0, note: 1.0, summary: 0.25, assistant: 0.25, tool: 0.1 },\n",
+  "replace": "  weights: { user: 1.0, note: 1.0, summary: 0.25, assistant: 0.3, tool: 0.1 },\n",
+  "test": "tests/search-page-differential.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 table [weights.tool]: 0.1 is 0.2",
+  "file": "src/search-page.ts",
+  "find": "  weights: { user: 1.0, note: 1.0, summary: 0.25, assistant: 0.25, tool: 0.1 },\n",
+  "replace": "  weights: { user: 1.0, note: 1.0, summary: 0.25, assistant: 0.25, tool: 0.2 },\n",
+  "test": "tests/search-page-differential.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 table [recency]: the served recency is 0.1",
+  "file": "src/search-page.ts",
+  "find": "  recency: 0.25,\n",
+  "replace": "  recency: 0.1,\n",
+  "test": "tests/search-page-differential.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 table [fusionConstant]: 61",
+  "file": "src/search-page.ts",
+  "find": "  fusionConstant: 60,\n",
+  "replace": "  fusionConstant: 61,\n",
+  "test": "tests/search-page-differential.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 table [fusionTie]: no two scores share a rank",
+  "file": "src/search-page.ts",
+  "find": "  fusionTie: 1e-9,\n",
+  "replace": "  fusionTie: 0,\n",
+  "test": "tests/search-page.test.ts",
+  "filter": "scores closer than the tie share a rank",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 table [pageSize]: a page of four",
+  "file": "src/search-page.ts",
+  "find": "  pageSize: 3,\n",
+  "replace": "  pageSize: 4,\n",
+  "test": "tests/search-page-differential.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 table [window]: one neighbour each side",
+  "file": "src/search-page.ts",
+  "find": "  window: 2,\n",
+  "replace": "  window: 1,\n",
+  "test": "tests/search-page-differential.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 table [adaptiveCeilingPages]: two pages",
+  "file": "src/search-page.ts",
+  "find": "  adaptiveCeilingPages: 3,\n",
+  "replace": "  adaptiveCeilingPages: 2,\n",
+  "test": "tests/search-page-differential.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 table [pool.perPlace]: 3",
+  "file": "src/search-page.ts",
+  "find": "  pool: { perPlace: 4, least: 50, perCeilingPlace: 2, siftedPerPlace: 5, siftedLeast: 200 },\n",
+  "replace": "  pool: { perPlace: 3, least: 50, perCeilingPlace: 2, siftedPerPlace: 5, siftedLeast: 200 },\n",
+  "test": "tests/search-page-differential.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 table [pool.least]: 40",
+  "file": "src/search-page.ts",
+  "find": "  pool: { perPlace: 4, least: 50, perCeilingPlace: 2, siftedPerPlace: 5, siftedLeast: 200 },\n",
+  "replace": "  pool: { perPlace: 4, least: 40, perCeilingPlace: 2, siftedPerPlace: 5, siftedLeast: 200 },\n",
+  "test": "tests/search-page-differential.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 table [pool.perCeilingPlace]: 1",
+  "file": "src/search-page.ts",
+  "find": "  pool: { perPlace: 4, least: 50, perCeilingPlace: 2, siftedPerPlace: 5, siftedLeast: 200 },\n",
+  "replace": "  pool: { perPlace: 4, least: 50, perCeilingPlace: 1, siftedPerPlace: 5, siftedLeast: 200 },\n",
+  "test": "tests/search-page-differential.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 table [pool.siftedPerPlace]: 4",
+  "file": "src/search-page.ts",
+  "find": "  pool: { perPlace: 4, least: 50, perCeilingPlace: 2, siftedPerPlace: 5, siftedLeast: 200 },\n",
+  "replace": "  pool: { perPlace: 4, least: 50, perCeilingPlace: 2, siftedPerPlace: 4, siftedLeast: 200 },\n",
+  "test": "tests/search-page-differential.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 table [pool.siftedLeast]: 100",
+  "file": "src/search-page.ts",
+  "find": "  pool: { perPlace: 4, least: 50, perCeilingPlace: 2, siftedPerPlace: 5, siftedLeast: 200 },\n",
+  "replace": "  pool: { perPlace: 4, least: 50, perCeilingPlace: 2, siftedPerPlace: 5, siftedLeast: 100 },\n",
+  "test": "tests/search-page-differential.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 table [chapterOverBookmark]: no chapter is placed",
+  "file": "src/search-page.ts",
+  "find": "  chapterOverBookmark: true,\n",
+  "replace": "  chapterOverBookmark: false,\n",
+  "test": "tests/search-page-differential.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 table [seat]: no seat",
+  "file": "src/search-page.ts",
+  "find": "  seat: { minPlaces: 2 },\n",
+  "replace": "  seat: null,\n",
+  "test": "tests/search-page-differential.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 table [commonWords.minRows]: no word is set aside in a store this small",
+  "file": "src/search-page.ts",
+  "find": "  commonWords: { minRows: 256, share: 0.5 },\n",
+  "replace": "  commonWords: { minRows: 100000, share: 0.5 },\n",
+  "test": "tests/search-page-differential.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 table [commonWords.share]: a word nine rows in ten hold is kept",
+  "file": "src/search-page.ts",
+  "find": "  commonWords: { minRows: 256, share: 0.5 },\n",
+  "replace": "  commonWords: { minRows: 256, share: 0.95 },\n",
+  "test": "tests/search-page-differential.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 table [library recency]: the library gets the served recency",
+  "file": "src/search-page.ts",
+  "find": "export const LIBRARY_RULE: RankingRule = frozen({ ...SERVED_RULE, recency: 0, pageSize: 5, window: 0 })\n",
+  "replace": "export const LIBRARY_RULE: RankingRule = frozen({ ...SERVED_RULE, pageSize: 5, window: 0 })\n",
+  "test": "tests/search-page-differential.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 table [library pageSize]: the library's page is the served one",
+  "file": "src/search-page.ts",
+  "find": "export const LIBRARY_RULE: RankingRule = frozen({ ...SERVED_RULE, recency: 0, pageSize: 5, window: 0 })\n",
+  "replace": "export const LIBRARY_RULE: RankingRule = frozen({ ...SERVED_RULE, recency: 0, window: 0 })\n",
+  "test": "tests/search-page-differential.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 table [library window]: the library gets windows",
+  "file": "src/search-page.ts",
+  "find": "export const LIBRARY_RULE: RankingRule = frozen({ ...SERVED_RULE, recency: 0, pageSize: 5, window: 0 })\n",
+  "replace": "export const LIBRARY_RULE: RankingRule = frozen({ ...SERVED_RULE, recency: 0, pageSize: 5 })\n",
+  "test": "tests/search-page-differential.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 order [2 after 3]: the adaptive count reads the placed order",
+  "file": "src/search-page.ts",
+  "find": "    adaptive = countAdaptive(ordered, plan.places, plan.adaptiveCeiling, plan.recency > 0, plan.rule)\n",
+  "replace": "    adaptive = countAdaptive(plan.placement ? placeChaptersAboveBookmarks(ordered, (c) => c.checkpoint) : ordered, plan.places, plan.adaptiveCeiling, plan.recency > 0, plan.rule)\n",
+  "test": "tests/search-page.test.ts",
+  "filter": "a chapter lifted above a bookmark does not change the count",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 order [2 after 3], through the journal",
+  "file": "src/search-page.ts",
+  "find": "    adaptive = countAdaptive(ordered, plan.places, plan.adaptiveCeiling, plan.recency > 0, plan.rule)\n",
+  "replace": "    adaptive = countAdaptive(plan.placement ? placeChaptersAboveBookmarks(ordered, (c) => c.checkpoint) : ordered, plan.places, plan.adaptiveCeiling, plan.recency > 0, plan.rule)\n",
+  "test": "tests/search-page-differential.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 order [3 before 1]: chapters are placed on the lexical order, then fused",
+  "file": "src/search-page.ts",
+  "find": "  if (plan.placement) ordered = placeChaptersAboveBookmarks(ordered, (c) => c.checkpoint)\n",
+  "replace": "  if (plan.placement) ordered = plan.recency > 0 ? fuseRecency(placeChaptersAboveBookmarks(candidates, (c) => c.checkpoint), plan.recency, plan.rule) : placeChaptersAboveBookmarks(ordered, (c) => c.checkpoint)\n",
+  "test": "tests/search-page.test.ts",
+  "filter": "it runs on the fused order",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 order [3 after 4]: the page is cut, then chapters are placed on it",
+  "file": "src/search-page.ts",
+  "find": "  if (plan.placement) ordered = placeChaptersAboveBookmarks(ordered, (c) => c.checkpoint)\n",
+  "replace": "  if (plan.placement) ordered = placeChaptersAboveBookmarks(ordered.slice(0, places), (c) => c.checkpoint)\n",
+  "test": "tests/search-page.test.ts",
+  "filter": "a chapter behind a bookmark is placed just above it",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 order [3 after 4], through the journal",
+  "file": "src/search-page.ts",
+  "find": "  if (plan.placement) ordered = placeChaptersAboveBookmarks(ordered, (c) => c.checkpoint)\n",
+  "replace": "  if (plan.placement) ordered = placeChaptersAboveBookmarks(ordered.slice(0, places), (c) => c.checkpoint)\n",
+  "test": "tests/search-page-differential.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 order [5 before 4]: the seat is given before the cut",
+  "file": "src/search-page.ts",
+  "find": "  const ranked = seatLast(ordered.slice(0, places), seat, plan.rule.seat?.minPlaces ?? Number.POSITIVE_INFINITY)\n",
+  "replace": "  const ranked = seatLast(ordered, seat, plan.rule.seat?.minPlaces ?? Number.POSITIVE_INFINITY).slice(0, places)\n",
+  "test": "tests/search-page.test.ts",
+  "filter": "the seat takes the last place of the cut page",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 order [5 before 3]: the seat is given, then chapters are placed over it",
+  "file": "src/search-page.ts",
+  "find": "  const ranked = seatLast(ordered.slice(0, places), seat, plan.rule.seat?.minPlaces ?? Number.POSITIVE_INFINITY)\n",
+  "replace": "  const ranked = plan.placement ? placeChaptersAboveBookmarks(seatLast(ordered.slice(0, places), seat, plan.rule.seat?.minPlaces ?? Number.POSITIVE_INFINITY), (c) => c.checkpoint) : seatLast(ordered.slice(0, places), seat, plan.rule.seat?.minPlaces ?? Number.POSITIVE_INFINITY)\n",
+  "test": "tests/search-page.test.ts",
+  "filter": "the one order of the stages",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 order [6 chooses]: a listing by time takes the first candidates in time",
+  "file": "src/search-page.ts",
+  "find": "  let listed = plan.listing !== null ? listByTime(ranked, plan.listing) : ranked\n",
+  "replace": "  let listed = plan.listing !== null ? listByTime(candidates, plan.listing).slice(0, places) : ranked\n",
+  "test": "tests/search-page.test.ts",
+  "filter": "the same entries a relevance page holds",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 order [6 chooses], through the journal",
+  "file": "src/search-page.ts",
+  "find": "  let listed = plan.listing !== null ? listByTime(ranked, plan.listing) : ranked\n",
+  "replace": "  let listed = plan.listing !== null ? listByTime(candidates, plan.listing).slice(0, places) : ranked\n",
+  "test": "tests/search-page-differential.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 order [7 before 6]: the namespaces re-rank, then the page is listed by time",
+  "file": "src/search-page.ts",
+  "find": "  let listed = plan.listing !== null ? listByTime(ranked, plan.listing) : ranked\n  if (plan.namespaceWeights !== null) listed = weighNamespaces(listed, plan.namespaceWeights)\n",
+  "replace": "  let listed: T[] = plan.namespaceWeights !== null ? weighNamespaces(ranked, plan.namespaceWeights) : ranked\n  if (plan.listing !== null) listed = listByTime(listed, plan.listing)\n",
+  "test": "tests/search-page.test.ts",
+  "filter": "it orders by the weighted score alone",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 order [7 before 6], through the journal",
+  "file": "src/search-page.ts",
+  "find": "  let listed = plan.listing !== null ? listByTime(ranked, plan.listing) : ranked\n  if (plan.namespaceWeights !== null) listed = weighNamespaces(listed, plan.namespaceWeights)\n",
+  "replace": "  let listed: T[] = plan.namespaceWeights !== null ? weighNamespaces(ranked, plan.namespaceWeights) : ranked\n  if (plan.listing !== null) listed = listByTime(listed, plan.listing)\n",
+  "test": "tests/search-page-differential.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 order [7 before 4]: the namespaces re-rank the candidates, then the page is cut",
+  "file": "src/search-page.ts",
+  "find": "  if (plan.namespaceWeights !== null) listed = weighNamespaces(listed, plan.namespaceWeights)\n",
+  "replace": "  if (plan.namespaceWeights !== null) listed = weighNamespaces(ordered, plan.namespaceWeights).slice(0, places)\n",
+  "test": "tests/search-page.test.ts",
+  "filter": "it moves no entry on or off the page",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 order [7 before 4], through the journal",
+  "file": "src/search-page.ts",
+  "find": "  if (plan.namespaceWeights !== null) listed = weighNamespaces(listed, plan.namespaceWeights)\n",
+  "replace": "  if (plan.namespaceWeights !== null) listed = weighNamespaces(ordered, plan.namespaceWeights).slice(0, places)\n",
+  "test": "tests/search-page-differential.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 order [7 keeps the seat]: the namespaces leave the last place alone",
+  "file": "src/search-page.ts",
+  "find": "  if (plan.namespaceWeights !== null) listed = weighNamespaces(listed, plan.namespaceWeights)\n",
+  "replace": "  if (plan.namespaceWeights !== null) listed = seat !== null && listed[listed.length - 1] === seat ? [...weighNamespaces(listed.slice(0, -1), plan.namespaceWeights), seat] : weighNamespaces(listed, plan.namespaceWeights)\n",
+  "test": "tests/search-page.test.ts",
+  "filter": "it orders by the weighted score alone",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 plan [recency, adaptive]: an adaptive call gets the served recency",
+  "file": "src/search-page.ts",
+  "find": "  return ask.recencyWeight ?? (ask.adaptive || ask.listing !== undefined ? 0 : rule.recency)\n",
+  "replace": "  return ask.recencyWeight ?? (ask.listing !== undefined ? 0 : rule.recency)\n",
+  "test": "tests/search-page-differential.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 plan [recency, listing]: a listing by time gets the served recency",
+  "file": "src/search-page.ts",
+  "find": "  return ask.recencyWeight ?? (ask.adaptive || ask.listing !== undefined ? 0 : rule.recency)\n",
+  "replace": "  return ask.recencyWeight ?? (ask.adaptive ? 0 : rule.recency)\n",
+  "test": "tests/search-page-differential.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 plan [ranked]: candidates taken by time are fused",
+  "file": "src/search-page.ts",
+  "find": "  const ranked = facts.words && order === 'relevance'\n",
+  "replace": "  const ranked = facts.words\n",
+  "test": "tests/search-page-differential.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 plan [listing places]: a listing by time has its chapters placed and its seat",
+  "file": "src/search-page.ts",
+  "find": "  const placed = ranked && ask.chapterPlacement !== false && listing === null\n",
+  "replace": "  const placed = ranked && ask.chapterPlacement !== false\n",
+  "test": "tests/search-page-differential.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 plan [seat on a page that may grow]: an adaptive page is judged by its budget",
+  "file": "src/search-page.ts",
+  "find": "(adaptive ? ceiling : places) >= rule.seat.minPlaces,\n",
+  "replace": "places >= rule.seat.minPlaces,\n",
+  "test": "tests/search-page.test.ts",
+  "filter": "the seat is looked for only in a lane",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 plan [namespace weights that name nothing]: an empty set re-ranks",
+  "file": "src/search-page.ts",
+  "find": "ask.namespaceWeights !== undefined && Object.keys(ask.namespaceWeights).length > 0 ? ask.namespaceWeights : null,\n",
+  "replace": "ask.namespaceWeights !== undefined ? ask.namespaceWeights : null,\n",
+  "test": "tests/search-page.test.ts",
+  "filter": "namespace weights that name nothing are no stage",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 fusion [ties by position]: equal scores do not share a rank",
+  "file": "src/search-page.ts",
+  "find": "    if (i > 0 && lexical[i]!.similarity < lexical[i - 1]!.similarity - rule.fusionTie) rank = i\n",
+  "replace": "    rank = i\n",
+  "test": "tests/search-page.test.ts",
+  "filter": "equal strength: the newer first",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 namespaces [a namespace not named]: weighs nothing",
+  "file": "src/search-page.ts",
+  "find": "    const w = ns !== null && weights[ns] !== undefined ? weights[ns]! : 1.0\n",
+  "replace": "    const w = ns !== null && weights[ns] !== undefined ? weights[ns]! : 0\n",
+  "test": "tests/search-page.test.ts",
+  "filter": "each hit by its score times its namespace",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 wiring [the query tool's rule]: the tool hands the store no rule",
+  "file": "src/server/server.ts",
+  "find": "          rule: SERVED_RULE,\n",
+  "replace": "          // taken out by the mutant\n",
+  "test": "tests/search-page-differential.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 wiring [the library's rule]: a call that names no rule gets the served one",
+  "file": "src/flat-store.ts",
+  "find": "    const rule = opts?.rule ?? LIBRARY_RULE\n",
+  "replace": "    const rule = opts?.rule ?? SERVED_RULE\n",
+  "test": "tests/search-page-differential.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 wiring [windows]: the windows are claimed in the order the reply lists",
+  "file": "src/flat-store.ts",
+  "find": "    const hits = page.ranked\n",
+  "replace": "    const hits = page.listed\n",
+  "test": "tests/search-page-differential.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 wiring [the listing]: the reply is returned as ranked",
+  "file": "src/flat-store.ts",
+  "find": "    if (page.listed === page.ranked) return results\n",
+  "replace": "    if (page.listed !== null) return results\n",
+  "test": "tests/search-page-differential.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 wiring [the adaptive decision]: the reply is not told the count",
+  "file": "src/flat-store.ts",
+  "find": "    if (page.adaptive !== null) opts?.onAdaptive?.(page.adaptive)\n",
+  "replace": "    // taken out by the mutant\n",
+  "test": "tests/search-page-differential.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 wiring [the listing reaches the store]: sort_by is not handed on",
+  "file": "src/server/server.ts",
+  "find": "        if (sort_by === 'chronological' || sort_by === 'reverse_chronological') queryOpts.listing = sort_by\n",
+  "replace": "        // taken out by the mutant\n",
+  "test": "tests/search-page-differential.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 wiring [the namespace weights reach the store]: namespace_weights is not handed on",
+  "file": "src/server/server.ts",
+  "find": "        if (namespace_weights) queryOpts.namespaceWeights = namespace_weights\n",
+  "replace": "        // taken out by the mutant\n",
+  "test": "tests/search-page-differential.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 wiring [the aside's words]: the aside sets no common word aside",
+  "file": "src/flat-store.ts",
+  "find": "    const phrase = this.matchOf(text, SERVED_RULE)\n",
+  "replace": "    const phrase = this.matchOf(text, { ...SERVED_RULE, commonWords: { minRows: Number.MAX_VALUE, share: 1 } })\n",
+  "test": "tests/search-page-differential.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 eligibility [the aside narrows by namespace]: the aside counts a namespace the search left out",
+  "file": "src/flat-store.ts",
+  "find": "      narrowed.params.push(...excludeNs)\n",
+  "replace": "      narrowed.params.push(...[...excludeNs].map(() => '\\u0000'))\n",
+  "test": "tests/search-page-differential.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 eligibility [time range]: the aside and the search forget `before`",
+  "file": "src/flat-store.ts",
+  "find": "        if (o.timeRange?.before !== undefined) { where.push('n.created_at <= ?'); params.push(o.timeRange.before) }\n",
+  "replace": "        // taken out by the mutant\n",
+  "test": "tests/search-page-differential.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 weights [the report's weight is read from the row]: every prose row weighs as a report",
+  "file": "src/persistence/fts.ts",
+  "find": "THEN ? WHEN ${summaryRowSql(`${n}metadata_json`)} THEN ? ELSE ? END`",
+  "replace": "THEN ? WHEN 1 THEN ? ELSE ? END`",
+  "test": "tests/search-page-weights.test.ts",
+  "filter": "a rule that weighs a report more lifts the reports",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 weights [the report's weight is read from the row]: no row weighs as a report",
+  "file": "src/persistence/fts.ts",
+  "find": "THEN ? WHEN ${summaryRowSql(`${n}metadata_json`)} THEN ? ELSE ? END`",
+  "replace": "THEN ? WHEN 0 THEN ? ELSE ? END`",
+  "test": "tests/search-page-weights.test.ts",
+  "filter": "over 2,000 rows",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 weights [the insert tool's row]: the kind alone makes a report",
+  "file": "src/persistence/fts-columns.ts",
+  "find": "  return `(json_extract(${m}, '$.kind') = '${SUBAGENT_SUMMARY_KIND}' AND NOT ${toolsDoorSql(m)})`\n",
+  "replace": "  return `(json_extract(${m}, '$.kind') = '${SUBAGENT_SUMMARY_KIND}')`\n",
+  "test": "tests/search-page-weights.test.ts",
+  "filter": "the insert tool's row keeps an agent's prose weight",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 weights [the door through imports]: only the row's own door is read",
+  "file": "src/persistence/capture-marks.ts",
+  "find": "  const doors = Array.from({ length: DOOR_SQL_IMPORT_DEPTH + 1 }, (_, hops) =>\n",
+  "replace": "  const doors = Array.from({ length: 1 }, (_, hops) =>\n",
+  "test": "tests/search-page-weights.test.ts",
+  "filter": "for every row of the prose column",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 weights [an import is no door]: an imported report reads as the import's",
+  "file": "src/persistence/capture-marks.ts",
+  "find": "'), '${IMPORT_DOOR_VALUE}')`)\n",
+  "replace": "'), 'none')`)\n",
+  "test": "tests/search-page-weights.test.ts",
+  "filter": "for every row of the prose column",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 weights [prose weighs the reports with it]: a call's prose weight leaves the reports where the rule has them",
+  "file": "src/persistence/fts.ts",
+  "find": "  const summary = overrides !== undefined && 'assistant' in overrides ? w.assistant : weights.summary\n",
+  "replace": "  const summary = weights.summary\n",
+  "test": "tests/search-page-weights.test.ts",
+  "filter": "a call that weighs an agent's prose weighs the reports with it",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 wiring [the telemetry's weight]: an adaptive call is recorded at the served recency",
+  "file": "src/server/server.ts",
+  "find": "        const effectiveRecency = recencyAsked(queryOpts, SERVED_RULE)\n",
+  "replace": "        const effectiveRecency = recencyAsked({ ...queryOpts, adaptive: false }, SERVED_RULE)\n",
+  "test": "tests/server/query-telemetry.test.ts",
+  "filter": "an adaptive query is served and recorded without the recency default",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 wiring [the shadow]: the shadow search is re-ranked by namespace",
+  "file": "src/server/server.ts",
+  "find": "              delete shadowOpts.namespaceWeights\n",
+  "replace": "              // taken out by the mutant\n",
+  "test": "tests/server/query-telemetry.test.ts",
+  "filter": "the shadow is the page as ranked",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 wiring [the shadow's weight]: the shadow of a fused reply keeps the reply's recency",
+  "file": "src/server/server.ts",
+  "find": "              const shadowOpts = { ...queryOpts, conversationWindow: 0, recencyWeight: shadowWeight }\n",
+  "replace": "              const shadowOpts = { ...queryOpts, conversationWindow: 0 }\n",
+  "test": "tests/server/query-telemetry.test.ts",
+  "filter": "the shadow of a fused reply is searched at no recency",
+  "note": "s1-one-ranking-function, 2026-12-26"
+ },
+ {
+  "name": "s1 table [adaptive.minConfidence]: a break of a fifth of the range is trusted",
+  "file": "src/search-page.ts",
+  "find": "  adaptive: { minConfidence: 0.25, positionLambda: 0.15, tieDelta: 0.08 },\n",
+  "replace": "  adaptive: { minConfidence: 0.2, positionLambda: 0.15, tieDelta: 0.08 },\n",
+  "test": "tests/search-page.test.ts",
+  "note": "s1-one-ranking-function, after the review (N1), 2026-12-26"
+ },
+ {
+  "name": "s1 table [adaptive.minConfidence]: a break of 26 in a hundred of the range is flat",
+  "file": "src/search-page.ts",
+  "find": "  adaptive: { minConfidence: 0.25, positionLambda: 0.15, tieDelta: 0.08 },\n",
+  "replace": "  adaptive: { minConfidence: 0.3, positionLambda: 0.15, tieDelta: 0.08 },\n",
+  "test": "tests/search-page.test.ts",
+  "note": "s1-one-ranking-function, after the review (N1), 2026-12-26"
+ },
+ {
+  "name": "s1 table [adaptive.positionLambda]: a late break pays twice the price (the review's mutant)",
+  "file": "src/search-page.ts",
+  "find": "  adaptive: { minConfidence: 0.25, positionLambda: 0.15, tieDelta: 0.08 },\n",
+  "replace": "  adaptive: { minConfidence: 0.25, positionLambda: 0.3, tieDelta: 0.08 },\n",
+  "test": "tests/search-page.test.ts",
+  "note": "s1-one-ranking-function, after the review (N1), 2026-12-26"
+ },
+ {
+  "name": "s1 table [adaptive.positionLambda]: a late break pays a little less, 0.14",
+  "file": "src/search-page.ts",
+  "find": "  adaptive: { minConfidence: 0.25, positionLambda: 0.15, tieDelta: 0.08 },\n",
+  "replace": "  adaptive: { minConfidence: 0.25, positionLambda: 0.14, tieDelta: 0.08 },\n",
+  "test": "tests/search-page.test.ts",
+  "note": "s1-one-ranking-function, after the review (N1), 2026-12-26"
+ },
+ {
+  "name": "s1 table [adaptive.positionLambda]: a late break pays a little more, 0.16",
+  "file": "src/search-page.ts",
+  "find": "  adaptive: { minConfidence: 0.25, positionLambda: 0.15, tieDelta: 0.08 },\n",
+  "replace": "  adaptive: { minConfidence: 0.25, positionLambda: 0.16, tieDelta: 0.08 },\n",
+  "test": "tests/search-page.test.ts",
+  "note": "s1-one-ranking-function, after the review (N1), 2026-12-26"
+ },
+ {
+  "name": "s1 table [adaptive.tieDelta]: a tie of 0.02 (the review's mutant)",
+  "file": "src/search-page.ts",
+  "find": "  adaptive: { minConfidence: 0.25, positionLambda: 0.15, tieDelta: 0.08 },\n",
+  "replace": "  adaptive: { minConfidence: 0.25, positionLambda: 0.15, tieDelta: 0.02 },\n",
+  "test": "tests/search-page.test.ts",
+  "note": "s1-one-ranking-function, after the review (N1), 2026-12-26"
+ },
+ {
+  "name": "s1 table [adaptive.tieDelta]: a tie a little narrower, 0.07",
+  "file": "src/search-page.ts",
+  "find": "  adaptive: { minConfidence: 0.25, positionLambda: 0.15, tieDelta: 0.08 },\n",
+  "replace": "  adaptive: { minConfidence: 0.25, positionLambda: 0.15, tieDelta: 0.07 },\n",
+  "test": "tests/search-page.test.ts",
+  "note": "s1-one-ranking-function, after the review (N1), 2026-12-26"
+ },
+ {
+  "name": "s1 table [adaptive.tieDelta]: a tie a little wider, 0.09",
+  "file": "src/search-page.ts",
+  "find": "  adaptive: { minConfidence: 0.25, positionLambda: 0.15, tieDelta: 0.08 },\n",
+  "replace": "  adaptive: { minConfidence: 0.25, positionLambda: 0.15, tieDelta: 0.09 },\n",
+  "test": "tests/search-page.test.ts",
+  "note": "s1-one-ranking-function, after the review (N1), 2026-12-26"
+ },
+ {
+  "name": "s1 wiring [the adaptive count's rule]: the count reads the served numbers whatever rule it is handed",
+  "file": "src/search-page.ts",
+  "find": "    : computeAdaptiveCount(ordered.map((c) => c.similarity), budget, ceiling, rule.adaptive)\n",
+  "replace": "    : computeAdaptiveCount(ordered.map((c) => c.similarity), budget, ceiling, SERVED_RULE.adaptive)\n",
+  "test": "tests/search-page.test.ts",
+  "note": "s1-one-ranking-function, after the review (N1), 2026-12-26"
+ },
+ {
+  "name": "s1 table [commonWords.minRows]: 257, a store of 256 rows sets no word aside (the review's mutant)",
+  "file": "src/search-page.ts",
+  "find": "  commonWords: { minRows: 256, share: 0.5 },\n",
+  "replace": "  commonWords: { minRows: 257, share: 0.5 },\n",
+  "test": "tests/search-page-common-words.test.ts",
+  "note": "s1-one-ranking-function, after the review (N2), 2026-12-26"
+ },
+ {
+  "name": "s1 table [commonWords.minRows]: 255, a store of 255 rows sets a word aside",
+  "file": "src/search-page.ts",
+  "find": "  commonWords: { minRows: 256, share: 0.5 },\n",
+  "replace": "  commonWords: { minRows: 255, share: 0.5 },\n",
+  "test": "tests/search-page-common-words.test.ts",
+  "note": "s1-one-ranking-function, after the review (N2), 2026-12-26"
+ },
+ {
+  "name": "s1 table [commonWords.share]: 0.51, a word 129 of 256 rows hold is kept",
+  "file": "src/search-page.ts",
+  "find": "  commonWords: { minRows: 256, share: 0.5 },\n",
+  "replace": "  commonWords: { minRows: 256, share: 0.51 },\n",
+  "test": "tests/search-page-common-words.test.ts",
+  "note": "s1-one-ranking-function, after the review (N2), 2026-12-26"
+ },
+ {
+  "name": "s1 table [commonWords.share]: 0.49, a word half the rows hold is set aside",
+  "file": "src/search-page.ts",
+  "find": "  commonWords: { minRows: 256, share: 0.5 },\n",
+  "replace": "  commonWords: { minRows: 256, share: 0.49 },\n",
+  "test": "tests/search-page-common-words.test.ts",
+  "note": "s1-one-ranking-function, after the review (N2), 2026-12-26"
+ },
+ {
+  "name": "s1 wiring [the common words' rule]: a search sets words aside by the library's rule whatever rule it is handed",
+  "file": "src/flat-store.ts",
+  "find": "    const phrase = this.matchOf(text, rule)\n",
+  "replace": "    const phrase = this.matchOf(text, LIBRARY_RULE)\n",
+  "test": "tests/search-page-common-words.test.ts",
+  "note": "s1-one-ranking-function, after the review (N2), 2026-12-26"
+ },
+ {
+  "name": "s1 wiring [the common words' edge]: a word exactly the share of the rows hold is set aside",
+  "file": "src/flat-store.ts",
+  "find": "    const kept = unique.filter((t) => dfs.get(t)! <= cutoff)\n",
+  "replace": "    const kept = unique.filter((t) => dfs.get(t)! < cutoff)\n",
+  "test": "tests/search-page-common-words.test.ts",
+  "note": "s1-one-ranking-function, after the review (N2), 2026-12-26"
+ },
+ {
+  "name": "s1 wiring [the common words' floor]: a store of exactly the floor sets no word aside",
+  "file": "src/flat-store.ts",
+  "find": "    if (total < rule.commonWords.minRows) return unique\n",
+  "replace": "    if (total <= rule.commonWords.minRows) return unique\n",
+  "test": "tests/search-page-common-words.test.ts",
+  "note": "s1-one-ranking-function, after the review (N2), 2026-12-26"
+ },
+ {
+  "name": "s1 a rule's weights [the check]: a rule's weights are not checked",
+  "file": "src/persistence/fts.ts",
+  "find": "  validateRuleWeights(weights)\n",
+  "replace": "  // taken out by the mutant\n",
+  "test": "tests/search-page-weights.test.ts",
+  "filter": "a rule's weights get the check",
+  "note": "s1-one-ranking-function, after the review (N3), 2026-12-26"
+ },
+ {
+  "name": "s1 a rule's weights [below]: a rule's negative weight is served",
+  "file": "src/persistence/fts.ts",
+  "find": "    const value = given?.[key]\n    if (typeof value !== 'number' || !Number.isFinite(value) || value < ROLE_WEIGHT_MIN || value > ROLE_WEIGHT_MAX) {\n",
+  "replace": "    const value = given?.[key]\n    if (typeof value !== 'number' || !Number.isFinite(value) || value > ROLE_WEIGHT_MAX) {\n",
+  "test": "tests/search-page-weights.test.ts",
+  "filter": "a rule's weights get the check",
+  "note": "s1-one-ranking-function, after the review (N3), 2026-12-26"
+ },
+ {
+  "name": "s1 a rule's weights [above]: a rule's weight past ten is served",
+  "file": "src/persistence/fts.ts",
+  "find": "    const value = given?.[key]\n    if (typeof value !== 'number' || !Number.isFinite(value) || value < ROLE_WEIGHT_MIN || value > ROLE_WEIGHT_MAX) {\n",
+  "replace": "    const value = given?.[key]\n    if (typeof value !== 'number' || !Number.isFinite(value) || value < ROLE_WEIGHT_MIN) {\n",
+  "test": "tests/search-page-weights.test.ts",
+  "filter": "a rule's weights get the check",
+  "note": "s1-one-ranking-function, after the review (N3), 2026-12-26"
+ },
+ {
+  "name": "s1 a rule's weights [no number]: a rule's weight that is not a number is served",
+  "file": "src/persistence/fts.ts",
+  "find": "    const value = given?.[key]\n    if (typeof value !== 'number' || !Number.isFinite(value) || value < ROLE_WEIGHT_MIN || value > ROLE_WEIGHT_MAX) {\n",
+  "replace": "    const value = given?.[key]\n    if (typeof value !== 'number' || value < ROLE_WEIGHT_MIN || value > ROLE_WEIGHT_MAX) {\n",
+  "test": "tests/search-page-weights.test.ts",
+  "filter": "a rule's weights get the check",
+  "note": "s1-one-ranking-function, after the review (N3), 2026-12-26"
+ },
+ {
+  "name": "s1 a rule's weights [each of five]: a report's weight in a rule is not checked",
+  "file": "src/persistence/fts.ts",
+  "find": "const RULE_WEIGHT_KEYS = ['user', 'note', 'summary', 'assistant', 'tool'] as const",
+  "replace": "const RULE_WEIGHT_KEYS = ['user', 'note', 'assistant', 'tool'] as const",
+  "test": "tests/search-page-weights.test.ts",
+  "filter": "a rule's weights get the check",
+  "note": "s1-one-ranking-function, after the review (N3), 2026-12-26"
+ },
+ {
+  "name": "s1 the tables [frozen]: neither table is frozen",
+  "file": "src/search-page.ts",
+  "find": "  freeze(rule)\n  return rule\n",
+  "replace": "  return rule\n",
+  "test": "tests/search-page.test.ts",
+  "filter": "neither table can be written to",
+  "note": "s1-one-ranking-function, after the review (N4), 2026-12-26"
+ },
+ {
+  "name": "s1 the tables [frozen through]: a table's inner objects can be written to",
+  "file": "src/search-page.ts",
+  "find": "    for (const inner of Object.values(value)) freeze(inner)\n",
+  "replace": "    // taken out by the mutant\n",
+  "test": "tests/search-page.test.ts",
+  "filter": "neither table can be written to",
+  "note": "s1-one-ranking-function, after the review (N4), 2026-12-26"
+ },
+ {
+  "name": "s1 the tables [the library's]: the library's table can be written to",
+  "file": "src/search-page.ts",
+  "find": "export const LIBRARY_RULE: RankingRule = frozen({ ...SERVED_RULE, recency: 0, pageSize: 5, window: 0 })\n",
+  "replace": "export const LIBRARY_RULE: RankingRule = { ...SERVED_RULE, recency: 0, pageSize: 5, window: 0 }\n",
+  "test": "tests/search-page.test.ts",
+  "filter": "neither table can be written to",
+  "note": "s1-one-ranking-function, after the review (N4), 2026-12-26"
+ }
+]
