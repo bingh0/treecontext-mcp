@@ -142,7 +142,9 @@ export async function buildGeneratedStore(dbPath: string): Promise<GeneratedStor
     const session = sessions[i % sessions.length]!
     const topic = TOPICS[int(TOPICS.length)]!
     const at = startOf[session]! + Math.floor(rnd() * spanOf[session]!)
-    const text = `${sentence(topic, 6 + int(10))} r${String(i)}`
+    // Two words most rows hold, one in nearly all and one in some seven of ten: what the search sets aside as too common (D54).
+    const common = `${rnd() < 0.97 ? 'journal ' : ''}${rnd() < 0.7 ? 'entry ' : ''}`
+    const text = `${common}${sentence(topic, 6 + int(10))} r${String(i)}`
     const kind = i % 10
     if (kind < 3) {
       // Every thirteenth turn carries a key no SQL predicate can read (its name is no JSON path), for the filter that sifts the candidates.
@@ -274,6 +276,9 @@ const TEXTS = [
   'the next step',
   'r17',
   'zzpool',
+  'journal entry r17',
+  'entry r23 csrf',
+  'journal entry',
 ] as const
 
 /** Every option a caller of the query tool can give, one at a time and then mixed. */
