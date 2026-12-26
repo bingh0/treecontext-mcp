@@ -46,7 +46,6 @@
  */
 import { HANDOFF_LANE_PREFIX } from '../handoff.js'
 import { SUBAGENT_SUMMARY_KIND } from '../run-kinds.js'
-import { WORKER_AGENT_ID } from './leg-registry.js'
 import {
   hasRegistry, registryHasColumn, selfOf, CLIENT_KINDS, COMPACTION_SUMMARY_KIND, MAIN_WRITER, WORKTREE_WRITER_PREFIX, type RegistryHandle,
 } from './session-registry.js'
@@ -146,10 +145,10 @@ export type LaneReading = 'search' | 'trail'
  * sessions the registry never held) that carry a helper's agent id and
  * are not its report; never an import, never an undetermined writer's row.
  * Exactly the rows laneRowsSql's first part leaves out for being a
- * helper's trail, as one SQL predicate under the alias prefix `p`; and, of a
- * worker one of those sessions started, the client's summary of the worker's
- * own conversation (D1913), which 0.1.0-beta.5 left in the lane's search. The
- * rest of a worker's trail is not counted, as before.
+ * helper's trail, as one SQL predicate under the alias prefix `p`; and the
+ * trail of a worker one of those sessions started (D1928), its own subagents'
+ * with it: every entry of the worker's session but the reports, which the
+ * lane's search holds.
  */
 export function laneTrailsSql(db: RegistryHandle, lane: PlacedLane, p: string): LaneSql {
   const checkout = checkoutOfLane(lane)
@@ -167,19 +166,17 @@ export function laneTrailsSql(db: RegistryHandle, lane: PlacedLane, p: string): 
     ? `(${p}session_key IS NULL OR ${p}session_key NOT IN (SELECT sh.session_id FROM session_registry sh))`
     : '1'
   const notImported = `substr(COALESCE(${p}session_key, ''), 1, ${HANDOFF_LANE_PREFIX.length}) != '${HANDOFF_LANE_PREFIX}'`
-  // D1913: an entry an earlier release kept in a worker's own session names
-  // no agent; a worker's subagent's names that subagent and is not the worker's.
+  // An entry an earlier release kept in a worker's own session names no agent (D1913).
   let workers = ''
   if (registry && registryHasColumn(db, 'kind') && registryHasColumn(db, 'parent_session')) {
-    workers = ` OR (${p}session_key IN (SELECT sw.session_id FROM session_registry sw WHERE sw.kind = 'worker' AND sw.parent_session IN (${placed}))`
-      + ` AND ${j('kind')} = '${COMPACTION_SUMMARY_KIND}' AND COALESCE(${j('_writer_agent_id')}, '${WORKER_AGENT_ID}') = '${WORKER_AGENT_ID}')`
+    workers = ` OR ${p}session_key IN (SELECT sw.session_id FROM session_registry sw WHERE sw.kind = 'worker' AND sw.parent_session IN (${placed}))`
     if (!isMain) params.push(checkout)
   }
   const notReport = `COALESCE(${j('kind')}, '') NOT IN (${LANE_OWN_KINDS.map((k) => `'${k}'`).join(', ')})`
   const notUnknown = `COALESCE(${j('_writer_src')}, '') != 'unregistered'`
   return {
-    sql: `(${notUnknown} AND ${notImported} AND (((${p}session_key IN (${placed})${isMain ? ` OR ${neverHeld}` : ''})`
-      + ` AND ${j('_writer_agent_id')} IS NOT NULL AND ${notReport})${workers}))`,
+    sql: `(${notUnknown} AND ${notImported} AND ${notReport} AND (((${p}session_key IN (${placed})${isMain ? ` OR ${neverHeld}` : ''})`
+      + ` AND ${j('_writer_agent_id')} IS NOT NULL)${workers}))`,
     params,
   }
 }

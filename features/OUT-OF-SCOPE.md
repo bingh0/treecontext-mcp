@@ -2094,6 +2094,23 @@ re-decided, and the previous text is in git history.
   from workflow-identical-notes in its recorded order, as does the
   import scenario of D796's third edge, its file holding a control note
   that must land once. (D802, D835, D836, 2026-11-21)
+- **A search's reply names where else to look, and counts nothing** —
+  five bound scenarios, changed where the owner's ruling of 2026-12-26
+  ended their sentence (D1925 amends D834). journal-workflow-reading "a
+  match held only in a subagent's trail does not come back as a bare empty
+  result": "says 1 more match lies in the lane" reads "names the lane ...
+  and says that its best entry holds 1 of the 1 word" (rewords); "the
+  breadcrumbs and the count line go to a session's own agent and to no
+  subagent" and "a search whose caller cannot be told is answered as the
+  session's own agent's": every search of them carries one word more, held
+  by "agent-a17" and by no hit, since a trail that only repeats the words
+  the page holds is no longer named (rewords). journal-orchestration "a
+  subagent's compaction summary is found in the subagent's own lane, not
+  in its session's" and "a worker's own compaction summary is found in the
+  worker's lane, not in the lane of the session that started it": the
+  reply "counts it" reads "names that lane as holding more of them than
+  any hit" (rewords; D1928 amends D1913). Four scenarios are new.
+  (D1925, D1926, D1927, D1928, 2026-12-26)
 
 ---
 

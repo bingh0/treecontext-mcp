@@ -9,12 +9,13 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
   packet section on them, each subagent "not yet ended" named; when the
   packet would overflow the briefs, then the names, then the runs least
   recently heard from give way, never the chapter or the bookmark. A read
-  of a run explains its own counts at any size. An ordinary search leaves
-  breadcrumbs and a count of lanes with no summary; a subagent's own search
+  of a run explains its own counts at any size. An ordinary search names the
+  lane that holds more of its words than any hit, and counts the lanes with
+  no summary; a subagent's own search
   stays in its lane and launch. Exports leave the script's replies and
   prompts out unless asked; a harness reads a workflow's run as its own.
 
-  Rulings D369, D479, D481, D491, D496, D498, D522, D539, D545, D551, D554, D556, D567, D573, D589, D590, D591, D630, D631, D646 of the beta.5 interview, 2026-11-15 to 2026-11-18.
+  Rulings D369, D479, D481, D491, D496, D498, D522, D539, D545, D551, D554, D556, D567, D573, D589, D590, D591, D630, D631, D646 of the beta.5 interview, 2026-11-15 to 2026-11-18; D1925 to D1929 of 2026-12-26.
   Every Then here reads a hook's emitted context, a tool's reply, an exported file or the store, never a live reply.
 
   @D496
@@ -284,11 +285,49 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
     When the main agent searches "CSRF token mismatch" without asking for the whole store
     Then the main agent's search reply says no match lies anywhere in the store
 
-  @D552
+  @D552 @D1925
   Scenario: a match held only in a subagent's trail does not come back as a bare empty result
     Given the finished workflow run "r7" whose subagent "agent-a17" holds the only match for "visible", in a tool call's output
     When the main agent searches "visible" without asking for the whole store
-    Then the main agent's search reply says 1 more match lies in the lane "agent-a17" of the run "r7"
+    Then the main agent's search reply names the lane "agent-a17" of the run "r7", and says that its best entry holds 1 of the 1 word searched for
+
+  # The words of the four scenarios below are a recording's (r-search-3,
+  # 2.1.332): its developer never typed "amber gasket mismatch", which its
+  # subagents read from a file, so the main lane holds none of the three words
+  # until the main agent's notes do.
+  @D1925 @D1926
+  Scenario: a helper's entry that holds more of the words than any hit is named first, though the page is full
+    Given a finished workflow run of 2 subagents, each of which read "amber gasket mismatch" from a file and echoed it, no row of the main agent's holding any of the three words
+    And the main agent's notes "the gasket drawing is filed" and "a mismatch in the totals"
+    When the main agent searches "amber gasket mismatch" for a page of two
+    Then the main agent's search reply returns those two notes as its hits
+    And the search reply names the 2 subagents' lanes, each with its run, the way to search that one lane and the way to read the run, and says that its best entry holds 3 of the 3 words searched for
+    And the search reply says nothing more of "amber", which no hit holds and those lanes do
+    And the search reply counts no matches, in no trail and in no run
+
+  @D1925
+  Scenario: trails that only repeat words the page already answers are not named
+    Given a finished workflow run of 2 subagents, each of which read "amber gasket mismatch" from a file and echoed it, no row of the main agent's holding any of the three words
+    And the main agent's notes "amber gasket mismatch: the supplier sent the old part" and "a mismatch in the totals"
+    When the main agent searches "amber gasket mismatch" for a page of two
+    Then the main agent's search reply returns those two notes as its hits
+    And the search reply names no lane and no word, and ends with the line counting the lanes with no summary
+
+  @D1925 @D1927
+  Scenario: a rare word that no hit holds is answered with the best entry that holds it, and where it lies
+    Given a finished workflow run of 2 subagents, each of which read "amber gasket mismatch" from a file and echoed it, no row of the main agent's holding any of the three words
+    And the main agent's notes "the login form is wired", "the login form is reviewed" and "the cookie store is rewritten"
+    When the main agent searches "login form cookie" for a page of two
+    Then the main agent's search reply returns the first two of those notes as its hits
+    And the search reply says that no hit holds "cookie", and names the note "the cookie store is rewritten" by its id, in the search's own lane
+    And the search reply names no lane
+
+  @D1925 @D1926
+  Scenario: the orientation search names nowhere else to look
+    Given a finished workflow run of 2 subagents, one of which holds the words of the orientation search in a tool call's output
+    And the main agent's note "the next release waits", its lane holding no row with more of those words than that tool call
+    When the main agent makes the orientation search the instructions name, for a page of two
+    Then the search reply names no lane and no word, and ends with the line counting the lanes with no summary
 
   @D556 @D631
   Scenario Outline: every ordinary search reply ends with a count of <nosummary> lanes with no summary, <notended> not yet ended
@@ -346,29 +385,29 @@ Feature: Workflow reading — what a reader is handed about a dynamic workflow's
     When the main agent searches "login bug CSRF token"
     Then the main agent's search reply returns the row that says "CSRF token mismatch"
 
-  @D590
+  @D590 @D1929
   Scenario: the breadcrumbs and the count line go to a session's own agent and to no subagent
-    Given a session in the worktree "wt1" that launched the workflow run "r7", still going, whose subagent "agent-a17" echoed "CSRF token mismatch" in a tool call's output and stopped, the only subagent lane that holds a match for it
+    Given a session in the worktree "wt1" that launched the workflow run "r7", still going, whose subagent "agent-a17" echoed "CSRF token mismatch" in a tool call's output and stopped, the only subagent lane that holds a match for it, and the only entry of the store that holds "stdout" beside it
     And 2 subagent lanes of the worktree session's chain that have no summary and are not yet ended: the subagent "agent-a05" of the run "r7" and a third subagent of it
     And a tester subagent the Agent tool started
-    When the worktree session's own agent searches "CSRF token mismatch" without asking for the whole store
+    When the worktree session's own agent searches "CSRF token mismatch stdout" without asking for the whole store
     Then the worktree session's agent's search reply names "agent-a17" as a breadcrumb
     And that reply ends with the line counting 2 subagent lanes of the worktree session's chain with no summary
-    When the tester searches "CSRF token mismatch" without asking for more
+    When the tester searches "CSRF token mismatch stdout" without asking for more
     Then the reply the tester receives names no lane as a breadcrumb and carries no line counting lanes with no summary
-    When "agent-a05" reads the file "phrase.txt" and then searches "CSRF token mismatch" without asking for more
+    When "agent-a05" reads the file "phrase.txt" and then searches "CSRF token mismatch stdout" without asking for more
     Then the reply "agent-a05" receives names no lane as a breadcrumb and carries no line counting lanes with no summary
 
   @D646
   Scenario: a search whose caller cannot be told is answered as the session's own agent's
     Given a session whose own agent and the workflow run "r7" of 3 default subagents, among them "agent-a05", are live at once
-    And the main agent's note "Plan: trace the CSRF token mismatch in the login form and report it", the subagent "agent-a01"'s summary "CSRF token mismatch seen.", and the subagent "agent-a17"'s tool call whose output mentions "CSRF token mismatch"
+    And the main agent's note "Plan: trace the CSRF token mismatch in the login form and report it", the subagent "agent-a01"'s summary "CSRF token mismatch seen.", and the subagent "agent-a17"'s tool call whose output mentions "CSRF token mismatch" and whose description alone of these says "string"
     And 2 subagent lanes of that session's chain that have no summary
-    When a search for "CSRF token mismatch" comes from an agent of that session the journal cannot tell
+    When a search for "CSRF token mismatch string" comes from an agent of that session the journal cannot tell
     Then the search reply returns the note and the summary as hits, and no tool call of "agent-a17"
     And the search reply names "agent-a17" as a breadcrumb and ends with the line counting 2 subagent lanes of that session's chain with no summary
     And the search reply says the caller could not be told, and that this is why it was answered so
-    When "agent-a05" searches "CSRF token mismatch" and the journal can tell it is that default subagent
+    When "agent-a05" searches "CSRF token mismatch string" and the journal can tell it is that default subagent
     Then the reply "agent-a05" receives says its own lane and the launch of "r7" were searched, names no lane as a breadcrumb and carries no line counting lanes with no summary
 
   @D567

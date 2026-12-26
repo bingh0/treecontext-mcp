@@ -2,8 +2,8 @@
  * What a search returns while a workflow's subagents fill the journal
  * (unit 14: src/search-aside.ts, the query tool in src/server/server.ts,
  * FlatStore.subagentScopeFor, runScopeFor and searchAside): a default
- * subagent's scope (D545), the breadcrumbs into the helpers' trails
- * (D553), the plain word when nothing matched anywhere (D636), the count
+ * subagent's scope (D545), where else the reply says to look (D1925,
+ * search-names.test.ts for how it is decided), the plain word when nothing matched anywhere (D636), the count
  * line (D556, D662), the list of lanes with no summary (D556), the reply
  * of a subagent carrying neither (D590), and the caller that cannot be told
  * answered as the session's own agent (D646).
@@ -26,7 +26,7 @@ import { recordedSession, replayRecordedSession, clientRunFilesBeside } from './
 import { mcpOver, parseTool } from './journal/world.js'
 import { workflowLaunchOf } from '../src/workflow-runs.js'
 import {
-  countLine, composeBreadcrumbs, laneList, SEARCH_ASIDE_LIMIT, NOTHING_ANYWHERE, type TrailMatch, type RunLabels,
+  countLine, composeNames, emittedSize, laneList, SEARCH_ASIDE_LIMIT, NOTHING_ANYWHERE, MORE_TRAILS, MORE_WORDS, RUN_NOT_YET_KNOWN_DESC, IN_THIS_LANE, inAnotherLane, type AsideNames, type RunLabels,
 } from '../src/search-aside.js'
 import { lanesOfRun, endingOf, OUTCOME_WITH_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE, OUTCOME_NO_SUMMARY, subagentLanesOfStore, laneRowKey, type StoreLane } from '../src/subagent-endings.js'
 import { readRunCensus } from '../src/workflow-run-census.js'
@@ -50,7 +50,9 @@ const world = (): CaptureWorld => ({ defer: (f) => { defers.push(f) } })
 type Events = Array<Record<string, unknown>>
 type Reply = Record<string, unknown>
 interface Hit { nodeId: string; content: string; metadata: Record<string, unknown> }
-interface Crumbs { says: string; runs: Array<{ run?: string; label?: { text: string }; matches: number; lanes_holding_a_match: number; lanes: Array<{ agent_id: string; label?: { text: string }; type?: string; matches: number }> | string }>; more_runs?: string }
+interface Lane { agent_id?: string; worker_session?: string; type?: string; label?: { text: string; mark: string }; run?: string; run_not_yet_known?: string; best_entry: string; holds: string; search_lane: string; read_run?: string }
+interface Trails { says: string; lanes: Lane[]; more?: string }
+const lanesIn = (r: Reply): Lane[] => (r['trails'] as Trails | undefined)?.lanes ?? []
 
 const sessionOf = (events: Events): string => String(events.find((e) => e['hook_event_name'] === 'SessionStart')!['session_id'])
 const runsOf = (events: Events): string[] =>
@@ -91,50 +93,80 @@ describe('the count line (D556, D631, D662)', () => {
   })
 })
 
-describe('the breadcrumbs composed (D553): names give way to counts within the limit', () => {
+describe('the names composed (D1925, D1929), within the limit', () => {
   const noLabels = (): RunLabels => ({ run: null, lanes: new Map() })
-  const lanesOf = (run: string, n: number, prefix: string): TrailMatch[] =>
-    Array.from({ length: n }, (_, i) => ({ run, agent_id: `${prefix}${String(i).padStart(4, '0')}`, writer: `workflow-subagent@${prefix}${String(i).padStart(4, '0')}`, matches: 1 }))
+  const named = (o: Partial<AsideNames>): AsideNames => ({ of: 3, lanes: [], moreLanes: false, words: [], moreWords: false, tooCommon: [], orientation: [], ...o })
+  const inRun = (id: string, run: string | null = 'r7', writer = `workflow-subagent@${id}`) => ({ lane: { run, agent_id: id, writer }, held: 2, entry: `entry-of-${id}` })
+  const sizeOf = (c: Reply): number => Object.entries(c).reduce((n, [k, v]) => n + emittedSize(k, v), 0)
 
-  it('counts the 900 lanes of one run and names the 5 of another (composed: no recording holds 900)', () => {
-    const asked: string[] = []
-    const c = composeBreadcrumbs([...lanesOf('r7', 900, 'agent-a'), ...lanesOf('r8', 5, 'agent-b')], (r) => { asked.push(r); return noLabels() }, SEARCH_ASIDE_LIMIT) as unknown as Crumbs
-    expect(c.says).toBe('905 more matches lie in subagents\' trails, which this search does not return: 900 in the workflow run "r7", 5 in the workflow run "r8".')
-    expect(c.runs[0]).toMatchObject({ run: 'r7', matches: 900, lanes_holding_a_match: 900, lanes: 'counted, not named: 900 lanes hold a match, too many to name here' })
-    expect((c.runs[1]!.lanes as Array<{ agent_id: string }>).map((l) => l.agent_id)).toEqual(['agent-b0000', 'agent-b0001', 'agent-b0002', 'agent-b0003', 'agent-b0004'])
-    expect(JSON.stringify(c).length).toBeLessThanOrEqual(SEARCH_ASIDE_LIMIT)
-    // The labels are read for the runs named, never for one only counted.
-    expect(asked).toEqual(['r8'])
+  it('a lane is given by its id, type, label and run, how many words its best entry holds, and the calls that reach it; a worker by its session', () => {
+    const c = composeNames(named({
+      lanes: [inRun('p1'), { lane: { run: null, agent_id: 'a1', writer: 'tester' }, held: 2, entry: 'e2' }, { lane: { run: 'r-docs', agent_id: 'worker', writer: 'builder', worker_session: 'w1' }, held: 1, entry: 'e3' }],
+    }), (r) => ({ run: 'the run', lanes: new Map(r === 'r7' ? [['p1', 'security pass']] : [['worker', 'never read']]) }), SEARCH_ASIDE_LIMIT)
+    expect(c).toEqual({ trails: { says: expect.stringMatching(/more of the words searched for than any hit has/) as string, lanes: [
+      { agent_id: 'p1', label: { text: '"security pass"', mark: "the client's words" }, run: 'r7', best_entry: 'entry-of-p1', holds: '2 of the 3 words',
+        search_lane: 'treecontext_query with scope "all" and metadata_filter {"_writer_agent_id":"p1"}', read_run: 'treecontext_export with run "r7"' },
+      { agent_id: 'a1', type: 'tester', best_entry: 'e2', holds: '2 of the 3 words', search_lane: 'treecontext_query with scope "all" and metadata_filter {"_writer_agent_id":"a1"}' },
+      { worker_session: 'w1', type: 'builder', run: 'r-docs', best_entry: 'e3', holds: '1 of the 3 words',
+        search_lane: 'treecontext_query with scope "all" and metadata_filter {"session_id":"w1"}', read_run: 'treecontext_export with run "r-docs"' },
+    ] } })
   })
 
-  it('counts the runs past the limit in one sentence (composed: 300 runs of 3 lanes)', () => {
-    const many = Array.from({ length: 300 }, (_, i) => lanesOf(`run-${String(i).padStart(3, '0')}`, 3, `x${String(i)}-`)).flat()
-    const c = composeBreadcrumbs(many, noLabels, SEARCH_ASIDE_LIMIT) as unknown as Crumbs
-    expect(JSON.stringify(c).length).toBeLessThanOrEqual(SEARCH_ASIDE_LIMIT)
-    expect(c.more_runs).toMatch(/^\d+ more runs hold \d+ matches in subagents' trails, not listed here/)
-    const shown = c.runs.length
-    expect(c.says).toContain(`, and ${String((300 - shown) * 3)} in ${String(300 - shown)} other runs not listed here.`)
+  it('a word is given with its entry and where that lies; what counts for nothing is said once, and only beside a name', () => {
+    const words: AsideNames['words'] = [
+      { words: ['cookie'], entry: 'e1', place: 'lane' },
+      { words: ['gasket', 'amber'], entry: 'e2', place: 'trails', trail: { run: null, agent_id: 'w1', writer: 'workflow-subagent@w1', waiting: true } },
+      { words: ['quartz'], entry: 'e3', place: 'store', lane: 'worktree:wt1' },
+    ]
+    const c = composeNames(named({ words, moreWords: true, tooCommon: ['the', 'of'], orientation: ['step'] }), noLabels, SEARCH_ASIDE_LIMIT)
+    expect(c).toEqual({
+      words_no_hit_holds: [
+        { words: ['cookie'], best_entry: 'e1', lies: IN_THIS_LANE },
+        { words: ['gasket', 'amber'], best_entry: 'e2', lies: 'in a trail, which this search does not return', agent_id: 'w1', run_not_yet_known: RUN_NOT_YET_KNOWN_DESC,
+          search_lane: 'treecontext_query with scope "all" and metadata_filter {"_writer_agent_id":"w1"}' },
+        { words: ['quartz'], best_entry: 'e3', lies: inAnotherLane('worktree:wt1') },
+        MORE_WORDS,
+      ],
+      words_set_aside: 'Set aside, and counted in none of this: "the", "of" (too common in this store); "step" (words of the session-start search).',
+    })
+    expect(composeNames(named({ tooCommon: ['the'] }), noLabels, SEARCH_ASIDE_LIMIT)).toEqual({})
+    expect(composeNames(null, noLabels, SEARCH_ASIDE_LIMIT)).toEqual({})
   })
 
-  it('names a lane outside any workflow run with its type, under no run', () => {
-    const c = composeBreadcrumbs([{ run: null, agent_id: 'a1', writer: 'tester', matches: 2 }], noLabels, SEARCH_ASIDE_LIMIT) as unknown as Crumbs
-    expect(c.says).toBe("2 more matches lie in subagents' trails, which this search does not return: 2 outside any workflow run.")
-    expect(c.runs[0]).toMatchObject({ outside_any_run: 'subagents the Agent tool started', lanes: [{ agent_id: 'a1', type: 'tester', matches: 2 }] })
-  })
-
-  it('quotes and marks the client\'s labels, cut as the line beside a result cuts them', () => {
+  it('quotes and marks the client\'s labels, cut as the line beside a result cuts them, and asks for a run\'s labels once', () => {
     const label = `${'x'.repeat(150)}"\u0007`
-    const c = composeBreadcrumbs([{ run: 'r', agent_id: 'a1', writer: 'workflow-subagent@a1', matches: 1 }], () => ({ run: label, lanes: new Map([['a1', label]]) }), SEARCH_ASIDE_LIMIT) as unknown as Crumbs
-    const named = (c.runs[0]!.lanes as unknown as Array<{ label: { text: string; mark: string } }>)[0]!.label
-    expect(named.mark).toBe("the client's words")
-    expect(Array.from(named.text)).toHaveLength(102)
-    expect(c.runs[0]!.label).toEqual(named)
+    const asked: string[] = []
+    const c = composeNames(named({ lanes: [inRun('a1', 'r'), inRun('a2', 'r')] }), (r) => { asked.push(r); return { run: label, lanes: new Map([['a1', label]]) } }, SEARCH_ASIDE_LIMIT)
+    const got = lanesIn(c)[0]!.label!
+    expect(got.mark).toBe("the client's words")
+    expect(Array.from(got.text)).toHaveLength(102)
+    expect(asked).toEqual(['r'])
   })
 
-  it('stays within the limit at worst: 1000 lanes of one run, each with a 100-character label (composed)', () => {
-    const long = 'l'.repeat(100)
-    const c = composeBreadcrumbs(lanesOf('r', 1000, 'a'), () => ({ run: long, lanes: new Map(lanesOf('r', 1000, 'a').map((m) => [m.agent_id, long])) }), SEARCH_ASIDE_LIMIT - 200)
-    expect(JSON.stringify(c).length).toBeLessThanOrEqual(SEARCH_ASIDE_LIMIT - 200)
+  it('past the room the last word gives way first, then the last lane, and the reply says there are more', () => {
+    const long = (c: string): string => c.repeat(5_000)
+    const o = named({
+      lanes: ['a', 'b', 'c'].map((x) => ({ lane: { run: long(x), agent_id: long(x), writer: long(x) }, held: 2, entry: long(x) })),
+      words: ['d', 'e', 'f'].map((x) => ({ words: [long(x)], entry: long(x), place: 'trails' as const, trail: { run: long(x), agent_id: long(x), writer: long(x) } })),
+      tooCommon: Array.from({ length: 40 }, (_, i) => `${String(i)}${long('t')}`),
+    })
+    const whole = sizeOf(composeNames(o, noLabels, Infinity))
+    expect(whole).toBeGreaterThan(SEARCH_ASIDE_LIMIT)
+    const seen = new Set<string>()
+    for (let room = whole; room > 0; room -= 50) {
+      const c = composeNames(o, noLabels, room)
+      if (Object.keys(c).length === 0) continue
+      expect(sizeOf(c)).toBeLessThanOrEqual(room)
+      const lanes = lanesIn(c)
+      const words = (c['words_no_hit_holds'] as unknown[] | undefined) ?? []
+      const count = words.filter((x) => typeof x === 'object').length
+      seen.add(`${String(lanes.length)}/${String(count)}`)
+      // No lane is dropped while a word stands, and each drop is said.
+      if (count > 0) expect(lanes).toHaveLength(3)
+      expect(words.includes(MORE_WORDS)).toBe(count < 3)
+      expect((c['trails'] as Trails).more).toBe(lanes.length < 3 ? MORE_TRAILS : undefined)
+    }
+    expect([...seen]).toEqual(['3/3', '3/2', '3/1', '3/0', '2/0', '1/0'])
   })
 })
 
@@ -194,7 +226,7 @@ describe('a default subagent\'s search (D545, D590), from workflow-subagent-in-w
     return { w, session, run: runsOf(events)[0]!, earlier, events }
   }
 
-  it('a provisional caller searches its own lane, its run\'s launch and script and the plan, and gets no breadcrumb and no count line', async () => {
+  it('a provisional caller searches its own lane, its run\'s launch and script and the plan, and gets no name and no count line', async () => {
     const { w, session, run, earlier } = await setUp(20)
     expect(w.store!.writerStampFor(session)).toMatchObject({ src: 'provisional', writer: `workflow-subagent@${B}`, run })
     const r = await search(w, session, { query: 'note write', top_k: 20 })
@@ -214,7 +246,7 @@ describe('a default subagent\'s search (D545, D590), from workflow-subagent-in-w
     expect(raw.some((n) => n.metadata['_writer_agent_id'] === A && /note/.test(n.content))).toBe(true)
     expect(got.filter((h) => h.metadata['_writer_agent_id'] !== undefined && h.metadata['_writer_agent_id'] !== B)).toEqual([])
     expect(got.filter((h) => h.metadata['_writer_run'] === earlier)).toEqual([])
-    // D590: no breadcrumbs, no count line, nothing of other lanes.
+    // D590: no names, no count line, nothing of other lanes.
     expect(Object.keys(r).sort()).toEqual(['fence', 'results', 'scope'])
     expect(JSON.stringify(r)).not.toContain(A)
   }, 240_000)
@@ -237,18 +269,18 @@ describe('a default subagent\'s search (D545, D590), from workflow-subagent-in-w
     expect(all['trails']).toBeUndefined()
   }, 240_000)
 
-  it('a caller that cannot be told is answered as the session\'s own agent: its lane, the breadcrumbs and the count line, saying why (D646)', async () => {
+  it('a caller that cannot be told is answered as the session\'s own agent: its lane, the lanes named and the count line, saying why (D646)', async () => {
     const { w, session, run } = await setUp(22)
     expect(w.store!.writerStampFor(session)).toMatchObject({ src: 'concurrent' })
     const r = await search(w, session, { query: 'note' })
     expect(r['scope']).toMatchObject({ lane: 'main', caller: "the caller could not be told apart: a subagent of this session is live and the session's own agent has been active beside it, so this search is answered as the session's own agent's would be, from its own lane" })
-    // No subagent's tool call is a hit; both lanes are breadcrumbs, with
-    // the labels the client's run file gave them.
+    // No subagent's tool call is a hit, and none is named: the page holds the
+    // word. With a word more, which both lanes' calls hold and no hit does,
+    // both are named, with the labels the client's run file gave them.
     expect(hits(r).filter((h) => h.metadata['tool_name'] === 'Bash')).toEqual([])
-    const crumbs = r['trails'] as Crumbs
-    expect(crumbs.runs).toHaveLength(1)
-    expect(crumbs.runs[0]).toMatchObject({ run, lanes_holding_a_match: 2 })
-    const named = crumbs.runs[0]!.lanes as Array<{ agent_id: string; label?: { text: string } }>
+    expect(r['trails']).toBeUndefined()
+    const named = lanesIn(await search(w, session, { query: 'note stdout' }))
+    expect(named.map((l) => [l.run, l.holds])).toEqual([[run, '2 of the 2 words'], [run, '2 of the 2 words']])
     expect(named.map((l) => l.agent_id).sort()).toEqual([A, B].sort())
     const reader = new DatabaseSync(w.dbPath!, { readOnly: true })
     let census: ReturnType<typeof readRunCensus>
@@ -269,7 +301,7 @@ describe('a default subagent\'s search (D545, D590), from workflow-subagent-in-w
 })
 
 describe('a subagent of the Agent tool (D590), from agent-tool-resumed-after-summary (2.1.328)', () => {
-  it('searches its role\'s trail and the plan, with no breadcrumb and no count line', async () => {
+  it('searches its role\'s trail and the plan, with no name and no count line', async () => {
     const w = world()
     await openCaptureWorld(w)
     await replay(w, '2.1.327', 'workflow-subagent-endings.ndjson')
@@ -283,14 +315,15 @@ describe('a subagent of the Agent tool (D590), from agent-tool-resumed-after-sum
 })
 
 describe('the session\'s own agent (D553, D636, D556)', () => {
-  it('gets the breadcrumbs for a match only in a trail, the plain word when nothing matched, and the line last', async () => {
+  it('is told of the lane for a match only in a trail, the plain word when nothing matched, and the line last', async () => {
     const w = world()
     await openCaptureWorld(w)
     const events = await replay(w, '2.1.327', 'workflow-subagent-endings.ndjson')
     const session = sessionOf(events)
     const r = await search(w, session, { query: 'visible' })
     expect(hits(r)).toEqual([])
-    expect((r['trails'] as Crumbs).runs[0]!.lanes).toEqual([{ agent_id: 'a5438e79562428383', label: { text: '"neutral-1"', mark: "the client's words" }, matches: 1 }])
+    expect(lanesIn(r)).toHaveLength(1)
+    expect(lanesIn(r)[0]).toMatchObject({ agent_id: 'a5438e79562428383', label: { text: '"neutral-1"', mark: "the client's words" }, holds: '1 of the 1 word' })
     expect(r['nothing_matched']).toBeUndefined()
     // The endings run: the turn-limited and the bad-model subagents ended
     // without a stop event; every other lane left a summary.
@@ -319,19 +352,22 @@ describe('the session\'s own agent (D553, D636, D556)', () => {
     expect(JSON.stringify(unknown)).toMatch(/No workflow run [^ ]*wf_no-such-run[^ ]* is known to this store/)
   }, 240_000)
 
-  it('names each run of two workflows at once (two-workflows-at-once, 2.1.328)', async () => {
+  it('names lanes of both of two workflows at once, three at most, and says there are more (two-workflows-at-once, 2.1.328)', async () => {
     const w = world()
     await openCaptureWorld(w)
     const events = await replay(w, '2.1.328', 'two-workflows-at-once.ndjson')
     const [a, b] = runsOf(events)
     const r = await search(w, sessionOf(events), { query: 'echo sleep' })
-    const crumbs = r['trails'] as Crumbs
-    expect(crumbs.runs.map((x) => x.run).sort()).toEqual([a, b].sort())
-    expect(crumbs.runs.reduce((n, x) => n + x.lanes_holding_a_match, 0)).toBe(5)
+    // The launches, the main lane's own hits, hold both words: no lane holds more. All five lanes hold a word that no row of the main lane's does.
+    expect(r['trails']).toBeUndefined()
+    const more = await search(w, sessionOf(events), { query: 'stdout' })
+    expect(lanesIn(more)).toHaveLength(3)
+    expect((more['trails'] as Trails).more).toBe(MORE_TRAILS)
+    expect(lanesIn(more).every((l) => l.run === a || l.run === b)).toBe(true)
     expect(r['lanes_with_no_summary']).toBe("No subagent lane of this session's chain lacks a summary.")
   }, 240_000)
 
-  it('after a /clear, the session that began after it gets the breadcrumbs into the run opened before it (terminal-clear-stop-restart, 2.1.327, step A)', async () => {
+  it('after a /clear, the session that began after it is told of the lanes of the run opened before it (terminal-clear-stop-restart, 2.1.327, step A)', async () => {
     const w = world()
     await openCaptureWorld(w)
     const events = await replay(w, '2.1.327', 'terminal-clear-stop-restart.ndjson', (l) => l <= 50)
@@ -339,9 +375,9 @@ describe('the session\'s own agent (D553, D636, D556)', () => {
     expect(events[27]).toMatchObject({ hook_event_name: 'SessionStart', source: 'clear' })
     const r = await search(w, after, { query: 'sleep' })
     expect(r['scope']).toMatchObject({ lane: 'main' })
-    const crumbs = r['trails'] as Crumbs
-    expect(crumbs.runs[0]!.run).toBe(runsOf(events)[0])
-    expect(crumbs.runs[0]!.lanes_holding_a_match).toBe(3)
+    expect(r['trails']).toBeUndefined()
+    const lanes = lanesIn(await search(w, after, { query: 'sleep stdout' }))
+    expect(lanes.map((l) => l.run)).toEqual(Array(3).fill(runsOf(events)[0]))
   }, 240_000)
 
   it('the count line agrees with a plain read of the registry and the summary rows, scoped to this session\'s chain and store-wide with no session id (workflow-stopped-by-tool and workflow-subagent-endings, 2.1.327; workflow-1-subagent-1-call and session-killed-with-workflow-running to the kill, 2.1.328)', async () => {
@@ -455,23 +491,25 @@ function composeCopies(path: string, k: number): void {
 }
 
 describe('the bound on what a reply carries, measured on the text the tool returns', () => {
-  it('keeps the breadcrumbs and the count line within 3000 characters of the emitted reply (composed: workflow-3-subagents-2-calls and 40 copies of it)', async () => {
+  it('keeps the names and the count line within 3000 characters of the emitted reply (composed: workflow-3-subagents-2-calls and 40 copies of it)', async () => {
     const w = world()
     await openCaptureWorld(w)
     const events = await replay(w, '2.1.328', 'workflow-3-subagents-2-calls.ndjson')
     composeCopies(w.dbPath!, 40)
     const client = await mcpOver(w, { ccSessionId: sessionOf(events) })
-    const res = await client.callTool({ name: 'treecontext_query', arguments: { query: 'echo' } }) as { content: Array<{ text: string }> }
+    const res = await client.callTool({ name: 'treecontext_query', arguments: { query: 'echo stdout' } }) as { content: Array<{ text: string }> }
     const text = res.content[0]!.text
     const from = text.indexOf('\n  "trails": ')
     expect(from).toBeGreaterThan(0)
     const aside = text.slice(from, text.lastIndexOf('\n}'))
     expect(aside).toContain('"lanes_with_no_summary": ')
+    expect(aside).toContain('"lanes": ')
     expect(aside.length).toBeLessThanOrEqual(SEARCH_ASIDE_LIMIT)
-    // 41 runs of 3 lanes, each lane with 2 echoing calls: not all of them fit.
-    const crumbs = (JSON.parse(text) as Reply)['trails'] as Crumbs
-    expect(crumbs.says).toMatch(/^246 more matches lie in subagents' trails/)
-    expect(crumbs.more_runs ?? crumbs.runs.find((r) => typeof r.lanes === 'string')).toBeDefined()
+    // 41 runs of 3 lanes, every one holding the words: three are named, and that there are more is said with no number.
+    const trails = (JSON.parse(text) as Reply)['trails'] as Trails
+    expect(trails.lanes).toHaveLength(3)
+    expect(trails.more).toBe(MORE_TRAILS)
+    expect(JSON.stringify(trails)).not.toMatch(/\b(41|123|246)\b/)
   }, 240_000)
 })
 
@@ -518,7 +556,7 @@ describe('a caller that cannot be told, with no workflow lane live (D240 stands;
   // At every moment of these recordings at which the stamp is concurrent or
   // ambiguous, the search is the whole store's, as before this unit (f29b05d):
   // its hits are those of scope "all", the reply says why in the words it
-  // said then, and it carries no breadcrumb and no count line.
+  // said then, and it carries no name and no count line.
   const WHOLE = {
     concurrent: "a subagent of this session is live but the session's own agent has been active beside it, so the caller cannot be told apart and no subagent scope applies",
     ambiguous: 'several subagents of this session are live, so the caller cannot be told apart and no subagent scope applies',
@@ -752,7 +790,7 @@ describe('the kept reading of the lanes is never other than a fresh read (proper
   }, 900_000)
 })
 
-describe('filtered searches keep breadcrumbs and nothing_matched honest (#63, D553, D636)', () => {
+describe('filtered searches keep the names and nothing_matched honest (#63, D1925, D636)', () => {
   async function openFilteredRig() {
     const root = mkdtempSync(join(tmpdir(), 'tc-aside-filter-'))
     const db = new DatabaseSync(join(root, 'treecontext.db'))
@@ -786,18 +824,18 @@ describe('filtered searches keep breadcrumbs and nothing_matched honest (#63, D5
         'dotted.key': 'match', _writer_agent_id: 'A', _writer: 'reviewer', _writer_src: 'hook',
       },
     })
-    // Flat SQL filter excludes A's tool row: no breadcrumb, nothing_matched says so, and scope:"all" agrees.
+    // Flat SQL filter excludes A's tool row: no name, nothing_matched says so, and scope:"all" agrees.
     const miss = await query({ query: 'quartzcrystal', metadata_filter: { role: 'user' } })
     expect(hits(miss)).toEqual([])
     expect(miss['trails']).toBeUndefined()
     expect(miss['nothing_matched']).toBe(NOTHING_ANYWHERE)
     expect(hits(await query({ query: 'quartzcrystal', metadata_filter: { role: 'user' }, scope: 'all' }))).toEqual([])
 
-    // Flat SQL filter admits A's tool row: breadcrumb names A, and scope:"all" returns it.
+    // Flat SQL filter admits A's tool row: the lane A is named, and scope:"all" returns it.
     const hit = await query({ query: 'quartzcrystal', metadata_filter: { role: 'tool' } })
     expect(hits(hit)).toEqual([])
     expect(hit['nothing_matched']).toBeUndefined()
-    expect((hit['trails'] as Crumbs).runs[0]).toMatchObject({ matches: 1, lanes: [{ agent_id: 'A', matches: 1 }] })
+    expect(lanesIn(hit)).toMatchObject([{ agent_id: 'A', holds: '1 of the 1 word' }])
     expect(hits(await query({ query: 'quartzcrystal', metadata_filter: { role: 'tool' }, scope: 'all' }))).toHaveLength(1)
 
     // Residual (non-flat dotted) metadata_filter gates both trails and nothing_matched.
@@ -806,9 +844,9 @@ describe('filtered searches keep breadcrumbs and nothing_matched honest (#63, D5
     expect(resMiss['nothing_matched']).toBe(NOTHING_ANYWHERE)
     const resHit = await query({ query: 'quartzcrystal', metadata_filter: { 'dotted.key': 'match' } })
     expect(resHit['nothing_matched']).toBeUndefined()
-    expect((resHit['trails'] as Crumbs).runs[0]).toMatchObject({ matches: 1, lanes: [{ agent_id: 'A', matches: 1 }] })
+    expect(lanesIn(resHit)).toMatchObject([{ agent_id: 'A', holds: '1 of the 1 word' }])
 
-    // An eligible match in another checkout's lane clears nothing_matched while keeping trails absent.
+    // An eligible match in another checkout's lane clears nothing_matched, and is named as another lane's.
     const wt = { cwd: join(root, 'wt'), toplevel: join(root, 'wt'), commonDir: root, worktree: 'wt1', branch: 'feat' }
     registerSelf(db as never, 'S-WT', wt, 20)
     await store.insert('quartzcrystal user note in wt', {
@@ -817,6 +855,7 @@ describe('filtered searches keep breadcrumbs and nothing_matched honest (#63, D5
     const otherLane = await query({ query: 'quartzcrystal', metadata_filter: { role: 'user' } })
     expect(hits(otherLane)).toEqual([])
     expect(otherLane['trails']).toBeUndefined()
+    expect(otherLane['words_no_hit_holds']).toMatchObject([{ words: ['quartzcrystal'], lies: inAnotherLane('worktree:wt1') }])
     expect(otherLane['nothing_matched']).toBeUndefined()
     expect(hits(await query({ query: 'quartzcrystal', metadata_filter: { role: 'user' }, scope: 'all' }))).toHaveLength(1)
   })
@@ -830,7 +869,7 @@ describe('filtered searches keep breadcrumbs and nothing_matched honest (#63, D5
         _media: { mediaId: 'm1', filename: 'report.pdf', extension: '.pdf', mimeType: 'application/pdf', sizeBytes: 12 },
       },
     })
-    // Ineligible extension / mime_prefix / filename must produce no breadcrumb and report nothing_matched.
+    // Ineligible extension / mime_prefix / filename must produce no name and report nothing_matched.
     for (const mf of [{ extension: '.png' }, { mime_prefix: 'image/' }, { filename: 'diagram' }]) {
       const miss = await query({ query: 'mediaquartz', media_filter: mf })
       expect(hits(miss)).toEqual([])
@@ -843,7 +882,7 @@ describe('filtered searches keep breadcrumbs and nothing_matched honest (#63, D5
       const hit = await query({ query: 'mediaquartz', media_filter: mf })
       expect(hits(hit)).toEqual([])
       expect(hit['nothing_matched']).toBeUndefined()
-      expect((hit['trails'] as Crumbs).runs[0]).toMatchObject({ matches: 1, lanes: [{ agent_id: 'A', matches: 1 }] })
+      expect(lanesIn(hit)).toMatchObject([{ agent_id: 'A', holds: '1 of the 1 word' }])
       expect(hits(await query({ query: 'mediaquartz', media_filter: mf, scope: 'all' }))).toHaveLength(1)
     }
   })
@@ -865,7 +904,7 @@ describe('filtered searches keep breadcrumbs and nothing_matched honest (#63, D5
     const hit = await query({ query: 'nsquartz', exclude_namespaces: ['other-ns'] })
     expect(hits(hit)).toEqual([])
     expect(hit['nothing_matched']).toBeUndefined()
-    expect((hit['trails'] as Crumbs).runs[0]).toMatchObject({ matches: 1, lanes: [{ agent_id: 'A', matches: 1 }] })
+    expect(lanesIn(hit)).toMatchObject([{ agent_id: 'A', holds: '1 of the 1 word' }])
     expect(hits(await query({ query: 'nsquartz', exclude_namespaces: ['other-ns'], scope: 'all' }))).toHaveLength(1)
   })
 })
@@ -962,38 +1001,7 @@ describe('session-scoped search does not pay for unrelated helpers (#64, D556)',
   })
 })
 
-describe('waiting workflow subagents read as run not yet known in breadcrumbs (#57, D669, D553)', () => {
-  it('composeBreadcrumbs separates placed runs, waiting lanes and Agent-tool lanes', () => {
-    const noLabels = (): RunLabels => ({ run: null, lanes: new Map() })
-    const c = composeBreadcrumbs([
-      { run: 'r7', agent_id: 'p1', writer: 'workflow-subagent@p1', matches: 3 },
-      { run: null, agent_id: 'w1', writer: 'workflow-subagent@w1', matches: 2, waiting: true },
-      { run: null, agent_id: 'a1', writer: 'tester', matches: 1 },
-    ], noLabels, SEARCH_ASIDE_LIMIT) as unknown as Crumbs
-    expect(c.says).toBe('6 more matches lie in subagents\' trails, which this search does not return: 3 in the workflow run "r7", 2 with run not yet known, 1 outside any workflow run.')
-    expect(c.runs).toEqual([
-      { run: 'r7', matches: 3, lanes_holding_a_match: 1, lanes: [{ agent_id: 'p1', matches: 3 }], read_run: 'treecontext_export with run "r7"' },
-      { run_not_yet_known: 'subagents whose run is not yet known', matches: 2, lanes_holding_a_match: 1, lanes: [{ agent_id: 'w1', matches: 2 }] },
-      { outside_any_run: 'subagents the Agent tool started', matches: 1, lanes_holding_a_match: 1, lanes: [{ agent_id: 'a1', type: 'tester', matches: 1 }] },
-    ])
-  })
-
-  it('on a tie in matches lists named runs, then run not yet known, then outside any run; the waiting group is never counted as a run', () => {
-    const noLabels = (): RunLabels => ({ run: null, lanes: new Map() })
-    const tie = composeBreadcrumbs([
-      { run: null, agent_id: 'a1', writer: 'tester', matches: 2 },
-      { run: null, agent_id: 'w1', writer: 'workflow-subagent@w1', matches: 2, waiting: true },
-      { run: 'r7', agent_id: 'p1', writer: 'workflow-subagent@p1', matches: 2 },
-    ], noLabels, SEARCH_ASIDE_LIMIT) as unknown as Crumbs
-    expect(tie.says).toBe('6 more matches lie in subagents\' trails, which this search does not return: 2 in the workflow run "r7", 2 with run not yet known, 2 outside any workflow run.')
-    // Past the room: the runs left out are counted as runs, the two groups are not.
-    const many = Array.from({ length: 300 }, (_, i) => ({ run: `run-${String(i).padStart(3, '0')}`, agent_id: `x${String(i)}`, writer: 'workflow-subagent@x', matches: 3 }))
-    const c = composeBreadcrumbs([...many, { run: null, agent_id: 'w1', writer: 'workflow-subagent@w1', matches: 2, waiting: true }, { run: null, agent_id: 'a1', writer: 'tester', matches: 1 }], noLabels, SEARCH_ASIDE_LIMIT) as unknown as Crumbs
-    const shown = c.runs.length
-    expect(c.runs.some((r) => 'run_not_yet_known' in r)).toBe(false)
-    expect(c.says).toContain(`, and ${String((300 - shown) * 3)} in ${String(300 - shown)} other runs, 2 with run not yet known, 1 outside any workflow run not listed here.`)
-  })
-
+describe('waiting workflow subagents read as run not yet known where they are named (#57, D669, D1925)', () => {
   it('a search while two workflows are open labels a waiting subagent as run not yet known, never started by the Agent tool (two-workflows-at-once, 2.1.328)', async () => {
     const w = world()
     await openCaptureWorld(w)
@@ -1007,17 +1015,12 @@ describe('waiting workflow subagents read as run not yet known in breadcrumbs (#
     try {
       expect(db.prepare('SELECT workflow_run, workflow_wait FROM session_registry WHERE agent_id = ?').get(agent)).toEqual({ workflow_run: null, workflow_wait: 1 })
     } finally { db.close() }
-    const aside = w.store!.searchAside('sleep', 'main')
-    expect(aside.trails).toContainEqual(expect.objectContaining({ run: null, agent_id: agent, waiting: true }))
-    const reply = await search(w, sessionOf(events), { query: 'sleep' })
-    const crumbs = reply['trails'] as Crumbs
-    expect(crumbs.says).toContain('with run not yet known')
-    expect(crumbs.says).not.toContain('outside any workflow run')
-    expect(JSON.stringify(crumbs)).not.toContain('subagents the Agent tool started')
-    expect(crumbs.runs).toContainEqual(expect.objectContaining({
-      run_not_yet_known: 'subagents whose run is not yet known',
-      lanes: expect.arrayContaining([expect.objectContaining({ agent_id: agent })]),
-    }))
+    const aside = w.store!.searchAside('sleep stdout', 'main')
+    expect(aside.names!.lanes.map((l) => l.lane)).toContainEqual(expect.objectContaining({ run: null, agent_id: agent, waiting: true }))
+    const lanes = lanesIn(await search(w, sessionOf(events), { query: 'sleep stdout' }))
+    const own = lanes.find((l) => l.agent_id === agent)
+    expect(own, JSON.stringify(lanes)).toMatchObject({ run_not_yet_known: RUN_NOT_YET_KNOWN_DESC })
+    expect(own!.run).toBeUndefined()
   }, 120_000)
 })
 
@@ -1157,7 +1160,7 @@ describe('a waiting lane is read as waiting only where its registration is this 
   const helperRow = (session: string, agent: string, text: string) => ({
     text, metadata: { session_id: session, source: 'auto-capture', role: 'tool', _writer_agent_id: agent, _writer: `workflow-subagent@${agent}`, _writer_src: 'hook' },
   })
-  const waitingOf = (t: { trails: Array<{ agent_id: string; waiting?: boolean; run: string | null }> }, agent: string) => t.trails.find((x) => x.agent_id === agent)
+  const waitingOf = (t: { names: AsideNames | null }, agent: string) => t.names?.lanes.map((l) => l.lane).find((x) => x.agent_id === agent)
 
   it('rows written after a /clear, under the later session id, of a lane registered before it, read as waiting', async () => {
     const { db, store, where } = await openRig('S1', 'wait-chain')

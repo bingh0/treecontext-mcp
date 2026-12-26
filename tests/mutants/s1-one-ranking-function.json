@@ -432,10 +432,11 @@
  {
   "name": "s1 wiring [the aside's words]: the aside sets no common word aside",
   "file": "src/flat-store.ts",
-  "find": "    const phrase = this.matchOf(text, SERVED_RULE)\n",
-  "replace": "    const phrase = this.matchOf(text, { ...SERVED_RULE, commonWords: { minRows: Number.MAX_VALUE, share: 1 } })\n",
-  "test": "tests/search-page-differential.test.ts",
-  "note": "s1-one-ranking-function, 2026-12-26"
+  "find": "    const kept = this.pruneHighDfTokens(given, SERVED_RULE)\n",
+  "replace": "    const kept = this.pruneHighDfTokens(given, { ...SERVED_RULE, commonWords: { minRows: Number.MAX_VALUE, share: 1 } })\n",
+  "test": "tests/search-names.test.ts",
+  "note": "s1-one-ranking-function, 2026-12-26",
+  "filter": "set aside as too common is said"
  },
  {
   "name": "s1 eligibility [the aside narrows by namespace]: the aside counts a namespace the search left out",

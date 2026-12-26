@@ -574,7 +574,16 @@ hand-written models, never the client's word.
   store what the call asked and `SERVED_RULE`, and does nothing to what
   comes back. Its header lists every caller and the rule it gets
 - `src/search-aside.ts` — what a search reply carries beside its hits for a
-  session's own agent (D551 to D553)
+  session's own agent: where else to look, by name and never by a count
+  (D1925 to D1929), that nothing matched anywhere, the count line, last
+- `src/search-names.ts` — which names those are, a leaf with no SQL
+  (`whereElse`): the lanes of the trails the scope left out whose best entry
+  holds more of the words than every hit, then the best entry holding a rare
+  word no hit holds (`RARE_WORD_SHARE`). `FlatStore.searchAside` hands it
+  the index's list of entries for each word and a walk over the entries the
+  search may show; nothing is said of an entry the walk did not admit. The
+  words of the orientation search (`src/orientation-query.ts`, the one
+  spelling the handshake and install's texts read) count for nothing
 - `src/run-read.ts`, `src/workflow-run-census.ts`,
   `src/workflow-run-close.ts`, `src/workflow-handoff.ts` — the run read
   (`treecontext_export` with `run`) and the one census behind it and the
@@ -1051,6 +1060,12 @@ node dist/server/cli.js doctor      # after a build
   written for, and its row is written in the claiming session (D375,
   `recovery-snapshot.ts`); a snapshot whose session the registry does not
   hold is claimed by no one
+- What a search's reply names beside its hits is given to a search that ran
+  in a checkout's lane alone (D1929). A test of it searches for a word the
+  page does not hold: a recording's developer usually typed the phrase its
+  subagents echo, so the page holds it whole and no lane is named. Never add
+  a count of matching entries: a search's words are joined with OR, so it
+  counts nearly everything (D1925)
 - A search by a session's own agent placed in a checkout is scoped to its
   lane (`QueryOptions.lane`, read from the registry, D374); the lane's
   one-hop reach is read once per search and shared by the hits and every

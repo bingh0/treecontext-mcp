@@ -1063,8 +1063,8 @@ beyond `treecontext install`: the hooks it writes do the capturing.
 - **A section in the packet after a `/clear`**, and in `treecontext_status`
   (`workflow_runs`), on the runs still open and the runs stopped
   unfinished.
-- **On a search**, breadcrumbs into the subagents' trails and a count line
-  (below).
+- **On a search**, the subagent whose lane holds more of the words than any
+  hit, by name, and a count line (below).
 
 **What an agent should do with each.**
 
@@ -1073,7 +1073,8 @@ beyond `treecontext install`: the hooks it writes do the capturing.
 | The line beside the result says every subagent ended with a summary | Takes the run as whole. Reads a summary by its pointer only when it needs the words: a subagent's summary was written by the subagent, not for a reader, and can quote anything the subagent saw. |
 | The line names subagents that stopped leaving no summary or ended without a stop event | Reads the run (`treecontext_export` with `run`), then a lane: `treecontext_export` with `writer` set to the subagent's id. |
 | The packet after a `/clear` names a run still open | Reads it before deciding the work is done. A run reads open until its result arrives, the client's list drops it or its session ends; it cannot be closed by hand. |
-| A search reply has `trails` | Matches exist in a subagent's trail that the search does not return: search that lane (the reply gives the call) or read the run. A match in the summary of a worker's own compaction is counted there too, by the worker's session. |
+| A search reply has `trails` | Each lane named there, a subagent's or a headless worker's, holds an entry with more of the words searched for than any hit has, and the search does not return it: fetch `best_entry` by its id first, since that is the entry the lane is named for. Make the call in `search_lane` for the rest of the lane: it ranks as any search does, so its first page often leaves `best_entry` out. Or read the run. |
+| A search reply has `words_no_hit_holds` | No hit holds those words, and few entries of the journal do: fetch `best_entry` by its id. `lies` says whether it is lower in the same lane, in a subagent's trail or in another lane. An entry shown only in a hit's `window` is not a hit, so you may see such a word there. `words_set_aside` lists the words that counted for nothing in this. |
 | A reply ends with `lanes_with_no_summary` | `treecontext_query` with `list_lanes_with_no_summary` lists those lanes, narrowed by time, type, label, run or outcome. |
 | A default handoff says N workflow subagents' summaries were left out | `treecontext_export` with `run` set to a run's id gives the run's summaries; read them before the file is committed. |
 
@@ -1155,24 +1156,25 @@ shortened by trimming (`…`), nothing else is changed.
    workflow finishing, with no agent named" (`run_by`).
 
 3. A later search from the main agent, `treecontext_query` with
-   `{ "query": "echo" }`, returns the two hits of the main lane and, since
-   the same words match in the subagents' trails, which the search does
-   not return (trimmed):
+   `{ "query": "echo second2" }`, returns the two hits of the main lane.
+   Each holds "echo" alone. An entry of one subagent holds both words, and
+   the search does not return a subagent's entries, so the reply names that
+   lane (trimmed):
 
    ```json
    "trails": {
-     "says": "6 more matches lie in subagents' trails, which this search does not return: 6 in the workflow run \"wf_9eb585da-fa1\".",
-     "runs": [ { "run": "wf_9eb585da-fa1", "matches": 6, "lanes_holding_a_match": 3,
-                 "lanes": [ { "agent_id": "a392e259…", "label": { "text": "\"a3\"", "…": "…" }, "matches": 2 }, "…" ],
-                 "read_run": "treecontext_export with run \"wf_9eb585da-fa1\"" } ],
-     "search_one_lane": "treecontext_query with scope \"all\" and metadata_filter {\"_writer_agent_id\": \"<the lane's id>\"}",
-     "read_one_lane": "treecontext_export with writer set to the lane's id"
+     "says": "Each of these trails holds an entry with more of the words searched for than any hit has; this search does not return a trail's entries.",
+     "lanes": [ { "agent_id": "a7376df1…", "label": { "text": "\"a2\"", "…": "…" },
+                  "run": "wf_9eb585da-fa1", "best_entry": "88361e55…", "holds": "2 of the 2 words",
+                  "search_lane": "treecontext_query with scope \"all\" and metadata_filter {\"_writer_agent_id\":\"a7376df1…\"}",
+                  "read_run": "treecontext_export with run \"wf_9eb585da-fa1\"" } ]
    },
    "lanes_with_no_summary": "No subagent lane of this session's chain lacks a summary."
    ```
 
-   To read what subagent `a3` did, the agent follows `search_one_lane` or
-   `read_one_lane`.
+   To see what subagent `a2` did, the agent fetches `best_entry` by its
+   id, then makes the call in `search_lane` for the rest of the lane. A
+   search for `echo` alone names no lane: the hits hold that word.
 
 4. Another session, another run: the developer typed `/clear` while a
    workflow of three subagents was working. The packet of the new session

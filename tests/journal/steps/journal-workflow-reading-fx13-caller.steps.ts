@@ -199,14 +199,15 @@ export const workflowReadingFx13CallerDefiner = (reg: Registry<Fx13World>): void
     ((r['results'] ?? []) as Array<Record<string, unknown>>).map((h) => ({ id: String(h['nodeId'] ?? h['node_id']), agent: ((h['metadata'] ?? {}) as Record<string, unknown>)['_writer_agent_id'] as string | null ?? null, content: String(h['content']) }))
   /** More hits than this recording's session holds in its own agent's scope. */
   const WHOLE_PAGE = 20
-  const search2 = async (w: Fx13World, line: number, words: string, withRecord: boolean, page?: number): Promise<Record<string, unknown>> => {
+  /** `more` is a word of the search beyond the recorded ones. */
+  const search2 = async (w: Fx13World, line: number, words: string, withRecord: boolean, page?: number, more?: string): Promise<Record<string, unknown>> => {
     const s = state(w)
     const e = s.events[line]!
     expect(e).toMatchObject({ hook_event_name: 'PreToolUse', tool_name: 'mcp__treecontext__treecontext_query', tool_input: { query: words } })
     if (withRecord) replayTo(w, line)
     else { replayTo(w, line - 1); s.next = line + 1 } // its PreToolUse reaches no hook
     await drainStaging(w)
-    return parseTool(await (await clientOf(w, e)).callTool({ name: 'treecontext_query', arguments: { ...(e['tool_input'] as object), ...(page === undefined ? {} : { top_k: page }) }, _meta: { 'claudecode/toolUseId': String(e['tool_use_id']) } }))
+    return parseTool(await (await clientOf(w, e)).callTool({ name: 'treecontext_query', arguments: { ...(e['tool_input'] as object), ...(page === undefined ? {} : { top_k: page }), ...(more === undefined ? {} : { query: `${words} ${more}` }) }, _meta: { 'claudecode/toolUseId': String(e['tool_use_id']) } }))
   }
 
   // reading:250
@@ -273,12 +274,15 @@ export const workflowReadingFx13CallerDefiner = (reg: Registry<Fx13World>): void
     // The main agent active beside the live subagents: the time rule cannot tell.
     expect(w.store!.writerStampFor(session).src).toBe('concurrent')
   })
-  reg.define(/^the main agent's note "([^"]+)", the subagent "agent-a01"'s summary "([^"]+)", and the subagent "agent-a17"'s tool call whose output mentions "([^"]+)"$/, async (w: Fx13World, note: unknown, summary: unknown, words: unknown) => {
+  reg.define(/^the main agent's note "([^"]+)", the subagent "agent-a01"'s summary "([^"]+)", and the subagent "agent-a17"'s tool call whose output mentions "([^"]+)" and whose description alone of these says "(string)"$/, async (w: Fx13World, note: unknown, summary: unknown, words: unknown, more: unknown) => {
     const r = rs2Of(w)
     expect(rowOf(w, state(w).plan!)).toEqual({ content: String(note), writer: 'main' })
     const rows = await rowsMentioning(w, String(words))
     expect(rows.some((x) => x.agent === r.agents.b1 && x.kind === 'subagent-summary' && x.content === String(summary)), JSON.stringify(rows.map((x) => [x.agent, x.kind, x.content.slice(0, 40)]))).toBe(true)
     expect(rows.some((x) => x.agent === r.agents.b3 && x.tool === 'Bash' && x.content.includes(String(words)))).toBe(true)
+    // The word is in the three subagents' own calls and in no other row.
+    const holders = new Set((await w.store!.query(String(more), { topK: 200 })).map((h) => h.metadata?.['_writer_agent_id']))
+    expect([...holders].sort()).toEqual(Object.values(r.agents).sort())
   })
   reg.define(/^(\d+) subagent lanes of that session's chain that have no summary$/, (w: Fx13World, n: unknown) => {
     const r = rs2Of(w)
@@ -286,13 +290,13 @@ export const workflowReadingFx13CallerDefiner = (reg: Registry<Fx13World>): void
     expect(lanes.filter((l) => l.outcome !== OUTCOME_WITH_SUMMARY).map((l) => l.agent_id).sort()).toEqual([r.agents.b2, r.agents.b3].sort())
     expect(lanes.filter((l) => l.outcome !== OUTCOME_WITH_SUMMARY)).toHaveLength(Number(n))
   })
-  reg.define(/^a search for "([^"]+)" comes from an agent of that session the journal cannot tell$/, async (w: Fx13World, words: unknown) => {
+  reg.define(/^a search for "(CSRF token mismatch) (string)" comes from an agent of that session the journal cannot tell$/, async (w: Fx13World, words: unknown, more: unknown) => {
     // The recorded call, asked for a page that holds every row in scope: the
     // promise is whose rows answer it, not which three lead. Two prompts of
     // this recording's developer hold the words, and a summary ranks below
     // the developer's words (D1824), so the default page of three has no
     // place for it.
-    rs2Of(w).reply = await search2(w, B3_SEARCH, String(words), false, WHOLE_PAGE)
+    rs2Of(w).reply = await search2(w, B3_SEARCH, String(words), false, WHOLE_PAGE, String(more))
     expect(hitsOf(rs2Of(w).reply!).length, 'every row in scope is on the page').toBeLessThan(WHOLE_PAGE)
   })
   reg.define(/^the search reply returns the note and the summary as hits, and no tool call of "agent-a17"$/, (w: Fx13World) => {
@@ -304,8 +308,8 @@ export const workflowReadingFx13CallerDefiner = (reg: Registry<Fx13World>): void
   })
   reg.define(/^the search reply names "agent-a17" as a breadcrumb and ends with the line counting (\d+) subagent lanes of that session's chain with no summary$/, (w: Fx13World, n: unknown) => {
     const r = rs2Of(w)
-    const trails = r.reply!['trails'] as { runs: Array<{ run: string; lanes: Array<{ agent_id: string }> }> }
-    expect(trails.runs.find((x) => x.run === r.run)?.lanes.map((l) => l.agent_id), JSON.stringify(trails)).toContain(r.agents.b3)
+    const trails = r.reply!['trails'] as { lanes: Array<{ run: string; agent_id: string; holds: string }> }
+    expect(trails.lanes.filter((l) => l.run === r.run && l.holds === '4 of the 4 words').map((l) => l.agent_id), JSON.stringify(trails)).toContain(r.agents.b3)
     const keys = Object.keys(r.reply!)
     expect(keys[keys.length - 1]).toBe('lanes_with_no_summary')
     expect(String(r.reply!['lanes_with_no_summary'])).toMatch(new RegExp(`^${String(n)} subagent lanes of this session's chain have no summary, `))
@@ -315,8 +319,8 @@ export const workflowReadingFx13CallerDefiner = (reg: Registry<Fx13World>): void
     expect(String(scope['caller'])).toMatch(/^the caller could not be told apart: .+, so this search is answered as the session's own agent's would be, from its own lane$/)
     expect(scope['caller_record']).toBe("no record of this call's caller was found")
   })
-  reg.define(/^"agent-a05" searches "([^"]+)" and the journal can tell it is that default subagent$/, async (w: Fx13World, words: unknown) => {
-    rs2Of(w).told = await search2(w, B2_SEARCH, String(words), true)
+  reg.define(/^"agent-a05" searches "(CSRF token mismatch) (string)" and the journal can tell it is that default subagent$/, async (w: Fx13World, words: unknown, more: unknown) => {
+    rs2Of(w).told = await search2(w, B2_SEARCH, String(words), true, undefined, String(more))
   })
   reg.define(/^the reply "agent-a05" receives says its own lane and the launch of "r7" were searched, names no lane as a breadcrumb and carries no line counting lanes with no summary$/, (w: Fx13World) => {
     const r = rs2Of(w)
@@ -326,6 +330,7 @@ export const workflowReadingFx13CallerDefiner = (reg: Registry<Fx13World>): void
     // The same store gave the untold search both (above): a subagent gets neither.
     expect(r.reply!['trails']).toBeDefined()
     expect(r.told!['trails']).toBeUndefined()
+    expect(r.told!['words_no_hit_holds']).toBeUndefined()
     expect(r.told!['lanes_with_no_summary']).toBeUndefined()
   })
 }

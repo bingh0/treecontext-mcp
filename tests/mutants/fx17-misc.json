@@ -288,13 +288,13 @@
   "note": "fx17-misc, 2026-11-28; each reviewer's own row alone"
  },
  {
-  "name": "fx17 r-search-3: the breadcrumbs count one lane too many",
+  "name": "fx17 r-search-3: a lane named holds one word too many",
   "file": "src/search-aside.ts",
-  "find": "      e['lanes_holding_a_match'] = r.lanes.length",
-  "replace": "      e['lanes_holding_a_match'] = r.lanes.length + 1",
+  "find": "holds: `${String(l.held)} of the",
+  "replace": "holds: `${String(l.held + 1)} of the",
   "test": "tests/search-caller-recorded-3.test.ts",
   "filter": "each reviewer of the main checkout's run searches its own lane alone, and the worktree's main agent is told its trails and its lanes with no summary",
-  "note": "fx17-misc, 2026-11-28; the worktree main's trails"
+  "note": "fx17-misc, 2026-11-28, re-aimed by s4-the-reply-names; the worktree main's trails"
  },
  {
   "name": "fx17 r-search-3: the count line says none of the lanes is not yet ended",

@@ -229,9 +229,11 @@ describe('what a lane\'s search reads of compaction summaries (D1907, D1910)', (
     ])
     expect((await s.query('okapi', { topK: 20, lane: 'main' })).map((h) => h.content).sort()).toEqual(['okapi summary of the session'])
     expect((await s.query('okapi', { topK: 20 })).length).toBe(5)
-    expect(s.searchAside('okapi', 'main').trails).toEqual([
-      { run: null, agent_id: 'a1', writer: 'tester', matches: 2 },
-      { run: null, agent_id: 'worker', writer: 'doctor-writer', matches: 1, worker_session: 'w1' },
+    // One word, held alike: the lane written last first. The worker's subagent is named by its own id (D1928).
+    expect(s.searchAside('okapi', 'main').names!.lanes.map((l) => l.lane)).toEqual([
+      { run: null, agent_id: 'a1', writer: 'tester' },
+      { run: null, agent_id: 'a2', writer: 'tester' },
+      { run: null, agent_id: 'worker', writer: 'doctor-writer', worker_session: 'w1' },
     ])
   })
 

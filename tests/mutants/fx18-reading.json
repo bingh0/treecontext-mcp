@@ -110,8 +110,8 @@
  {
   "name": "fx18-reading L reading:347: the worktree session's own agent is given no breadcrumbs",
   "file": "src/server/server.ts",
-  "find": "const cut = lane !== null && store.laneHasHelpers(lane)",
-  "replace": "const cut = false",
+  "find": "store.searchAside(text, lane, {",
+  "replace": "store.searchAside(text, null, {",
   "test": "tests/journal/shards/journal-workflow-reading.test.ts",
   "filter": "breadcrumbs and the count line go",
   "note": "fx18-reading, 2026-11-28; D590 the breadcrumbs go to a session's own agent"

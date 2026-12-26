@@ -107,7 +107,8 @@ import { countLineBoundsOf, withMovedHistory } from './fork-history-read.js'
 import { ownerOf, laneSpanWithMoved, movedFromOf, branchHeldMarksOf, withReturnedHistory, continuedSpan, takenBackCutSql, spanBeforeJson, plainSpan, type BranchHeld, type LaneRef } from './fork-owner.js'
 import { readRunCensus, runLabelsOf, namespaceOfRun, type RunCensus } from './workflow-run-census.js'
 import { workerLegsOfWorkflowRun, importedWorkerRowsOfRun } from './worker-starts.js'
-import type { RunLabels, TrailMatch } from './search-aside.js'
+import type { RunLabels, AsideNames, TrailLane } from './search-aside.js'
+import { countedWords, whereElse, type EntrySeen, type Place } from './search-names.js'
 import { leftOutWords, notesLengthOf } from './compaction-preview.js'
 import { leftOutSummariesTerm, workflowRunsOfTree, workflowSummaryClassOf, LEFT_OUT_WRITER_SQL, type WorkflowSummaryClass } from './workflow-handoff.js'
 import {
@@ -547,6 +548,9 @@ function windowTextOf(decoded: string, meta: Record<string, unknown> | null, cap
   const removed = part.before + part.after
   return { content: `${part.text}…[truncated ${removed} chars${part.before > 0 ? `: ${leftOutWords(part.before, part.after)}` : ''}]`, truncated: true }
 }
+
+/** How many entries the walk behind a reply's names reads at a time (search-names.ts). */
+const NAMES_WALK_CHUNK = 500
 
 /** Tokenize free text the way the MATCH builder sees it. */
 function ftsTokens(text: string): string[] {
@@ -1208,16 +1212,15 @@ export class FlatStore implements MemoryStore {
   static readonly ANYWHERE_RESIDUAL_ROWS = 2000
 
   /**
-   * What a lane's search cut that the reply owes the agent (D553, D636, D669):
-   * the matches of the words in the trails of the lane's helpers (the rows
-   * of its sessions that carry a subagent's agent id and are not its
-   * report), by run and lane (with `waiting: true` where a registration still
-   * waits to be placed, `workflow_wait = 1`), and in the compaction summaries
-   * of the workers its sessions started (D1913, `worker_session`); and whether any row of the
-   * store's tree matches the words and eligibility filters at all. Uses the
-   * same MATCH and eligibility filters (timeRange, metadataFilter,
-   * mediaFilter, excludeNamespaces) as `query()`, so a positive breadcrumb
-   * always points to a row eligible once only the lane scope is widened.
+   * What the reply of a lane's search says beside its hits (D1925, D636): the
+   * lanes of the trails the scope left out that hold an entry with more of
+   * the words than every hit, and the best entry holding a rare word no hit
+   * holds (search-names.ts decides both; here the index and the rows are
+   * read), and whether any row of the store's tree matches the words and
+   * eligibility filters at all. `hits` are the page's entries. Uses the same
+   * fence and eligibility filters (timeRange, metadataFilter, mediaFilter,
+   * excludeNamespaces) as `query()`, so what is named is always an entry the
+   * search takes once only its scope is widened.
    */
   searchAside(
     text: string,
@@ -1227,149 +1230,43 @@ export class FlatStore implements MemoryStore {
       metadataFilter?: Record<string, unknown>
       mediaFilter?: MediaFilter
       excludeNamespaces?: string[]
+      hits?: readonly string[]
       anywhere?: boolean
     } = {},
-  ): { trails: TrailMatch[]; anywhere: boolean | null } {
+  ): { names: AsideNames | null; anywhere: boolean | null } {
     this.ensureOpen()
     // The words as the served search takes them (the aside goes with the query tool's reply).
-    const phrase = this.matchOf(text, SERVED_RULE)
-    if (phrase === '') return { trails: [], anywhere: o.anywhere ? false : null }
+    const given = ftsTokens(text)
+    const kept = this.pruneHighDfTokens(given, SERVED_RULE)
+    const phrase = buildFtsMatch(kept)
+    if (phrase === '') return { names: null, anywhere: o.anywhere ? false : null }
     // D1917: the search's own eligibility (D1615: the fence first, for the
-    // trails and the "anywhere" probe alike: a side call is never a helper's
-    // match, and matches that are all fenced leave "nothing matched
-    // anywhere" true, attack F4). Every match is gone through here, not a
-    // list of candidates, so what SQL can say of the sift is said in SQL:
-    // the rows that cannot pass are never read and parsed, and `admits`
-    // still runs on every row a narrowed read returns.
+    // names and the "anywhere" probe alike: a side call is never named, and
+    // matches that are all fenced leave "nothing matched anywhere" true,
+    // attack F4). What SQL can say of the sift is said in SQL: the rows that
+    // cannot pass are never read and parsed, and `admits` still runs on every
+    // row a narrowed read returns.
     const eligible = this.eligibility(o)
     const narrowed = eligible.narrowed
     const needsSift = !narrowed.exact
     const admits = eligible.admits
-    const matchSql = (scope: { sql: string; params: unknown[] } | null): { where: string; params: unknown[] } => {
+    /** The WHERE of an eligible row in a scope, whatever its words. */
+    const eligibleIn = (scope: { sql: string; params: unknown[] } | null): { where: string; params: unknown[] } => {
       const e = eligible.sql(scope)
       return {
-        where: ['nodes_fts MATCH ?', 'n.tree_id = ?', ...e.where, ...narrowed.where].join(' AND '),
-        params: [phrase, this.treeId, ...e.params, ...narrowed.params],
+        where: ['n.tree_id = ?', ...e.where, ...narrowed.where].join(' AND '),
+        params: [this.treeId, ...e.params, ...narrowed.params],
       }
     }
-
-    let trails: TrailMatch[] = []
-    if (lane !== null) {
-      const inTrails = matchSql(laneTrailsSql(this.db, lane, 'n.'))
-      type GroupedTrail = { run: string | null; agent: string | null; session_key: string | null; writer: string | null; matches: number }
-      let grouped: GroupedTrail[]
-      if (!needsSift) {
-        grouped = (this.db.prepare(
-          `SELECT json_extract(n.metadata_json, '$._writer_run') AS run, json_extract(n.metadata_json, '$._writer_agent_id') AS agent,
-                  n.session_key AS session_key, json_extract(n.metadata_json, '$._writer') AS writer, COUNT(*) AS matches
-             FROM nodes_fts JOIN nodes n ON n.rowid = nodes_fts.rowid
-            WHERE ${inTrails.where}
-            GROUP BY run, agent, n.session_key`,
-        ).all(...inTrails.params) as GroupedTrail[])
-          .map((r) => ({ ...r, matches: Number(r.matches) }))
-      } else {
-        const rows = this.db.prepare(
-          `SELECT n.session_key, n.metadata_json, n.index_len, n.preview_len
-             FROM nodes_fts JOIN nodes n ON n.rowid = nodes_fts.rowid
-            WHERE ${inTrails.where}`,
-        ).all(...inTrails.params) as Array<{
-          session_key: string | null; metadata_json: string | null; index_len: number | null; preview_len: number | null
-        }>
-        const acc = new Map<string, GroupedTrail>()
-        for (const r of rows) {
-          const meta = admits(r.metadata_json, r.index_len, r.preview_len)
-          if (meta === false) continue
-          const run = typeof meta?.['_writer_run'] === 'string' ? meta['_writer_run'] : null
-          const agent = typeof meta?.['_writer_agent_id'] === 'string' ? meta['_writer_agent_id'] : null
-          const writer = typeof meta?.['_writer'] === 'string' ? meta['_writer'] : null
-          const k = `${run ?? ''}\u0000${agent ?? ''}\u0000${r.session_key ?? ''}`
-          const cur = acc.get(k)
-          if (cur) cur.matches += 1
-          else acc.set(k, { run, agent, session_key: r.session_key, writer, matches: 1 })
-        }
-        grouped = [...acc.values()]
-      }
-
-      // D1913: a worker's lane is its session, and every worker bears one
-      // agent id (or, on an entry kept before, none): told apart by the
-      // session, each with the role its registration holds. Only a worker the
-      // registry holds is counted by its summary alone: a merge brings a
-      // worker's rows and no registration, and those are its whole trail,
-      // counted beside the subagents' as before.
-      const ofSubagents: Array<GroupedTrail & { agent: string }> = []
-      const workers = new Map<string, TrailMatch>()
-      for (const g of grouped) {
-        const session = g.session_key ?? ''
-        const leg = g.agent === null || g.agent === WORKER_AGENT_ID ? legOf(this.db, { sessionId: session, agentId: WORKER_AGENT_ID }) : null
-        if (g.agent !== null && leg === null) { ofSubagents.push({ ...g, agent: g.agent }); continue }
-        const cur = workers.get(session)
-        if (cur) cur.matches += g.matches
-        else workers.set(session, { run: null, agent_id: WORKER_AGENT_ID, writer: leg === null ? null : legWriterOf(leg), matches: g.matches, worker_session: session })
-      }
-
-      // D669: for trail matches carrying no run, check whether the lane's
-      // registration still waits to be placed (`workflow_wait = 1`), so they
-      // are never described as started by the Agent tool.
-      const unplacedAgents = [...new Set(ofSubagents.filter((g) => g.run === null).map((g) => g.agent))]
-      const waitingByAgent = new Map<string, Set<string>>()
-      if (unplacedAgents.length > 0 && hasWorkflowPlacement(this.db)) {
-        const checkout = checkoutOfLane(lane)
-        for (let i = 0; i < unplacedAgents.length; i += 500) {
-          const chunk = unplacedAgents.slice(i, i + 500)
-          const wRows = this.db.prepare(
-            `SELECT h.session_id, h.agent_id
-               FROM session_registry h
-               JOIN session_registry s ON s.session_id = h.session_id AND s.agent_id = ''
-              WHERE h.workflow_run IS NULL AND h.workflow_wait = 1
-                AND h.agent_id IN (${chunk.map(() => '?').join(', ')})
-                AND ${checkout === null ? 's.worktree IS NULL' : 's.worktree = ?'}`,
-          ).all(...chunk, ...(checkout === null ? [] : [checkout])) as Array<{ session_id: string; agent_id: string }>
-          for (const w of wRows) {
-            let set = waitingByAgent.get(w.agent_id)
-            if (!set) { set = new Set(); waitingByAgent.set(w.agent_id, set) }
-            set.add(w.session_id)
-          }
-        }
-      }
-      const chainCache = new Map<string, string[]>()
-      const movedCache = new Map<string, Set<string>>()
-      const isWaiting = (sessionKey: string | null, agentId: string): boolean => {
-        const regSessions = waitingByAgent.get(agentId)
-        if (!regSessions) return false
-        if (sessionKey === null) return false
-        if (regSessions.has(sessionKey)) return true
-        // Row written after a /clear under a later session id: registration sits earlier on its chain.
-        let chain = chainCache.get(sessionKey)
-        if (!chain) { chain = registryChainOf(this.db, sessionKey); chainCache.set(sessionKey, chain) }
-        if (chain.some((s) => regSessions.has(s))) return true
-        // Row written before a /branch under the origin's session id: registration moved to the fork.
-        for (const reg of regSessions) {
-          const mk = `${reg}\u0000${agentId}`
-          let moved = movedCache.get(mk)
-          if (!moved) { moved = new Set(movedFromOf(this.db, [reg], agentId)); movedCache.set(mk, moved) }
-          if (moved.has(sessionKey)) return true
-        }
-        return false
-      }
-
-      const merged = new Map<string, TrailMatch>()
-      for (const g of ofSubagents) {
-        const waiting = g.run === null && isWaiting(g.session_key, g.agent)
-        const k = `${g.run ?? ''}\u0000${g.agent}\u0000${waiting ? '1' : '0'}`
-        const cur = merged.get(k)
-        if (cur) cur.matches += g.matches
-        else merged.set(k, { run: g.run, agent_id: g.agent, writer: g.writer, matches: g.matches, ...(waiting ? { waiting: true } : {}) })
-      }
-      trails = [...merged.values(), ...workers.values()]
-    }
+    const names = lane === null ? null : this.namesBeside(lane, given, kept, o.hits ?? [], eligibleIn, admits)
 
     let anywhere: boolean | null = null
     if (o.anywhere) {
-      const inStore = matchSql(null)
+      const inStore = eligibleIn(null)
       if (!needsSift) {
         anywhere = this.db.prepare(
-          `SELECT 1 FROM nodes_fts JOIN nodes n ON n.rowid = nodes_fts.rowid WHERE ${inStore.where} LIMIT 1`,
-        ).get(...inStore.params) !== undefined
+          `SELECT 1 FROM nodes_fts JOIN nodes n ON n.rowid = nodes_fts.rowid WHERE nodes_fts MATCH ? AND ${inStore.where} LIMIT 1`,
+        ).get(phrase, ...inStore.params) !== undefined
       } else {
         // D636: "nothing matched anywhere" is said only of a store that was
         // looked through. Past ANYWHERE_RESIDUAL_ROWS candidate rows the
@@ -1379,9 +1276,9 @@ export class FlatStore implements MemoryStore {
         anywhere = false
         let read = 0
         const stmt = this.db.prepare(
-          `SELECT n.metadata_json, n.index_len, n.preview_len FROM nodes_fts JOIN nodes n ON n.rowid = nodes_fts.rowid WHERE ${inStore.where}`,
+          `SELECT n.metadata_json, n.index_len, n.preview_len FROM nodes_fts JOIN nodes n ON n.rowid = nodes_fts.rowid WHERE nodes_fts MATCH ? AND ${inStore.where}`,
         )
-        for (const r of stmt.iterate(...inStore.params) as IterableIterator<{
+        for (const r of stmt.iterate(phrase, ...inStore.params) as IterableIterator<{
           metadata_json: string | null; index_len: number | null; preview_len: number | null
         }>) {
           if (admits(r.metadata_json, r.index_len, r.preview_len) !== false) { anywhere = true; break }
@@ -1389,7 +1286,119 @@ export class FlatStore implements MemoryStore {
         }
       }
     }
-    return { trails, anywhere }
+    return { names, anywhere }
+  }
+
+  /** The names of `searchAside` (D1925): the index's lists of the entries
+   *  that hold each word, and the walk over the entries the search may show,
+   *  handed to search-names.ts; then each named entry's lane. A list holds
+   *  rowids alone, fenced and foreign ones among them: nothing is said of an
+   *  entry the walk did not admit. */
+  private namesBeside(
+    lane: PlacedLane,
+    given: readonly string[],
+    kept: readonly string[],
+    hits: readonly string[],
+    eligibleIn: (scope: { sql: string; params: unknown[] } | null) => { where: string; params: unknown[] },
+    admits: SearchEligibility['admits'],
+  ): AsideNames | null {
+    const words = countedWords(given, kept)
+    if (words.counted.length === 0) return null
+    const holding = this.db.prepare('SELECT rowid AS r FROM nodes_fts WHERE nodes_fts MATCH ?')
+    const scopes = new Map<Place, { where: string; params: unknown[] }>()
+    const scopeOf = (place: Place): { where: string; params: unknown[] } => {
+      let s = scopes.get(place)
+      if (s === undefined) {
+        s = eligibleIn(place === 'lane' ? this.scopeSql({ lane }, 'n.') : place === 'trails' ? laneTrailsSql(this.db, lane, 'n.') : null)
+        scopes.set(place, s)
+      }
+      return s
+    }
+    const page = hits.length === 0 ? [] : (this.db.prepare(
+      `SELECT rowid AS r FROM nodes WHERE node_id IN (${hits.map(() => '?').join(',')})`,
+    ).all(...hits) as Array<{ r: number }>).map((h) => Number(h.r))
+    const entries = Number((this.db.prepare('SELECT COUNT(*) AS c FROM nodes').get() as { c: number }).c)
+    const found = whereElse(words.counted, page, entries, SERVED_RULE, {
+      holding: (word) => (holding.all(buildFtsMatch([word])) as Array<{ r: number }>).map((x) => Number(x.r)),
+      laneKey: (e) => { const t = this.trailLaneOf(e); return t.worker_session !== undefined ? `s:${t.worker_session}` : `a:${t.agent_id}` },
+      walk: (rowids, place, visit) => {
+        const scope = scopeOf(place)
+        const stmt = this.db.prepare(
+          `SELECT n.rowid AS rowid, n.node_id, n.session_key, n.metadata_json, n.index_len, n.preview_len
+             FROM nodes n WHERE n.rowid IN (SELECT value FROM json_each(?)) AND ${scope.where}`,
+        )
+        for (let i = 0; i < rowids.length; i += NAMES_WALK_CHUNK) {
+          const chunk = rowids.slice(i, i + NAMES_WALK_CHUNK)
+          const rows = new Map((stmt.all(JSON.stringify(chunk), ...scope.params) as Array<{
+            rowid: number; node_id: string; session_key: string | null; metadata_json: string | null; index_len: number | null; preview_len: number | null
+          }>).map((r) => [Number(r.rowid), r]))
+          for (const rowid of chunk) {
+            const r = rows.get(rowid)
+            if (r === undefined) continue
+            const metadata = admits(r.metadata_json, r.index_len, r.preview_len)
+            if (metadata === false) continue
+            if (visit({ rowid, nodeId: r.node_id, sessionKey: r.session_key, metadata })) return
+          }
+        }
+      },
+    })
+    if (found.lanes.length === 0 && found.words.length === 0) return null
+    const withWait = (e: EntrySeen): TrailLane => {
+      const t = this.trailLaneOf(e)
+      return t.run === null && t.worker_session === undefined && this.waitsForItsRun(lane, e.sessionKey, t.agent_id) ? { ...t, waiting: true } : t
+    }
+    return {
+      of: words.counted.length,
+      lanes: found.lanes.map((l) => ({ lane: withWait(l.entry), held: l.held, entry: l.entry.nodeId })),
+      moreLanes: found.moreLanes,
+      words: found.words.map((w) => ({
+        words: w.words, entry: w.entry.nodeId, place: w.place,
+        ...(w.place === 'trails' ? { trail: withWait(w.entry) } : {}),
+        ...(w.place === 'store' ? { lane: laneLabelOf(laneOfRow(w.entry.metadata, placementsOf(this.db, [w.entry.sessionKey]).get(w.entry.sessionKey ?? ''))) } : {}),
+      })),
+      moreWords: found.moreWords,
+      tooCommon: words.tooCommon,
+      orientation: words.orientation,
+    }
+  }
+
+  /** The lane an entry of the trails is named by: a subagent's by its agent
+   *  id; a worker's by its session, since every worker bears one agent id
+   *  (or, on an entry kept before, none), with the role and the
+   *  run its registration holds, else those the entry carries (D1928: a merge brings a worker's
+   *  rows and no registration). */
+  private trailLaneOf(e: EntrySeen): TrailLane {
+    const text = (k: string): string | null => { const v = e.metadata?.[k]; return typeof v === 'string' ? v : null }
+    const agent = text('_writer_agent_id')
+    const run = text('_writer_run')
+    if (agent !== null && agent !== WORKER_AGENT_ID) return { run, agent_id: agent, writer: text('_writer') }
+    const session = e.sessionKey ?? ''
+    const leg = legOf(this.db, { sessionId: session, agentId: WORKER_AGENT_ID })
+    return { run: run ?? leg?.run ?? null, agent_id: WORKER_AGENT_ID, writer: leg === null ? text('_writer') : legWriterOf(leg), worker_session: session }
+  }
+
+  /** D669: whether the registration of a trail's lane whose entry names no
+   *  run still waits to be placed (`workflow_wait = 1`), so it is never
+   *  described as started by the Agent tool: a registration of this lane's
+   *  checkout alone, in the entry's session, in an earlier one of its /clear
+   *  chain, or moved from it by a /branch. */
+  private waitsForItsRun(lane: PlacedLane, sessionKey: string | null, agentId: string): boolean {
+    if (sessionKey === null || !hasWorkflowPlacement(this.db)) return false
+    const checkout = checkoutOfLane(lane)
+    const waiting = (this.db.prepare(
+      `SELECT h.session_id
+         FROM session_registry h
+         JOIN session_registry s ON s.session_id = h.session_id AND s.agent_id = ''
+        WHERE h.workflow_run IS NULL AND h.workflow_wait = 1 AND h.agent_id = ?
+          AND ${checkout === null ? 's.worktree IS NULL' : 's.worktree = ?'}`,
+    ).all(agentId, ...(checkout === null ? [] : [checkout])) as Array<{ session_id: string }>).map((r) => r.session_id)
+    if (waiting.length === 0) return false
+    if (waiting.includes(sessionKey)) return true
+    // Written after a /clear under a later session id: the registration sits earlier on its chain.
+    const chain = registryChainOf(this.db, sessionKey)
+    if (chain.some((s) => waiting.includes(s))) return true
+    // Written before a /branch under the origin's session id: the registration moved to the fork.
+    return waiting.some((s) => movedFromOf(this.db, [s], agentId).includes(sessionKey))
   }
 
   /** D556: subagent lanes of the store with their outcome, the reading
@@ -1478,20 +1487,6 @@ export class FlatStore implements MemoryStore {
   hasLiveWorkflowLane(sessionId: string): boolean {
     this.ensureOpen()
     return liveSubagents(this.db, sessionId).some((a) => workflowLaneStateOf(this.db, sessionId, a.agentId) !== null)
-  }
-
-  /** D553: whether any subagent lane is registered in a session placed in
-   *  the lane, or a worker one of them started (D1913): the only sessions
-   *  whose helpers' trails its search cuts and counts. */
-  laneHasHelpers(lane: PlacedLane): boolean {
-    this.ensureOpen()
-    const checkout = checkoutOfLane(lane)
-    const held = (link: string, which: string): boolean => this.db.prepare(
-      `SELECT 1 FROM session_registry h JOIN session_registry s ON s.session_id = ${link} AND s.agent_id = ''
-        WHERE ${which} AND ${checkout === null ? 's.worktree IS NULL' : 's.worktree = ?'} LIMIT 1`,
-    ).get(...(checkout === null ? [] : [checkout])) !== undefined
-    return (hasSubagentLane(this.db) && held('h.session_id', "h.agent_id != ''"))
-      || (hasLegColumns(this.db) && held('h.parent_session', "h.kind = 'worker'"))
   }
 
   /** A run's labels, the client's words (workflow-run-census.ts runLabelsOf). */
@@ -3633,9 +3628,9 @@ export class FlatStore implements MemoryStore {
    * D1917: the ONE assembly of what makes a row eligible for a search,
    * whatever its words. Read by the search itself, by its probe for the
    * seat past the candidates (the same WHERE with one more term), and by
-   * the reply's aside (the helpers' trails and "nothing matched anywhere"),
-   * so a breadcrumb always points to a row the search takes once only its
-   * scope is widened. The scope is the reader's own, handed to `sql`.
+   * the reply's aside (what it names, D1925, and "nothing matched anywhere"),
+   * so what is named is always a row the search takes once only its scope is
+   * widened. The scope is the reader's own, handed to `sql`.
    */
   private eligibility(o: Pick<QueryOptions, 'timeRange' | 'metadataFilter' | 'mediaFilter' | 'excludeNamespaces'>): SearchEligibility {
     // D1615: THE FENCE, ANDed at the top of the WHERE outside every OR of

@@ -79,17 +79,17 @@ export function workerSummarySteps(reg: Registry<W>): void {
     if (!w.client) await mcpOver(w, { ccSessionId: w.u46w!.main, projectDir: w.repo! })
     return parseTool(await w.client!.callTool({ name, arguments: args }))
   }
-  reg.define(/^the main agent's search for that summary's words does not return it, and the reply counts it as that worker's, with the way to search the worker$/, async (w: W) => {
+  reg.define(/^the main agent's search for that summary's words does not return it, and the reply names that worker's lane as holding more of them than any hit, with the way to search the worker$/, async (w: W) => {
     const u = w.u46w!
     const reply = await asMain(w, 'treecontext_query', { query: summaryWords(u), top_k: 20, conversation_window: 10 })
     expect(reply['scope']).toMatchObject({ lane: 'main' })
-    expect(JSON.stringify(reply), 'nor in any window or list').not.toContain(u.nodeId)
-    const trails = reply['trails'] as { says: string; runs: Ev[] }
-    expect(trails.says).toBe("1 more match lies in a worker's trail, which this search does not return: 1 in the compaction summaries of workers.")
-    expect(trails.runs).toHaveLength(1)
-    expect(trails.runs[0]).toMatchObject({ matches: 1, lanes: [{ session_id: u.lane, type: u.role, matches: 1 }], workers: expect.stringContaining('no other entry of its trail') as string })
+    expect(JSON.stringify(reply['results']), 'nor in any window').not.toContain(u.nodeId)
+    const trails = reply['trails'] as { lanes: Ev[] }
+    expect(trails.lanes.map((l) => [l['worker_session'], l['type'], l['best_entry']]), JSON.stringify(trails)).toEqual([[u.lane, u.role, u.nodeId]])
+    const [held, of] = /^(\d+) of the (\d+) words$/.exec(String(trails.lanes[0]!['holds']))!.slice(1).map(Number)
+    expect(held, 'the summary holds every word taken from it').toBe(of)
     // The way it gives, followed as given.
-    const filter = /metadata_filter (\{.*\})$/.exec(String(trails.runs[0]!['search_one_worker']))![1]!.replace("<the worker's session_id>", u.lane)
+    const filter = /metadata_filter (\{.*\})$/.exec(String(trails.lanes[0]!['search_lane']))![1]!
     const there = await asMain(w, 'treecontext_query', { query: summaryWords(u), scope: 'all', metadata_filter: JSON.parse(filter) as Ev })
     expect((there['results'] as Entry[]).map((h) => h.nodeId)).toContain(u.nodeId)
   })

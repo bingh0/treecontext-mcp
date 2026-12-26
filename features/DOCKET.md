@@ -10288,3 +10288,43 @@ D1924 2026-12-26 [I]
   serves: N4 N21
   touches: D1920 D266 D1763 D1776
 # the brief of unit s2-the-judge ("The synthetic arm"); bench/arms/mature-journal.ts, bench/fixtures/mature-journal/queries.ts; the builder's reading, not the owner's words
+
+D1925 2026-12-26 [V] amends D834
+  trig:  the main agent searches without asking for the whole store [V]
+  resp:  the search returns the main agent's own rows and the subagents' summaries as today, and its reply names where else to look, never how many matches lie there: first a helper's lane, where an entry of a trail the search left out holds more of the words searched for than every hit does, the lane by its id and its label when known, with its run, how many of the words its best entry holds, the way to search that one lane and the way to read the run; then a word that no hit holds, where that word is rare in the store: the best entry that holds it and where it lies; the words of the fixed orientation search name nothing of either kind, and where neither case holds the reply says nothing of the trails; in `D834`'s case, a word that one lane of a finished run holds and no row of the main agent's does, it returns no hit of its own and names that `1` lane; where no match lies anywhere the reply says so, so that an empty result is never read as "the journal does not hold it" while it does; the subagents' tool calls are still not mixed into the main agent's results [V]
+  sib:   D552
+  serves: N39 N34 N33 N2
+  touches: D834 D739 D553 D551 D554 D590 D646 D1241 D636 D54 D374 D552
+# the owner's ruling of 2026-12-26, in chat, "A, as long as we finish the measurement part", on the coordinator's recommendation after the attack on the design was put to him: item 5 of the batch's rulings (docs/build/beta.6/batch13/COMMON.md), "the reply names, never counts: a helper's lane first where a row of its trail holds more of the search's words than every hit; then a word no hit held, only where the word is rare in the store; nothing of the kind for the fixed orientation search's filler words"; what the owner gave up: the count of how many rows of the trails share a word with the search, by run and by lane, and with it "always leaves breadcrumbs", now two cases; restates `D834` whole, its own words and purpose kept where they stand; the bound scenarios whose sentence the ruling ended are changed deliberately and listed in the hand-over; the reason put to him: the count stood on nearly every recorded search of a lane with a median of about five thousand rows, the same run first in 33 of 43 consecutive different searches, and said nothing of it where the best match in the store lay in a trail, 18 of 111; src/search-names.ts, src/search-aside.ts; held by the scenarios tagged `@D1925`, tests/search-names.test.ts and tests/mutants/s4-the-reply-names.json; unit s4-the-reply-names (docs/build/beta.6/s4-the-reply-names.md)
+
+D1926 2026-12-26 [I]
+  resp:  which words count for `D1925`: those the search ran on, so not the ones it set aside as too common (`D54`), less the words of the orientation search the instructions name ("what", "was", "I", "working", "on", "the", "next", "step"), which count for nothing in any search; one word however it is spelled in case or accents; an entry holds what the index holds of it, a trail's and a hit's alike; at most `3` lanes are named, the one whose best entry holds the most words first, then the one holding the rarer words, then the one written last; where more lanes than are named hold more than every hit the reply says so in words, with no number; where the reply names something, the words that count for nothing are said, once [I]
+  ->     structural
+  sib:   none -- a line that names seven lanes for sharing "step" with the search every session makes is what this prevents, not a behaviour
+  serves: N39 N37 N2
+  touches: D1925 D54 D553 D642
+# the brief of unit s4-the-reply-names and finding 8 of the measurement (a lane named on 42 of 91 orientation searches with a median of seven tied); the ruling's "filler words" are read as the orientation search's own, in whatever search they stand: no list of common words in one language is added, a word many rows hold being out of the second case by its share; that a tie goes to the rarer words and then to the newest is the builder's reading of N4, not the owner's words; `ORIENTATION_QUERY` in src/orientation-query.ts, which the handshake and the block install writes read too
+
+D1927 2026-12-26 [I]
+  resp:  the second case of `D1925`: a word is rare where no more than one entry in ten of the store holds it, a store smaller than the `256` of `D54` read as one of that size; it is looked for in the search's own lane first, then in the trails the search left out, then in the rest of the store, and the best entry of the first place that holds it is named: the one with the most of the words, then the rarer words, then the newest; an entry in a trail is named with its lane as the first case names one, one in another lane with that lane's name and how to widen the search; an entry is named by its id alone, none of its text; words one entry holds are said together, a word that a named lane's best entry holds is not said again, at most `3` entries are named and the rest said to be left out; a rare word that no entry the search may show holds is said nowhere; every entry named passed the fence, the filters and the time range of the search [I]
+  ->     structural
+  sib:   none -- "no hit holds `what`; the best entry that does is ..." on a page that answered the question is what this prevents, not a behaviour
+  serves: N39 N2 N37
+  touches: D1925 D1926 D54 D1615 D1917 D1848
+# must-fix M4 of the attack ("an entry only for a word rarer than some share of the store"); one in ten is the builder's number: of the words no hit held on 41 recorded topical searches of a lane, those above it were words such as "error", "user", "list" and "steps", and the searches that leave a rare word in no hit are 19 at a quarter, 17 at a tenth and 16 at a twentieth; no text is quoted, since a reader outside the lane is owed a lane's name and never its text (`D1848`'s reading of another lane)
+
+D1928 2026-12-26 [I] amends D1913
+  resp:  a worker's trail is named by `D1925` as a subagent's is, every entry of it and not the client's summary of its compaction alone: the lane by the worker's session and its role, how many of the words its best entry holds, how to search that worker and the way to read the run its registration names; its report is the starting session's own hit as before; an entry kept before in a worker's own session is read as the worker's; the trail of a subagent that a worker started is named too, by the subagent's id; the entries of a worker the store holds no registration of, as a merge brings them, are named by their session and the role they carry; a session that started no worker reads what it read [I]
+  ->     structural
+  sib:   none -- a worker's tool call that holds every word of the search while the reply is silent is what this prevents, not a behaviour
+  serves: N39 N34 N20
+  touches: D1913 D1912 D1925 D553 D374
+# the brief of unit s4-the-reply-names ("unit u46 left it counting the worker's compaction summary alone: bring it under this rule and say so"); the worker's own subagents are the builder's reading: their entries are as far out of the search's reach as the worker's; a worker that a worker started is not followed, as the lane's search does not follow it to its report; src/persistence/lane-scope.ts `laneTrailsSql`
+
+D1929 2026-12-26 [I]
+  resp:  who is given what `D1925` names is who was given the breadcrumbs of `D553`: a session's own agent whose search ran in its checkout's lane, and a caller that cannot be told apart answered as that agent (`D1241`); a subagent, a ticket-door worker, a caller in no checkout's lane, a search with scope "all" and a search of a run are given none of it, and where they had it before keep the line on lanes with no summary; a lane in which no helper ever worked is told of a rare word no hit holds as any other is; the names and that line together stay under `D642`'s limit, the later names giving way first [I]
+  ->     structural
+  sib:   none -- a rule on where else to look given to a search that already looked everywhere is what this prevents, not a behaviour
+  serves: N37 N39
+  touches: D1925 D590 D646 D1241 D240 D374 D642 D545
+# the brief of unit s4-the-reply-names ("every caller the scope treats differently keeps its rule") and `D834`'s own trigger, "without asking for the whole store"; that a search of the whole store is told of no word its hits lack is put to the owner in the hand-over

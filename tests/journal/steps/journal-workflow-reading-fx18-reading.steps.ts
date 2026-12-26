@@ -35,7 +35,7 @@ import { openCaptureWorld, drainStaging, type CaptureWorld } from '../capture-ha
 import { recordedSession, replayRecordedSession, replayedCwd } from '../standins.js'
 import { mcpOver, parseTool } from '../world.js'
 import { CALL_RECORDS_DIR } from '../../../src/hooks/call-record.js'
-import { COUNT_LINE_KEY, BREADCRUMBS_KEY } from '../../../src/search-aside.js'
+import { COUNT_LINE_KEY, TRAILS_KEY, WORDS_KEY } from '../../../src/search-aside.js'
 
 const ROOT = '/probe/work'
 const PHRASE = 'CSRF token mismatch'
@@ -51,8 +51,8 @@ export interface RSearch4 {
   /** The recorded agent ids the scenario names. */
   a17: string; a05: string; third: string; tester: string
   run: string
-  /** Replay to a recorded PreToolUse line, make the call through this build's server and give its reply. */
-  callAt: (line: number) => Promise<Record<string, unknown>>
+  /** Replay to a recorded PreToolUse line, make the call through this build's server and give its reply; `more` is a word laid beside a search's recorded ones. */
+  callAt: (line: number, more?: string) => Promise<Record<string, unknown>>
   replayTo: (line: number) => Promise<void>
   /** The agent ids of the lanes whose rows mention the phrase, as the store holds them now. */
   lanesHolding: () => string[]
@@ -103,13 +103,13 @@ export async function openRSearch4(w: CaptureWorld & { rs4?: RSearch4 }): Promis
     } finally { db.close() }
   }
   const heldAt = new Map<number, string[]>()
-  const callAt = async (line: number): Promise<Record<string, unknown>> => {
+  const callAt = async (line: number, more?: string): Promise<Record<string, unknown>> => {
     const e = events[line]!
     expect(e, `line ${line}`).toMatchObject({ hook_event_name: 'PreToolUse' })
     await replayTo(line)
     heldAt.set(line, lanesHolding())
     const tool = String(e['tool_name']).replace('mcp__treecontext__', '')
-    const res = await (await clientOf(e)).callTool({ name: tool, arguments: e['tool_input'] as never, _meta: { 'claudecode/toolUseId': String(e['tool_use_id']) } })
+    const res = await (await clientOf(e)).callTool({ name: tool, arguments: (more === undefined ? e['tool_input'] : { ...(e['tool_input'] as object), query: `${String((e['tool_input'] as { query: string }).query)} ${more}` }) as never, _meta: { 'claudecode/toolUseId': String(e['tool_use_id']) } })
     if (tool === 'treecontext_insert') replies[String(e['tool_use_id'])] = (res as { content: Array<{ text: string }> }).content[0]!.text
     return parseTool(res)
   }
@@ -134,15 +134,20 @@ export async function openRSearch4(w: CaptureWorld & { rs4?: RSearch4 }): Promis
 
 export const workflowReadingFx18Definer = (reg: Registry<Fx18ReadWorld>): void => {
   const told = (w: Fx18ReadWorld, line: number): Record<string, unknown> => w.rs4Reply!.get(line)!
+  /** The recorded searches ask for the phrase, which the developer's prompt
+   *  holds whole, so a17's trail holds no more of it than the page does and
+   *  is not named (D1925). Each search here asks for one word more, a field
+   *  of a17's call: with it that lane is named to whoever is told of lanes. */
+  const ONLY_A17 = 'stdout'
   const search = async (w: Fx18ReadWorld, line: number): Promise<void> => {
     const l = w.rs4!
     const e = l.events[line]!
     expect(e).toMatchObject({ hook_event_name: 'PreToolUse', tool_name: 'mcp__treecontext__treecontext_query', tool_input: { query: PHRASE } })
     w.rs4Reply ??= new Map()
-    w.rs4Reply.set(line, await l.callAt(line))
+    w.rs4Reply.set(line, await l.callAt(line, ONLY_A17))
   }
 
-  reg.define(/^a session in the worktree "wt1" that launched the workflow run "r7", still going, whose subagent "agent-a17" echoed "CSRF token mismatch" in a tool call's output and stopped, the only subagent lane that holds a match for it$/, async (w: Fx18ReadWorld) => {
+  reg.define(/^a session in the worktree "wt1" that launched the workflow run "r7", still going, whose subagent "agent-a17" echoed "CSRF token mismatch" in a tool call's output and stopped, the only subagent lane that holds a match for it, and the only entry of the store that holds "stdout" beside it$/, async (w: Fx18ReadWorld) => {
     const l = await openRSearch4(w)
     const ev = l.events
     // One session, in a git worktree, launched the workflow.
@@ -159,6 +164,8 @@ export const workflowReadingFx18Definer = (reg: Registry<Fx18ReadWorld>): void =
     await l.replayTo(RS4.own - 1)
     // Of the subagents, a17's lane alone holds a match: a05 has read nothing yet, the third only waits.
     expect(l.lanesHolding().filter((a) => [l.a17, l.a05, l.third, l.tester].includes(a))).toEqual([l.a17])
+    const more = (await w.store!.query(ONLY_A17, { topK: 20 })).map((h) => h.metadata?.['_writer_agent_id'])
+    expect(more).toEqual([l.a17])
   })
 
   reg.define(/^2 subagent lanes of the worktree session's chain that have no summary and are not yet ended: the subagent "agent-a05" of the run "r7" and a third subagent of it$/, (w: Fx18ReadWorld) => {
@@ -187,7 +194,7 @@ export const workflowReadingFx18Definer = (reg: Registry<Fx18ReadWorld>): void =
     expect([l.a17, l.a05, l.third]).not.toContain(l.tester)
   })
 
-  reg.define(/^the worktree session's own agent searches "CSRF token mismatch" without asking for the whole store$/, async (w: Fx18ReadWorld) => {
+  reg.define(/^the worktree session's own agent searches "CSRF token mismatch stdout" without asking for the whole store$/, async (w: Fx18ReadWorld) => {
     const e = w.rs4!.events[RS4.own]!
     expect(e['agent_id'], 'the main agent\'s own call').toBeUndefined()
     expect((e['tool_input'] as Record<string, unknown>)['scope']).toBeUndefined()
@@ -200,11 +207,10 @@ export const workflowReadingFx18Definer = (reg: Registry<Fx18ReadWorld>): void =
     const scope = main['scope'] as Record<string, unknown>
     expect(scope['lane']).toBe('worktree:wt1')
     expect(scope['caller']).toBeUndefined()
-    const trails = main[BREADCRUMBS_KEY] as { runs: Array<{ run: string; lanes_holding_a_match: number; lanes: Array<{ agent_id: string }> }> }
+    const trails = main[TRAILS_KEY] as { lanes: Array<Record<string, unknown>> } | undefined
     expect(trails, JSON.stringify(main).slice(0, 800)).toBeDefined()
-    expect(trails.runs).toHaveLength(1)
-    expect(trails.runs[0]).toMatchObject({ run: l.run, lanes_holding_a_match: 1 })
-    expect(trails.runs[0]!.lanes.map((x) => x.agent_id)).toEqual([l.a17])
+    expect(trails!.lanes).toHaveLength(1)
+    expect(trails!.lanes[0]).toMatchObject({ run: l.run, agent_id: l.a17, holds: '4 of the 4 words' })
   })
 
   reg.define(/^that reply ends with the line counting 2 subagent lanes of the worktree session's chain with no summary$/, (w: Fx18ReadWorld) => {
@@ -214,7 +220,7 @@ export const workflowReadingFx18Definer = (reg: Registry<Fx18ReadWorld>): void =
     expect(String(main[COUNT_LINE_KEY])).toMatch(/^2 subagent lanes of this session's chain have no summary, 2 of them not yet ended; /)
   })
 
-  reg.define(/^the tester searches "CSRF token mismatch" without asking for more$/, async (w: Fx18ReadWorld) => {
+  reg.define(/^the tester searches "CSRF token mismatch stdout" without asking for more$/, async (w: Fx18ReadWorld) => {
     const l = w.rs4!
     const e = l.events[RS4.tester]!
     expect(e['agent_id']).toBe(l.tester)
@@ -231,7 +237,8 @@ export const workflowReadingFx18Definer = (reg: Registry<Fx18ReadWorld>): void =
     const reply = told(w, line)
     const hits = (reply['results'] ?? []) as Hit[]
     expect(hits.some((h) => h.metadata['_writer_agent_id'] === l.a17), `line ${line}: a17's row is not handed to it`).toBe(false)
-    expect(reply[BREADCRUMBS_KEY], `line ${line}`).toBeUndefined()
+    expect(reply[TRAILS_KEY], `line ${line}`).toBeUndefined()
+    expect(reply[WORDS_KEY], `line ${line}`).toBeUndefined()
     expect(reply[COUNT_LINE_KEY], `line ${line}`).toBeUndefined()
     expect(JSON.stringify(reply), `line ${line}: no lane named`).not.toContain(l.a17)
   }
@@ -242,7 +249,7 @@ export const workflowReadingFx18Definer = (reg: Registry<Fx18ReadWorld>): void =
     expect((told(w, RS4.tester)['scope'] as Record<string, unknown>)['writer']).toBe('general-purpose')
   })
 
-  reg.define(/^"agent-a05" reads the file "phrase\.txt" and then searches "CSRF token mismatch" without asking for more$/, async (w: Fx18ReadWorld) => {
+  reg.define(/^"agent-a05" reads the file "phrase\.txt" and then searches "CSRF token mismatch stdout" without asking for more$/, async (w: Fx18ReadWorld) => {
     const l = w.rs4!
     const read = l.events.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && e['tool_name'] === 'Read' && e['agent_id'] === l.a05)
     expect(String((l.events[read]!['tool_input'] as Record<string, unknown>)['file_path'])).toMatch(/phrase\.txt$/)

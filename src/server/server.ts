@@ -79,7 +79,7 @@ import {
   PARENT_RUN_KEY, PARENT_LEG_KEY, BY_SRC_KEY, BY_PENDING, BY_CALLER, runRowKindOf, CHECKPOINT_KIND,
 } from '../runs.js'
 import { KEY_LOOKUP_PARAM } from '../key-lookup.js'
-import { LANE_LIST_PARAM, COUNT_LINE_KEY, BREADCRUMBS_KEY, NOTHING_KEY, NOTHING_ANYWHERE, SEARCH_ASIDE_LIMIT, emittedSize, countLine, composeBreadcrumbs, laneList as composeLaneList } from '../search-aside.js'
+import { LANE_LIST_PARAM, COUNT_LINE_KEY, NOTHING_KEY, NOTHING_ANYWHERE, SEARCH_ASIDE_LIMIT, emittedSize, countLine, composeNames, laneList as composeLaneList } from '../search-aside.js'
 import { OUTCOME_NO_SUMMARY, OUTCOME_NO_STOP, OUTCOME_LIVE, OUTCOME_NO_END } from '../subagent-endings.js'
 import { RUN_READ_PAGE } from '../run-read.js'
 import {
@@ -606,15 +606,14 @@ export function createServer(
   // identity is ambiguous here is not looked up: its stamp would be a
   // guess about a guess.
   type Stamping = MemoryStore & Partial<Pick<FlatStore, 'writerStampFor' | 'subagentScopeFor' | 'selfOfSession' | 'placedLaneOf' | 'retirePhantoms'
-    | 'openRun' | 'closeRun' | 'sessionGaveWayTo' | 'legOf' | 'lookupKeyReply' | 'runScopeFor' | 'searchAside' | 'subagentLanes' | 'runLabels' | 'laneRowCounts' | 'hasSubagentLanes' | 'laneHasHelpers' | 'hasLiveWorkflowLane' | 'callerSessionAgrees'>>
+    | 'openRun' | 'closeRun' | 'sessionGaveWayTo' | 'legOf' | 'lookupKeyReply' | 'runScopeFor' | 'searchAside' | 'subagentLanes' | 'runLabels' | 'laneRowCounts' | 'hasSubagentLanes' | 'hasLiveWorkflowLane' | 'callerSessionAgrees'>>
   /**
    * What a search reply of a session's own agent carries beside its hits
-   * (search-aside.ts): the breadcrumbs into the helpers' trails the lane's
-   * search cut (D553), that nothing matched anywhere where nothing did
-   * (D636), and the count line, last (D556). Two reads of the store beside
-   * the search: the lanes (one registry read, one read of their summaries)
-   * and the trails' matches (one GROUP BY); the run's labels only for the
-   * runs whose lanes are named. Choice 6: a store that cannot be read for
+   * (search-aside.ts): where else to look, by name (D1925), that nothing
+   * matched anywhere where nothing did (D636), and the count line, last
+   * (D556). Two reads of the store beside the search: the lanes (one registry
+   * read, one read of their summaries) and what the index holds of the words;
+   * the run's labels only for the runs whose lanes are named. Choice 6: a store that cannot be read for
    * them never fails the search; the line says it could not be read.
    */
   const searchAsideOf = (
@@ -628,10 +627,10 @@ export function createServer(
       mediaFilter?: MediaFilter
       excludeNamespaces?: string[]
     },
-    hits: number,
+    hits: readonly string[],
   ): Record<string, unknown> => {
     if (typeof store.subagentLanes !== 'function' || typeof store.searchAside !== 'function' || typeof store.runLabels !== 'function'
-      || typeof store.hasSubagentLanes !== 'function' || typeof store.laneHasHelpers !== 'function') return {}
+      || typeof store.hasSubagentLanes !== 'function') return {}
     const out: Record<string, unknown> = {}
     let line: string
     try {
@@ -642,15 +641,12 @@ export function createServer(
       line = `The lanes that have no summary could not be counted: ${err instanceof Error ? err.message : String(err)}`
     }
     try {
-      // The trails are read only where the search cut some: a placed lane
-      // in whose sessions a subagent lane is registered, or a worker that
-      // one of them started (D1913).
-      const cut = lane !== null && store.laneHasHelpers(lane)
-      if (cut || hits === 0) {
-        const found = store.searchAside(text, cut ? lane : null, { ...filters, anywhere: hits === 0 })
-        const crumbs = composeBreadcrumbs(found.trails, (r) => store.runLabels!(r), SEARCH_ASIDE_LIMIT - emittedSize(COUNT_LINE_KEY, line))
-        if (crumbs !== null) out[BREADCRUMBS_KEY] = crumbs
-        else if (found.anywhere === false) out[NOTHING_KEY] = NOTHING_ANYWHERE
+      // Names go with a placed lane's search alone (D1929).
+      if (lane !== null || hits.length === 0) {
+        const found = store.searchAside(text, lane, { ...filters, hits, anywhere: hits.length === 0 })
+        const names = composeNames(found.names, (r) => store.runLabels!(r), SEARCH_ASIDE_LIMIT - emittedSize(COUNT_LINE_KEY, line))
+        Object.assign(out, names)
+        if (Object.keys(names).length === 0 && found.anywhere === false) out[NOTHING_KEY] = NOTHING_ANYWHERE
       }
     } catch (err) {
       dbg('server', 'search aside failed — the reply carries the count line alone', { error: err instanceof Error ? err.message : String(err) })
@@ -1367,7 +1363,10 @@ export function createServer(
       ),
       namespace_weights: z.record(z.string(), z.number().min(0)).optional().describe(
         'Per-namespace score multiplier applied after retrieval. Unlisted '
-        + 'namespaces use weight 1.0. Default: no re-ranking.',
+        + 'namespaces use weight 1.0. Default: no re-ranking. Applied last, '
+        + 'to the page already chosen, and ordered by the weighted score alone: '
+        + 'it undoes a sort_by time order and the places given to a chapter '
+        + 'summary and to your newest plan.',
       ),
       exclude_namespaces: z.array(z.string()).optional().describe(
         'Hard filter: drop results whose metadata._namespace is listed. '
@@ -1579,10 +1578,9 @@ export function createServer(
         // agent's, from its lane, and the reply says why. Every other
         // caller searches as before.
         //
-        // D553, D556, D590: the breadcrumbs and the count line go with the
-        // reply of every caller that is not told to be a subagent or a
-        // worker (`aside`); the breadcrumbs only where the search cut a
-        // lane's helpers' trails.
+        // D1925, D556, D590: where else to look and the count line go with
+        // the reply of every caller that is not told to be a subagent or a
+        // worker (`aside`); the names only where the search ran in a lane.
         let scopeNote: Record<string, unknown> | undefined
         let aside: { lane: string | null } | null = null
         const cc = resolveCcSessionFor(ctx)
@@ -1792,7 +1790,7 @@ export function createServer(
             ...(queryOpts.mediaFilter ? { mediaFilter: queryOpts.mediaFilter } : {}),
             ...(queryOpts.excludeNamespaces ? { excludeNamespaces: queryOpts.excludeNamespaces } : {}),
           }
-          Object.assign(response, searchAsideOf(scoping, query, aside.lane, asideSession, asideFilters, results.length))
+          Object.assign(response, searchAsideOf(scoping, query, aside.lane, asideSession, asideFilters, results.map((r) => r.nodeId)))
         }
 
         // D287: the reply ceiling, the last defence under the client's 16 MB

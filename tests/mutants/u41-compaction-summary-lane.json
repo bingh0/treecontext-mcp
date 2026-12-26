@@ -54,10 +54,10 @@
   "note": "u41-compaction-summary-lane, 2026-12-26"
  },
  {
-  "name": "u41 D1913 [7]: the summary of a worker's subagent is counted as the worker's",
-  "file": "src/persistence/lane-scope.ts",
-  "find": " AND COALESCE(${j('_writer_agent_id')}, '${WORKER_AGENT_ID}') = '${WORKER_AGENT_ID}')`",
-  "replace": ")`",
+  "name": "u41 D1928 [7]: a worker's subagent is named as the worker",
+  "file": "src/flat-store.ts",
+  "find": "if (agent !== null && agent !== WORKER_AGENT_ID) return { run, agent_id: agent",
+  "replace": "if (agent !== null && agent !== WORKER_AGENT_ID && legOf(this.db, { sessionId: e.sessionKey ?? '', agentId: WORKER_AGENT_ID }) === null) return { run, agent_id: agent",
   "test": "tests/subagent-compaction-summary.test.ts",
   "filter": "its session's own, never",
   "note": "u41-compaction-summary-lane, 2026-12-26"

@@ -147,15 +147,17 @@ describe('the drain and the readers, with rows staged as the hooks stage them (D
     } finally { await s.close() }
   })
 
-  it('the aside counts no side call as a helper\'s match, and says nothing matched where only side calls match', async () => {
+  it('the aside names no side call as a helper\'s, and says nothing matched where only side calls match', async () => {
     const { s } = await staged()
     try {
       const aside = s.searchAside('shave yak', 'main', { anywhere: true })
-      // The worker's own compaction summary beside the helper's (D1913).
-      expect(aside.trails.map((t) => t.agent_id)).toEqual(['a1', 'worker'])
-      expect(s.searchAside('go ahead', 'main', { anywhere: true })).toEqual({ trails: [], anywhere: false })
-      // Named, it is the lane's own row, never a helper's trail.
-      expect(s.searchAside('go ahead', 'main', { anywhere: true, metadataFilter: { kind: CLIENT_SIDE_CALL_KIND } })).toEqual({ trails: [], anywhere: true })
+      // The worker's own compaction summary beside the helper's (D1928).
+      expect(aside.names!.lanes.map((l) => l.lane.agent_id).sort()).toEqual(['a1', 'worker'])
+      // Neither a lane nor the entry of a word no hit holds: a fenced row is named in no way.
+      expect(s.searchAside('go ahead', 'main', { anywhere: true })).toEqual({ names: null, anywhere: false })
+      // Its kind named, it is the lane's own row, never a helper's trail.
+      const opened = s.searchAside('go ahead', 'main', { anywhere: true, metadataFilter: { kind: CLIENT_SIDE_CALL_KIND } })
+      expect([opened.names?.lanes, opened.names?.words.map((w) => w.place), opened.anywhere]).toEqual([[], ['lane'], true])
     } finally { await s.close() }
   })
 
@@ -345,18 +347,21 @@ describe('every full-text reader carries the fence (D1615, attack F3)', () => {
     // WHEN THIS FAILS: a new reader of the full-text index; AND clientFenceSql at
     // the top of its WHERE, outside every OR of its scope, and list it here.
     // Since the one assembly of a search's predicates (D1917) the readers are
-    // two: the search, and the aside's one WHERE for its trails and its
-    // "anywhere" probe. Each takes its predicates from `eligibility(...).sql`,
-    // whose first is the fence.
-    expect(hits.map((h) => h.p)).toEqual(Array(2).fill(join('src', 'flat-store.ts')))
+    // the search and the aside's "anywhere" probe (two spellings of it), each
+    // over `eligibility(...).sql`, whose first is the fence; and the lists
+    // behind the names of a reply (D1925), rowids alone: no row of them is
+    // named before the walk, over the same predicates, has admitted it.
+    expect(hits.map((h) => h.p)).toEqual(Array(4).fill(join('src', 'flat-store.ts')))
     for (const h of hits) {
       expect(h.l.trim() === "where.unshift('nodes_fts MATCH ?')"
-        || h.l.trim() === "where: ['nodes_fts MATCH ?', 'n.tree_id = ?', ...e.where, ...narrowed.where].join(' AND '),", `${h.p}:${h.i}`).toBe(true)
+        || h.l.includes('WHERE nodes_fts MATCH ? AND ${inStore.where}')
+        || h.l.trim() === "const holding = this.db.prepare('SELECT rowid AS r FROM nodes_fts WHERE nodes_fts MATCH ?')", `${h.p}:${h.i}`).toBe(true)
     }
     const src = readFileSync(join('src', 'flat-store.ts'), 'utf8')
     expect(src).toContain("        const where: string[] = [clientFenceSql('n.metadata_json', opened)]\n")
     expect(src).toContain("    const eligibleSql = eligible.sql(this.scopeSql(opts, 'n.', laneIds))\n    const where: string[] = ['n.tree_id = ?', ...eligibleSql.where]\n")
     expect(src).toContain("      const e = eligible.sql(scope)\n")
+    expect(src).toContain('FROM nodes n WHERE n.rowid IN (SELECT value FROM json_each(?)) AND ${scope.where}`')
   })
 })
 
