@@ -10116,7 +10116,7 @@ D1907 2026-12-26 [V] amends D374
   touches: D429 D553 D1615 D1905
 # the owner's ruling of 2026-12-26, with D1905; src/persistence/lane-scope.ts `LANE_OWN_KINDS`; held by the journal-orchestration scenarios tagged `@D1907`
 
-D1908 2026-12-26 [I]
+D1908 2026-12-26 [I] amends D1613
   resp:  the entry `D1905` puts in a subagent's lane is stamped as that subagent's other rows are, its writer, its id and its workflow's run, and stamped anew with them when its lane is placed late (`D669`); its kind and the line on every hit still say that Claude Code wrote it; a role's search and trail find it as they find that role's other rows, and the trail of `writer: "claude-code"` does not hold it; an agent type with no agent id, which every event of a session started with `--agent` carries, names no subagent, and that session's summary stays its own [I]
   ->     structural
   serves: N21 N23

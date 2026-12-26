@@ -1858,8 +1858,8 @@ a guessed prompt as something you said.
   counts it with the subagent's other matches, a search with
   `scope: "all"` finds it, and its hit says "at a compaction of a
   subagent". This needs Claude Code 2.1.323 or later; an older one does
-  not say whose the summary is, and it is kept as the session's, as every
-  release before did. Summaries already in your journal stay as they are.
+  not say whose the summary is, and it is kept as the session's, as
+  `0.1.0-beta.5` did. Summaries already in your journal stay as they are.
   An empty summary keeps nothing, and a summary Claude
   Code delivers again is not a second entry, however late it comes (unless
   retention has shortened or archived the first, or the first was brought
