@@ -322,5 +322,14 @@
   "test": "tests/packet-printed-fields.test.ts",
   "filter": "what a search's reply names",
   "note": "s4-the-reply-names, 2026-12-26"
+ },
+ {
+  "name": "s4 D1925 [37]: the walk stops after the first entries it reads at a time",
+  "file": "src/flat-store.ts",
+  "find": "i < rowids.length; i += NAMES_WALK_CHUNK",
+  "replace": "i < Math.min(1, rowids.length); i += NAMES_WALK_CHUNK",
+  "test": "tests/search-names.test.ts",
+  "filter": "behind more entries than the walk reads",
+  "note": "s4-the-reply-names, after the review, 2026-12-26"
  }
 ]

@@ -206,6 +206,23 @@ describe('through the query tool', () => {
     expect(t['words_set_aside']).toBe('Set aside, and counted in none of this: "what", "was", "I", "working", "on", "the", "next", "step" (words of the session-start search).')
   })
 
+  it('a lane is found behind more entries than the walk reads at a time (review N3, D1925)', async () => {
+    const { db, own, helper, store, query, idOf } = await rig()
+    helperOf(db)
+    await own('csrf wired')
+    await helper('csrf cookie, the only one of a trail', 'a1')
+    registerSelf(db as never, 'S-WT', { ...where, worktree: 'wt1' }, 2)
+    db.exec('BEGIN')
+    // As many of the words and written later, so each is walked before the trail's; none is a trail's.
+    for (let i = 0; i < 510; i++) await store.insert(`csrf cookie elsewhere${String(i)}`, { metadata: { session_id: 'S-WT', role: 'user', _writer: 'worktree:wt1', _writer_src: 'self' } })
+    // Or both words would be set aside as too common.
+    for (let i = 0; i < 600; i++) await own(`filler number${String(i)}`)
+    db.exec('COMMIT')
+    const r = await query({ query: 'csrf cookie' })
+    expect(r['results'] as unknown[]).toHaveLength(1)
+    expect(trailsOf(r)).toMatchObject([{ agent_id: 'a1', best_entry: idOf('csrf cookie, the only one of a trail'), holds: '2 of the 2 words' }])
+  })
+
   it('a word set aside as too common is said as that, beside a name and at no other time (D54, D1926)', async () => {
     const { db, own, helper, query } = await rig()
     helperOf(db)
