@@ -31,6 +31,10 @@
  *                     column's term frequency. checkShellOrdering pins
  *                     that pure lexical ranking at the default weights
  *                     puts nearly every gold first
+ *   report-lookup     each session's helper's report, in a build that has
+ *                     them (BuildOptions.handBacks), asked by each half of
+ *                     its first sentence; gold the report's own row, never
+ *                     its delivery to the main agent
  *   developer-turn    each distinct developer prompt, without the
  *                     generator's "(topic, turn N)" tag; gold every turn
  *                     that said exactly that
@@ -40,7 +44,7 @@ import type { MatureJournal } from './build.js'
 
 export type MatureSlice =
   | 'orientation' | 'note-lookup' | 'checkpoint-lookup' | 'bookmark-lookup' | 'shell-lookup' | 'shell-ordering'
-  | 'developer-turn'
+  | 'report-lookup' | 'developer-turn'
 
 export interface MatureQuery {
   text: string
@@ -183,6 +187,16 @@ export function matureQueries(journal: MatureJournal): MatureQuery[] {
       const [c] = pool.splice(Math.floor(pickOrdering() * pool.length), 1)
       out.push({ text: c!.word, kind: 'shell-ordering', gold: [c!.gold] })
     }
+  }
+
+  for (let k = 0; k < sessions; k++) {
+    const report = journal.texts[`s${k}:summary`]
+    if (report === undefined) continue
+    // The first line is the hand-back's heading and each paragraph is numbered; the sentence is the report's own words.
+    const w = words(report.split('\n')[1]!.replace(/^\(\d+\) /, '').split(/\.\s/)[0]!)
+    const half = Math.ceil(w.length / 2)
+    out.push({ text: w.slice(0, half).join(' '), kind: 'report-lookup', gold: [`s${k}:summary`] })
+    out.push({ text: w.slice(Math.floor(w.length / 2)).join(' '), kind: 'report-lookup', gold: [`s${k}:summary`] })
   }
 
   const byBody = new Map<string, string[]>()

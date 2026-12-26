@@ -40,7 +40,9 @@
  *    window and no namespace weights;
  *  - the benches: bench/start-reads.ts the served rule with no window (its
  *    own check of whether a search matches a pointer: the library's, with no
- *    placement); bench/arms/mature-journal.ts the library's rule with the
+ *    placement); bench/page-judge.ts the two rules it compares, whichever they
+ *    are (bench/rules.ts); bench/arms/mature-journal.ts the library's rule,
+ *    asked from the main checkout's lane so the seat runs, with the
  *    served recency named (`SERVED_RULE.recency`) or the sweep's; the other
  *    arms (lme, code-fixture, cap-cost, the retrievers) the library's rule
  *    as it is.

@@ -742,6 +742,15 @@ node dist/server/cli.js doctor      # after a build
   (`npx tsx scripts/search-page-diff.ts record-generated <the file>`), and
   read which pages moved. The same script runs two builds over a copy of a
   real store and prints counts
+- A change to what a search's page holds is judged by the page judge
+  (`npm run bench:judge`, `bench/page-judge.ts`, D1920; how to read it:
+  bench/README.md): two rules of `bench/rules.ts` over kept copies of real
+  journals, or one rule over a copy before and after a migration. Never write
+  the search again to try a number, and never keep a copy inside any
+  repository or name a developer's store in it. A new family of entries whose
+  place matters gets a set of its own (`bench/lib/judge-sets.ts`), its words
+  in README; an error of the judge's prints as its kind alone unless it is a
+  `JudgeError`, whose words may hold nothing of a store
 - A name, a path, a writer, a run, a key or an id is printed on a line
   through `printedName` or `printedId` (src/packet-limit.ts), or
   `quoteClientText`, never raw: an imported row, a merged one or a caller's

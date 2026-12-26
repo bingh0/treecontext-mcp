@@ -11,7 +11,7 @@ npm run bench -- --arm lme-s-questions
 npm run bench -- --max 25 --no-record  # quick smoke, nothing written
 ```
 
-Six companion instruments answer questions the regression series cannot;
+Seven companion instruments answer questions the regression series cannot;
 none of them writes to `history.jsonl`:
 
 ```bash
@@ -21,6 +21,7 @@ npm run bench:capcost  -- --source v2 --caps 1500,8000,full     # what removing 
 npm run bench:weights  -- --arm mature-journal                   # what a role weight costs, per slice
 npm run bench:recency                                            # what the recency weight costs, per slice
 npm run bench:startreads -- --store <treecontext.db>             # what a session start reads, counts only, on a COPY of a store
+npm run bench:judge -- rules --a served --b served,recency=0.1 --sets <dir>   # what a change to a search's page does, on kept copies of real journals
 ```
 
 ## Why not a gate
@@ -146,6 +147,110 @@ If the upstream corpus changes, the report flags a mismatch. Investigate
 first — then update `sha256` in the arm, and note in the commit message
 why the corpus moved. Every prior record stays in `history.jsonl`, so the
 discontinuity remains visible instead of being smoothed away.
+
+## The page judge
+
+`bench/page-judge.ts` answers one question: when a rule about what a
+search's page holds changes, which entries leave the page and which come on?
+It asks it of real journals, through the store's own search, and prints
+counts. It reports and gates nothing.
+
+**1. Keep a copy.** Nothing is copied unless you ask.
+
+```bash
+npm run bench:judge -- keep --store ~/.treecontext/stores/<name>/treecontext.db --sets ~/kept-journals
+```
+
+A kept copy is the journal's text. The command refuses a folder inside this
+repository or inside any other. Beside each copy lies a manifest:
+when it was made, from which store, its schema, how much it holds, and a
+hash. A kept copy is opened read-only and never by the store's own code, so
+no build migrates it: every run works on a copy of the copy and removes it.
+Put the folder's name in `TREECONTEXT_JUDGE_SETS` to leave `--sets` out.
+
+**2. Compare.** Two rules over the kept copies:
+
+```bash
+npm run bench:judge -- rules --a served --b ruled-2026-12-26
+npm run bench:judge -- rules --a served --b served,summary=0.5,recency=0.1,page=5,window=0
+```
+
+or one rule over two copies, for a change that is in the store and not in the
+rule (a migration that moves words between the index columns):
+
+```bash
+npm run bench:judge -- copies --before <kept.db> --after migrated
+```
+
+`--after` may also name another kept copy. Two copies of different days differ
+by the days as well: a journal that grew for a week loses entries off its pages
+with nothing changed in the search. The judge counts the entries only one side
+holds and says so above the table: Entries that came or went move pages by
+themselves, so no outcome below is the change's alone: compare a copy with its
+own migration, or two copies of one moment. Pointers retired between the two
+moments are not in that count.
+
+A rule is a table of `src/search-page.ts`; its page size and its window are
+parts of it. The named ones are in `bench/rules.ts`. Every entry of every set
+is read: a copy of 20,000 entries takes three to five minutes, and more where
+two copies are compared. `--sample <n>` draws at most n entries of each set,
+for a quick look.
+
+**3. Read it.** Each set looks for something the journal itself says should
+be found.
+
+| set | looked for |
+|---|---|
+| P2 | a developer's turn, six rarest words |
+| N | a curated note, six rarest words |
+| S | a helper's report, six rarest words |
+| V | a retired pointer, six rarest words |
+| V14 | a retired pointer, opening fourteen words |
+| R | an entry a note names in refs, as of the note |
+| U | an entry the agent then opened or named, as of the search |
+| O, first line (O1) | orientation: the pointer its seat goes to |
+| O, second line (O2) | orientation: a hit under a day old |
+| L | a helper's report by its task's name, twice the page (nobody was seen asking so) |
+
+Size is counted beside them: the characters of the replies to the searches
+agents made, hits and conversation windows apart. The reply's asides are the
+query tool's, not a rule's, and are not counted.
+
+For each set, the entries that left the page are held against those that came
+on, one by one, with the exact sign test of the recency sweep. There are three
+outcomes and only three:
+
+- **holds**: the set loses no more than it gains, or what more it loses is
+  within chance (p of 0.05 or more), and is then shown as a leaning
+- **flagged**: the set loses more than it gains, p below 0.05
+- **guard failed**: U lost an entry, or an orientation page of the judged rule
+  is without the pointer its seat goes to (O, first line)
+
+The column `read` says how many of the set's entries were read, of how many the
+copies hold: "80 of 742" is a sample. For R they are the notes, and n the
+entries those notes name; an entry whose words make no search is read and not
+in n. "holds, on a sample" is not "holds": another sample of the same journal
+may be flagged, so read the set whole before you build on it. The two numbers
+of 2026-12-26 showed it: 80 notes a journal said R holds, every note said it is
+flagged.
+
+The sets favour different things on purpose: an entry's own words favour word
+match, a note's links favour nearness in time, what an agent went on to use
+favours what was served then. A change that wins one and loses another is
+shown as that, never averaged. The same rule against itself moves nothing; a
+run in which it did stops.
+
+**What it cannot say.** Whether a hit helped: it reads whether an entry is on
+the page. "As of" a moment is the copy taken back to it, later entries gone
+from the index too and pointers retired later live again; what retention
+shortened or removed, a text changed since and the registry of sessions stay
+as they are now. An entry a merge brought in carries no moment of the merge
+and counts as there from its own; an imported one counts from its import. Codex's searches are read only where they were journaled
+under treecontext's own tool name, Antigravity CLI's not at all.
+
+It replaces the mark `bench/start-reads.ts` had (no more than two of eighty
+sampled prompts off their page), which moved by up to nine in a week with no
+change to the ranking.
 
 ## Arms
 
@@ -602,6 +707,32 @@ really query. 54 of the 97 queries are note and developer-turn lookups of
 rows of any age, which recency can only push down; only the 6 orientation
 queries ask for the newest thread by design (the checkpoint, bookmark and
 shell slices ask for rows of every session).
+
+### A report and a seat (2026-12-26, mapping 5)
+
+The tables above were read on mappings 1 to 4, which held no helper's report
+and searched with no lane, so nothing in them says anything of a report's
+weight or of the seat (D1924). From mapping 5 each session holds one helper's
+report and its delivery to the main agent, the slice `report-lookup` asks for
+each report by the two halves of its first sentence, and every query is asked
+as the newest session's own agent asks it, in the main checkout's lane. At
+the served rule the arm scores 65.43% (n=109). The same build at two values
+of the recency:
+
+| slice | n | MRR@5 at 0.25 | at 0.1 |
+| --- | ---: | ---: | ---: |
+| all | 109 | 65.43% | 86.57% |
+| orientation | 6 | 53.33% | 42.22% |
+| note-lookup | 24 | 72.57% | 100.00% |
+| checkpoint-lookup | 6 | 91.67% | 100.00% |
+| bookmark-lookup | 6 | 55.56% | 58.33% |
+| shell-lookup | 13 | 100.00% | 100.00% |
+| shell-ordering | 12 | 65.97% | 91.67% |
+| report-lookup | 12 | 36.39% | 79.17% |
+| developer-turn | 30 | 55.28% | 82.78% |
+
+The falsification run gets all eight mutations right on it. The charter's
+scenarios build the same journal without the reports, as before.
 
 ### Falsification
 

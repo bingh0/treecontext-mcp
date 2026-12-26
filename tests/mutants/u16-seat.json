@@ -118,9 +118,9 @@
  },
  {
    "name": "u16 D1778 [14]: the instrument's target passes over the /clear chain",
-   "file": "bench/start-reads.ts",
-   "find": "    const order = [...plans.filter(mine), ...plans.filter((p) => !mine(p))]\n",
-   "replace": "    const order = mine(plans[0]!) ? plans : plans\n",
+   "file": "bench/lib/journal-reads.ts",
+   "find": "  const order = [...plans.filter(mine), ...plans.filter((p) => !mine(p))]\n",
+   "replace": "  const order = mine(plans[0]!) ? plans : plans\n",
    "test": "tests/bench/start-reads.test.ts",
    "filter": "the /clear chain read",
    "note": "u16-seat, 2026-12-24"

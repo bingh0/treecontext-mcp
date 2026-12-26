@@ -120,7 +120,8 @@ export interface BuildOptions {
    *  checkout), the subagent's start, its stop with the report (the hook
    *  writes the summary row), and the client's delivery of the report to
    *  the main agent as an `<agent-message>` prompt. Off by default, so the
-   *  corpus the regression arm and the charter suite read is unchanged. */
+   *  corpus the charter suite reads is unchanged; the regression arm asks
+   *  for it (D1924), and its `mutateText` reaches the report too. */
   handBacks?: boolean
 }
 
@@ -333,7 +334,7 @@ async function buildInto(sb: Sandbox, opts: BuildOptions): Promise<MatureJournal
     echo(orient.payload, 5, 'Tool: mcp__treecontext__treecontext_query\n')
 
     // 1b. A subagent's hand-back, its stop and its delivery (opt-in).
-    const handBack = opts.handBacks === true ? handBackEvents(sb, sessionId, k, t) : null
+    const handBack = opts.handBacks === true ? handBackEvents(sb, sessionId, k, m(handBackReport(t, k))) : null
     if (handBack) {
       events.push(...handBack.events)
       texts[`s${k}:summary`] = handBackReport(t, k)
@@ -464,9 +465,8 @@ async function buildInto(sb: Sandbox, opts: BuildOptions): Promise<MatureJournal
  *  other, before the session's parallel events. The stop's report is staged
  *  as the subagent's reply (logical key `s{k}:summary`) and the delivery as
  *  a user row (`s{k}:envelope`); both are retimed with the staged rows. */
-function handBackEvents(sb: Sandbox, sessionId: string, k: number, t: (typeof TOPICS)[number]): { events: PlannedEvent[]; at: number } {
+function handBackEvents(sb: Sandbox, sessionId: string, k: number, report: string): { events: PlannedEvent[]; at: number } {
   const agentId = `agent-mature-s${k}`
-  const report = handBackReport(t, k)
   const transcript = join(sb.proj, 'transcript.jsonl')
   const base = { session_id: sessionId, transcript_path: transcript }
   const at = 30
