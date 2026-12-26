@@ -377,7 +377,7 @@
   "name": "s1 wiring [the query tool's rule]: the tool hands the store no rule",
   "file": "src/server/server.ts",
   "find": "          rule: SERVED_RULE,\n",
-  "replace": "",
+  "replace": "          // taken out by the mutant\n",
   "test": "tests/search-page-differential.test.ts",
   "note": "s1-one-ranking-function, 2026-12-26"
  },
@@ -409,7 +409,7 @@
   "name": "s1 wiring [the adaptive decision]: the reply is not told the count",
   "file": "src/flat-store.ts",
   "find": "    if (page.adaptive !== null) opts?.onAdaptive?.(page.adaptive)\n",
-  "replace": "",
+  "replace": "    // taken out by the mutant\n",
   "test": "tests/search-page-differential.test.ts",
   "note": "s1-one-ranking-function, 2026-12-26"
  },
@@ -417,7 +417,7 @@
   "name": "s1 wiring [the listing reaches the store]: sort_by is not handed on",
   "file": "src/server/server.ts",
   "find": "        if (sort_by === 'chronological' || sort_by === 'reverse_chronological') queryOpts.listing = sort_by\n",
-  "replace": "",
+  "replace": "        // taken out by the mutant\n",
   "test": "tests/search-page-differential.test.ts",
   "note": "s1-one-ranking-function, 2026-12-26"
  },
@@ -425,7 +425,7 @@
   "name": "s1 wiring [the namespace weights reach the store]: namespace_weights is not handed on",
   "file": "src/server/server.ts",
   "find": "        if (namespace_weights) queryOpts.namespaceWeights = namespace_weights\n",
-  "replace": "",
+  "replace": "        // taken out by the mutant\n",
   "test": "tests/search-page-differential.test.ts",
   "note": "s1-one-ranking-function, 2026-12-26"
  },
@@ -449,7 +449,7 @@
   "name": "s1 eligibility [time range]: the aside and the search forget `before`",
   "file": "src/flat-store.ts",
   "find": "        if (o.timeRange?.before !== undefined) { where.push('n.created_at <= ?'); params.push(o.timeRange.before) }\n",
-  "replace": "",
+  "replace": "        // taken out by the mutant\n",
   "test": "tests/search-page-differential.test.ts",
   "note": "s1-one-ranking-function, 2026-12-26"
  },
