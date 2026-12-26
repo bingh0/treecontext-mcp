@@ -25,8 +25,8 @@ nothing to what comes back.
 
 | Unit | Change | Place |
 |---|---|---|
-| S5, a report at 0.5 | one number | `SERVED_RULE.weights.summary` (`src/search-page.ts:112`) |
-| S5, recency at 0.1 | one number | `SERVED_RULE.recency` |
+| S5, a report at 0.5 | one number, and the handshake's words (below) | `SERVED_RULE.weights.summary` (`src/search-page.ts:144`) |
+| S5, recency at 0.1 | one number, and the handshake's words (below) | `SERVED_RULE.recency` |
 | S4, the reply's words | reads the same eligibility the search reads | `FlatStore.eligibility` (`src/flat-store.ts:3640`) |
 | S2, the judge | hands a search another table | `QueryOptions.rule`; the package exports `SERVED_RULE`, `LIBRARY_RULE`, `RankingRule` |
 
@@ -38,20 +38,27 @@ Each of the first two re-records the generated journal's pages (below), and the 
 moved. The tool's descriptions read their numbers from the table, so S5 need not touch their words for the numbers
 (the sentence about the date recency was lowered is prose and is S5's to reword).
 
+**Corrected after the review (N6).** That is true of the tool's descriptions and not of the handshake's long form:
+`src/server/instructions.ts:71` and `:81` spell out "assistant 0.25, tool 0.1" and "recency_weight 0.25" in prose, and
+`:72` says a subagent's summary "weighs as assistant". S5 rewords those lines. It cannot ship unseen: with recency at
+0.1 three tests go red (run after the review: one scenario of `journal-agent-surface`, two cases of
+`tests/server/query-telemetry.test.ts`).
+
 ## Built
 
-1. **The table.** `SERVED_RULE` (`src/search-page.ts:112`): the weight of each index column and a report's own, recency,
-   the fusion's constant and its tie, the page size, the window, the adaptive ceiling, the five numbers of how many
-   candidates are read, chapter over bookmark, the seat, the two numbers of the common words. Each field's comment names
-   the row that rules it. `LIBRARY_RULE` (`:131`) is the same with recency 0, a page of five and no window.
-2. **The plan.** `planPage` (`:199`) settles every default against a rule and says which stages run. `recencyAsked`
-   (`:194`): the served recency is not given to an adaptive call nor to a listing by time.
-3. **The page.** `rankPage` (`:395`), seven stages in one order, each a function of its own: `fuseRecency` (`:286`),
-   `countAdaptive` (`:313`), `placeChaptersAboveBookmarks` (`:330`, moved from `checkpoints.ts`, which re-exports it),
-   the cut, `seatLast` (`:355`), `listByTime` (`:366`), `weighNamespaces` (`:379`).
-4. **One reading of how new an entry is.** `newnessOf` (`:271`), D1889's rule. The fusion reads a date through it and
+1. **The table.** `SERVED_RULE` (`src/search-page.ts:143`): the weight of each index column and a report's own, recency,
+   the fusion's constant and its tie, the page size, the window, the adaptive ceiling and (after the review) the three
+   numbers of where an adaptive page is cut, the five numbers of how many candidates are read, chapter over bookmark,
+   the seat, the two numbers of the common words. Each field's comment names the row that rules it. `LIBRARY_RULE`
+   (`:163`) is the same with recency 0, a page of five and no window. Both are frozen (after the review).
+2. **The plan.** `planPage` (`:231`) settles every default against a rule and says which stages run. `recencyAsked`
+   (`:226`): the served recency is not given to an adaptive call nor to a listing by time.
+3. **The page.** `rankPage` (`:428`), seven stages in one order, each a function of its own: `fuseRecency` (`:318`),
+   `countAdaptive` (`:346`), `placeChaptersAboveBookmarks` (`:363`, moved from `checkpoints.ts`, which does not
+   re-export it: see "Surprises"), the cut, `seatLast` (`:388`), `listByTime` (`:399`), `weighNamespaces` (`:412`).
+4. **One reading of how new an entry is.** `newnessOf` (`:303`), D1889's rule. The fusion reads a date through it and
    nowhere else.
-5. **A report's weight, read from the row.** `scoreSql` and `scoreParams` (`src/persistence/fts.ts:85`, `:97`): the
+5. **A report's weight, read from the row.** `scoreSql` and `scoreParams` (`src/persistence/fts.ts:96`, `:108`): the
    prose column's weight is chosen by the row. `summaryRowSql` (`src/persistence/fts-columns.ts:90`) and `toolsDoorSql`
    (`src/persistence/capture-marks.ts:94`) say in SQL what `isSummaryRow` says. No column, no migration.
 6. **One assembly of a search's predicates.** `FlatStore.eligibility` (`src/flat-store.ts:3640`): the fence, the scope,
@@ -247,7 +254,8 @@ was mutated before the refactor to show the check can fail.
 - **The old constant names were kept** as readers of the table. Removing them touches ten files of tests and benches
   for no change of behaviour. They have no number of their own.
 - **`placeChaptersAboveBookmarks` moved** to the leaf, since the leaf may not import a module with SQL. `checkpoints.ts`
-  re-exports it. `searchCheckpointKindOf` stays there: the store tells `rankPage` each candidate's kind.
+  does not re-export it (the stop hook loads `checkpoints.ts`; see "Surprises"). `searchCheckpointKindOf` stays there:
+  the store tells `rankPage` each candidate's kind.
 - **The door is followed through three imports in SQL.** `writtenThrough` follows every one. A capture of an earlier
   build's insert tool, under the summary's kind, imported four times or more, would read as a report. A test pins the
   limit. Unbounded needs `json_tree` on every prose row.
@@ -307,3 +315,106 @@ was already there. I had overwritten its tracked files and added 172 of mine bef
 tracked files from its own HEAD and took out the 172 I had added (each by path and by the archive's own timestamp);
 `git status` there is clean again. If that clone held uncommitted work in those files, it is lost. I then used a
 folder of my own.
+
+## After the review
+
+Review: `docs/build/beta.6/review-s1-one-ranking-function.md`, of head 32961945: MERGEABLE WITH NOTES, seven notes.
+Each was reproduced before it was fixed. Six are fixed; N7 is a cost on record and asks for nothing. No page changed
+by the fixes: the proof was run again on the fixed head (below). The line numbers above are those of the fixed head.
+
+| Note | Reproduced by | Fix | Commit |
+|---|---|---|---|
+| N1, three numbers of the adaptive count outside the table | `positionLambda` at 0.3 and `tieDelta` at 0.02 in `src/adaptive-count.ts`: `search-page` and the differential test green | `RankingRule.adaptive` holds the flat gate, the price of a late break and the tie; `countAdaptive` is handed the rule; `src/adaptive-count.ts` holds no number and no default | e7a5774c, d1031ab4 |
+| N2, the common words' floor held only far from its value | `commonWords.minRows` at 257: the same two files green | `tests/search-page-common-words.test.ts`: a store of 255 rows against the same store one row larger; a word 128 of 256 rows hold against one 129 hold; a rule that names another floor | c4042862 |
+| N3, a rule's weights skip the check | the new test, before the fix: a rule with `user: 50` was served | `validateRuleWeights` in `scoreParams` (`src/persistence/fts.ts:60`): each of the five a number from 0 to 10, none left out | f1c88eae |
+| N4, a program can write to the served table | the new test, before the fix: neither table was frozen | both tables frozen with every object in them; `RankingRule` read-only in its type; the changelog's entry says so | ce7a58ff |
+| N5, `roleWeightVector` has no caller, and two test helpers score with it | by reading; then the revert check below | the function is gone; `ftsSearch` and `rawOutranking` read `scoreSql` and `scoreParams`; a guard keeps any other bm25 call over the index out of `tests`, `bench` and `scripts` | 1c22fdd6 |
+| N6, three statements of this hand-over | recency at 0.1: 3 tests red (one scenario of `journal-agent-surface`, two cases of `query-telemetry`); `checkpoints.ts:60` says "Not re-exported here" | corrected in place above, each marked; every line number brought to the fixed head | this commit |
+| N7, the score costs more | not run again | none asked | |
+
+**What N1 changed in a row I did not write alone.** D1915 is `[V]`. Its list in brackets of what the table holds is
+the build's reading, as the review says. I added "where an adaptive page is cut" to that list and a line to the row's
+comment saying when and why. Nothing else of the docket changed; the docket lint with the corpus still gives 220
+findings.
+
+**The tests that hold the three numbers of N1.** Score lists written from their breaks, each number held from both
+sides: a first break of 24 and of 26 in a hundred of the range (the gate at 0.25); a second step of 0.93 and of 0.94 of
+the first (the tie at 0.08); an early break of 0.97 and of 0.98 of a late one (the price at 0.15, with the tie). Two
+lines give two equations in the tie and the price, so 0.14, 0.16, 0.07 and 0.09 each turn a test red, as do the
+review's 0.3 and 0.02. One case hands the count another rule and sees it cut by that rule's numbers.
+
+**No page changed: run again on the fixed head.**
+
+- `tests/search-page-differential.test.ts`: 1,438 of 1,438 records the same; the library under the served rule gives
+  the tool's page on 95 pages.
+- Two builds over the scout's ten copies of real stores, counts only. The build at f054ab6 (the base's source with the
+  check) unpacked into a scratch folder of my own and recorded; this head checked against it. Each run works on its own
+  copy of a copy; nothing of a store was written and no text of one was printed.
+
+| Store | Replies compared | The same | Different |
+|---|---:|---:|---:|
+| A | 290 | 290 | 0 |
+| B | 287 | 287 | 0 |
+| C | 1,737 | 1,737 | 0 |
+| D | 282 | 282 | 0 |
+| E | 276 | 276 | 0 |
+| F | 129 | 129 | 0 |
+| four small | 199 | 199 | 0 |
+| **all ten** | **3,200** | **3,200** | **0** |
+
+**Tests run on the fixed head.** One at a time; no whole suite, no whole mutation table.
+
+| What | Result |
+|---|---|
+| `tests/search-page.test.ts` | 33 passed (28 before; four of the adaptive count's numbers, one of the frozen tables) |
+| `tests/search-page-common-words.test.ts` (new) | 3 passed |
+| `tests/search-page-weights.test.ts` | 13 passed (8 before; two of a rule's weights, three of the helpers) |
+| `tests/search-page-differential.test.ts` | 2 passed |
+| The charter: `journal-recall`, `journal-reorientation` (their steps use `rawOutranking`), `journal-search-modes`, `journal-orchestration`, `journal-workflow-reading`, `journal-agent-surface` | passed, no text changed |
+| The design tier: `role-weighted-fts`, `fts-dual-cap`, `flat-store-role-weights` (they use `ftsSearch`), `flat-store-conversation-window`, `telemetry-privacy`, `flat-store-c4-read-view`, `flat-store-dedup` | passed |
+| `tests/persistence/store.test.ts` (uses `ftsSearch`), `bench/start-reads`, `server/query-telemetry`, and the 18 other files of the builder's list | passed |
+| `tests/feature-guards.test.ts`, `tests/import-graph-cycles.test.ts`, `tests/mutation-table-guard.test.ts`, `tests/hooks/hook-imports.test.ts` | passed |
+| Typecheck, lint, the docket lint with the corpus (220 findings, as before), release-scan with the files staged | held, clean |
+
+**Mutation rows.** 88 rows now (64 before): 9 for N1, 7 for N2, 5 for N3, 3 for N4. Five rows whose text moved were
+re-aimed (two on the count's call, three on the library's table). `node scripts/mutation-check.mjs --changed 4cec0795`
+(every row whose source or target the fixes touched, the rows of earlier units aimed at `src/search-page.ts` and the
+changelog's among them): 90 RED, 0 survivors.
+
+**Revert checks.** N3 and N4: the test was written first and failed on the unfixed source (a weight of 50 served; a
+table not frozen). N5: with the helper given back a bm25 call of its own, the helper's test and the guard both fail.
+N1 and N2 change no behaviour; their mutants are the check.
+
+**Two lines of mine I took back.** My first tests of N1 and N2 each compared a number of the table with the same
+number written out. A mutant of the number then went red by that line alone, with no page cut. Both lines are gone
+(d1031ab4, and before c4042862 was committed); the rows are red by what a search does.
+
+**Not done, and why.**
+
+- **A rule's other numbers get no check.** A rule with a page size of 0 or a negative recency is planned as a call
+  that names them is: today's behaviour, which the differential check holds. FG-8 rules a range for weights only.
+- **The handshake's words were not made to read the table.** They are a charter surface and are held by tests that go
+  red when a number moves (above), which is the catch wanted there.
+- **`DEFAULT_ROLE_WEIGHTS` and the other old constant names are not frozen.** They are copies read from the table;
+  writing to one changes no search.
+- **The whole suite and the whole mutation table:** not run, as ruled.
+
+**For the owner, added by the fixes.** Nothing new to decide. Two things to know:
+
+5. **A program that hands a search a rule with a weight out of range is now refused** where it was served for the
+   hours this unit has existed. `rule` is new with this unit, so no caller that exists is affected.
+6. **An assignment into `SERVED_RULE` or `LIBRARY_RULE` now throws.** A script that tried a number that way must make
+   a rule of its own (`{ ...SERVED_RULE, recency: 0.1 }`). The judge (S2) is to be written that way.
+
+**Binding counts, after the fixes.** For the unit's bindings: hollow 0, half-lit 2, vacuous 0, narrowed 1, unlit 2,
+absent 2, mirror 2.
+
+- **Closed:** the review's narrowed (the common words' floor, N2), its two unlit (the adaptive count's two shape
+  numbers, N1), its absent (a rule's weight out of range, N3) and its mirror (the helpers' own score, N5).
+- **Still open, as the builder counted them:** half-lit, the differential test binds through one hand-written journal;
+  narrowed, the fixtures' searches run over each session's end state; unlit, the telemetry file under options its test
+  does not name, and the three-import limit's far side; absent, a recorded search of Antigravity CLI or Codex CLI, and a
+  store larger than the real copies; mirror, the generated journal is a hand-written model of what the doors stamp, and
+  the differential test's second case maps the tool's arguments to the library's by hand.
+- **New, half-lit:** the common words' two edges are bound through the library alone, with the served rule the query
+  tool hands the same call; no case makes the search through the tool at 255 and 256 rows. Its rows are hand-written.
