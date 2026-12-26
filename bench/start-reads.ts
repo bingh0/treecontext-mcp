@@ -31,15 +31,17 @@
  *    summary on the same page);
  *  - the status reply's bytes, in the lane and with scope "all";
  *  - the startup packet's length.
- * Store-wide: the 80 sampled developer prompts of the main lane (every k-th
- * captured developer turn), the own row on the page at 1 and at 3; the
+ * Store-wide: how many pages of 80 sampled developer prompts of the main
+ * lane (every k-th captured developer turn) show a report twice; the
  * length of the /clear packet of every session chain, chains with open runs
  * apart; the subagent lanes "not yet ended", split as the design's C7 reads
  * them.
  *
  * The acceptance is printed as PASS / FAIL / UNMEASURED lines. A line that
  * compares with "today" is UNMEASURED until a --baseline is given: a run's
- * own numbers are the baseline it records.
+ * own numbers are the baseline it records. It does not judge a change of
+ * ranking: that is bench/page-judge.ts (D1920, which withdrew the mark of
+ * two prompts this tool had).
  *
  * Reading limits, so a number is not over-read: the clear packet is built
  * without the lines told once (field check, stopped runs, briefs), which
@@ -49,24 +51,17 @@
  * lowercase slug is printed, anything else reads "other".
  */
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { DatabaseSync, backup } from 'node:sqlite'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client'
 import { openNodeSqlite } from '../src/persistence/node-sqlite.js'
-import { decodeContent } from '../src/persistence/content-codec.js'
 import { FlatStore } from '../src/flat-store.js'
 import { createServer } from '../src/server/server.js'
 import { SERVED_RULE } from '../src/search-page.js'
 import { ORIENTATION_QUERY } from './fixtures/mature-journal/shape.js'
 import { buildMatureJournal, scratchFile, type BuildOptions } from './fixtures/mature-journal/index.js'
+import { copyStore, developerTurnsOf, everyKth, livePointersOf, seatTargetOf, type LivePointer } from './lib/journal-reads.js'
 import { MAIN_WRITER, WORKTREE_WRITER_PREFIX } from '../src/persistence/session-registry.js'
-import { placementsOf } from '../src/persistence/lane-scope.js'
-import { laneOfRow, laneWriterOf, MAIN_LANE } from '../src/references.js'
-import { checkpointKindOf } from '../src/checkpoints.js'
-import { parseMeta } from '../src/dedup-identity.js'
-import { clientFenceSql } from '../src/persistence/session-registry.js'
 import { agentMessageFromOf } from '../src/door-tools.js'
 import { readTaskNotificationOf } from '../src/workflow-runs.js'
 import { SUBAGENT_SUMMARY_KIND } from '../src/run-kinds.js'
@@ -86,14 +81,14 @@ import type { QueryResult } from '../src/core/types.js'
 const PAGE = 3
 /** How deep the target's rank is looked for. */
 const RANK_DEPTH = 400
-/** The number of sampled developer prompts (D1763). */
+/** The number of developer prompts whose pages are read for a report shown twice (D1763, D1924). */
 const PROMPT_SAMPLE = 80
 /** The longest a sampled prompt is as a query. */
 const PROMPT_CHARS = 400
 /** The most chain heads whose clear packet is built (newest first). */
 const CHAIN_CAP = 300
 /** Acceptance thresholds (D1763). */
-export const ACCEPT = { promptDrops: 2, statusBytes: 10 * 1024, statusShare: 0.4 } as const
+export const ACCEPT = { statusBytes: 10 * 1024, statusShare: 0.4 } as const
 
 // ── The report ────────────────────────────────────────────────────────
 
@@ -126,11 +121,7 @@ export interface StartReadsReport {
   store: { nodes: number; livePointers: number; placedLanes: number; selfSessions: number }
   lanes: LaneReading[]
   statusAllBytes: number | null
-  prompts: {
-    sampled: number; ownAt1: number; ownAt3: number; doubledPages: number
-    /** A hash of the sampled row ids and one character per prompt (1 on the page of three, 0 off it), for a later comparison. */
-    sampleHash: string; onPageBits: string
-  }
+  prompts: { sampled: number; doubledPages: number }
   clear: { chains: number; all: Spread; withRuns: Spread }
   notYetEnded: {
     lanesListed: number; live: number
@@ -151,11 +142,6 @@ const days = (nowSec: number, at: number): number => Math.round(((nowSec - at) /
 const SLUG = /^[a-z][a-z0-9-]{0,31}$/
 /** A writer's own kind word, printed only as a short slug. */
 const kindWord = (k: unknown): string => typeof k === 'string' && SLUG.test(k) ? k : k === undefined || k === null ? 'none' : 'other'
-
-function parse(json: string | null): Record<string, unknown> | null {
-  if (!json) return null
-  try { const v = JSON.parse(json) as unknown; return v !== null && typeof v === 'object' ? v as Record<string, unknown> : null } catch { return null }
-}
 
 export function spreadOf(values: number[], budget = PACKET_BUDGET_CHARS): Spread {
   if (values.length === 0) return { n: 0, min: 0, median: 0, p90: 0, max: 0, overBudget: 0 }
@@ -203,22 +189,6 @@ export function doubledOn(page: readonly QueryResult[], runOfTask: ReadonlyMap<s
   return doubled
 }
 
-// ── The copy ──────────────────────────────────────────────────────────
-
-/** A SQLite backup of `source` into a fresh temporary folder, taken from a
- *  read-only connection: the original is never written. Backup, not a file
- *  copy, so a store in WAL mode is read at one moment, and not VACUUM INTO,
- *  which renumbers rowids the contentless FTS index is keyed on. */
-export async function copyStore(source: string): Promise<{ file: string; remove: () => void }> {
-  if (!existsSync(source)) throw new Error('no store at the path given')
-  const dir = mkdtempSync(join(tmpdir(), 'tc-start-reads-'))
-  const file = join(dir, 'copy.db')
-  const remove = (): void => rmSync(dir, { recursive: true, force: true })
-  const src = new DatabaseSync(source, { readOnly: true })
-  try { await backup(src, file) } catch (err) { remove(); throw err } finally { src.close() }
-  return { file, remove }
-}
-
 // ── The measurement ───────────────────────────────────────────────────
 
 interface SelfRow { session_id: string; worktree: string | null; branch: string | null; toplevel: string | null; started_at: number }
@@ -239,28 +209,6 @@ export async function measureCopy(file: string, nowSec: number): Promise<StartRe
     raw.close()
     await store.close()
   }
-}
-
-interface LivePointer { nodeId: string; session: string | null; kind: string; createdAt: number; metadata: Record<string, unknown> | null }
-
-/** Every live pointer of one lane, newest first, with no cap: `status` cuts its list to 20 (MAX_RESUME_POINTERS),
- *  which would hide the count and any older chapter. The same rows and order as status reads. */
-function livePointersOf(raw: DatabaseSync, lane: PlacedLane): LivePointer[] {
-  const rows = raw.prepare(
-    `SELECT node_id, created_at, metadata_json, session_key FROM nodes
-      WHERE (json_extract(metadata_json, '$.next_session') = 1 OR json_extract(metadata_json, '$.status') = 'active')
-        AND ${clientFenceSql('metadata_json')}
-      ORDER BY created_at DESC, rowid DESC`,
-  ).all() as unknown as Array<{ node_id: string; created_at: number; metadata_json: string | null; session_key: string | null }>
-  const placed = placementsOf(raw as never, rows.map((r) => r.session_key))
-  const own = laneWriterOf({ _writer: lane })
-  const out: LivePointer[] = []
-  for (const r of rows) {
-    const meta = parseMeta(r.metadata_json)
-    if (laneOfRow(meta, placed.get(r.session_key ?? '')) !== own) continue
-    out.push({ nodeId: r.node_id, session: r.session_key, kind: checkpointKindOf(meta), createdAt: r.created_at, metadata: meta })
-  }
-  return out
 }
 
 function count(raw: DatabaseSync, sql: string, ...p: Array<string | number>): number {
@@ -310,19 +258,11 @@ async function measure(store: FlatStore, raw: DatabaseSync, file: string, nowSec
   let allBytes: number | null = null
   for (const [lane, self] of laneSessions) {
     const pointers = livePointersOf(raw, lane)
-    // The seat's target (D1776): the lane's live pointers that are not bookmarks in the seat's order, the session's
-    // own /clear chain first, each newest first; the first of them the search matches (D1777), else the first.
-    const chain = new Set(sessionChain(raw as never, self.session_id))
-    const plans = pointers.filter((p) => p.kind !== 'bookmark')
-    const mine = (p: LivePointer): boolean => chain.has(p.session ?? '')
-    const order = [...plans.filter(mine), ...plans.filter((p) => !mine(p))]
     let target: Target | null = null
     let page: QueryResult[] = []
     try {
       page = await queryAt(ORIENTATION_QUERY, PAGE, lane, self.session_id)
-      let found = 0
-      while (found < order.length && !await matches(ORIENTATION_QUERY, lane, order[found]!)) found++
-      const targetPtr = order[found] ?? order[0]
+      const { target: targetPtr, passed } = await seatTargetOf(raw, pointers, self.session_id, (p) => matches(ORIENTATION_QUERY, lane, p))
       if (targetPtr) {
         // One place past the depth: the seat gives a target ranked past the list its last place, which is no rank.
         const deep = (await queryAt(ORIENTATION_QUERY, RANK_DEPTH + 1, lane, self.session_id)).slice(0, RANK_DEPTH)
@@ -332,7 +272,7 @@ async function measure(store: FlatStore, raw: DatabaseSync, file: string, nowSec
           ageDays: days(nowSec, targetPtr.createdAt),
           rank: rank >= 0 ? rank + 1 : null,
           onPage: page.some((h) => h.nodeId === targetPtr.nodeId),
-          preferredUnmatched: found,
+          preferredUnmatched: passed,
           olderChapterLike: pointers.slice(pointers.indexOf(targetPtr) + 1).some((p) => {
             const k = p.metadata?.['kind']
             return k === undefined || k === null || k === 'chapter'
@@ -364,41 +304,14 @@ async function measure(store: FlatStore, raw: DatabaseSync, file: string, nowSec
     try { allBytes = await open('none', (c) => statusBytes(c, 'all')) } catch { /* left unmeasured */ }
   }
 
-  // ── The 80 sampled developer prompts of the main lane ──
-  const rows = raw.prepare(
-    `SELECT node_id, content, metadata_json, session_key FROM nodes
-      WHERE COALESCE(source_label, '') = 'auto-capture' AND json_extract(metadata_json, '$.role') = 'user'
-        AND json_extract(metadata_json, '$.tool_name') IS NULL
-        AND COALESCE(json_extract(metadata_json, '$.kind'), '') != '${CLIENT_ENVELOPE_KIND}'
-      ORDER BY created_at ASC, rowid ASC`,
-  ).all() as unknown as Array<{ node_id: string; content: string | Buffer | null; metadata_json: string | null; session_key: string | null }>
-  const placed = placementsOf(raw as never, rows.map((r) => r.session_key))
-  const turns: Array<{ id: string; text: string }> = []
-  for (const r of rows) {
-    if (laneOfRow(parse(r.metadata_json), placed.get(r.session_key ?? '')) !== MAIN_LANE) continue
-    const text = decodeContent(r.content)
-    // An old client envelope carries no kind: the notification and the hand-back are read by their own tests.
-    if (agentMessageFromOf(text) !== null || readTaskNotificationOf(text) !== null) continue
-    turns.push({ id: r.node_id, text })
-  }
-  const step = Math.max(1, Math.floor(turns.length / PROMPT_SAMPLE))
-  const sample = turns.filter((_, i) => i % step === 0).slice(0, PROMPT_SAMPLE)
+  // ── The pages of 80 sampled developer prompts of the main lane: whether one shows a report twice ──
+  const sample = everyKth(developerTurnsOf(raw).filter((t) => t.lane === MAIN_WRITER), PROMPT_SAMPLE)
   const mainSession = laneSessions.get(MAIN_WRITER)?.session_id ?? ''
-  let ownAt1 = 0
-  let ownAt3 = 0
   let doubledPages = 0
-  let bits = ''
   for (const t of sample) {
-    const q = t.text.slice(0, PROMPT_CHARS)
     try {
-      const one = await queryAt(q, 1, MAIN_WRITER, mainSession)
-      const three = await queryAt(q, PAGE, MAIN_WRITER, mainSession)
-      if (one.some((h) => h.nodeId === t.id)) ownAt1++
-      const on = three.some((h) => h.nodeId === t.id)
-      if (on) ownAt3++
-      bits += on ? '1' : '0'
-      if (doubledOn(three, runOfTask) > 0) doubledPages++
-    } catch { bits += '0' }
+      if (doubledOn(await queryAt(t.text.slice(0, PROMPT_CHARS), PAGE, MAIN_WRITER, mainSession), runOfTask) > 0) doubledPages++
+    } catch { /* a prompt the search cannot run shows no page */ }
   }
 
   // ── The /clear packet of every session chain ──
@@ -433,7 +346,7 @@ async function measure(store: FlatStore, raw: DatabaseSync, file: string, nowSec
     store: { nodes: count(raw, 'SELECT COUNT(*) AS c FROM nodes'), livePointers: pointerRows, placedLanes: laneSessions.size, selfSessions: selves.length },
     lanes,
     statusAllBytes: allBytes,
-    prompts: { sampled: sample.length, ownAt1, ownAt3, doubledPages, sampleHash: short(sample.map((t) => t.id).join(',')), onPageBits: bits },
+    prompts: { sampled: sample.length, doubledPages },
     clear: { chains: heads.length, all: spreadOf([...lengths, ...withRuns]), withRuns: spreadOf(withRuns) },
     notYetEnded: {
       lanesListed: lanesListed.length, live: live.length, liveBeforeBeta5: before, liveSinceBeta5: live.length - before,
@@ -445,7 +358,8 @@ async function measure(store: FlatStore, raw: DatabaseSync, file: string, nowSec
 // ── The acceptance ────────────────────────────────────────────────────
 
 /** The acceptance of D1763, as lines. `baseline` is an earlier run's report
- *  (the status size and the prompts' bits "today" are read from it). */
+ *  (the status size "today" is read from it). Whether a change of ranking
+ *  keeps what a page held is the page judge's to say (bench/page-judge.ts, D1920). */
 export function acceptanceOf(r: StartReadsReport, baseline?: StartReadsReport | null): AcceptanceLine[] {
   const out: AcceptanceLine[] = []
   const targeted = r.lanes.filter((l) => l.target !== null)
@@ -457,19 +371,6 @@ export function acceptanceOf(r: StartReadsReport, baseline?: StartReadsReport | 
   })
   const doubled = r.lanes.reduce((n, l) => n + l.doubledOnPage, 0) + r.prompts.doubledPages
   out.push({ name: 'no page shows one report twice', verdict: doubled === 0 ? 'PASS' : 'FAIL', detail: `${doubled} doubled report(s) over ${r.lanes.length} orientation pages and ${r.prompts.sampled} prompt pages` })
-  if (baseline && baseline.prompts.sampled > 0) {
-    const same = baseline.prompts.sampleHash === r.prompts.sampleHash
-    let drops: number
-    if (same) { drops = 0; for (let i = 0; i < r.prompts.onPageBits.length; i++) if (baseline.prompts.onPageBits[i] === '1' && r.prompts.onPageBits[i] === '0') drops++ }
-    else drops = Math.max(0, baseline.prompts.ownAt3 - r.prompts.ownAt3)
-    out.push({
-      name: `no more than ${ACCEPT.promptDrops} of ${PROMPT_SAMPLE} sampled prompts drop off their page`,
-      verdict: drops <= ACCEPT.promptDrops ? 'PASS' : 'FAIL',
-      detail: `${drops} dropped against the baseline (${same ? 'same sample, one by one' : 'the sample differs, compared by count'}); own row on the page of ${PAGE}: ${r.prompts.ownAt3} of ${r.prompts.sampled}`,
-    })
-  } else {
-    out.push({ name: `no more than ${ACCEPT.promptDrops} of ${PROMPT_SAMPLE} sampled prompts drop off their page`, verdict: 'UNMEASURED', detail: `no baseline given; this run is the baseline: own row on the page of ${PAGE} ${r.prompts.ownAt3} of ${r.prompts.sampled}, at 1 ${r.prompts.ownAt1}` })
-  }
   const main = r.lanes.find((l) => l.lane === 'main')?.statusBytes ?? null
   if (main === null) {
     out.push({ name: 'status in the main checkout at most 10 KB', verdict: 'UNMEASURED', detail: 'no placed main lane in this store' })
@@ -501,7 +402,7 @@ export function renderReport(r: StartReadsReport, baseline?: StartReadsReport | 
     l.push(`  status: ${lane.statusBytes ?? 'unmeasured'} bytes; startup packet: ${lane.startupPacketChars ?? 'unmeasured'} chars`)
   }
   l.push(`status with scope "all": ${r.statusAllBytes ?? 'unmeasured'} bytes`)
-  l.push(`prompts: ${r.prompts.sampled} sampled; own row at 1: ${r.prompts.ownAt1}, on the page of ${PAGE}: ${r.prompts.ownAt3}; pages with a doubled report: ${r.prompts.doubledPages}`)
+  l.push(`prompts: ${r.prompts.sampled} sampled; pages of ${PAGE} with a doubled report: ${r.prompts.doubledPages}`)
   l.push(`clear packet, ${r.clear.chains} chains: ${spread(r.clear.all)}`)
   l.push(`clear packet, chains with open runs: ${spread(r.clear.withRuns)}`)
   const n = r.notYetEnded

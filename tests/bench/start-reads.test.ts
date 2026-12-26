@@ -10,7 +10,7 @@ import { registerSelf, registerSubagent, SESSION_LINK_PREFIX, type GitSelf } fro
 import { SUBAGENT_SUMMARY_KIND } from '../../src/run-kinds.js'
 import type { QueryResult } from '../../src/core/types.js'
 import {
-  ACCEPT, acceptanceOf, doubledOn, measureCopy, measureStartReads, renderReport, spreadOf, type StartReadsReport,
+  acceptanceOf, doubledOn, measureCopy, measureStartReads, renderReport, spreadOf, type StartReadsReport,
 } from '../../bench/start-reads.js'
 import { ORIENTATION_QUERY } from '../../bench/fixtures/mature-journal/shape.js'
 import { buildMatureJournal, scratchFile } from '../../bench/fixtures/mature-journal/index.js'
@@ -99,10 +99,8 @@ describe('the start-reads instrument on a generated store', () => {
     expect(wt.lane).toMatch(/^worktree#[0-9a-f]{6}$/)
     expect(wt.target).toMatchObject({ kind: 'other', olderChapterLike: false })
     expect(r.statusAllBytes).toBeGreaterThan(100)
-    // 90 turns plus the envelope's: every k-th, k = 1, so 80 sampled; each finds its own row on the page of three.
-    expect(r.prompts.sampled).toBe(80)
-    expect(r.prompts.ownAt3).toBe(80)
-    expect(r.prompts.onPageBits).toBe('1'.repeat(80))
+    // 90 turns (the delivered envelope is none of them): every k-th, k = 1, so 80 sampled, none of whose pages shows a report twice.
+    expect(r.prompts).toEqual({ sampled: 80, doubledPages: 0 })
     // The clear packets: the sessions have no chain links, so one chain each.
     expect(r.clear.chains).toBe(3)
     expect(r.clear.all.n).toBe(3)
@@ -227,7 +225,7 @@ describe('the acceptance lines', () => {
     store: { nodes: 10, livePointers: 1, placedLanes: 1, selfSessions: 1 },
     lanes: [{ lane: 'main', livePointers: 1, target: { kind: 'chapter', ageDays: 0, rank: 1, onPage: true, olderChapterLike: false, preferredUnmatched: 0 }, page: [], doubledOnPage: 0, statusBytes: 20000, startupPacketChars: 1 }],
     statusAllBytes: 20000,
-    prompts: { sampled: 80, ownAt1: 50, ownAt3: 70, doubledPages: 0, sampleHash: 'abc', onPageBits: '1'.repeat(70) + '0'.repeat(10) },
+    prompts: { sampled: 80, doubledPages: 0 },
     clear: { chains: 0, all: spreadOf([]), withRuns: spreadOf([]) },
     notYetEnded: { lanesListed: 0, live: 0, liveBeforeBeta5: 0, liveSinceBeta5: 0, liveOfUnstampedSession: 0 },
   }
@@ -235,18 +233,16 @@ describe('the acceptance lines', () => {
   it('leaves the comparisons with today unmeasured until a baseline is given, and the rest measured', () => {
     expect(acceptanceOf(base).find((a) => a.name === 'no page shows one report twice')!.verdict).toBe('PASS')
     expect(acceptanceOf(base).filter((a) => a.verdict === 'UNMEASURED').map((a) => a.name)).toEqual([
-      `no more than ${ACCEPT.promptDrops} of 80 sampled prompts drop off their page`,
       "status in the main checkout at most 40% of today's size",
     ])
     // 20000 bytes is over the 10 KB line.
     expect(acceptanceOf(base).find((a) => a.name.endsWith('at most 10 KB'))!.verdict).toBe('FAIL')
   })
 
-  it('counts a drop against the baseline prompt by prompt, and allows two', () => {
-    const lost = (n: number): StartReadsReport => ({ ...base, prompts: { ...base.prompts, ownAt3: 70 - n, onPageBits: '1'.repeat(70 - n) + '0'.repeat(10 + n) } })
-    const drops = (r: StartReadsReport): string => acceptanceOf(r, base).find((a) => a.name.includes('drop off'))!.verdict
-    expect(drops(lost(2))).toBe('PASS')
-    expect(drops(lost(3))).toBe('FAIL')
+  it('fails on a report shown twice by a prompt\'s page, and says nothing of whether a prompt kept its page (D1920)', () => {
+    const doubled = { ...base, prompts: { sampled: 80, doubledPages: 1 } }
+    expect(acceptanceOf(doubled).find((a) => a.name === 'no page shows one report twice')!.verdict).toBe('FAIL')
+    expect(acceptanceOf(base, base).filter((a) => /prompt|drop/.test(a.name))).toEqual([])
   })
 
   it('holds the status to 40% of the baseline and to 10 KB', () => {

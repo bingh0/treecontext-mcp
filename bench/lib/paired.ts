@@ -97,7 +97,7 @@ function lnChoose(n: number, k: number): number {
  * split? The exact form is used rather than the chi-square approximation
  * because discordant counts here are often small.
  */
-function mcnemarExactP(rescued: number, poisoned: number): number {
+export function mcnemarExactP(rescued: number, poisoned: number): number {
   const n = rescued + poisoned
   if (n === 0) return 1
   const k = Math.min(rescued, poisoned)
