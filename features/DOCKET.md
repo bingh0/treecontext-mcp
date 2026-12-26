@@ -10248,3 +10248,43 @@ D1919 2026-12-26 [I]
   serves: N10 N4
   touches: D1915 D273 D1889 D286 D375 D1763
 # the brief of unit s1-one-ranking-function ("every caller named, each with what rule it gets") and should-fix S4 of the attack; the callers are listed from the source in the header of src/search-page.ts; the seat's own "newest" still reads the stored moment in the store's order, so `D1889`'s rule does not reach it: kept as it is and put to the owner in the hand-over; the three options are new to the library and change no existing call; the builder's reading, not the owner's words
+
+D1920 2026-12-26 [V] amends D1778
+  resp:  a change to what a search's page holds is judged by an instrument that compares two ranking rules, or one rule over two copies of a store, on kept copies of real journals that stay on the developer's machine and never enter the repository; the acceptance of `D1763`, "no more than two of the sampled prompts drop off their page against the baseline", is withdrawn for it, with its comparison by count; the instrument reports and gates nothing, as `D1763` has it; `D1778` stands in the rest: the start-reads tool keeps its lines on the status reply, the packet and the seat's pointer [V]
+  ->     structural
+  sib:   none -- a ranking change judged by a mark that moves by itself as the store grows, that knows one family of entries, and that cannot see a change of what is indexed where, is what this prevents, not a behaviour
+  serves: N4 N21 N1
+  touches: D1763 D1915 D1919 D273 D272 D1823
+# the owner's ruling of 2026-12-26, in chat, "A, as long as we finish the measurement part", on the coordinator's recommendation after the attack on the design was put to him: item 2 of the batch's rulings (docs/build/beta.6/batch13/COMMON.md); why the mark was withdrawn: with no change to the ranking, seven days of new entries alone moved 0 to 9 of 80 sampled prompts off their page; unit s2-the-judge (docs/build/beta.6/s2-the-judge.md); `bench/page-judge.ts` and `bench/rules.ts`, held by tests/bench/page-judge.test.ts
+
+D1921 2026-12-26 [I]
+  resp:  a kept copy is made only when a command asks for one, from a store opened read-only, by SQLite's own backup, into a folder the developer names, which may not lie in this repository or in any checkout of it, with a small manifest beside it (when, from which store, its schema, how many entries and sessions, and a hash of the file); a kept copy is never opened but read-only, and never by the store's own code: every reading works on a copy of the copy, in a temporary folder removed at the end, so no build migrates a kept copy; a kept copy whose bytes are not the manifest's is refused; the instrument prints counts alone, the copies as letters, never an entry's text, an id, a path or a store's name, and an error it did not foresee by its kind alone [I]
+  ->     structural
+  sib:   none -- a developer's journal, or the name of one of their projects, in a public repository is what this prevents, not a behaviour
+  serves: N4 N21
+  touches: D1920 D1763 D1160
+# the brief of unit s2-the-judge ("Kept copies"); the hash and its refusal, the refusal of any checkout of this repository, and the letters are the builder's readings, not the owner's words; bench/lib/judge-copies.ts
+
+D1922 2026-12-26 [I]
+  resp:  what the instrument looks for, each entry on a page of the rule's own size, through the store's own search and no other: a developer's turn (P2), a curated note (N), a helper's report (S) and a retired pointer (V), each by its six rarest words; a retired pointer by its opening fourteen words (V14); an entry a note names in `refs`, by the note's opening fourteen words, as of the note's moment (R); an entry an agent opened or named within thirty minutes of the search whose reply first showed it, as of that search (U); on the orientation searches agents made, as of each, the pointer the seat goes to, and a hit under a day old (O); a helper's report by the task's name the agent gave it, on twice the rule's page, marked as a search nobody was seen making (L); and, of every search an agent made, the characters of its hits and of their windows (Size); "as of" a moment is a copy taken back to it: later entries gone from the store and from its index, and a pointer retired later live again; what it cannot take back is said in the tool's own words (what retention shortened or removed, the registry of sessions, a pointer retired twice) [I]
+  ->     structural
+  sib:   none -- a rule that folds a lane's history looking free, because no set looked for a retired pointer, is what this prevents, not a behaviour
+  serves: N4 N21 N1 N37
+  touches: D1920 D1776 D166 D241 D147
+# the brief of unit s2-the-judge ("The sets"), the design's table, the attack's V and V14, and the measurement's set of reports by their task; taking the copy back in time, so that the store's own search answers and nothing is written a second time, is the builder's; bench/lib/judge-sets.ts
+
+D1923 2026-12-26 [I]
+  resp:  for each set the entries that left the page are held against those that came on, one by one, with the exact sign test of the recency sweep, over all the copies together and for each; three outcomes and no other: a set holds (it loses no more than it gains, or what more it loses is within chance, p of `0.05` or more, and is then shown as a leaning), is flagged (it loses more than it gains, p below `0.05`), or is a guard that failed (U lost an entry, or an orientation page of the judged rule is without the pointer the seat goes to); a set with nothing to look for has no outcome and says so; which way each set leans is shown and never averaged; where both sides are the same rule over the same copy, or a search asked again gives another page, a difference stops the run [I]
+  ->     structural
+  sib:   none -- "passes", "flagged" and "fails" as three words for two outcomes, and a loss shown nowhere because an average hid it, is what this prevents, not a behaviour
+  serves: N4 N21
+  touches: D1920 D1922 D1776
+# the brief of unit s2-the-judge ("The mark") and should-fix S7 of the attack; the brief's words leave a loss within chance without an outcome ("loses no more than it gains", or "loses more, p below 0.05"): the builder counts it as held and shows it, put to the owner in the hand-over; bench/lib/judge-mark.ts
+
+D1924 2026-12-26 [I]
+  resp:  the bench's generated journal, as its regression arm reads it, holds one helper's report a session and is searched as its newest session's own agent searches it, in the main checkout's lane, so that a report is something sought (a slice of its own) and the seat runs; the arm's record of what it scored moves to its next mapping, since a line before it scored another journal; the journal the charter's own scenarios read is unchanged; the start-reads tool samples prompts for one thing now, whether a page shows a report twice [I]
+  ->     structural
+  sib:   none -- a bench whose seven slices hold no report and whose searches never reach the seat, read as if it judged both, is what this prevents, not a behaviour
+  serves: N4 N21
+  touches: D1920 D266 D1763 D1776
+# the brief of unit s2-the-judge ("The synthetic arm"); bench/arms/mature-journal.ts, bench/fixtures/mature-journal/queries.ts; the builder's reading, not the owner's words
