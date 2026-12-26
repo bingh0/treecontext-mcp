@@ -1206,3 +1206,41 @@ worktree from that call's PostToolUse on, whose `tool_response` names it
 checkout's folder, after a resume from there too. The folder of a project
 called `Früh_2.x é日本` ends in `-Fr-h-2-x----`; a path past 200 characters
 is cut there and ends in a short code.
+
+Three recordings of what the model is given of treecontext's answers (D1895,
+D1896). All three are headless sessions of the real client in a throw-away
+home, with treecontext installed by its own `install` and the model's API
+stood in for by a small server that answers each request with the next call of
+a fixed plan. So the calls were chosen by hand; every event is the client's.
+Beside the substitutions above, `user@example.com` stands for the account and
+host an export names, and the lines of the `treecontext_insert` calls that
+filled the store first are left out of the first two (they carry nothing but
+the notes' made-up text).
+
+`other-hook-replaces-answers.ndjson` (2026-12-26): the public plugin
+context-mode v2.2.25 beside treecontext, installed with `claude plugin
+marketplace add` and `claude plugin install` from a clone of its repository.
+Its PostToolUse hook matches `mcp__.*`.
+
+| Call | PostToolUse holds | PostToolBatch holds |
+| --- | --- | --- |
+| status | the answer, 2,023 bytes | the same |
+| query | the answer, 18,844 bytes | 333 bytes: the answer's last lines and `Cut, 18844 B. Call mcp__plugin_context-mode_context-mode__ctx_search(...)` |
+| export of the whole journal, refused by treecontext for want of the acknowledgement | the answer, 449 bytes | the same |
+| query | the answer, 18,830 bytes | 333 bytes, as above |
+
+(336 in the file: the project's path in the pointer is three letters longer
+after the substitution.) The plugin leaves an answer of up to 4,096 bytes
+alone. A status answer over that size was not recorded.
+
+`large-answers-set-aside.ndjson` (2026-12-25, treecontext 0.1.0-beta.5): no
+other tool's hook. An export and a query answer 58,707 and 58,670 characters.
+PostToolUse holds each whole; PostToolBatch holds the client's own
+`<persisted-output>` text of 2,322 characters, which names the file it put the
+answer in and opens with the answer's first 2 KB.
+
+`other-hook-refuses-calls.ndjson` (2026-12-25, treecontext 0.1.0-beta.5): a
+PreToolUse hook on `mcp__.*` that exits 2 with a reason on stderr. A dump hook
+on PostToolBatch alone. Each call's account opens with
+`PreToolUse:<tool> hook error: [<the hook's command>]:` and the reason; a
+refused call has no event of its own.

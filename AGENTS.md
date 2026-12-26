@@ -483,6 +483,14 @@ hand-written models, never the client's word.
   and the first one after a replay says how many of how many sessions were
   replayed (`doorReplayLine`), what could not be only when anything could
   not
+- `src/other-hooks.ts` — another tool's hook that takes the place of
+  treecontext's answers or refuses its calls, on Claude Code (D1895 to D1897):
+  the rule over a PostToolBatch and each call's own staged row
+  (`sightingsOf`; both conditions stand, since the client itself files an
+  answer over 50,000 characters away), the record in `store_config`, doctor's
+  row and its three choices, and the line told once on a machine
+  (`~/.treecontext/other-hooks-told`). Never judge by a hook's name, never
+  edit another tool's hook
 - `src/hooks/hook-client.ts` — the client a hook runs for (D404): named
   by the command install wrote (`--client <name>`, handed on by the hook
   script), never read from the payload; the clients whose own events state

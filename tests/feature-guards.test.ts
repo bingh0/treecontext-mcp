@@ -561,8 +561,8 @@ describe('a step that says an event is as Claude Code sends it replays a recordi
   // by a grep of features/: "as Claude Code sends it", "the events Claude
   // Code sent for ...").
   const CLAIM = /\bClaude Code\b[^.]*?\b(?:sends?|sent|fires?|fired)\b/i
-  /** The steps the corpus holds today (D404 added two of the first seven, D1816 three, D1881 to D1884 five); a new one is a deliberate change here. */
-  const CLAIMS_TODAY = 15
+  /** The steps the corpus holds today (D404 added two of the first seven, D1816 three, D1881 to D1884 five, D1895 to D1897 four); a new one is a deliberate change here. */
+  const CLAIMS_TODAY = 19
   const withoutComments = (src: string): string => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1')
   /** A payload field written as an object key: a literal payload in the body. */
   const LITERAL_PAYLOAD = /\b(?:tool_response|tool_input|tool_output|hook_event_name|last_assistant_message|prompt)\s*:/

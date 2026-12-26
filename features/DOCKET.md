@@ -10092,3 +10092,27 @@ D1889 2026-12-25 [I]
   serves: N4 N23
   touches: D1887 D273 D56 D184 D221
 # the brief of unit u37-odd-dates (batch 10): bound what such an entry does to the ranking only if that is a few lines; `D273`'s weight and its rank fusion are unchanged; a date a calendar holds that is ahead of this clock (a year `2096`) still ranks as the newest, and the lists that give the newest first still begin with such an entry: both are under "For the owner" in docs/build/beta.6/u37-odd-dates.md; the sweep's part is the builder's: before `D1887` such an entry made the sweep fail, and mended, the sweep moved the present session out (run); held by tests/odd-dates.test.ts and two rows of tests/mutants/u37-odd-dates.json
+
+D1895 2026-12-26 [V]
+  resp:  the second sentence of `D1877`'s ruling, "if they interfere with treecontext, user should be notified with a pathway to choose one or the other", by option C of the note put to the owner, on Claude Code: where another tool's hook takes the place of treecontext's answers or refuses its calls, judged from what Claude Code reports and never from a hook's name, doctor has a row, "Other hooks", with what was seen, when last, which of treecontext's tools and three choices with their steps, keep both first and with what it costs, and a session start says one line once on a machine; the developer chooses, and an agent that reads the row changes nothing; treecontext never edits, moves or disables another tool's hook, and install and uninstall say nothing of it [V]
+  ->     structural
+  sib:   none -- an agent that is given a pointer of a few hundred characters in place of an answer of nearly nineteen thousand while nothing tells the developer why is what this prevents, not a behaviour
+  serves: N9 N1
+  touches: D1877 D51
+# the owner's ruling of 2026-12-26, in chat: option C, on the coordinator's recommendation after the case against each was put to him, with the changes of the attack on the design; the words are the coordinator's; the one real case known is the public plugin context-mode, run on 2026-12-26 at v2.2.25 beside this build in a real Claude Code 2.1.358 in a throw-away home, the model's API stood in for: two answers of `treecontext_query`, 18,844 and 18,830 bytes, each reached the model as 333 bytes, and an answer of status under the plugin's 4,096 bytes was left alone (tests/fixtures/claude-code-hooks/2.1.358/other-hook-replaces-answers.ndjson); at install nothing has been seen yet, so a word there would be a guess from a name; Codex CLI and Antigravity CLI report no text the model was given, so neither is built; src/other-hooks.ts, src/hooks/post-tool-use.ts `watchOtherHooks`, doctor's row in src/server/installer.ts; held by the scenarios tagged `@D1895` of features/journal-install.feature; unit u40-other-hooks-told
+
+D1896 2026-12-26 [I]
+  resp:  what counts for `D1895`: an answer counts as replaced only where the text Claude Code says the model was given is under half as long as the answer treecontext's own event carried and does not hold that answer's first `200` characters; a call counts as refused only where it has no event of its own and that text opens with Claude Code's words for a hook's refusal; only calls of the main agent to status, query, export and insert are judged; nothing is said before the second sighting, nor of one more than `7` days old, and a sighting after such a gap starts the count anew; what was seen is a row for each sign and tool in the store's settings table, no journal entry; a rewritten input, a hook that keeps the head of an answer or over half of it, and a hook that answers `ask` in a headless run are not seen [I]
+  ->     structural
+  sib:   none -- a developer sent to disable a plugin that did nothing, because Claude Code itself had filed an answer of over 50,000 characters away, is what this prevents, not a behaviour
+  serves: N9 N1
+  touches: D1895 D401 D404
+# the figures are the design's (half, two sightings, 7 days, the four tools) and its attack's (200 characters); by length alone the rule spoke falsely of the client's own handling of long answers, 2 of 4 calls, and with both conditions it is quiet there and on every treecontext call recorded in the repository; held by the scenarios tagged `@D1896` of features/journal-install.feature and tests/other-hooks.test.ts; unit u40-other-hooks-told
+
+D1897 2026-12-26 [I]
+  resp:  the line of `D1895` is shown to the developer (the start's `systemMessage`), never put in the agent's packet, and it quotes nothing another tool wrote; it is said by the first start of any session but a compaction's, in a project whose store holds the sightings, and the file `other-hooks-told` in `~/.treecontext` then marks the machine; a start whose `CLAUDE_CODE_ENTRYPOINT` is `sdk-cli` says nothing and leaves no mark, and any other value, or none, is an open session; where the mark cannot be written nothing is said [I]
+  ->     structural
+  sib:   none -- the one notice spent on a script's `claude -p` that nobody reads is what this prevents, not a behaviour
+  serves: N9
+  touches: D1895
+# the brief of unit u40-other-hooks-told (docs/build/beta.6/batch12/u40-other-hooks-told.md) has once per machine, the channel and the headless value; the mark's place and its being taken before the line is said (two starts at once: one says it) are the builder's; the value `sdk-cli` was measured by the attack on 2.1.358 and is in no page of the client's that was read; held by the scenario tagged `@D1897` of features/journal-install.feature; unit u40-other-hooks-told

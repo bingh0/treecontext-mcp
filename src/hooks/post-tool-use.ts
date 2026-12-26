@@ -1,13 +1,14 @@
-import { resolveDbPath, writeStaging, stageBatchAccount, parseHookInput, isDirectInvocation, payloadWriter, type BatchCall } from './shared.js'
-import { workflowLaunchOf, toolCallNeedsDoor, AGENT_TOOL_NAMES } from '../door-tools.js'
+import { resolveDbPath, writeStaging, stageBatchAccount, parseHookInput, isDirectInvocation, payloadWriter, openHookDb, hookDeadlineLeft, type BatchCall } from './shared.js'
+import { workflowLaunchOf, toolCallNeedsDoor, holdsJudgedCall, AGENT_TOOL_NAMES } from '../door-tools.js'
 import { FULL_TAIL_SEPARATOR } from '../persistence/capture-constants.js'
 import { dbg } from '../debug.js'
 import { eventNowSec } from './replay-context.js'
 import { doorWaitOf, outageWaitOf, admitsByWrite, type DoorWait } from './door-wait.js'
 import { admitByWrite, admissionRefusal, takeAdmissionRefusal } from './admission.js'
-import { hookClientFrom, clientStatesOutcome, isCodexHook } from './hook-client.js'
+import { hookClientFrom, clientStatesOutcome, isCodexHook, CLAUDE_CODE_CLIENT } from './hook-client.js'
 import { stagePreToolUse } from './codex-calls.js'
 import { composeToolEntry } from './tool-entry.js'
+import type { OwnRow } from '../other-hooks.js'
 
 /** The composer of a tool row (tool-entry.ts, a leaf the store reads too),
  *  exported on under the name its readers know. */
@@ -77,6 +78,26 @@ export function statedSuccessBy(event: unknown, client: string | null): string |
 /** D400: how a failed call ended, as the client said it. */
 export function failureOutcome(input: Record<string, unknown>): 'failed' | 'interrupted' {
   return input['is_interrupt'] === true ? 'interrupted' : 'failed'
+}
+
+/** D1895, D1896: whether this batch shows another tool's hook changing or
+ *  refusing a treecontext call (other-hooks.ts), kept in the store's settings
+ *  table. Claude Code's batch alone, by the command install wrote. Best
+ *  effort: the watching never costs the recording, and waits no longer than
+ *  what is left of the hook's budget. Its module is loaded only here (#65). */
+async function watchOtherHooks(dbPath: string, batch: Record<string, unknown>, at: number): Promise<void> {
+  let db: ReturnType<typeof openHookDb> | null = null
+  try {
+    const { noteOtherHook, sightingsOf } = await import('../other-hooks.js')
+    db = openHookDb(dbPath, { deadlineAt: hookDeadlineLeft() })
+    // The call's own successful event: neither a failure's nor the batch's account.
+    const own = db.prepare('SELECT content, preview_len FROM staging WHERE session_id = ? AND tool_use_id = ? AND outcome IS NULL AND captured_from IS NULL')
+    for (const s of sightingsOf(batch, (id) => own.get(String(batch['session_id']), id) as OwnRow | undefined)) noteOtherHook(db, s, at)
+  } catch (err) {
+    dbg('hook:post-tool', 'other hooks not judged', { error: err instanceof Error ? err.message : String(err) })
+  } finally {
+    db?.close()
+  }
 }
 
 /**
@@ -225,7 +246,9 @@ export function handlePostToolUse(input: Record<string, unknown>, part: 'all' | 
     const calls = batchCallsOf(input, at)
     dbg('hook:post-tool', 'batch', { calls: calls.length })
     if (calls.length > 0) {
-      stageBatchAccount(resolveDbPath(input['cwd'] as string | undefined), typeof input['session_id'] === 'string' ? input['session_id'] : null, calls)
+      const dbPath = resolveDbPath(input['cwd'] as string | undefined)
+      stageBatchAccount(dbPath, typeof input['session_id'] === 'string' ? input['session_id'] : null, calls)
+      if (hookClientFrom() === CLAUDE_CODE_CLIENT && holdsJudgedCall(input)) return watchOtherHooks(dbPath, input, at)
     }
     return
   }
