@@ -49,6 +49,8 @@ export function countedWords(all: readonly string[], kept: readonly string[]): C
   const out: CountedWords = { counted: [], tooCommon: [], orientation: [] }
   const seen = new Set<string>()
   for (const word of all) {
+    // The index holds no underscore: one standing alone is no word an entry could hold.
+    if (!/[\p{L}\p{N}]/u.test(word)) continue
     const f = foldWord(word)
     if (seen.has(f)) continue
     seen.add(f)

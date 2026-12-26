@@ -331,5 +331,14 @@
   "test": "tests/search-names.test.ts",
   "filter": "behind more entries than the walk reads",
   "note": "s4-the-reply-names, after the review, 2026-12-26"
+ },
+ {
+  "name": "s4 D1926 [38]: an underscore standing alone is counted as a word",
+  "file": "src/search-names.ts",
+  "find": "    if (!/[\\p{L}\\p{N}]/u.test(word)) continue\n",
+  "replace": "    void 0\n",
+  "test": "tests/search-names.test.ts",
+  "filter": "an underscore standing alone",
+  "note": "s4-the-reply-names, after the review, 2026-12-26"
  }
 ]

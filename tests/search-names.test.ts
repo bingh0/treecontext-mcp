@@ -223,6 +223,14 @@ describe('through the query tool', () => {
     expect(trailsOf(r)).toMatchObject([{ agent_id: 'a1', best_entry: idOf('csrf cookie, the only one of a trail'), holds: '2 of the 2 words' }])
   })
 
+  it('an underscore standing alone is no word: it is counted in no number (review, D1926)', async () => {
+    const { db, own, helper, query } = await rig()
+    helperOf(db)
+    await own('csrf wired')
+    await helper('csrf token', 'a1')
+    expect(trailsOf(await query({ query: 'csrf _ token __' })).map((l) => l['holds'])).toEqual(['2 of the 2 words'])
+  })
+
   it('a word set aside as too common is said as that, beside a name and at no other time (D54, D1926)', async () => {
     const { db, own, helper, query } = await rig()
     helperOf(db)
