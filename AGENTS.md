@@ -723,7 +723,14 @@ node dist/server/cli.js doctor      # after a build
 ## Things to watch for
 
 - A number that shapes a search's page lives in `SERVED_RULE`
-  (src/search-page.ts) and nowhere else, a default is settled by `planPage`
+  (src/search-page.ts) and nowhere else (src/adaptive-count.ts holds none:
+  where an adaptive page is cut is the rule's `adaptive`). Both tables are
+  frozen: try a number with a rule of your own (`{ ...SERVED_RULE, recency:
+  0.1 }`, its weights checked as `roleWeights` is), never by assignment. A
+  bm25 call over the index is written in `scoreSql` alone, a test helper's
+  too (guarded in tests/search-page-weights.test.ts). The handshake's long
+  form spells the weights and the recency in words
+  (src/server/instructions.ts): a change of either rewords it. A default is settled by `planPage`
   and never in the server or the store, and a step that moves, adds or
   drops a hit is a stage of `rankPage`, in its place in the order (D1915,
   D1918): never sort, filter or re-rank what `store.query` returned. A
