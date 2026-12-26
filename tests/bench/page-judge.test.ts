@@ -389,10 +389,13 @@ describe('kept copies', () => {
   it('are refused inside this repository, by a path through a link too', async () => {
     const link = join(root, 'link')
     symlinkSync(join(REPO, 'bench'), link, 'junction')
-    for (const dir of [REPO, join(REPO, 'bench', 'kept', 'deep'), join(link, 'kept')]) {
-      await expect(keepCopy({ store: planted.file, sets: dir }), dir).rejects.toThrow(/lies in this repository/)
-      expect(() => keptCopies(dir)).toThrow(/lies in this repository/)
-    }
+    const inside = 'kept-by-the-page-judge-test'
+    try {
+      for (const dir of [REPO, join(REPO, 'bench', inside, 'deep'), join(link, inside)]) {
+        await expect(keepCopy({ store: planted.file, sets: dir }), dir).rejects.toThrow(/lies in this repository/)
+        expect(() => keptCopies(dir)).toThrow(/lies in this repository/)
+      }
+    } finally { rmSync(join(REPO, 'bench', inside), { recursive: true, force: true }) } // a refusal that failed leaves nothing in the tree
     // Another checkout of this repository: its `.git` is a file naming a worktree of the same common directory.
     const git = join(REPO, '.git')
     const gitdir = statSync(git).isDirectory() ? `gitdir: ${git}\n` : readFileSync(git, 'utf8')
