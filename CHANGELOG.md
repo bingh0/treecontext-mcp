@@ -130,6 +130,8 @@
 
 - **`treecontext doctor` and install no longer print Node's DEP0190 warning on Windows (D1719).** `agy --version` was started with an argument beside a shell, which Node warns about (a tester saw it on Node 26.13.0) because it joins arguments unescaped. On Windows it is now one fixed command string for the shell, with no arguments beside it; the words are fixed, so nothing could be injected before either. The warning appears in every build released before this fix, since `0.1.0-beta.4`.
 
+- **On Claude Code you are told when another tool's hook changes what treecontext's tools answer (D1895).** Claude Code lets any tool's hook put its own text in place of an MCP tool's answer, or refuse the call. The public plugin context-mode does the first with every MCP answer over 4,096 bytes: run beside this build (v2.2.25), it gave Claude 333 bytes in place of an 18,844-byte search result. The journal was complete, but your agent did not see what it had asked for, and nothing said so in any release. Now `treecontext doctor` has a row, "Other hooks", with what was seen, when last and on which tools, and three choices with their steps: keep both, treecontext's answers whole, or the other tool alone. One line at a session start points to it, once on a machine. treecontext judges this from what Claude Code reports, never from a hook's name; it changes no hook of another tool, and the choice is yours.
+
 ### Not in this build yet
 
 What the journal does not do yet, or does but has not been checked against a recording of a real client. It says "not built" or "not yet known" where it cannot say. An entry above that ends in a limit of its own ("Not covered", "Still so on Windows") is not repeated here.
@@ -153,6 +155,8 @@ What the journal does not do yet, or does but has not been checked against a rec
 - **An imported workflow run's lanes.** They do not cross with the run's export, so the journal that imports it lists none, and a read of the run says that it counts only the subagents this journal saw.
 
 - **A command to close a run.** No command of the CLI closes one.
+
+- **Another tool's hook on Codex CLI and Antigravity CLI (D1895).** Neither reports the text the model was given, so a hook there that cuts or refuses treecontext's answers is not noticed. On Claude Code four cases are not seen: a hook that keeps the start of an answer, one that leaves more than half of its length, one that rewrites the question, and one that answers "ask" in a headless run.
 
 - **Sizes.** The tests replay workflows of a few subagents. Runs of tens to a thousand, and a store of tens of thousands of runs, are attended to in the design and not tested.
 

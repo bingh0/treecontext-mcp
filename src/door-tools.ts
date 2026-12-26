@@ -258,3 +258,15 @@ export function peerMessageShownOf(content: string): { fromName: string; body: s
   const body = content.slice(head[0].length)
   return { fromName: head[1]!, body: body.endsWith(CROSS_SESSION_CLOSE_LINE) ? body.slice(0, -CROSS_SESSION_CLOSE_LINE.length) : body }
 }
+
+/** The treecontext tools whose answers are held against what the client says
+ *  the model was given (other-hooks.ts, D1896): the server's key and the
+ *  tool. The four install approves; the other four always ask, so a refusal
+ *  there is the developer's own business. */
+export const JUDGED_TOOL = /^mcp__(.+)__treecontext_(status|query|export|insert)$/
+
+/** Whether the main agent's batch holds a call of one of them: any other
+ *  batch loads and reads nothing for it. */
+export const holdsJudgedCall = (batch: Record<string, unknown>): boolean =>
+  batch['agent_id'] === undefined && Array.isArray(batch['tool_calls'])
+  && (batch['tool_calls'] as unknown[]).some((c) => JUDGED_TOOL.test(String((c as Record<string, unknown> | null)?.['tool_name'])))

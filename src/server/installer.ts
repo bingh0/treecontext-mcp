@@ -7654,6 +7654,10 @@ export async function doctor(): Promise<DiagnosticResult[]> {
       const { neverIdentifiedRunsRow } = await import('../persistence/run-by-names.js')
       const never = neverIdentifiedRunsRow(db as never)
       if (never !== null) results.push({ check: 'Runs never identified', status: never.status, detail: `${boundStore}: ${never.detail}` })
+      // D1895: another tool's hook that changes what treecontext's tools answer.
+      const { readOtherHooks, otherHooksRow } = await import('../other-hooks.js')
+      const others = otherHooksRow(readOtherHooks(db as never, Date.now() / 1000))
+      if (others !== null) results.push({ check: 'Other hooks', status: 'warn', detail: `${boundStore}: ${others.detail}`, fix: others.fix })
     } catch {
       // The schema section reports an unreadable store in its own voice.
     } finally {

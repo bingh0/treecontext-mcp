@@ -1117,3 +1117,35 @@ Feature: Journal install — setup is auditable, reversible, and honest
     Then the settings file is byte for byte as that tool left it, and install says it is unchanged
     # Install used to take its own hooks out and put them back last, into that
     # tool's own groups, so every hook that stood after them changed its place.
+
+  @D1895 @D1896 @D1897 @D1877
+  Scenario: another tool's hook that takes the place of treecontext's answers is told once, and doctor gives the ways to choose
+    Given treecontext and the public plugin context-mode in one Claude Code, whose hook put a short pointer in the place of two of treecontext's answers, every event as Claude Code sent it
+    When the developer starts two sessions one after the other, and then runs doctor
+    Then one line of the first start alone says that another tool's hook changes what treecontext's tools answer, and names doctor
+    And doctor's row on other hooks says which tool, how often and when last, and that the developer chooses and an agent changes nothing
+    And it gives three ways, keeping both first and with its cost, then each of the two alone, each with how to undo it
+    And no file of Claude Code's has changed
+    # The owner, 2026-12-25: "if they interfere with treecontext, user should
+    # be notified with a pathway to choose one or the other." The plugin was
+    # run (v2.2.25): a search's answer of 18,844 bytes reached the model as
+    # 333.
+
+  @D1895 @D1896
+  Scenario: a hook that refuses treecontext's calls is told in the client's own words
+    Given a Claude Code in which another hook refused three of treecontext's calls, every event as Claude Code sent it
+    When the developer starts two sessions one after the other, and then runs doctor
+    Then one line of the first start alone says that a hook refuses treecontext's calls, and names doctor
+    And doctor's row on other hooks quotes Claude Code's words for the refusal and says that a refused note is not saved
+
+  @D1896
+  Scenario: nothing is said of another hook where Claude Code itself set a long answer aside
+    Given a Claude Code with no other tool's hook, which filed two of treecontext's answers of over 50,000 characters away and gave the model the head of each, every event as Claude Code sent it
+    When the developer starts two sessions one after the other, and then runs doctor
+    Then neither start says anything of another hook, and doctor has no row on other hooks
+
+  @D1897
+  Scenario: the line on another tool's hook is said once on a machine, and a headless start does not use it up
+    Given two projects of one machine in which another tool's hook took the place of treecontext's answers, every event as Claude Code sent it
+    When a headless session starts in the first, then one the developer opens in the second, then one the developer opens in the first
+    Then only the start in the second says the line

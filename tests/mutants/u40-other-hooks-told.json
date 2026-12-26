@@ -1,0 +1,227 @@
+[
+ {
+  "name": "u40 D1895 [1]: the batch is not judged",
+  "file": "src/hooks/post-tool-use.ts",
+  "find": "holdsJudgedCall(input)) return watchOtherHooks(dbPath, input, at)",
+  "replace": "holdsJudgedCall(input)) return",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "Journal install — setup is auditable, reversible, and honest :: another tool's hook that takes the place of treecontext's answers is told once, and doctor gives the ways to choose",
+  "note": "u40-other-hooks-told, 2026-12-26; docs/build/beta.6/u40-other-hooks-told.md"
+ },
+ {
+  "name": "u40 D1895 [2]: doctor has no row",
+  "file": "src/server/installer.ts",
+  "find": "      if (others !== null) results.push({ check: 'Other hooks'",
+  "replace": "      if (others === undefined) results.push({ check: 'Other hooks'",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "Journal install — setup is auditable, reversible, and honest :: another tool's hook that takes the place of treecontext's answers is told once, and doctor gives the ways to choose",
+  "note": "u40-other-hooks-told, 2026-12-26; docs/build/beta.6/u40-other-hooks-told.md"
+ },
+ {
+  "name": "u40 D1895 [3]: no start says the line",
+  "file": "src/hooks/session-start.ts",
+  "find": "...(others !== null ? [others] : [])]",
+  "replace": "]",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "Journal install — setup is auditable, reversible, and honest :: another tool's hook that takes the place of treecontext's answers is told once, and doctor gives the ways to choose",
+  "note": "u40-other-hooks-told, 2026-12-26; docs/build/beta.6/u40-other-hooks-told.md"
+ },
+ {
+  "name": "u40 D1895 [4]: a hook that names no client is judged",
+  "file": "src/hooks/post-tool-use.ts",
+  "find": "if (hookClientFrom() === CLAUDE_CODE_CLIENT && holdsJudgedCall(input))",
+  "replace": "if (holdsJudgedCall(input))",
+  "test": "tests/other-hooks.test.ts",
+  "filter": "a hook whose command names no client keeps nothing",
+  "note": "u40-other-hooks-told, 2026-12-26; docs/build/beta.6/u40-other-hooks-told.md"
+ },
+ {
+  "name": "u40 D1895 [5]: the refusal's words are printed raw",
+  "file": "src/other-hooks.ts",
+  "find": "\"${printedName(refused[0]!.words, REFUSAL_WORDS_CHARS).replaceAll('\"', \"'\")}\"",
+  "replace": "\"${refused[0]!.words}\"",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "the refusal's words and the server add no line and take none",
+  "note": "u40-other-hooks-told, 2026-12-26; docs/build/beta.6/u40-other-hooks-told.md"
+ },
+ {
+  "name": "u40 D1895 [6]: the server's name is printed raw",
+  "file": "src/other-hooks.ts",
+  "find": "matchersPast(printedName(held[0]!.server, PRINTED_NAME_CHARS))",
+  "replace": "matchersPast(held[0]!.server)",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "the refusal's words and the server add no line and take none",
+  "note": "u40-other-hooks-told, 2026-12-26; docs/build/beta.6/u40-other-hooks-told.md"
+ },
+ {
+  "name": "u40 D1896 [1]: length alone decides",
+  "file": "src/other-hooks.ts",
+  "find": " || given.includes(answer.slice(0, ANSWER_HEAD_CHARS))) continue",
+  "replace": ") continue",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "Journal install — setup is auditable, reversible, and honest :: nothing is said of another hook where Claude Code itself set a long answer aside",
+  "note": "u40-other-hooks-told, 2026-12-26; docs/build/beta.6/u40-other-hooks-told.md"
+ },
+ {
+  "name": "u40 D1896 [2]: the head alone decides",
+  "file": "src/other-hooks.ts",
+  "find": "given.length * 2 >= answer.length || ",
+  "replace": "false || ",
+  "test": "tests/other-hooks.test.ts",
+  "filter": "an answer counts only where it is both short and without the answer's head",
+  "note": "u40-other-hooks-told, 2026-12-26; docs/build/beta.6/u40-other-hooks-told.md"
+ },
+ {
+  "name": "u40 D1896 [3]: a refusal is not counted",
+  "file": "src/other-hooks.ts",
+  "find": "if (given.startsWith(`PreToolUse:${String(name)} hook error:`)) out.push",
+  "replace": "if (given.startsWith('never')) out.push",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "Journal install — setup is auditable, reversible, and honest :: a hook that refuses treecontext's calls is told in the client's own words",
+  "note": "u40-other-hooks-told, 2026-12-26; docs/build/beta.6/u40-other-hooks-told.md"
+ },
+ {
+  "name": "u40 D1896 [4]: any call with no event of its own counts as refused",
+  "file": "src/other-hooks.ts",
+  "find": "if (given.startsWith(`PreToolUse:${String(name)} hook error:`)) out.push",
+  "replace": "if (given !== '') out.push",
+  "test": "tests/other-hooks.test.ts",
+  "filter": "only the client's words for a hook's refusal count",
+  "note": "u40-other-hooks-told, 2026-12-26; docs/build/beta.6/u40-other-hooks-told.md"
+ },
+ {
+  "name": "u40 D1896 [5]: one sighting speaks",
+  "file": "src/other-hooks.ts",
+  "find": "SIGHTINGS_BEFORE_TOLD = 2",
+  "replace": "SIGHTINGS_BEFORE_TOLD = 1",
+  "test": "tests/other-hooks.test.ts",
+  "filter": "says nothing at one sighting and speaks at two",
+  "note": "u40-other-hooks-told, 2026-12-26; docs/build/beta.6/u40-other-hooks-told.md"
+ },
+ {
+  "name": "u40 D1896 [6]: a sighting never ages",
+  "file": "src/other-hooks.ts",
+  "find": "    .filter((s) => s.last > now - SIGHTING_WINDOW_SECS)\n",
+  "replace": "    // taken out\n",
+  "test": "tests/other-hooks.test.ts",
+  "filter": "leaves 7 days after the last sighting, and one after that starts anew",
+  "note": "u40-other-hooks-told, 2026-12-26; docs/build/beta.6/u40-other-hooks-told.md"
+ },
+ {
+  "name": "u40 D1896 [7]: a sighting after the gap adds to the old count",
+  "file": "src/other-hooks.ts",
+  "find": " - ${SIGHTING_WINDOW_SECS} THEN excluded.value",
+  "replace": " - 1e12 THEN excluded.value",
+  "test": "tests/other-hooks.test.ts",
+  "filter": "leaves 7 days after the last sighting, and one after that starts anew",
+  "note": "u40-other-hooks-told, 2026-12-26; docs/build/beta.6/u40-other-hooks-told.md"
+ },
+ {
+  "name": "u40 D1896 [8]: a subagent's calls count",
+  "file": "src/other-hooks.ts",
+  "find": "  if (batch['agent_id'] !== undefined || !Array.isArray(batch['tool_calls'])) return []",
+  "replace": "  if (!Array.isArray(batch['tool_calls'])) return []",
+  "test": "tests/other-hooks.test.ts",
+  "filter": "a shielded answer, a subagent's call, another server's tool and a tool install leaves asking are not judged",
+  "note": "u40-other-hooks-told, 2026-12-26; docs/build/beta.6/u40-other-hooks-told.md"
+ },
+ {
+  "name": "u40 D1897 [1]: a headless start says the line and uses it up",
+  "file": "src/other-hooks.ts",
+  "find": "  if (isHeadlessStart() || existsSync(mark)) return null",
+  "replace": "  if (existsSync(mark)) return null",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "Journal install — setup is auditable, reversible, and honest :: the line on another tool's hook is said once on a machine, and a headless start does not use it up",
+  "note": "u40-other-hooks-told, 2026-12-26; docs/build/beta.6/u40-other-hooks-told.md"
+ },
+ {
+  "name": "u40 D1897 [2]: the mark is one project's",
+  "file": "src/other-hooks.ts",
+  "find": "  if (isHeadlessStart() || existsSync(mark)) return null",
+  "replace": "  mark += String((db as { location?: () => string | null }).location?.()).replace(/\\W/g, '-')\n  if (isHeadlessStart() || existsSync(mark)) return null",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "Journal install — setup is auditable, reversible, and honest :: the line on another tool's hook is said once on a machine, and a headless start does not use it up",
+  "note": "u40-other-hooks-told, 2026-12-26; docs/build/beta.6/u40-other-hooks-told.md"
+ },
+ {
+  "name": "u40 D1897 [4]: a mark that cannot be written does not keep the line back",
+  "file": "src/other-hooks.ts",
+  "find": "  } catch { return null }\n  return otherHooksLine(held)",
+  "replace": "  } catch { /* said all the same */ }\n  return otherHooksLine(held)",
+  "test": "tests/other-hooks.test.ts",
+  "filter": "where the mark cannot be written the line is not said",
+  "note": "u40-other-hooks-told, 2026-12-26; docs/build/beta.6/u40-other-hooks-told.md"
+ },
+ {
+  "name": "u40 D1897 [3]: the mark is not left, so every start says the line",
+  "file": "src/other-hooks.ts",
+  "find": "    writeFileSync(mark, `${isoMoment(now)}\\n`, { flag: 'wx' })\n",
+  "replace": "    // taken out\n",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "Journal install — setup is auditable, reversible, and honest :: another tool's hook that takes the place of treecontext's answers is told once, and doctor gives the ways to choose",
+  "note": "u40-other-hooks-told, 2026-12-26; docs/build/beta.6/u40-other-hooks-told.md"
+ },
+ {
+  "name": "u40 D1897 [5]: a compaction's start says the line",
+  "file": "src/hooks/session-start.ts",
+  "find": "if (source !== 'compact' && held === null && hookClientFrom() === CLAUDE_CODE_CLIENT) {",
+  "replace": "if (held === null && hookClientFrom() === CLAUDE_CODE_CLIENT) {",
+  "test": "tests/other-hooks.test.ts",
+  "filter": "a compaction's start does not say the line and leaves it to the next start",
+  "note": "u40-other-hooks-told, 2026-12-26; docs/build/beta.6/u40-other-hooks-told.md"
+ },
+ {
+  "name": "u40 D1895 [7]: the mark is left in Claude Code's own directory",
+  "file": "src/other-hooks.ts",
+  "find": "join(home, '.treecontext', 'other-hooks-told')",
+  "replace": "join(home, '.claude', 'other-hooks-told')",
+  "test": "tests/journal/shards/journal-install.test.ts",
+  "filter": "Journal install — setup is auditable, reversible, and honest :: another tool's hook that takes the place of treecontext's answers is told once, and doctor gives the ways to choose",
+  "note": "u40-other-hooks-told, after the review, 2026-12-26; docs/build/beta.6/u40-other-hooks-told.md"
+ },
+ {
+  "name": "u40 D1897 [6]: a start that waits for its store uses the line up",
+  "file": "src/hooks/session-start.ts",
+  "find": "if (source !== 'compact' && held === null && hookClientFrom() === CLAUDE_CODE_CLIENT) {",
+  "replace": "if (source !== 'compact' && hookClientFrom() === CLAUDE_CODE_CLIENT) {",
+  "test": "tests/other-hooks.test.ts",
+  "filter": "a start that waits for a store another process writes does not say the line",
+  "note": "u40-other-hooks-told, after the review, 2026-12-26; docs/build/beta.6/u40-other-hooks-told.md"
+ },
+ {
+  "name": "u40 D1897 [7]: another client's start uses the line up",
+  "file": "src/hooks/session-start.ts",
+  "find": "if (source !== 'compact' && held === null && hookClientFrom() === CLAUDE_CODE_CLIENT) {",
+  "replace": "if (source !== 'compact' && held === null) {",
+  "test": "tests/other-hooks.test.ts",
+  "filter": "a start of Codex CLI, or of a hook that names no client",
+  "note": "u40-other-hooks-told, after the review, 2026-12-26; docs/build/beta.6/u40-other-hooks-told.md"
+ },
+ {
+  "name": "u40 D1896 [9]: a blank text in the answer's place is passed over",
+  "file": "src/other-hooks.ts",
+  "find": "    if (response === undefined) continue\n",
+  "replace": "    if (composeToolText(response) === '') continue\n",
+  "test": "tests/other-hooks.test.ts",
+  "filter": "an answer counts only where it is both short and without the answer's head",
+  "note": "u40-other-hooks-told, after the review, 2026-12-26; docs/build/beta.6/u40-other-hooks-told.md"
+ },
+ {
+  "name": "u40 D1896 [10]: a sighting waits for the hook's whole budget",
+  "file": "src/hooks/post-tool-use.ts",
+  "find": "deadlineAt: Math.min(hookDeadlineLeft(), Date.now() + OTHER_HOOK_NOTE_MS)",
+  "replace": "deadlineAt: hookDeadlineLeft()",
+  "test": "tests/other-hooks.test.ts",
+  "filter": "a sighting waits about a second for a store another process writes",
+  "note": "u40-other-hooks-told, after the review, 2026-12-26; docs/build/beta.6/u40-other-hooks-told.md"
+ },
+ {
+  "name": "u40 D1897 [8]: the second of two starts at once writes over the mark and says the line",
+  "file": "src/other-hooks.ts",
+  "find": "{ flag: 'wx' }",
+  "replace": "{ flag: 'w' }",
+  "test": "tests/other-hooks.test.ts",
+  "filter": "of two starts at once the one that leaves the mark second says nothing",
+  "note": "u40-other-hooks-told, after the review, 2026-12-26; docs/build/beta.6/u40-other-hooks-told.md"
+ }
+]

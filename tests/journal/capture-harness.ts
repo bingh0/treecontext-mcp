@@ -89,7 +89,7 @@ export interface CaptureWorld extends World {
  *  If deriveName ever changes, staging lands elsewhere and every capture
  *  binding fails loudly on an empty journal — a wrong mirror cannot go
  *  silently green. */
-function derivedStorePath(home: string, proj: string): string {
+export function derivedStorePath(home: string, proj: string): string {
   // Split on BOTH separators, exactly as bindings.ts deriveName does. Splitting
   // on '/' alone left a Windows path with no split point at all, so `base`
   // became the whole `C:\...\tc-capture-proj-x` mangled by the safe-character

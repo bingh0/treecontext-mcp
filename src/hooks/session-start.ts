@@ -17,7 +17,7 @@ import { ticketTextIn, readTicket, trustedWorkerLane } from '../ticket.js'
 import { hasLegColumns, legOf, linkClientSession, workerOfSession, recordWorkerProcess, WORKER_AGENT_ID, LINKED_BY_SESSION_START, type LegRegistration } from '../persistence/leg-registry.js'
 import { hostProbe, processReadings, sameProcessStart } from '../persistence/process-probe.js'
 import { composeFirstMessage, fitHookCap, invalidInstructionsMessage, firstMomentFactsOf } from '../first-moment.js'
-import { isCodexHook } from './hook-client.js'
+import { isCodexHook, hookClientFrom, CLAUDE_CODE_CLIENT } from './hook-client.js'
 import { doorWaitOf, outageWaitOf, admitsByWrite, type DoorWait } from './door-wait.js'
 import { waitAtDoor, waitingLine, holdAtOutage } from './door-hold.js'
 import { admitByWrite, refusedAtAdmission, takeAdmissionRefusal, OUTAGE_RE } from './admission.js'
@@ -32,6 +32,7 @@ import { walksFork, movedNow, forksOf as forksOfStart } from '../persistence/for
 import { clearPacketHistoryOf } from '../fork-history-read.js'
 import { unlinkForkFoundClear } from '../fork-move.js'
 import { takeNewFindings, findingPacketLine } from '../field-check.js'
+import { takeOtherHooksLine } from '../other-hooks.js'
 import { placedLaneOf } from '../persistence/lane-scope.js'
 import { packetRoom, printedName, PRINTED_NAME_CHARS } from '../packet-limit.js'
 import { openRunsOf, composeRunsSection, takeStoppedRunLines, lateRunLines } from '../packet-runs.js'
@@ -1155,7 +1156,15 @@ export async function main(preParsed?: Record<string, unknown>): Promise<void> {
       // While events still wait for this version's door, one line says so;
       // a held start says why it waits instead.
       const waits = held !== null ? null : waitingLine(db, dbPath, sessionId)
-      const lines = held !== null ? [heldSign(storeName, held, source, heldLost)] : [sign, ...(told !== null ? [told] : []), ...(waits !== null ? [waits] : [])]
+      // D1895, D1897: another tool's hook that changes what treecontext's
+      // tools answer, told to the developer once on a machine.
+      let others: string | null = null
+      if (source !== 'compact' && held === null && hookClientFrom() === CLAUDE_CODE_CLIENT) {
+        try { others = takeOtherHooksLine(db, hookNowSec()) } catch (err) {
+          dbg('hook:session-start', 'what was seen of other hooks could not be read — told at a later start', { error: messageOf(err) })
+        }
+      }
+      const lines = held !== null ? [heldSign(storeName, held, source, heldLost)] : [sign, ...(told !== null ? [told] : []), ...(waits !== null ? [waits] : []), ...(others !== null ? [others] : [])]
       emit({ systemMessage: lines.join('\n'), additionalContext: held !== null ? [heldContext(held, true, source, heldLost), payload].join('\n') : payload })
       // The completed-late runs said in the packet just emitted are told.
       for (const run of lateTold) { try { lateRunTold(db, run) } catch { /* said again at the next start */ } }

@@ -43,6 +43,7 @@ import { workflowResultLine, unseenLaunchLine } from '../src/workflow-result-lin
 import { PEER_MESSAGE_KIND } from '../src/persistence/capture-marks.js'
 import { printedName } from '../src/packet-limit.js'
 import { PACKET_RECORD_LINE, packetRecordLine } from '../src/record-guidance.js'
+import { otherHooksRow, otherHooksLine, REFUSAL_WORDS_CHARS, type HeldSighting } from '../src/other-hooks.js'
 import { parseToolResult } from './helpers/mcp-result.js'
 
 const MAIN: GitSelf = { worktree: null, branch: 'main', cwd: '/repo', toplevel: '/repo', commonDir: '/repo/.git' }
@@ -74,12 +75,12 @@ async function emptyStore() {
 const BREAK = /\r\n|[\n\r\v\f\u001C-\u001E\u0085\u2028\u2029]/
 /** One character at a time, by the class D1860 names. */
 const oneLine = (v: string): string => Array.from(v, (c) => (/^[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]$/u.test(c) ? ' ' : c)).join('')
-type Cut = { most: number; quoted?: true }
+type Cut = { most: number; quoted?: true; plain?: true }
 /** `most` characters with the ellipsis; a value the line quotes as the
  *  client's words (`quoteClientText`) keeps the spaces at its ends and turns
- *  its double quotes to single ones. */
+ *  its double quotes to single ones; `plain` turns them and keeps no space. */
 function shown(v: string, cut: Cut): string {
-  const text = cut.quoted ? oneLine(v).replaceAll('"', "'") : oneLine(v).trim()
+  const text = cut.quoted ? oneLine(v).replaceAll('"', "'") : cut.plain ? oneLine(v).trim().replaceAll('"', "'") : oneLine(v).trim()
   return text.length <= cut.most ? text : `${text.slice(0, cut.most - 1)}…`
 }
 const ID: Cut = { most: 64 }
@@ -431,6 +432,21 @@ describe('D1862: the packet\'s cut never takes the line that a record authorises
     if (o.chapter) expect(lines.filter((l) => l === CUT)).toHaveLength(1)
     expect(lines.indexOf(CUT)).toBe(o.chapter ? lines.length - 3 : -1)
     console.log(`${_name}: ${text.length} characters`)
+  })
+})
+
+describe('D1895: what another tool\'s hook, or the name of a server, puts on doctor\'s row', () => {
+  it('the refusal\'s words and the server add no line and take none', async () => {
+    const base = await holds({ server: NAME, words: { most: REFUSAL_WORDS_CHARS, plain: true } }, (v) => {
+      const held = (sign: 'replaced' | 'refused'): HeldSighting => ({ sign, tool: 'query', server: v['server']!, n: 2, first: 1e9, last: 1e9, answered: 9000, given: 90, words: v['words']! })
+      const row = otherHooksRow([held('replaced'), held('refused')])!
+      return `${row.detail}\n${row.fix}`
+    })
+    expect(base).toContain('^(?!mcp__plain-server.__)')
+  })
+  it('the line of a session start quotes neither', () => {
+    const line = otherHooksLine([{ sign: 'refused', tool: 'query', server: 'SERVER', n: 2, first: 1, last: 1, words: 'WORDS' }])
+    expect(line).not.toMatch(/SERVER|WORDS|\n/)
   })
 })
 

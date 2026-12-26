@@ -2112,6 +2112,31 @@ with the one command that clears it, and an `install --force` is spelled
 through this build's own entry point whenever typing `treecontext` would
 run the other one.
 
+**Another tool's hook changes what treecontext answers (Claude Code).** A
+hook of any tool can put its own text in place of an MCP tool's answer, or
+refuse the call. The plugin context-mode does the first with answers over
+4,096 bytes. The journal stays complete; Claude reads the other text. When
+treecontext has seen this twice in a project, doctor's `Other hooks` row says
+on which tools and when, and one line at a session start points you there,
+once on a machine. The choice is yours, and treecontext edits no other tool's
+hook. To find the hook, type `/hooks` in Claude Code.
+
+- **Keep both.** Do nothing. Claude makes an extra call, or several, to read
+  an answer that was cut.
+- **treecontext's answers whole.** For a hook in a settings file, change its
+  matcher so that it passes over treecontext: `*` becomes
+  `^(?!mcp__treecontext__)`, and a list such as `^(Bash|mcp__.*)$` becomes
+  `^(Bash|mcp__(?!treecontext__).*)$`. For a plugin's hook, `claude plugin
+  disable <plugin>` turns off all of that plugin. A hook in managed settings
+  can be changed only by whoever manages them.
+- **The other tool alone.** `treecontext uninstall --agent claude` takes
+  treecontext out of Claude Code and keeps the journal.
+
+Seven days after the last sighting the row leaves. Not seen: a hook that keeps
+the start of an answer or more than half of it, one that rewrites the
+question, one that answers "ask" in a headless run, and any hook on Codex CLI
+or Antigravity CLI.
+
 **The node count never grows (capture isn't running).** Confirm you
 restarted Claude Code after `treecontext install`. Then check the hook
 scripts exist in `~/.claude/hooks/` and that `~/.claude/settings.json`
