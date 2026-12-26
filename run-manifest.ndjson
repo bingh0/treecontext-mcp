@@ -205,6 +205,7 @@
 {"file":"features/journal-install.feature","title":"a file install wrote whole and the developer edited since is kept by uninstall, and said","status":"passed"}
 {"file":"features/journal-install.feature","title":"a file of the developer's beside the reference skill is kept by uninstall, and the skill file goes","status":"passed"}
 {"file":"features/journal-install.feature","title":"a forced reinstall rewrites only the agent it names","status":"passed"}
+{"file":"features/journal-install.feature","title":"a hook that refuses treecontext's calls is told in the client's own words","status":"passed"}
 {"file":"features/journal-install.feature","title":"a hook the developer added after install keeps its words, and the developer is told when Codex will ask to trust it again","status":"passed"}
 {"file":"features/journal-install.feature","title":"a line of the developer's in Antigravity CLI's hooks file that runs treecontext's hook is named by install and by uninstall","status":"passed"}
 {"file":"features/journal-install.feature","title":"a line of the developer's that runs treecontext's hook and then a script of their own is kept whole, and said","status":"passed"}
@@ -233,6 +234,7 @@
 {"file":"features/journal-install.feature","title":"an uninstall from a shell without the profile's folder set takes back everything install wrote for that profile","status":"passed"}
 {"file":"features/journal-install.feature","title":"an unwritable agent config fails loudly and changes nothing","status":"passed"}
 {"file":"features/journal-install.feature","title":"another program's hook stays through install and uninstall, whatever its command shares with treecontext's","status":"passed"}
+{"file":"features/journal-install.feature","title":"another tool's hook that takes the place of treecontext's answers is told once, and doctor gives the ways to choose","status":"passed"}
 {"file":"features/journal-install.feature","title":"doctor finds nothing wrong with a hook of the developer's whose command holds the letters treecontext's scripts begin with","status":"passed"}
 {"file":"features/journal-install.feature","title":"doctor holds the package to one Node floor","status":"passed"}
 {"file":"features/journal-install.feature","title":"doctor names a staging row retried past ten times the ceiling and who spins on it","status":"passed"}
@@ -280,6 +282,7 @@
 {"file":"features/journal-install.feature","title":"install's way back on at 2.1.301 is the settings line \"idleCompaction\": true, no /config row [1]","status":"passed"}
 {"file":"features/journal-install.feature","title":"install's way back on at 2.1.302 is the client's /config row [2]","status":"passed"}
 {"file":"features/journal-install.feature","title":"install, a reinstall and an uninstall leave every other tool's hooks where they were, byte for byte","status":"passed"}
+{"file":"features/journal-install.feature","title":"nothing is said of another hook where Claude Code itself set a long answer aside","status":"passed"}
 {"file":"features/journal-install.feature","title":"nothing the installer writes invokes a bare interpreter","status":"passed"}
 {"file":"features/journal-install.feature","title":"project instructions refresh in place","status":"passed"}
 {"file":"features/journal-install.feature","title":"reinstalling converges instead of duplicating","status":"passed"}
@@ -291,6 +294,7 @@
 {"file":"features/journal-install.feature","title":"the experimental capture flag is refused, saying it is gone and naming each client's floor, and no agent name [1]","status":"passed"}
 {"file":"features/journal-install.feature","title":"the experimental capture flag is refused, saying it is gone and naming each client's floor, naming Antigravity CLI [3]","status":"passed"}
 {"file":"features/journal-install.feature","title":"the experimental capture flag is refused, saying it is gone and naming each client's floor, naming Codex CLI [2]","status":"passed"}
+{"file":"features/journal-install.feature","title":"the first install over one that kept no record of its files keeps a copy of each file it replaces, and says why","status":"passed"}
 {"file":"features/journal-install.feature","title":"the hook scripts a client's hooks run are there whenever a client's hooks name them, after Claude Code alone is uninstalled [3]","status":"passed"}
 {"file":"features/journal-install.feature","title":"the hook scripts a client's hooks run are there whenever a client's hooks name them, on a machine where Codex CLI is the only client [1]","status":"passed"}
 {"file":"features/journal-install.feature","title":"the hook scripts a client's hooks run are there whenever a client's hooks name them, on a machine where agy is the only client [2]","status":"passed"}
@@ -302,6 +306,7 @@
 {"file":"features/journal-install.feature","title":"the interrupt event is wired only for a Claude Code that has it: version reads 2.1.334, treecontext's hook for the event [2]","status":"passed"}
 {"file":"features/journal-install.feature","title":"the interrupt event is wired only for a Claude Code that has it: version reads 2.1.335, the hooks of an install without the event [3]","status":"passed"}
 {"file":"features/journal-install.feature","title":"the interrupt event is wired only for a Claude Code that has it: version reads 2.1.358, treecontext's hook for the event [4]","status":"passed"}
+{"file":"features/journal-install.feature","title":"the line on another tool's hook is said once on a machine, and a headless start does not use it up","status":"passed"}
 {"file":"features/journal-install.feature","title":"the registration lands where the agent itself reads it","status":"passed"}
 {"file":"features/journal-install.feature","title":"the server runs in capture mode for Antigravity CLI only where its capture hooks are installed [4]","status":"passed"}
 {"file":"features/journal-install.feature","title":"the server runs in capture mode for Antigravity CLI only where its capture hooks are installed [5]","status":"passed"}
@@ -460,6 +465,10 @@
 {"file":"features/journal-orchestration.feature","title":"a subagent's compaction leaves no recovery note for the next fresh start [1]","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"a subagent's compaction leaves no recovery note for the next fresh start [2]","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"a subagent's compaction leaves no recovery note for the next fresh start [3]","status":"passed"}
+{"file":"features/journal-orchestration.feature","title":"a subagent's compaction summary delivered again is one entry in its own lane, whatever another lane holds","status":"passed"}
+{"file":"features/journal-orchestration.feature","title":"a subagent's compaction summary is found in the subagent's own lane, not in its session's [1]","status":"passed"}
+{"file":"features/journal-orchestration.feature","title":"a subagent's compaction summary is found in the subagent's own lane, not in its session's [2]","status":"passed"}
+{"file":"features/journal-orchestration.feature","title":"a subagent's compaction summary is found in the subagent's own lane, not in its session's [3]","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"a subagent's tool-written note carries its own writer though it shares the session","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"a supersession held under a provisional stamp leaves the tester's entry live after the echo [1]","status":"passed"}
 {"file":"features/journal-orchestration.feature","title":"a supersession held under a provisional stamp leaves the worktree \"subproject\"'s entry live after the echo [2]","status":"passed"}
