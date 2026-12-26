@@ -10208,3 +10208,43 @@ D1913 2026-12-26 [I]
   serves: N39 N34 N20
   touches: D1912 D553 D374
 # the brief of unit u46-summary-preview-workers: left out "and counted in `trails`"; that the rest of a worker's trail is not counted is today's behaviour, put to the owner in the hand-over; every worker bears the agent id `worker`, so a worker is named by its session; src/persistence/lane-scope.ts `laneTrailsSql`, src/search-aside.ts `composeBreadcrumbs`; held as D1912 is
+
+D1915 2026-12-26 [V]
+  resp:  every search goes through one ranking function, with one table of the served numbers, and no page changes by it: what a search's page holds is decided in one place (`src/search-page.ts`): the table holds each number that shapes a page beside the row that rules it (the weight of each index column, recency and the fusion's constant, how many candidates are read, the seat, chapter over bookmark, the words set aside as too common, the page size and the window's default), and one function gives the page from the candidates in lexical order [V]
+  ->     structural
+  sib:   none -- a ranking change judged by an instrument that had to write the search again to try a number, and so could not see what the change did, is what this prevents, not a behaviour
+  serves: N4 N1 N21 N39 N2
+  touches: D56 D273 D260 D272 D275 D374 D1776 D54 D44 D1763 D1778
+# the owner's ruling of 2026-12-26, in chat, "A, as long as we finish the measurement part", on the coordinator's recommendation after the attack on the design was put to him: item 1 of the batch's rulings (docs/build/beta.6/batch13/COMMON.md), "one ranking function that every search goes through, with one table of the served numbers"; "no page changes" is the unit's brief, held by the differential check (tests/search-page-differential.test.ts, scripts/search-page-diff.ts: every search of a generated journal against what the build before replied, and two builds over copies of real stores); unit s1-one-ranking-function (docs/build/beta.6/s1-one-ranking-function.md)
+
+D1916 2026-12-26 [I]
+  resp:  the weight a subagent's report is searched at is a number of its own in the table of `D1915`, and today it equals an agent's prose, as `D1824` rules; the search reads which row is a report from the row's own marks (its words sit in the prose column, it names the summary's kind, and it was not written through the insert tool), so the number changes with no index column added and no migration, and the score is the one an index column of its own would give; a call that weighs an agent's prose (`role_weights`) weighs the reports with it, as before; the door is followed through three imports, so a capture the insert tool of an earlier build wrote under the summary's kind and that was imported more often than that reads as a report [I]
+  ->     structural
+  sib:   none -- a change of one weight that needs a schema change, an upgrade window and an import, merge and archive path kept right is what this prevents, not a behaviour
+  serves: N21 N4
+  touches: D1915 D1824 D1827 D260
+# the brief of unit s1-one-ranking-function and should-fix S1 of the attack (no migration: the class is already in the row); the score against a store with a real fifth index column over 2,000 rows, greatest difference none, and the marks as SQL against `isSummaryRow` row by row: tests/search-page-weights.test.ts; this build's insert tool cannot write such a row (it drops the kind), so the case is an earlier build's row or an import; the builder's reading, not the owner's words
+
+D1917 2026-12-26 [I]
+  resp:  what makes an entry eligible for a search, whatever its words, is assembled once and read by every reader of it: the fence (`D1615`), the scope, the time range, the filter's keys the query can carry (`D268`) and what is sifted after the read (the filter's other keys, a namespace left out, the media filter); the search itself, its look for the seat's pointer past the candidates (`D1776`) and the reply's aside (the helpers' trails of `D553`, and that nothing matched anywhere, `D636`) read that one assembly, so a breadcrumb never names a match the search would refuse once its scope is widened [I]
+  ->     structural
+  sib:   none -- a filter added to the search and forgotten in the aside, so the reply counts matches the search can never return, is what this prevents, not a behaviour
+  serves: N2 N39
+  touches: D1915 D1615 D268 D553 D636 D1776
+# the brief of unit s1-one-ranking-function ("one assembly of a search's predicates ... which assemble it twice today"); the two assemblies agreed before this unit on every search the differential check runs; `FlatStore.eligibility` (src/flat-store.ts), held by the differential check and by the guard on the full-text index's readers (tests/client-kinds.test.ts); the builder's reading, not the owner's words
+
+D1918 2026-12-26 [I]
+  resp:  the stages of the one function stand in the order the search ran them in before, each doing the work it did: recency fusion; the adaptive count, read from the scores before any placement (`D44`); chapter over bookmark (`D275`); the cut; the seat (`D1776`); then, for the query tool, the two things it did after the store returned: the page listed by time where `sort_by` asks (`D1872`: the same matches, re-ordered), and the page re-ranked by `namespace_weights`, last, which orders by the weighted score alone, so a placed chapter, the seat's last place and a listing by time do not survive it; the conversation windows are claimed in the order the page ranked, the better hit first, whatever order the reply lists it in [I]
+  ->     structural
+  sib:   none -- a refactor that moves a stage and with it an entry on or off a page, unseen, is what this prevents, not a behaviour
+  serves: N4 N1
+  touches: D1915 D44 D275 D1776 D1872 D56
+# the brief of unit s1-one-ranking-function and should-fix S3 and S6 of the attack; that `namespace_weights` undoes the seat's place and a listing's order is today's behaviour, kept, and put to the owner in the hand-over; each stage's place held by tests/search-page.test.ts and rows of tests/mutants/s1-one-ranking-function.json; the builder's reading, not the owner's words
+
+D1919 2026-12-26 [I]
+  resp:  each caller of the search is named with the rule it gets: the query tool the served table; a program that calls the library and names no rule the same table with recency off (`D273` keeps the library's at nothing), a page of five and no window; the recovery snapshot's own searches after a compaction the library's, in the lane of the session that claimed the snapshot, the seat going to the lane's newest pointer; the opt-in telemetry's shadow search the served table with recency turned the other way; a bench or a judge tries another number by handing the search another table (the library's `rule`), and the library can ask for the two things only the query tool did (`listing`, `namespaceWeights`); how new an entry is, for the recency part of a ranking, is read in one place (`D1889`'s rule) [I]
+  ->     structural
+  sib:   none -- a caller of the search that no change to the ranking was checked against is what this prevents, not a behaviour
+  serves: N10 N4
+  touches: D1915 D273 D1889 D286 D375 D1763
+# the brief of unit s1-one-ranking-function ("every caller named, each with what rule it gets") and should-fix S4 of the attack; the callers are listed from the source in the header of src/search-page.ts; the seat's own "newest" still reads the stored moment in the store's order, so `D1889`'s rule does not reach it: kept as it is and put to the owner in the hand-over; the three options are new to the library and change no existing call; the builder's reading, not the owner's words

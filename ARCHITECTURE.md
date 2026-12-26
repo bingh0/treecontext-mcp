@@ -217,7 +217,10 @@ Charter promises: `journal-capture.feature`; mechanics:
 
 ## 5. The recall path
 
-`treecontext_query` → FTS5 BM25 over the index column, with:
+`treecontext_query` → FTS5 BM25 over the index column. What decides the
+page is in one place, `src/search-page.ts`: one table of the served numbers
+and one function from the candidates in lexical order to the page (D1915).
+With:
 
 - **Role weights** (user/assistant/tool/note columns, tunable per
   query; which column a row's words go to follows who wrote them:
