@@ -218,7 +218,7 @@ Feature: Orchestration inside one store — lanes that stay their own
     Given a session of the main checkout as Claude Code sent it, in which a <subagent> was compacted
     When the hooks install writes receive every event of that session, and ingestion runs
     Then the store holds one entry of the kind "compaction-summary", holding the summary the client sent, in that subagent's lane as its tool calls are, and none that is the session's
-    And the main agent's search for that summary's words does not return it, and the reply counts it among that subagent's matches
+    And the main agent's search for that summary's words does not return it, and the reply names that subagent's lane as holding more of them than any hit
     And the same search with scope "all" finds it, saying that it is Claude Code's summary at a compaction of a subagent, not of the session
     And the trail of that subagent holds it, and an export by its id gives it whole
 
@@ -244,7 +244,7 @@ Feature: Orchestration inside one store — lanes that stay their own
     Given a main checkout session that starts a "builder" worker through the ticket door, a headless Claude Code whose events are those of the recorded session "2.1.358/cd-into-worktree-then-compact"
     When every event reaches the hooks install wires while the worker runs, the worker reports "the doctor table is written", and ingestion runs
     Then the store holds one entry of the kind "compaction-summary", holding the summary of the recording, in the worker's lane as the worker's tool calls are
-    And the main agent's search for that summary's words does not return it, and the reply counts it as that worker's, with the way to search the worker
+    And the main agent's search for that summary's words does not return it, and the reply names that worker's lane as holding more of them than any hit, with the way to search the worker
     And the main agent's search still finds the worker's report
     And the same search with scope "all" finds the summary, saying that it is Claude Code's summary at a compaction of a worker, not of the session that started it
     And the trail of that worker holds the summary, and an export by its id gives it whole
