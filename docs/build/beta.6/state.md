@@ -75,12 +75,25 @@ Asked of the owner, not answered: a fourth design, "a worker's lane is whole" (a
 worker's trail counted by a search, a `--agent` worker's calls in its lane). Recordings missing: a compacted `claude -p`
 worker, a worker started with `--agent`.
 
-**Being designed** (scout on Opus, design on the strongest model, attack on Opus; files in the notes folder, `batch13/`):
-what a search's page holds; install never rewrites a developer's file (u39 and the gate's item 8 go into it); an imported
-entry's place in time. Nothing is built from them before the owner has read each as feature-file and docket changes.
-The seven recommendations put to him earlier in the day (bookmark `714336f9`) are withdrawn as written. Beside the designs,
-not briefed: D430's recovery notes (42db6e5 back in), Codex's trust kept at uninstall, take-back and reinstall, the
-packet's line naming the end of a replacement chain.
+## Batch 13 (2026-12-26): what a search's page holds
+
+**Ruled by the owner** ("A, as long as we finish the measurement part"; `batch13/COMMON.md` has the five parts and what
+was ruled out). **S1, the one ranking function, is merged** (gate: `gate-batch13.md`; no page changed). **The whole suite
+on the merged head: 353 files passed and 1 skipped (it runs only when asked), 6184 tests passed, 6 skipped, 0 failed.**
+**Building:** S2 the judge and S4 the reply's names (briefs in `batch13/`). **Then:** S5, the two numbers (a report at 0.5,
+recency 0.1, `summary` in `role_weights`; `src/server/instructions.ts` spells the numbers too), judged by S2.
+
+**The measurement he made a condition is done** (notes folder, `batch13/measure-one-report.md`, `design-one-report.md`,
+`attack-one-report.md`): no real page holds one report twice under the ruled numbers; nobody was seen searching a report
+by its task's name; what it found instead is that retention keeps a report by the door that started its helper (workflow
+subagents 306 of 306, the Agent tool's 20 of 191). The design from it ("a helper's report is one entry whichever way it
+was started") is attacked, BUILD WITH CHANGES, and NOT yet put to the owner.
+
+**Designed and attacked, waiting for the owner** (notes folder, `batch13/`): install never rewrites a developer's file
+(put to him, option A recommended, not answered; u39 stays as built); an imported entry's place in time (not yet put to
+him). Asked and not answered: a further design, "a worker's lane is whole". Beside the designs, not briefed: D430's
+recovery notes (42db6e5 back in), Codex's trust kept at uninstall, take-back and reinstall, the packet's line naming the
+end of a replacement chain. The seven recommendations of the morning (bookmark `714336f9`) are withdrawn as written.
 
 ## With the owner now, not answered
 
