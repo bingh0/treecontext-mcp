@@ -187,5 +187,14 @@
   "test": "tests/other-hooks.test.ts",
   "filter": "a start that waits for a store another process writes does not say the line",
   "note": "u40-other-hooks-told, after the review, 2026-12-26; docs/build/beta.6/u40-other-hooks-told.md"
+ },
+ {
+  "name": "u40 D1897 [7]: another client's start uses the line up",
+  "file": "src/hooks/session-start.ts",
+  "find": "if (source !== 'compact' && held === null && hookClientFrom() === CLAUDE_CODE_CLIENT) {",
+  "replace": "if (source !== 'compact' && held === null) {",
+  "test": "tests/other-hooks.test.ts",
+  "filter": "a start of Codex CLI, or of a hook that names no client",
+  "note": "u40-other-hooks-told, after the review, 2026-12-26; docs/build/beta.6/u40-other-hooks-told.md"
  }
 ]

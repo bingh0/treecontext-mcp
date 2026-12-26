@@ -245,4 +245,20 @@ describe('D1895: Claude Code alone', () => {
     expect(existsSync(markOf(w))).toBe(false)
     expect(claudeStart(w, 'u40-after')).toContain('said once on this machine')
   })
+
+  it('a start of Codex CLI, or of a hook that names no client, does not say the line and leaves it to Claude Code\'s', async () => {
+    const w = await world()
+    replayRecordedSession(w, recordedSession('2.1.358', REPLACED))
+    const codex = recordedSession('0.167.0', 'interactive.ndjson', 'codex').filter((e) => e['hook_event_name'] === 'SessionStart').slice(0, 1)
+    const others = [
+      replayRecordedSession(w, codex)[0]!.stdout.join(''),
+      runHook(w, 'session-start', { ...recordedSession('2.1.358', REPLACED).find((e) => e['hook_event_name'] === 'SessionStart'), session_id: 'u40-no-client', cwd: w.proj }).stdout,
+    ]
+    for (const said of others) {
+      expect(said).toContain('main lane') // the start did run
+      expect(said).not.toContain('said once on this machine')
+    }
+    expect(existsSync(markOf(w))).toBe(false)
+    expect(claudeStart(w, 'u40-claude')).toContain('said once on this machine')
+  })
 })
