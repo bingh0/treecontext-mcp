@@ -521,9 +521,12 @@ function presentStored(decoded: string, meta: Record<string, unknown> | null): s
 }
 
 /** Window base text: the display view without the marker (the window's own
- *  caps and truncation notices apply on top). */
+ *  caps and truncation notices apply on top). It starts from the boundary the
+ *  row itself carries, never from a compaction summary's preview (D1910): a
+ *  neighbour's own cap is narrower, and its notice says how much was left
+ *  out of the whole, not of the preview. */
 function indexViewOf(decoded: string, meta: Record<string, unknown> | null): string {
-  const len = displayLenOf(meta, decoded.length)
+  const len = stampedDisplayLenOf(meta, decoded.length)
   return len === null ? decoded : decoded.slice(0, len)
 }
 

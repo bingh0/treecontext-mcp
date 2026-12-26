@@ -246,6 +246,20 @@ describe('what a lane\'s search reads of compaction summaries (D1907, D1910)', (
   })
 })
 
+describe('a window beside a hit counts what it left out from the whole summary (D1910)', () => {
+  it('the session\'s own and a subagent\'s, as an ordinary reply of that length', async () => {
+    const texts = [long('session'), long('subagent'), long('reply')]
+    const s = await staged([
+      { sessionId: 'm', content: 'the ibex turn', timestamp: 10, kind: undefined },
+      { sessionId: 'm', content: texts[0]!, timestamp: 11 },
+      { sessionId: 'm', content: texts[1]!, timestamp: 12, agentId: 'a1', agentType: 'tester' },
+      { sessionId: 'm', content: texts[2]!, timestamp: 13, kind: undefined },
+    ])
+    const [hit] = await s.query('ibex', { topK: 1, conversationWindow: 3 })
+    expect(hit!.window!.after.map((e) => [e.content, e.truncated])).toEqual(texts.map((t) => [`${t.slice(0, 700)}…[truncated ${t.length - 700} chars]`, true]))
+  })
+})
+
 describe('one entry for a compaction in each lane, through a file and a merge (D1909)', () => {
   const summary = (id: string, at: number, agent?: string) => ({
     nodeId: id.repeat(32), content: 'one compaction', createdAt: at, updatedAt: at, sourceLabel: 'auto-capture',

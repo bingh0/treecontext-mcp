@@ -151,5 +151,14 @@
   "test": "tests/subagent-compaction-summary.test.ts",
   "filter": "a window round the session's own turn",
   "note": "u41-compaction-summary-lane, 2026-12-26"
+ },
+ {
+  "name": "u41 D1910 [18]: a window counts what it left out of a summary from the preview",
+  "file": "src/flat-store.ts",
+  "find": "  const len = stampedDisplayLenOf(meta, decoded.length)\n  return len === null ? decoded : decoded.slice(0, len)",
+  "replace": "  const len = displayLenOf(meta, decoded.length)\n  return len === null ? decoded : decoded.slice(0, len)",
+  "test": "tests/subagent-compaction-summary.test.ts",
+  "filter": "a window beside a hit counts",
+  "note": "u41-compaction-summary-lane, after the review, 2026-12-26"
  }
 ]
