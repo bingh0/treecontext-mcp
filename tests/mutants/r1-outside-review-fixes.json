@@ -106,5 +106,14 @@
   "test": "tests/session-identity.test.ts",
   "filter": "a marker whose rename is refused",
   "note": "r1-outside-review-fixes, 2026-12-27; the outside review, claim 8"
+ },
+ {
+  "name": "r1 D1932 [4]: ccr's configuration that cannot be kept aside is replaced all the same",
+  "file": "src/server/ccr-pane.ts",
+  "find": "      throw new Error(`${target} could not be kept aside as ${outcome.backedUpTo} (${(err as NodeJS.ErrnoException).code ?? String(err)}); nothing was written. Run the command again, or move the file yourself first.`)\n",
+  "replace": "      void err\n",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "does not parse and cannot be kept aside",
+  "note": "r1-outside-review-fixes, after the review, 2026-12-27; F1"
  }
 ]

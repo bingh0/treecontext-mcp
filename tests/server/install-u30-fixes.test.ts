@@ -22,7 +22,7 @@ import { forgetRecord, legacyRecordPath, readRecord } from '../helpers/install-r
 import { CBM_COMMANDS } from '../helpers/other-tools-hooks.js'
 import { upsertClaudeSettingsHooks, upsertInstructions } from '../../src/server/installer.js'
 import { writeAtomic } from '../../src/server/install-state.js'
-import { applyWire } from '../../src/server/ccr-pane.js'
+import { applyWire, planWire } from '../../src/server/ccr-pane.js'
 
 const posix = process.platform !== 'win32'
 const dirs: string[] = []
@@ -621,6 +621,52 @@ describe('D1932: a refused rename never leaves the developer with neither file',
       expect(refused('linux', 'EPERM', Infinity, file, seed, act)).toEqual({ threw: 'EPERM', tries: 1, gone: false, left: [file], text: seed })
     })
   }
+
+  // `ccr wire --force` over a file that does not parse keeps the file under a
+  // name of its own first: no refusal, at whichever step, loses its text.
+  const BROKEN = '{ "mine": 1, ]'
+  function wiredOverBroken(refusals: number, before: (dir: string) => void = () => {}): { threw: string | undefined; files: Record<string, string> } {
+    const dir = mkdtempSync(join(tmpdir(), 'tc-r1-')); dirs.push(dir)
+    const cfg = join(dir, 'config.json')
+    writeFileSync(cfg, BROKEN)
+    const plan = planWire({ panePaths: ['/store/sidecar.json'], configPath: cfg, home: dir, force: true })
+    expect(plan.backedUpTo).toBe(`${cfg}.bak`)
+    before(dir)
+    const real = fs.renameSync, was = Object.getOwnPropertyDescriptor(process, 'platform')!
+    let tries = 0, threw: string | undefined
+    fs.renameSync = ((from: string, to: string) => {
+      if (++tries <= refusals) throw Object.assign(new Error('EBUSY: rename'), { code: 'EBUSY' })
+      real(from, to)
+    }) as typeof fs.renameSync
+    syncBuiltinESMExports()
+    Object.defineProperty(process, 'platform', { ...was, value: 'win32' })
+    try { applyWire(plan) } catch (e) { threw = (e as Error).message } finally {
+      Object.defineProperty(process, 'platform', was)
+      fs.renameSync = real
+      syncBuiltinESMExports()
+    }
+    return { threw, files: Object.fromEntries(readdirSync(dir).map((n) => [n, readFileSync(join(dir, n), 'utf8')])) }
+  }
+
+  it('ccr\'s configuration that does not parse, wired with --force: its text is kept whichever rename is refused', () => {
+    for (const refusals of [0, 1]) {
+      const { threw, files } = wiredOverBroken(refusals)
+      expect(threw, String(refusals)).toBeUndefined()
+      expect(Object.keys(files).sort(), String(refusals)).toEqual(['config.json', 'config.json.bak'])
+      expect(files['config.json.bak']).toBe(BROKEN)
+      expect(files['config.json']).toContain('/store/sidecar.json')
+    }
+    const always = wiredOverBroken(Infinity)
+    expect(always.threw).toContain('EBUSY')
+    expect(always.files).toEqual({ 'config.json': BROKEN, 'config.json.bak': BROKEN })
+  })
+
+  it('ccr\'s configuration that does not parse and cannot be kept aside: nothing is written, and the error says so', () => {
+    // Another program took the name between the look and the copy.
+    const { threw, files } = wiredOverBroken(0, (dir) => writeFileSync(join(dir, 'config.json.bak'), 'another\'s'))
+    expect(files).toEqual({ 'config.json': BROKEN, 'config.json.bak': 'another\'s' })
+    expect(threw).toMatch(/could not be kept aside as .*config\.json\.bak \(EEXIST\); nothing was written/)
+  })
 })
 
 describe('D1859: a broken global config.toml is kept, each one, and said', () => {

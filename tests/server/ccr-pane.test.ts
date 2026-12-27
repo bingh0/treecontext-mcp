@@ -303,9 +303,7 @@ describe('hostile and awkward configs — the adversarial pass', () => {
   })
 
   it('never overwrites an earlier backup when --force moves a file aside', () => {
-    // renameSync overwrites on POSIX and fails on Windows: one destroys
-    // the earlier backup, the other leaves the bad file in place to be
-    // overwritten by the write that follows.
+    // Each file kept aside gets a name of its own.
     write('{ bad json ]')
     writeFileSync(`${cfg}.bak`, 'PRECIOUS EARLIER BACKUP')
     const plan = planWire({ panePaths: [pane], configPath: cfg, home, force: true })

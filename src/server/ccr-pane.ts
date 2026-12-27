@@ -27,8 +27,8 @@
  */
 
 import {
-  existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync,
-  renameSync, statSync, writeFileSync,
+  constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync,
+  realpathSync, statSync, writeFileSync,
 } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
@@ -208,7 +208,7 @@ export interface WireOutcome {
   repairedEntries: number
   /** Set when the file's encoding was recovered rather than its content lost. */
   repairedEncoding: 'bom' | 'utf16' | null
-  /** Set when an unparseable file was moved aside under --force. */
+  /** Where a file ccr could not read is kept, under --force. */
   backedUpTo: string | null
   /** The bytes that would be (or were) written; null when nothing changes. */
   content: string | null
@@ -456,7 +456,7 @@ export function ccrInstanceDirs(home: string = homedir()): string[] {
  * Write the merge. Separate from `planWire` so `--dry-run` and the real
  * run cannot disagree about what happens, and so every filesystem effect
  * sits in one place: a same-directory temp file renamed over the target,
- * with the old file moved aside first when the plan says so.
+ * with a copy of the old file kept beside it first when the plan says so.
  *
  * The bytes are BOM-free UTF-8 by construction — `writeFileSync` with a
  * string never adds one — which is the whole point on Windows.
@@ -477,17 +477,17 @@ export function applyWire(outcome: WireOutcome): void {
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
 
   if (outcome.backedUpTo !== null) {
-    // renameSync overwrites on POSIX and fails on Windows when the
-    // destination exists: one silently destroys an earlier backup, the
-    // other leaves the unreadable file in place and lets the write below
-    // overwrite the very thing we promised to preserve. Both are answered
-    // by moving to a name nothing occupies (planWire picked it).
-    try { renameSync(target, outcome.backedUpTo) } catch { /* nothing to move */ }
+    // Copied, never moved, and only to a name nothing occupies: the file
+    // stays until the new one takes its name, and a copy that cannot be made
+    // stops the run before anything is written (D1932).
+    try { copyFileSync(target, outcome.backedUpTo, constants.COPYFILE_EXCL) } catch (err) {
+      throw new Error(`${target} could not be kept aside as ${outcome.backedUpTo} (${(err as NodeJS.ErrnoException).code ?? String(err)}); nothing was written. Run the command again, or move the file yourself first.`)
+    }
   }
 
   const tmp = `${target}.tmp.${process.pid}`
   writeFileSync(tmp, outcome.content, { encoding: 'utf8', mode: 0o644 })
   // The target is never absent for a window, and a refused rename leaves it
-  // as it was: the operator never ends with neither file (D1932).
+  // as it was: the operator never ends without the text that was there (D1932).
   renameOver(tmp, target)
 }
