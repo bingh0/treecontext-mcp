@@ -228,6 +228,14 @@ re-decided, and the previous text is in git history.
   rows written since are lost unless exported first. A release already
   published cannot be made to behave differently toward a newer store.
   (D575, 2026-11-18)
+  Amended 2026-12-27 (D1931, the owner's): this holds for every release,
+  not for that pair. Going back is always possible to the moment of the
+  upgrade, by the copy the upgrade took, and no further; what was written
+  since is carried back by hand, by an export and an import or by an agent
+  reading the newer store with SQL, and is not guaranteed. Reopens when a
+  release is cut that an earlier, published one must be able to return
+  from: that earlier release then needs its refusal's words and a restore
+  command before it ships.
 - **A workflow's run handed to a teammate on an older release** — the
   README says that reading a workflow's run needs `0.1.0-beta.5`; what an
   older release makes of such a file is not specified. (D576, 2026-11-18)

@@ -65,18 +65,24 @@ describe('the pages say what beta.6 does (u38-docs, the audit of 2026-12-24)', (
     expect(upgrade).toContain('moves from 54 to 56 the first time')
     expect(upgrade).toContain('copy `treecontext.db.pre-migration-v54.bak` beside it')
     for (const v of migrations.map((m) => m.version).filter((n) => n > 54 && n <= 56)) expect(upgrade).toContain(`Migration 0${v}`)
-    // A killed server's log beside the restored copy leaves a store no version opens; and the uninstall leaves nothing wired.
-    const back = upgrade.slice(upgrade.indexOf('**Going back.**'))
-    const steps = ["Run beta.6's `treecontext uninstall`", '`npm install -g treecontext-mcp@0.1.0-beta.5`', 'then `treecontext install`',
-      'move `treecontext.db`, and `treecontext.db-wal` and `treecontext.db-shm` if they are there, into a folder of their own', 'then copy the `.bak` file to the name `treecontext.db`'].map((s) => back.indexOf(s))
+    // Going back (D1931, the owner's model): always to the moment of the upgrade, by the copy; what came after is not
+    // promised. The four facts that prevent harm are each said, and the way back moves whole folders: no step puts one
+    // store's file beside another's (copying the copy over a store with a killed server's log damaged it, run twice).
+    const back = upgrade.slice(upgrade.indexOf('**Going back.**'), upgrade.indexOf('- Install adds one hook for Claude Code'))
+    expect(back).toContain('so you can always go back to that moment. What you wrote after it is not in the copy, and going back with it is not promised.')
+    expect(back).toContain('the install command its `doctor` then prints names the wrong package, so do not run that command')
+    expect(back).toContain('**If you do nothing, the journal is safe.** Run `npm install -g treecontext-mcp@beta` and beta.6 opens it again')
+    expect(back).toContain('**`treecontext stores sweep` deletes the copy.** Doctor suggests it after an upgrade: run it only once you will not go back.')
+    expect(back).toContain('**Never copy a file over one in a store\'s folder.**')
+    const steps = ['run `npm install -g treecontext-mcp@0.1.0-beta.5`', 'that holds `treecontext.db.pre-migration-v54.bak`: move the whole folder out of `stores/` and keep it',
+      'make a new folder of the same name', 'copy only the `.bak` file into it, under the name `treecontext.db`', 'What you wrote under beta.6 stays in the folder you moved out.',
+      'install beta.6, move the new folder out and put the kept one back'].map((s) => back.indexOf(s))
     expect(steps).not.toContain(-1)
     expect(steps).toEqual([...steps].sort((a, b) => a - b))
-    // A project first used under beta.6 has no such copy, and its log can hold every note it has.
-    expect(back).toContain('In each folder of `~/.treecontext/stores/` that holds `treecontext.db.pre-migration-v54.bak`,')
-    expect(back).toContain('**Never delete a `treecontext.db-wal`.** It can hold the journal\'s newest notes, or all of them.')
-    expect(back).toContain('It is in the files you moved: keep them. To go forward again, while nothing has the store open: first move the copy\'s `treecontext.db`, and its `treecontext.db-wal` and `treecontext.db-shm` if they are there, into another folder, then copy the files you kept back')
-    expect(back).toContain('Never put a `treecontext.db` beside a `-wal` or `-shm` that another one left')
-    expect(back).toContain('beta.5 cannot open that journal. Move its whole folder out of `stores/` as it is')
+    // No step handles a store's own files by hand any more.
+    expect(back).not.toMatch(/move `treecontext\.db`|copy the `\.bak` file to the name|treecontext\.db-shm/)
+    // A project first used under beta.6 has no copy to go back to.
+    expect(back).toContain('`treecontext.db.pre-migration-v5.bak`, is empty. Move its whole folder out and keep it, and beta.5 starts an empty journal')
   })
 
   it('an edit made before the upgrade is kept as a copy, and the pages say so with the folder install uses (D1890)', () => {

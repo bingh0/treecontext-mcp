@@ -190,41 +190,35 @@ every open session**. What an upgrade changes:
   agent's prose. No text changes. Every store moves, after the automatic
   copy `treecontext.db.pre-migration-v54.bak` beside it. On a journal of
   230 MB that first open took 6.6 seconds on the machine it was measured on.
-- **Going back.** `0.1.0-beta.5` refuses a store beta.6 has opened
-  (`SchemaVersionError`). The way back is the copy named above: `treecontext
-  stores sweep`, which doctor suggests after an upgrade, deletes it, so run
-  that only once you will not go back. Quit every session, then, in this order:
-  1. Run beta.6's `treecontext uninstall` (beta.5 does not know the new hook
-     and leaves it in your settings).
-  2. Run `npm install -g treecontext-mcp@0.1.0-beta.5` (`@beta` brings
-     beta.6 back), then `treecontext install`, since the uninstall left
-     nothing wired.
-  3. In each folder of `~/.treecontext/stores/` that holds
-     `treecontext.db.pre-migration-v54.bak`, while nothing has the store
-     open: move `treecontext.db`, and `treecontext.db-wal` and
-     `treecontext.db-shm` if they are there, into a folder of their own
-     beside it, then copy the `.bak` file to the name `treecontext.db`. A
-     server that was killed leaves those two files, and with them beside it
-     no version opens the copy.
-
-  What was written after the upgrade is not in the copy. It is in the files
-  you moved: keep them. To go forward again, while nothing has the store
-  open: first move the copy's `treecontext.db`, and its `treecontext.db-wal`
-  and `treecontext.db-shm` if they are there, into another folder, then copy
-  the files you kept back into the store's folder. Never put a
-  `treecontext.db` beside a `-wal` or `-shm` that another one left: no
-  version opens it then, and what it held is lost.
-
-  **Never delete a `treecontext.db-wal`.** It can hold the journal's newest
-  notes, or all of them. A project you
-  first used under beta.6 has no copy to put back: the one its folder holds,
-  `treecontext.db.pre-migration-v5.bak`, is empty. beta.5 cannot open that
-  journal. Move its whole folder out of `stores/` as it is, and beta.5 starts
-  an empty journal for the project. The notes stay in the folder you moved:
-  under beta.6 again, while nothing has either open, move the new folder out
-  and put this one back. A project beta.5 never opened but an older version
-  did has a copy with another number, such as `-v37`: beta.5 opens that one,
-  and step 3 holds for it.
+- **Going back.** An upgrade keeps a copy of each journal as it was at that
+  moment (the copy named above), so you can always go back to that moment.
+  What you wrote after it is not in the copy, and going back with it is not
+  promised. Going back in place is not supported: `0.1.0-beta.5` refuses a
+  store beta.6 has opened (`SchemaVersionError`), and the install command its
+  `doctor` then prints names the wrong package, so do not run that command.
+  - **If you do nothing, the journal is safe.** Run `npm install -g
+    treecontext-mcp@beta` and beta.6 opens it again, with what was captured
+    in between.
+  - **`treecontext stores sweep` deletes the copy.** Doctor suggests it after
+    an upgrade: run it only once you will not go back.
+  - **Never copy a file over one in a store's folder.** That overwrites your
+    newer notes, and a `treecontext.db-wal` a server left there damages the
+    copy.
+  - **To go back:** quit every session and run `npm install -g
+    treecontext-mcp@0.1.0-beta.5`. Then, for each folder of
+    `~/.treecontext/stores/` that holds
+    `treecontext.db.pre-migration-v54.bak`: move the whole folder out of
+    `stores/` and keep it, make a new folder of the same name, and copy only
+    the `.bak` file into it, under the name `treecontext.db`. What you wrote
+    under beta.6 stays in the folder you moved out.
+  - **To come forward again:** quit every session, install beta.6, move the
+    new folder out and put the kept one back. What you wrote under beta.5 in
+    between stays in the folder you moved out then.
+  - A project you first used under beta.6 has no copy to go back to: the one
+    its folder holds, `treecontext.db.pre-migration-v5.bak`, is empty. Move
+    its whole folder out and keep it, and beta.5 starts an empty journal for
+    the project. A project beta.5 never opened but an older version did has a
+    copy with another number, such as `-v37`: use that one.
 - Install adds one hook for Claude Code, `Interrupt`, where `claude
   --version` answers 2.1.335 or later (§3, "The interrupt hook").
 - Install refreshes the reference skill, and the instruction block in the

@@ -153,22 +153,22 @@
   "note": "u38-docs, 2026-12-25"
  },
  {
-  "name": "u38 docs [18]: going back leaves the newer log beside the restored copy",
+  "name": "u38 docs [18]: going back copies the copy over the store's own file",
   "file": "README.md",
-  "find": "open: move `treecontext.db`, and `treecontext.db-wal` and\n     `treecontext.db-shm` if they are there, into a folder of their own\n     beside it, then copy",
-  "replace": "open: copy",
+  "find": "move the whole folder out of\n    `stores/` and keep it, make a new folder of the same name, and copy only\n    the `.bak` file into it, under the name `treecontext.db`.",
+  "replace": "copy the `.bak` file over `treecontext.db`.",
   "test": "tests/release-notes-words.test.ts",
   "filter": "the README has the upgrade to beta.6",
-  "note": "u38-docs, 2026-12-25, fix round; re-aimed at the gate (the files are moved aside, not deleted)"
+  "note": "u38-docs; re-aimed 2026-12-27 at the owner's model of going back (D1931)"
  },
  {
-  "name": "u38 docs [19]: going back installs beta.5 and wires nothing",
+  "name": "u38 docs [19]: going back does not say that doing nothing is safe",
   "file": "README.md",
-  "find": "     beta.6 back), then `treecontext install`, since the uninstall left\n     nothing wired.",
-  "replace": "     beta.6 back).",
+  "find": "  - **If you do nothing, the journal is safe.** Run `npm install -g\n    treecontext-mcp@beta` and beta.6 opens it again, with what was captured\n    in between.\n",
+  "replace": "",
   "test": "tests/release-notes-words.test.ts",
   "filter": "the README has the upgrade to beta.6",
-  "note": "u38-docs, 2026-12-25, fix round"
+  "note": "u38-docs; re-aimed 2026-12-27 at the owner's model of going back (D1931)"
  },
  {
   "name": "u38 docs [20]: the skill gives the open runs after the developer's turns",
@@ -189,22 +189,22 @@
   "note": "u38-docs, 2026-12-25, fix round"
  },
  {
-  "name": "u38 docs [22]: going back deletes the log of every store beta.6 opened",
+  "name": "u38 docs [22]: going back does not say that the sweep deletes the copy",
   "file": "README.md",
-  "find": "In each folder of `~/.treecontext/stores/` that holds\n     `treecontext.db.pre-migration-v54.bak`, while",
-  "replace": "In the folder of each store beta.6 opened, while",
+  "find": "  - **`treecontext stores sweep` deletes the copy.** Doctor suggests it after\n    an upgrade: run it only once you will not go back.\n",
+  "replace": "",
   "test": "tests/release-notes-words.test.ts",
   "filter": "the README has the upgrade to beta.6",
-  "note": "u38-docs, 2026-12-25, second fix round"
+  "note": "u38-docs; re-aimed 2026-12-27 at the owner's model of going back (D1931)"
  },
  {
-  "name": "u38 docs [23]: going back does not say that a log elsewhere holds notes",
+  "name": "u38 docs [23]: going back does not warn against copying a file over one in a store's folder",
   "file": "README.md",
-  "find": "**Never delete a `treecontext.db-wal`.** It can hold",
-  "replace": "A `treecontext.db-wal` can hold",
+  "find": "  - **Never copy a file over one in a store's folder.** That overwrites your",
+  "replace": "  - Copying a file over one in a store's folder overwrites your",
   "test": "tests/release-notes-words.test.ts",
   "filter": "the README has the upgrade to beta.6",
-  "note": "u38-docs, 2026-12-25, second fix round; re-aimed at the gate"
+  "note": "u38-docs; re-aimed 2026-12-27 at the owner's model of going back (D1931)"
  },
  {
   "name": "u38 docs [24]: the skill counts the developer's turns from the bookmark",
