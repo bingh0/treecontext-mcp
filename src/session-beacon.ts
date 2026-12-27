@@ -83,6 +83,8 @@ function atomicWriteJson(path: string, data: unknown): void {
   try {
     renameSync(tmp, path)
   } catch (err) {
+    // Nothing else takes it away: the sweep of this folder knows other names.
+    try { unlinkSync(tmp) } catch { /* already gone, or held too */ }
     dbg('session-beacon', 'atomic write failed', { path, error: err instanceof Error ? err.message : String(err) })
     throw err
   }

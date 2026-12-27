@@ -97,5 +97,14 @@
   "test": "tests/packet-printed-fields.test.ts",
   "filter": "the name of the worktree a fresh start runs in",
   "note": "r1-outside-review-fixes, 2026-12-27; the outside review, claim 2"
+ },
+ {
+  "name": "r1 marker: a refused rename leaves its temporary file, as before",
+  "file": "src/session-beacon.ts",
+  "find": "    try { unlinkSync(tmp) } catch { /* already gone, or held too */ }\n",
+  "replace": "    void 0\n",
+  "test": "tests/session-identity.test.ts",
+  "filter": "a marker whose rename is refused",
+  "note": "r1-outside-review-fixes, 2026-12-27; the outside review, claim 8"
  }
 ]
