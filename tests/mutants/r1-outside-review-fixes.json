@@ -70,5 +70,32 @@
   "test": "tests/hooks/interrupt.test.ts",
   "filter": "a stopped call whose input has 9000",
   "note": "r1-outside-review-fixes, 2026-12-27; the outside review, claim 3"
+ },
+ {
+  "name": "r1 D1860 [1]: the place's worktree is printed raw",
+  "file": "src/persistence/session-registry.ts",
+  "find": "\"${printedName(worktree, PRINTED_NAME_CHARS)}\"",
+  "replace": "\"${worktree}\"",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "the name of the worktree a fresh start runs in",
+  "note": "r1-outside-review-fixes, 2026-12-27; the outside review, claim 2"
+ },
+ {
+  "name": "r1 D1860 [2]: a fresh start's own lines print the worktree raw",
+  "file": "src/checkpoints.ts",
+  "find": "const shown = name ? printedName(name, PRINTED_NAME_CHARS) : null",
+  "replace": "const shown = name",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "the name of the worktree a fresh start runs in",
+  "note": "r1-outside-review-fixes, 2026-12-27; the outside review, claim 2"
+ },
+ {
+  "name": "r1 D1860 [3]: the lane's key is the cleaned name",
+  "file": "src/checkpoints.ts",
+  "find": "const own = name ? `worktree:${name}` : MAIN_LANE",
+  "replace": "const own = name ? `worktree:${printedName(name, PRINTED_NAME_CHARS)}` : MAIN_LANE",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "the name of the worktree a fresh start runs in",
+  "note": "r1-outside-review-fixes, 2026-12-27; the outside review, claim 2"
  }
 ]
