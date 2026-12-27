@@ -200,7 +200,9 @@ every open session**. What an upgrade changes:
     treecontext-mcp@beta` and beta.6 opens it again, with what was captured
     in between.
   - **`treecontext stores sweep` deletes the copy.** Doctor suggests it after
-    an upgrade: run it only once you will not go back.
+    an upgrade. Alone it only lists what it would delete; with `--yes` it
+    deletes the copies of every project at once and does not ask again. Run
+    that only once you will not go back.
   - **Never copy a file over one in a store's folder.** That overwrites your
     newer notes, and a `treecontext.db-wal` a server left there damages the
     copy.
@@ -214,11 +216,14 @@ every open session**. What an upgrade changes:
   - **To come forward again:** quit every session, install beta.6, move the
     new folder out and put the kept one back. What you wrote under beta.5 in
     between stays in the folder you moved out then.
-  - A project you first used under beta.6 has no copy to go back to: the one
-    its folder holds, `treecontext.db.pre-migration-v5.bak`, is empty. Move
-    its whole folder out and keep it, and beta.5 starts an empty journal for
-    the project. A project beta.5 never opened but an older version did has a
-    copy with another number, such as `-v37`: use that one.
+  - A folder with no `treecontext.db.pre-migration-v54.bak` is one of two
+    things. If beta.6 never opened that project, leave the folder alone:
+    beta.5 opens the journal as it is. If you first used the project under
+    beta.6, beta.5 cannot open its journal (its `doctor` says the store is
+    newer) and there is no copy to go back to: the `-v5.bak` in the folder is
+    empty. Move that whole folder out and keep it, and beta.5 starts an empty
+    journal for the project. A project beta.5 never opened but an older
+    version did has a copy with another number, such as `-v37`: use that one.
 - Install adds one hook for Claude Code, `Interrupt`, where `claude
   --version` answers 2.1.335 or later (§3, "The interrupt hook").
 - Install refreshes the reference skill, and the instruction block in the

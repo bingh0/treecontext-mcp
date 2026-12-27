@@ -73,7 +73,7 @@ describe('the pages say what beta.6 does (u38-docs, the audit of 2026-12-24)', (
     expect(back).toContain('so you can always go back to that moment. What you wrote after it is not in the copy, and going back with it is not promised.')
     expect(back).toContain('the install command its `doctor` then prints names the wrong package, so do not run that command')
     expect(back).toContain('**If you do nothing, the journal is safe.** Run `npm install -g treecontext-mcp@beta` and beta.6 opens it again')
-    expect(back).toContain('**`treecontext stores sweep` deletes the copy.** Doctor suggests it after an upgrade: run it only once you will not go back.')
+    expect(back).toContain('**`treecontext stores sweep` deletes the copy.** Doctor suggests it after an upgrade. Alone it only lists what it would delete; with `--yes` it deletes the copies of every project at once and does not ask again. Run that only once you will not go back.')
     expect(back).toContain('**Never copy a file over one in a store\'s folder.**')
     const steps = ['run `npm install -g treecontext-mcp@0.1.0-beta.5`', 'that holds `treecontext.db.pre-migration-v54.bak`: move the whole folder out of `stores/` and keep it',
       'make a new folder of the same name', 'copy only the `.bak` file into it, under the name `treecontext.db`', 'What you wrote under beta.6 stays in the folder you moved out.',
@@ -83,7 +83,9 @@ describe('the pages say what beta.6 does (u38-docs, the audit of 2026-12-24)', (
     // No step handles a store's own files by hand any more.
     expect(back).not.toMatch(/move `treecontext\.db`|copy the `\.bak` file to the name|treecontext\.db-shm/)
     // A project first used under beta.6 has no copy to go back to.
-    expect(back).toContain('`treecontext.db.pre-migration-v5.bak`, is empty. Move its whole folder out and keep it, and beta.5 starts an empty journal')
+    // Two kinds of folder hold no -v54 copy (the smoke test of the release: a reader moved out a journal beta.5 could open).
+    expect(back).toContain('If beta.6 never opened that project, leave the folder alone: beta.5 opens the journal as it is.')
+    expect(back).toContain('the `-v5.bak` in the folder is empty. Move that whole folder out and keep it, and beta.5 starts an empty journal')
   })
 
   it('an edit made before the upgrade is kept as a copy, and the pages say so with the folder install uses (D1890)', () => {

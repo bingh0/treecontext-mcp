@@ -166,6 +166,8 @@ What the journal does not do yet, or does but has not been checked against a rec
 
 - **A handoff file exported with no form named carries every subagent report the journal holds**, with no notice that a report may quote what its subagent read. Read the file before you commit it.
 
+- **A handoff file can hold the full path of a project folder.** The report of a worker started with `treecontext run` carries the folder it ran in (`_cwd`), which includes the name of your home folder. A handoff file is meant to be committed: read it first.
+
 - **`treecontext_clear` leaves the day's captured copies in the store file**, also with `--secure-delete`, until the next day's sweep.
 
 - **A subagent's report is kept or archived by how the subagent was started.** A workflow's subagent's report is never archived; a report of a subagent the Agent tool started is archived with its session when the journal makes room. The archive holds it.
