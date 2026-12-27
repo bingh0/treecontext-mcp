@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-beta.6 — what an agent reads at a start is lighter and truer: the status reply and the packet say less and name each plan by its kind, a search names where else to look, a command you stop with Esc is journaled, and a handoff file can no longer put words in your mouth (2026-12-27)
 
 - **`treecontext_status` is much lighter (D1844).** Your agent reads this reply at the start of every session, and on a busy journal it was about 25 KB, most of it the metadata of up to 20 resume pointers. Each pointer now gives its id, label, lane, age, opening words and what it replaced, and the reply is written without indentation: on the two journals we measured, about 25,190 bytes became 8,640 and 9,330. An agent that needs a pointer's metadata, such as its topic or its references, or its exact date, fetches the pointer by its id, which gives all of it.
 
@@ -143,6 +143,30 @@
 ### Not in this build yet
 
 What the journal does not do yet, or does but has not been checked against a recording of a real client. It says "not built" or "not yet known" where it cannot say. An entry above that ends in a limit of its own ("Not covered", "Still so on Windows") is not repeated here.
+
+**Known in this build, and first on the list for the next.** A review of the whole product on 2026-12-26 confirmed each of these from source. None loses an entry the journal holds. They are listed with their evidence in [docs/beta7-list-2026-12-27.md](docs/beta7-list-2026-12-27.md), against [what 0.1 promises](docs/what-0.1-promises.md).
+
+- **Two projects whose remotes end in the same repository name share one journal.** `org-a/app` and `org-b/app` both get the store `app`, and so do a repository and its fork. A fresh start in one can be handed the other's plan, and doctor does not notice. Until it is repaired, check the store a session names at its start ("this session journals into store ...") where you work on two such projects.
+
+- **Work done while the shell is in another repository is journaled there.** After an added directory (`--add-dir`), a nested repository or submodule, or a typed `/cd`, a session's events go to that project's journal and wait there until a session opens in it. Worktrees of one repository are not affected.
+
+- **What the assistant says before a tool call is not kept.** The journal keeps a turn's last message. Text the assistant wrote earlier in the turn, between tool calls, is in no entry and no gap marks it.
+
+- **A subagent's message while it works is kept as one of your turns.**
+
+- **A search inside a run started with `treecontext run` finds only the run's opening line**, though its reply says it searched every lane of the run. Search the whole store (`scope: "all"`) or read the run with `treecontext_export` and `run`.
+
+- **A note can carry a mark that hides it from search.** A note written with metadata copied from another entry may carry that entry's own bookkeeping (a key that begins with `_`, such as `_index_len`); `treecontext_export` with its id still returns it.
+
+- **A configuration file install cannot parse is replaced by a fresh one.** The file as it was is kept beside it under a `.bak` name, so nothing is lost, but what you had configured in it is no longer in force until you put it back.
+
+- **A handoff you imported is not named at the next fresh start.** The start says the lane starts fresh. The packet after a `/clear` names the handoff, and a search finds its entries.
+
+- **A handoff file exported with no form named carries every subagent report the journal holds**, with no notice that a report may quote what its subagent read. Read the file before you commit it.
+
+- **`treecontext_clear` leaves the day's captured copies in the store file**, also with `--secure-delete`, until the next day's sweep.
+
+- **A subagent's report is kept or archived by how the subagent was started.** A workflow's subagent's report is never archived; a report of a subagent the Agent tool started is archived with its session when the journal makes room. The archive holds it.
 
 - **A workflow's subagent sent back to hand in its report (D1765).** It keeps its closing words as its summary, and so does a subagent the journal had already marked as ended before it handed the report in. The report itself is in the subagent's lane, as the record of the hand-back call.
 

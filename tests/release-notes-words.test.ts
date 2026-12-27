@@ -18,7 +18,7 @@ import { PEER_MESSAGES_HEADING, PROMPT_ORIGIN_LINES } from '../src/door-tools.js
 import { ECHO_OUTPUT_STAND_IN, IMPORT_INPUT_STAND_IN } from '../src/persistence/echo-index.js'
 import { maxSupportedVersion, migrations } from '../src/persistence/migrations/index.js'
 import { readTaskNotificationOf } from '../src/workflow-runs.js'
-import { gateReport, rulingLines } from '../scripts/release-gate.js'
+import { gateReport, readmeVersionProblems, rulingLines } from '../scripts/release-gate.js'
 
 const ROOT = join(import.meta.dirname, '..')
 const read = (p: string): string => readFileSync(join(ROOT, p), 'utf8')
@@ -292,7 +292,7 @@ describe('the release notes say what the build does (gate 2, D-words)', () => {
     expect(clause).toContain("OR (ended = 'retired' AND kind = 'subagent' AND noticed_at IS NULL AND reply IS NULL AND stopped_at <= ? AND ${ofNoWorkflow})")
     expect(clause).toContain("'workflow_run IS NULL AND COALESCE(workflow_wait, 0) = 0'")
     const c = read('CHANGELOG.md')
-    const next = c.slice(c.indexOf('## Unreleased'), c.indexOf('\n## 0.1.0-beta.5'))
+    const next = c.slice(c.indexOf('## 0.1.0-beta.6'), c.indexOf('\n## 0.1.0-beta.5'))
     const built = oneLine(entry(next, 'A subagent that Claude Code sends back to hand in its report'))
     expect(built).toContain('in the two cases beta.5 missed (D1765, ending D1583\'s deferral).**')
     expect(built).toContain('a subagent working under a brief that you or an agent wrote for it')
@@ -366,5 +366,31 @@ describe('the release notes say what the build does (gate 2, D-words)', () => {
       expect(unknown.exit).toBe(1)
       expect(unknown.lines[0]).toBe('release-gate: TREECONTEXT_RELEASE_ACCEPTS_UNBOUND names features with no whole-feature ruling: f-three')
     } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+})
+
+describe('the release gate reads the versions a README names', () => {
+  const readme = [
+    '> **This is a public beta (`0.1.0-beta.6`).** It installs from npm',
+    'npm install -g treecontext-mcp@beta',
+    '**Upgrading to `0.1.0-beta.6`.** Run `treecontext install`.',
+    '- **Going back.** `0.1.0-beta.5` refuses a store beta.6 has opened.',
+    '  2. Run `npm install -g treecontext-mcp@0.1.0-beta.5` (`@beta` brings',
+    '     beta.6 back), then `treecontext install`.',
+    '**Upgrading to `0.1.0-beta.5`.** Run `treecontext install`.',
+    'npm install -g treecontext-mcp@0.1.0-beta.4',
+  ]
+  it('leaves the release a "Going back" step returns to, and nothing after the step ends', () => {
+    expect(readmeVersionProblems(readme, '0.1.0-beta.6')).toEqual(['README.md:8 names 0.1.0-beta.4, package.json is 0.1.0-beta.6'])
+  })
+  it('still refuses a banner or an install command of another release', () => {
+    expect(readmeVersionProblems(readme, '0.1.0-beta.7')).toEqual([
+      'README.md:1 names 0.1.0-beta.6, package.json is 0.1.0-beta.7',
+      'README.md:8 names 0.1.0-beta.4, package.json is 0.1.0-beta.7',
+    ])
+  })
+  it('the README of this release passes', () => {
+    const version = (JSON.parse(read('package.json')) as { version: string }).version
+    expect(readmeVersionProblems(read('README.md').split('\n'), version)).toEqual([])
   })
 })

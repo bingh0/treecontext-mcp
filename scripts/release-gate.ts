@@ -30,6 +30,31 @@ const ENV_KEY = 'TREECONTEXT_RELEASE_ACCEPTS_UNBOUND'
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
 /**
+ * The README lines a tester copies (an install command, the banner that says
+ * which beta this is) must name the release being cut. One place names an
+ * older release on purpose: the steps of "Going back", which tell the reader
+ * to install the release they return to. Those steps run from the item that
+ * opens with **Going back.** to the next "**Upgrading to" paragraph or
+ * heading, and a version named there is left alone, there and nowhere else.
+ */
+export function readmeVersionProblems(readme: readonly string[], version: string): string[] {
+  const problems: string[] = []
+  const isCopyPasted = /gh release download|npm install|git\+ssh|private beta|public beta/
+  let goingBack = false
+  readme.forEach((line, i) => {
+    if (/^\*\*Upgrading to /.test(line) || /^#{1,6} /.test(line)) goingBack = false
+    if (/^- \*\*Going back\.\*\*/.test(line)) goingBack = true
+    if (goingBack || !isCopyPasted.test(line)) return
+    // The whole prerelease tag: `0.1.0-beta.1` must not read as `0.1.0-beta`,
+    // nor a hotfix `0.1.0-beta.2.1` as `0.1.0-beta.2`.
+    for (const m of line.matchAll(/\d+\.\d+\.\d+-(?:beta|rc)(?:\.\d+)*/g)) {
+      if (m[0] !== version) problems.push(`README.md:${i + 1} names ${m[0]}, package.json is ${version}`)
+    }
+  })
+  return problems
+}
+
+/**
  * The version a release *claims* lives in three files, and only one of them
  * is the one anybody edits. Both of the others have already shipped wrong:
  *
@@ -59,16 +84,7 @@ function checkVersionConsistency(version: string): string[] {
     if (found !== version) problems.push(`${where} is ${found ?? '(absent)'}, package.json is ${version}`)
   }
 
-  const readme = readFileSync(join(ROOT, 'README.md'), 'utf8').split('\n')
-  const isCopyPasted = /gh release download|npm install|git\+ssh|private beta|public beta/
-  readme.forEach((line, i) => {
-    if (!isCopyPasted.test(line)) return
-    // The whole prerelease tag: `0.1.0-beta.1` must not read as `0.1.0-beta`,
-    // nor a hotfix `0.1.0-beta.2.1` as `0.1.0-beta.2`.
-    for (const m of line.matchAll(/\d+\.\d+\.\d+-(?:beta|rc)(?:\.\d+)*/g)) {
-      if (m[0] !== version) problems.push(`README.md:${i + 1} names ${m[0]}, package.json is ${version}`)
-    }
-  })
+  problems.push(...readmeVersionProblems(readFileSync(join(ROOT, 'README.md'), 'utf8').split('\n'), version))
 
   return problems
 }
