@@ -94,3 +94,36 @@ there at the moment of the rename.
 The new tests: hollow 0; half-lit 0; vacuous 0; narrowed 1 (the refusals of A and E are made by the test, so they show
 what the writers do with a refusal and not when Windows gives one); unlit 0; absent 1 (no recording holds a stopped call
 with a long input: the recorded lines are used with the command alone made longer); mirror 0.
+
+## After the review
+
+The review (`review-r1-outside-review-fixes.md`, FIX FIRST) had one finding and four notes. Each was reproduced first; none
+was wrong. One commit for each.
+
+| Point | Reproduced | What was done |
+|---|---|---|
+| F1 | The first rename refused: the old text in no file, no error | `applyWire` copies the file to its `.bak` name (`COPYFILE_EXCL`) before anything is written; a copy that fails is thrown, naming both files. **What I wrote above on ccr's configuration was wrong for a file that does not parse; it holds now** |
+| N1 | A link whose target is always refused: the link gone, the target as it was, a warning | Said in D1932's comment; row 19d of the beta.7 list. No code: Windows gives one code for a held file and for one that may not be written |
+| N2 | A worker's registration taken out: the named call finds 4 of 7 entries | Row 19e, and a sentence in the changelog. No code: the brief limits D1933 to registered workers. That `stores merge` carries no registration is by reading |
+| N3 | Read | The comment is gone |
+| N4 | Both mutants are now rows, and RED | The always-refused write must take at least 600 ms; one note whose metadata names the client's session is found, and one that only stands under that session is not |
+
+- **One more loss that F1's fix ends.** A `.bak` name that another program took between the look and the move was overwritten
+  on Linux and macOS. It is now refused, and that is how the test makes a copy fail.
+- **Left:** where the copy was made and the new file is then refused every time, the copy stays beside the untouched file
+  and the error does not name it. The next run uses `.bak.2`. `backupCorrupt` in install does the same.
+- `ccr wire` still says "Moved the unreadable config aside to ...": what the developer finds is the same.
+
+**Run, one at a time:** `install-u30-fixes`, `ccr-pane`, `worker-lane-search`, `search-page-differential` (its recording
+untouched), the feature guards, the mutation-table guard, the release's words, the tool's words: 171 passed. The shard
+`journal-install`, whole: green. The real `ccr wire --force` in a throw-away home, once in a directory that cannot be
+written (refused, the file as it was) and once in an ordinary one. Typecheck, lint, release-scan and release-gate clean;
+docket lint with the corpus 233, as before. **Mutation:** 3 new rows and the 6 earlier rows of D1932 and D1933: 9 RED.
+
+**Not run:** the whole suite, the whole mutation table, Windows, macOS. Only the Windows lane shows how a copy of a held
+file behaves there.
+
+**Bindings now:** hollow 0; half-lit 0; vacuous 0; narrowed 1; unlit 0; absent 1; mirror 0. The narrowed and the absent are
+the two named above.
+
+**For the owner:** nothing new.
