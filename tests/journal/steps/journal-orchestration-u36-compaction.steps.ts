@@ -13,7 +13,7 @@
 import { randomBytes } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { dirname, join } from 'node:path'
+import { dirname, join, normalize } from 'node:path'
 import { expect } from 'vitest'
 import { type Registry } from 'gherkin-node-test/vitest'
 import { drainStaging, hookJson, runHook } from '../capture-harness.js'
@@ -89,11 +89,17 @@ export function deliver(w: W, lines: (line: number, e: Ev) => boolean): ReturnTy
   return replayRecordedSession(w, w.u36!.events, { recordedCwd: { root: ROOT }, transcriptFolders: true, lines })
 }
 
-/** Where the store holds the session (its own registration, no agent's). */
+/** Where the store holds the session (its own registration, no agent's).
+ *  The checkout's top is git's own answer, which on Windows is spelled with
+ *  forward slashes ("C:/..."), while a test names a directory as the system
+ *  does: it is given here in the system's spelling, since these tests are of
+ *  the place and not of git's spelling of it (the release matrix of
+ *  0.1.0-beta.6: twelve failures on Windows, this one difference). */
 export const placeOf = (w: W, session: string): Record<string, unknown> => {
   const rows = rawAll<Record<string, unknown>>(w, "SELECT worktree, branch, cwd, toplevel, common_dir FROM session_registry WHERE session_id = ? AND agent_id = ''", session)
   expect(rows, `the registration of ${session}`).toHaveLength(1)
-  return rows[0]!
+  const row = rows[0]!
+  return typeof row['toplevel'] === 'string' ? { ...row, toplevel: normalize(row['toplevel']) } : row
 }
 
 export async function openRecorded(w: W, events: Ev[]): Promise<Compaction> {
