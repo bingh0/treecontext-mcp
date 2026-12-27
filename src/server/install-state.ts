@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { renameOver } from './rename-over.js'
 
 // ── Install's own record (D361, D390, D976) ────────────────────────────
 //
@@ -160,10 +161,9 @@ function fsyncDir(dir: string): void {
 /**
  * Write a file whole or not at all: a temporary file beside it, created
  * exclusively under a random name and fsynced, then a rename over it, so a
- * reader never sees it missing or half written. On Windows a rename onto an
- * existing file can fail, so there the old file goes first, as atomicWrite
- * in installer.ts does. (The client files install writes: Codex's and
- * Antigravity CLI's hooks files, Claude Code's settings.)
+ * reader never sees it missing or half written, and a refused rename leaves
+ * the old file as it was (D1932). (The client files install writes through
+ * it: Codex's and Antigravity CLI's hooks files.)
  */
 export function writeAtomic(file: string, content: string, mode: number): void {
   mkdirSync(dirname(file), { recursive: true })
@@ -176,10 +176,7 @@ export function writeAtomic(file: string, content: string, mode: number): void {
   } finally {
     closeSync(fd)
   }
-  if (process.platform === 'win32') {
-    try { unlinkSync(file) } catch { /* may not exist yet */ }
-  }
-  renameSync(tmp, file)
+  renameOver(tmp, file)
   fsyncDir(dirname(file))
 }
 

@@ -39,6 +39,7 @@ import { recordHookGap } from './gap-ledger.js'
 import { composeToolEntry } from './post-tool-use.js'
 import { hookClientFrom, CLAUDE_CODE_CLIENT } from './hook-client.js'
 import { NO_RESULT_MARK } from '../persistence/capture-marks.js'
+import { activeIndexCap } from '../persistence/capture-constants.js'
 import { readClientFile } from '../subagent-endings.js'
 import {
   readInterruptedTurn, interruptedCallLine, interruptedTurnLine, interruptWordsOf, stoppedCallsOf, type CallsKnown, type InterruptedCall, type InterruptedTurnRead,
@@ -74,6 +75,19 @@ export async function turnOf(path: string, promptId: string): Promise<Interrupte
   }
 }
 
+/** A call's entry with the line that says how it ended. Where the entry's
+ *  preview is cut and its full input follows, the line ends the preview, so a
+ *  hit shows it and its words are found however long the input (D1818). */
+function withResultLine(e: ReturnType<typeof composeToolEntry>, line: string): Pick<ReturnType<typeof composeToolEntry>, 'content' | 'indexLen' | 'previewLen'> {
+  const added = `\n${line}`
+  if (e.previewLen === null) return { content: e.content + added, indexLen: e.indexLen, previewLen: null }
+  return {
+    content: e.content.slice(0, e.previewLen) + added + e.content.slice(e.previewLen),
+    previewLen: e.previewLen + added.length,
+    indexLen: Math.min(activeIndexCap('tool'), (e.indexLen ?? e.content.length) + added.length),
+  }
+}
+
 /** The calls as the rows they would be staged as (D1818). */
 function entriesOf(sessionId: string, calls: readonly InterruptedCall[], at: number): BatchCall[] {
   return calls.map((c) => {
@@ -81,8 +95,8 @@ function entriesOf(sessionId: string, calls: readonly InterruptedCall[], at: num
     return {
       toolUseId: c.id,
       entry: {
-        sessionId, role: 'assistant' as const, content: `${e.content}\n${interruptedCallLine(c)}`, toolName: c.name,
-        timestamp: c.at ?? at, priority: e.priority, indexLen: e.indexLen, previewLen: e.previewLen,
+        sessionId, role: 'assistant' as const, ...withResultLine(e, interruptedCallLine(c)), toolName: c.name,
+        timestamp: c.at ?? at, priority: e.priority,
         toolUseId: c.id, capturedFrom: NO_RESULT_MARK,
       },
     }

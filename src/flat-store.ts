@@ -3625,6 +3625,19 @@ export class FlatStore implements MemoryStore {
   }
 
   /**
+   * D1933: the worker's lane a filter's `session_id` names, or null. A
+   * worker's captured rows carry the lane in that key, its notes, checkpoints
+   * and summary in `_cc_session_id`, and every row of it in `session_key`, so
+   * the key alone finds a part of the lane. Only a worker the registry holds,
+   * by its lane's own session and never by its client's: any other value is
+   * compared with the rows' metadata, as ever.
+   */
+  private workerLaneNamed(filter: Record<string, unknown> | undefined): string | null {
+    const named = filter?.['session_id']
+    return typeof named === 'string' && workerLaneOf(this.db, named)?.sessionId === named ? named : null
+  }
+
+  /**
    * D1917: the ONE assembly of what makes a row eligible for a search,
    * whatever its words. Read by the search itself, by its probe for the
    * seat past the candidates (the same WHERE with one more term), and by
@@ -3641,7 +3654,12 @@ export class FlatStore implements MemoryStore {
     // D268: the filter's flat scalar keys become WHERE predicates (the
     // candidates are narrowed before the cut); the residue, keys the query
     // cannot carry, still sifts what is read, with matchesMeta.
-    const metaSql = o.metadataFilter ? metadataFilterSql(o.metadataFilter, 'n.metadata_json') : undefined
+    // D1933: a `session_id` that names a registered worker's lane is read by
+    // the lane's column; the other keys, if any, are read as ever.
+    const workerLane = this.workerLaneNamed(o.metadataFilter)
+    const { session_id: _lane, ...beside } = o.metadataFilter ?? {}
+    const filter = workerLane === null ? o.metadataFilter : Object.keys(beside).length > 0 ? beside : undefined
+    const metaSql = filter ? metadataFilterSql(filter, 'n.metadata_json') : undefined
     const metaFilter = metaSql?.residue
     const excludeNs = o.excludeNamespaces && o.excludeNamespaces.length > 0 ? new Set(o.excludeNamespaces) : undefined
     const mediaFilter = o.mediaFilter
@@ -3663,6 +3681,7 @@ export class FlatStore implements MemoryStore {
         if (scope) { where.push(scope.sql); params.push(...scope.params) }
         if (o.timeRange?.after !== undefined) { where.push('n.created_at >= ?'); params.push(o.timeRange.after) }
         if (o.timeRange?.before !== undefined) { where.push('n.created_at <= ?'); params.push(o.timeRange.before) }
+        if (workerLane !== null) { where.push('n.session_key = ?'); params.push(workerLane) }
         if (metaSql && metaSql.where.length > 0) { where.push(...metaSql.where); params.push(...metaSql.params) }
         return { where, params }
       },

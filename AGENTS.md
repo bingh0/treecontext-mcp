@@ -1038,6 +1038,10 @@ node dist/server/cli.js doctor      # after a build
   a lane from `_writer` alone: a library row with no stamp in a worktree's
   session is the worktree's. The search's own-chapter seat reads the same
   lane; the search's scope does not
+- A `metadata_filter` `session_id` naming a registered worker's lane is read by
+  `nodes.session_key` (D1933, `workerLaneNamed` in flat-store.ts): the worker's
+  own writes carry `_cc_session_id`, its captured rows `session_id`. Never for
+  another session: that changes recorded searches and needs a ruling
 - A session-start event that names an `agent_id` is a subagent's compaction,
   never the session's start (D1881, `isSubagentsStart`): no registration,
   marker, packet, told-once line or recovery note, live and at the held
@@ -1236,7 +1240,8 @@ node dist/server/cli.js doctor      # after a build
 - Install writes a file only where its bytes change (`atomicWrite` compares,
   `writeOwnScript` for the launcher and the hook scripts, D1858) and replaces
   it by one rename: a hook may be starting while install runs, so never write
-  one of these in place, and never unlink first except on Windows. A new
+  one of these in place, and never unlink first, on Windows neither
+  (`renameOver`, src/server/rename-over.ts, D1932). A new
   write of install's goes through them and reports `unchanged` where they say
   nothing was written. A file install writes whole goes
   through `keepEditedCopy` first (D1762, D1890), which keeps a copy of one

@@ -18,10 +18,10 @@
  {
   "name": "u4: the worktree's name is left out of the words",
   "file": "src/persistence/session-registry.ts",
-  "find": "  return worktree ? `in the worktree \"${worktree}\"${on}` : `in the main checkout${on}`",
+  "find": "  return worktree ? `in the worktree \"${printedName(worktree, PRINTED_NAME_CHARS)}\"${on}` : `in the main checkout${on}`",
   "replace": "  return `in the main checkout${on}`",
   "test": "tests/session-read-place.test.ts",
-  "note": "D1730: the words a start and a read share name the worktree"
+  "note": "D1730: the words a start and a read share name the worktree; re-aimed 2026-12-27 by r1-outside-review-fixes"
  },
  {
   "name": "u6: a session found live, gone or ended names no place",

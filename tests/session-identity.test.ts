@@ -15,7 +15,8 @@
  *    matching its conversation's hook-captured events, so
  *    conversation_window/anchor actually windows them together.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import fs, { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -106,6 +107,22 @@ describe('session-beacon: PID beacon write/refresh/resume semantics', () => {
     writeSessionBeacon(dbPath, 4242, 'cc-session-b-resumed', '/proj', { rewrite: true })
     const beacon = readSessionBeacon(dbPath, 4242)!
     expect(beacon.cc_session_id).toBe('cc-session-b-resumed')
+  })
+
+  it('a marker whose rename is refused is as it was, and no temporary file is left beside it', () => {
+    // The refusal is made here; what Windows answers while a marker is held is not shown.
+    writeSessionBeacon(dbPath, 4242, 'cc-session-a', '/proj', { rewrite: true })
+    const real = fs.renameSync
+    let tries = 0
+    fs.renameSync = (() => { tries++; throw Object.assign(new Error('EPERM: rename'), { code: 'EPERM' }) }) as typeof fs.renameSync
+    syncBuiltinESMExports()
+    try {
+      expect(() => writeSessionBeacon(dbPath, 4242, 'cc-session-b', '/proj', { rewrite: true })).toThrow('EPERM')
+      expect(() => writeSessionNamespaceAnnotation(dbPath, 'cc-session-a', 'project', 'status-echo')).not.toThrow()
+    } finally { fs.renameSync = real; syncBuiltinESMExports() }
+    expect(tries, 'both writers met the refusal').toBe(2)
+    expect(readdirSync(sessionsDir(dbPath))).toEqual(['pid-4242.json'])
+    expect(readSessionBeacon(dbPath, 4242)!.cc_session_id).toBe('cc-session-a')
   })
 
   it('UserPromptSubmit creates a beacon defensively if SessionStart never ran for this pid', () => {

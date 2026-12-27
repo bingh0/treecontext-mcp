@@ -110,7 +110,7 @@
  {
   "name": "u4 D1730 [charter 2]: every place reads as the main checkout",
   "file": "src/persistence/session-registry.ts",
-  "find": "  return worktree ? `in the worktree \"${worktree}\"${on}` : `in the main checkout${on}`",
+  "find": "  return worktree ? `in the worktree \"${printedName(worktree, PRINTED_NAME_CHARS)}\"${on}` : `in the main checkout${on}`",
   "replace": "  return `in the main checkout${on}`",
   "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
   "filter": "a session registered with no client process on record is read with where it was registered",
@@ -119,7 +119,7 @@
  {
   "name": "u6 D1739 [charter 2]: every place reads as the main checkout, where a client process is on record",
   "file": "src/persistence/session-registry.ts",
-  "find": "  return worktree ? `in the worktree \"${worktree}\"${on}` : `in the main checkout${on}`",
+  "find": "  return worktree ? `in the worktree \"${printedName(worktree, PRINTED_NAME_CHARS)}\"${on}` : `in the main checkout${on}`",
   "replace": "  return `in the main checkout${on}`",
   "test": "tests/journal/shards/journal-workflow-continuity.test.ts",
   "filter": "a session found .* is read with where it was registered, in the same words",

@@ -19,7 +19,7 @@ import type { SqlHandle as DatabaseType } from './persistence/node-sqlite.js'
 import { decodeContent } from './persistence/content-codec.js'
 import { referencedBy, entryNamed, retirementsOf, ageText, plural, firstLineOf as firstLine, CREATED_AT_READ, laneOfRow, summarizeLanes, pointerLabel, MAIN_LANE, OTHER_LANES_NAMED, type LaneSummary, type Retirement } from './references.js'
 import { MAIN_WRITER, placeInWords, sessionChainWith, clientFenceSql, FENCED_KINDS } from './persistence/session-registry.js'
-import { packetRoom, printedId, printedName } from './packet-limit.js'
+import { packetRoom, printedId, printedName, PRINTED_NAME_CHARS } from './packet-limit.js'
 import { peerMessageShownOf, PEER_MESSAGES_HEADING } from './door-tools.js'
 import { placementsOf } from './persistence/lane-scope.js'
 import { replaying } from './hooks/replay-context.js'
@@ -1077,6 +1077,8 @@ export function selfThread(
   const lines: string[] = []
   const name = self.worktree
   const own = name ? `worktree:${name}` : MAIN_LANE
+  // Cleaned where it is printed (D1860), never in the lane's key above.
+  const shown = name ? printedName(name, PRINTED_NAME_CHARS) : null
   if (name) lines.push(`This session runs ${placeInWords(name, self.branch)}; it re-orients on that worktree's own thread.`)
   else if (self.toplevel === null) lines.push('This session runs outside any git checkout, in the main lane; it re-orients on the main lane\'s own thread.')
   else lines.push(`This session runs ${placeInWords(null, self.branch)}; it re-orients on the main lane's own thread.`)
@@ -1099,7 +1101,7 @@ export function selfThread(
       lines.push(referencedByLine(db, bookmark, nowSec))
     }
   } else if (bookmark) {
-    lines.push(`${name ? `The worktree "${name}"` : 'The main lane'} has no chapter summary of its own; its live bookmark, ${ageText(bookmark.createdAt, nowSec)} old (id ${printedId(bookmark.nodeId)}): ${checkpointBody(bookmark)}`)
+    lines.push(`${name ? `The worktree "${shown}"` : 'The main lane'} has no chapter summary of its own; its live bookmark, ${ageText(bookmark.createdAt, nowSec)} old (id ${printedId(bookmark.nodeId)}): ${checkpointBody(bookmark)}`)
   }
   const brief = newestBrief(db, name ?? MAIN_WRITER)
   if (brief) {
@@ -1107,8 +1109,8 @@ export function selfThread(
   }
   if (!chapter && !bookmark) {
     if (name) {
-      if (!brief) lines.push(`No chapter summary or brief exists for the worktree "${name}" yet; it starts fresh.`)
-      else lines.push(`The worktree "${name}" has no chapter summary of its own yet; it starts from the brief.`)
+      if (!brief) lines.push(`No chapter summary or brief exists for the worktree "${shown}" yet; it starts fresh.`)
+      else lines.push(`The worktree "${shown}" has no chapter summary of its own yet; it starts from the brief.`)
     } else if (!brief) lines.push('No chapter summary, bookmark or brief exists for the main lane yet; it starts fresh.')
     else lines.push('The main lane has no chapter summary of its own yet; it starts from the brief.')
   }

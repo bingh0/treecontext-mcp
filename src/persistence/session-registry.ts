@@ -384,7 +384,7 @@ export function worktreeLaneName(db: RegistryHandle, self: GitSelf): string | nu
  *  branch may be a teammate's: git takes a line separator in its name (D1860). */
 export function placeInWords(worktree: string | null, branch: string | null): string {
   const on = branch ? ` on the branch "${printedName(branch, PRINTED_NAME_CHARS)}"` : ''
-  return worktree ? `in the worktree "${worktree}"${on}` : `in the main checkout${on}`
+  return worktree ? `in the worktree "${printedName(worktree, PRINTED_NAME_CHARS)}"${on}` : `in the main checkout${on}`
 }
 
 /** Whether the registry holds a session placed in the main checkout (D378):

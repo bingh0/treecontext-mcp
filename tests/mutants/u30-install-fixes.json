@@ -434,11 +434,11 @@
  {
   "name": "u30 D1858 [3]: the old file goes before the new one takes its name, as before",
   "file": "src/server/installer.ts",
-  "find": "    if (process.platform === 'win32') try { unlinkSync(filePath) }",
-  "replace": "    try { unlinkSync(filePath) }",
+  "find": "  renameOver(tmp, filePath)",
+  "replace": "  try { unlinkSync(filePath) } catch { /* not there */ }\n  renameOver(tmp, filePath)",
   "test": "tests/server/install-u30-fixes.test.ts",
   "filter": "each is replaced in one step",
-  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W2, and subject 1, finding 4"
+  "note": "u30-install-fixes, 2026-12-25; audit subject 3, W2, and subject 1, finding 4; re-aimed 2026-12-27 by r1-outside-review-fixes"
  },
  {
   "name": "u30 D1858 [4]: settings that say the same are written over",

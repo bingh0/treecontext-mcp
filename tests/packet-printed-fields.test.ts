@@ -224,6 +224,24 @@ describe('D1860: a printed name or id adds no line and removes none', () => {
     })
   })
 
+  // The key of the lane is the name as it is: the pointers and the brief of a
+  // worktree whose name is cleaned on the line are still found.
+  it.each([
+    ['its chapter', 'chapter', false], ['a bookmark alone', 'bookmark', false], ['a brief alone', null, true], ['nothing yet', null, false],
+  ] as const)('the name of the worktree a fresh start runs in, on every line that prints it: %s', async (_name, pointer, brief) => {
+    const base = await holds({ worktree: NAME, branch: NAME }, async (v) => {
+      const { store, raw, now } = await emptyStore()
+      const nodes = [
+        ...(pointer ? [{ nodeId: 'p', content: 'wire the form', createdAt: now - 600, metadata: { ...(pointer === 'bookmark' ? { kind: 'bookmark' } : {}), next_session: true, _cc_session_id: 'a', _writer: `worktree:${v['worktree']!}` } }] : []),
+        ...(brief ? [{ nodeId: 'b', content: 'the brief', createdAt: now - 3000, metadata: { brief_for: v['worktree'], _cc_session_id: 'b', _writer: 'main' } }] : []),
+      ]
+      if (nodes.length > 0) await store.importJson(JSON.stringify({ version: 1, nodes }))
+      return selfLines(raw as never, { worktree: v['worktree']!, branch: v['branch']!, toplevel: '/repo' }, now).join('\n')
+    })
+    expect(base).toContain(pointer === 'chapter' ? "The worktree's own chapter" : pointer === 'bookmark' ? 'has no chapter summary of its own; its live bookmark' : brief ? 'it starts from the brief' : 'it starts fresh')
+    expect(base).not.toContain('other lane')
+  })
+
   // ── The sections on workflow runs and on briefs ──────────────────
 
   it('the section on the runs still open', async () => {

@@ -11,7 +11,8 @@
  * (tests/journal/standins.ts writeFakeClaude).
  */
 import { afterAll, afterEach, describe, expect, it } from 'vitest'
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import fs, { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { delimiter, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
@@ -19,6 +20,9 @@ import { spawnCli, type CliSpawnResult } from '../helpers/cli-spawn.js'
 import { writeFakeAgy, writeFakeClaude } from '../journal/standins.js'
 import { forgetRecord, legacyRecordPath, readRecord } from '../helpers/install-record.js'
 import { CBM_COMMANDS } from '../helpers/other-tools-hooks.js'
+import { upsertClaudeSettingsHooks, upsertInstructions } from '../../src/server/installer.js'
+import { writeAtomic } from '../../src/server/install-state.js'
+import { applyWire, planWire } from '../../src/server/ccr-pane.js'
 
 const posix = process.platform !== 'win32'
 const dirs: string[] = []
@@ -487,7 +491,7 @@ describe('D1858: a reinstall writes only what changes, and replaces that whole',
     expect(all.length, 'the watch saw no write at all').toBeGreaterThan(0)
     return { out: r.out, changes: (path) => all.filter((c) => c.path === path).map(({ how, there }) => ({ how, there })) }
   }
-  const REPLACED_WHOLE = [{ how: 'rename', there: posix }]
+  const REPLACED_WHOLE = [{ how: 'rename', there: true }]
 
   for (const args of [[], ['--force']]) {
     it(`install ${args.join(' ')} again over an install nothing changed: no file is written, and it says so`, () => {
@@ -506,7 +510,7 @@ describe('D1858: a reinstall writes only what changes, and replaces that whole',
     }, 180_000)
   }
 
-  it('scripts and settings an earlier build wrote: each is replaced in one step, never cut in place and (but on Windows) never gone', () => {
+  it('scripts and settings an earlier build wrote: each is replaced in one step, never cut in place and never gone', () => {
     const h = mkHome()
     ok(h.run(['install', '--yes']))
     const hooks = join(h.home, '.claude', 'hooks')
@@ -564,6 +568,107 @@ describe('D1858: a reinstall writes only what changes, and replaces that whole',
     ok(h.run(['install', '--yes']))
     expect(readFileSync(`${config}.treecontext-backup`, 'utf8'), 'the copy worth having is replaced by install\'s own output').toBe(first)
   }, 180_000)
+})
+
+// The platform is said to be Windows and the refusal is made here: what a
+// real Windows answers, and for how long, only a run there shows.
+describe('D1932: a refused rename never leaves the developer with neither file', () => {
+  const MINE = '# My own notes\nnever lose these\n'
+  const SETTINGS = JSON.stringify({ theme: 'dark', env: { MINE: '1' } })
+  const WRITERS: Array<[string, string, string, (file: string) => void, string]> = [
+    ['an instructions file', 'AGENTS.md', MINE, (f) => { upsertInstructions(f, false, false) }, 'treecontext'],
+    ['a settings file', 'settings.json', SETTINGS, (f) => { upsertClaudeSettingsHooks(f, false, '2.1.358') }, 'tc-stop'],
+    ['a hooks file of another client', 'hooks.json', '{"mine":1}', (f) => { writeAtomic(f, '{"mine":1,"new":2}', 0o600) }, '"new":2'],
+    ['ccr\'s configuration', 'config.json', '{"mine":1}', (f) => { applyWire({ configPath: f, content: '{"mine":1,"new":2}', backedUpTo: null } as Parameters<typeof applyWire>[0]) }, '"new":2'],
+  ]
+  /** One write over `seed` with the first `refusals` renames onto it refused: what was thrown, the renames tried, whether the file was ever gone at one, and what is left. */
+  function refused(platform: NodeJS.Platform, code: string, refusals: number, file: string, seed: string, act: (file: string) => void): { threw: string | undefined; tries: number; gone: boolean; left: string[]; text: string | null } {
+    const dir = mkdtempSync(join(tmpdir(), 'tc-r1-')); dirs.push(dir)
+    const path = join(dir, file)
+    writeFileSync(path, seed)
+    const real = fs.renameSync, was = Object.getOwnPropertyDescriptor(process, 'platform')!
+    let tries = 0, gone = false, threw: string | undefined
+    fs.renameSync = ((from: string, to: string) => {
+      if (to === path) {
+        tries++
+        if (!existsSync(path)) gone = true
+        if (tries <= refusals) throw Object.assign(new Error(`${code}: rename`), { code })
+      }
+      real(from, to)
+    }) as typeof fs.renameSync
+    syncBuiltinESMExports()
+    Object.defineProperty(process, 'platform', { ...was, value: platform })
+    try { act(path) } catch (e) { threw = (e as NodeJS.ErrnoException).code } finally {
+      Object.defineProperty(process, 'platform', was)
+      fs.renameSync = real
+      syncBuiltinESMExports()
+    }
+    return { threw, tries, gone, left: readdirSync(dir), text: existsSync(path) ? readFileSync(path, 'utf8') : null }
+  }
+
+  for (const [what, file, seed, act, sign] of WRITERS) {
+    it(`${what}, on Windows: refused once, the new text is there; refused every time, the old file is as it was and nothing is left beside it`, () => {
+      for (const code of ['EPERM', 'EACCES', 'EBUSY']) {
+        const once = refused('win32', code, 1, file, seed, act)
+        expect(once, code).toMatchObject({ threw: undefined, tries: 2, gone: false, left: [file] })
+        expect(once.text).toContain(sign)
+      }
+      const from = performance.now()
+      const always = refused('win32', 'EPERM', Infinity, file, seed, act)
+      expect(performance.now() - from, 'the tries are spread over about half a second').toBeGreaterThanOrEqual(600)
+      expect(always).toEqual({ threw: 'EPERM', tries: 6, gone: false, left: [file], text: seed })
+    })
+    it(`${what}: a refusal of another kind, or on another system, is not tried again, and the old file is as it was`, () => {
+      expect(refused('win32', 'ENOSPC', Infinity, file, seed, act)).toEqual({ threw: 'ENOSPC', tries: 1, gone: false, left: [file], text: seed })
+      expect(refused('linux', 'EPERM', Infinity, file, seed, act)).toEqual({ threw: 'EPERM', tries: 1, gone: false, left: [file], text: seed })
+    })
+  }
+
+  // `ccr wire --force` over a file that does not parse keeps the file under a
+  // name of its own first: no refusal, at whichever step, loses its text.
+  const BROKEN = '{ "mine": 1, ]'
+  function wiredOverBroken(refusals: number, before: (dir: string) => void = () => {}): { threw: string | undefined; files: Record<string, string> } {
+    const dir = mkdtempSync(join(tmpdir(), 'tc-r1-')); dirs.push(dir)
+    const cfg = join(dir, 'config.json')
+    writeFileSync(cfg, BROKEN)
+    const plan = planWire({ panePaths: ['/store/sidecar.json'], configPath: cfg, home: dir, force: true })
+    expect(plan.backedUpTo).toBe(`${cfg}.bak`)
+    before(dir)
+    const real = fs.renameSync, was = Object.getOwnPropertyDescriptor(process, 'platform')!
+    let tries = 0, threw: string | undefined
+    fs.renameSync = ((from: string, to: string) => {
+      if (++tries <= refusals) throw Object.assign(new Error('EBUSY: rename'), { code: 'EBUSY' })
+      real(from, to)
+    }) as typeof fs.renameSync
+    syncBuiltinESMExports()
+    Object.defineProperty(process, 'platform', { ...was, value: 'win32' })
+    try { applyWire(plan) } catch (e) { threw = (e as Error).message } finally {
+      Object.defineProperty(process, 'platform', was)
+      fs.renameSync = real
+      syncBuiltinESMExports()
+    }
+    return { threw, files: Object.fromEntries(readdirSync(dir).map((n) => [n, readFileSync(join(dir, n), 'utf8')])) }
+  }
+
+  it('ccr\'s configuration that does not parse, wired with --force: its text is kept whichever rename is refused', () => {
+    for (const refusals of [0, 1]) {
+      const { threw, files } = wiredOverBroken(refusals)
+      expect(threw, String(refusals)).toBeUndefined()
+      expect(Object.keys(files).sort(), String(refusals)).toEqual(['config.json', 'config.json.bak'])
+      expect(files['config.json.bak']).toBe(BROKEN)
+      expect(files['config.json']).toContain('/store/sidecar.json')
+    }
+    const always = wiredOverBroken(Infinity)
+    expect(always.threw).toContain('EBUSY')
+    expect(always.files).toEqual({ 'config.json': BROKEN, 'config.json.bak': BROKEN })
+  })
+
+  it('ccr\'s configuration that does not parse and cannot be kept aside: nothing is written, and the error says so', () => {
+    // Another program took the name between the look and the copy.
+    const { threw, files } = wiredOverBroken(0, (dir) => writeFileSync(join(dir, 'config.json.bak'), 'another\'s'))
+    expect(files).toEqual({ 'config.json': BROKEN, 'config.json.bak': 'another\'s' })
+    expect(threw).toMatch(/could not be kept aside as .*config\.json\.bak \(EEXIST\); nothing was written/)
+  })
 })
 
 describe('D1859: a broken global config.toml is kept, each one, and said', () => {

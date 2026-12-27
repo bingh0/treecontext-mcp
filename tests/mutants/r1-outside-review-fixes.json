@@ -1,0 +1,137 @@
+[
+ {
+  "name": "r1 D1932 [1]: the retry gives up at once",
+  "file": "src/server/rename-over.ts",
+  "find": "      if (wait === undefined) {",
+  "replace": "      if (wait === undefined || tried === 0) {",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "on Windows: refused once, the new text is there",
+  "note": "r1-outside-review-fixes, 2026-12-27; the outside review, claim 1"
+ },
+ {
+  "name": "r1 D1932 [2]: the old file is unlinked first on Windows, as before",
+  "file": "src/server/rename-over.ts",
+  "find": "  for (let tried = 0; ; tried++) {",
+  "replace": "  if (process.platform === 'win32') try { unlinkSync(file) } catch { /* not there */ }\n  for (let tried = 0; ; tried++) {",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "on Windows: refused once, the new text is there",
+  "note": "r1-outside-review-fixes, 2026-12-27; the outside review, claim 1"
+ },
+ {
+  "name": "r1 D1932 [3]: a refused rename leaves its temporary file",
+  "file": "src/server/rename-over.ts",
+  "find": "        try { unlinkSync(tmp) } catch { /* already gone, or held too */ }\n",
+  "replace": "        void unlinkSync\n",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a refusal of another kind, or on another system",
+  "note": "r1-outside-review-fixes, 2026-12-27; the outside review, claim 1"
+ },
+ {
+  "name": "r1 D1933 [1]: a worker's lane is compared with the entries' metadata, as before",
+  "file": "src/flat-store.ts",
+  "find": "workerLaneOf(this.db, named)?.sessionId === named ? named : null",
+  "replace": "workerLaneOf(this.db, named)?.sessionId === `${named}?` ? named : null",
+  "test": "tests/worker-lane-search.test.ts",
+  "filter": "a worker with no hooks",
+  "note": "r1-outside-review-fixes, 2026-12-27; the outside review, claim 4"
+ },
+ {
+  "name": "r1 D1933 [2]: every session's id is read as a lane",
+  "file": "src/flat-store.ts",
+  "find": "typeof named === 'string' && workerLaneOf(this.db, named)?.sessionId === named ? named : null",
+  "replace": "typeof named === 'string' ? named : null",
+  "test": "tests/worker-lane-search.test.ts",
+  "filter": "any other session's id",
+  "note": "r1-outside-review-fixes, 2026-12-27; the outside review, claim 4"
+ },
+ {
+  "name": "r1 D1933 [3]: the other keys of the filter are dropped with the lane's",
+  "file": "src/flat-store.ts",
+  "find": "Object.keys(beside).length > 0 ? beside : undefined",
+  "replace": "Object.keys(beside).length < 0 ? beside : undefined",
+  "test": "tests/worker-lane-search.test.ts",
+  "filter": "a worker with no hooks",
+  "note": "r1-outside-review-fixes, 2026-12-27; the outside review, claim 4"
+ },
+ {
+  "name": "r1 D1818 [1]: the line stands after a long input's full text, as before",
+  "file": "src/hooks/interrupt.ts",
+  "find": "  if (e.previewLen === null) return { content: e.content + added, indexLen: e.indexLen, previewLen: null }",
+  "replace": "  if (e.previewLen === null || e.previewLen > 0) return { content: e.content + added, indexLen: e.indexLen, previewLen: e.previewLen }",
+  "test": "tests/hooks/interrupt.test.ts",
+  "filter": "a stopped call whose input has",
+  "note": "r1-outside-review-fixes, 2026-12-27; the outside review, claim 3"
+ },
+ {
+  "name": "r1 D1818 [2]: the index boundary passes the cap by the line",
+  "file": "src/hooks/interrupt.ts",
+  "find": "Math.min(activeIndexCap('tool'), (e.indexLen ?? e.content.length) + added.length)",
+  "replace": "Math.max(0, (e.indexLen ?? e.content.length) + added.length)",
+  "test": "tests/hooks/interrupt.test.ts",
+  "filter": "a stopped call whose input has 9000",
+  "note": "r1-outside-review-fixes, 2026-12-27; the outside review, claim 3"
+ },
+ {
+  "name": "r1 D1860 [1]: the place's worktree is printed raw",
+  "file": "src/persistence/session-registry.ts",
+  "find": "\"${printedName(worktree, PRINTED_NAME_CHARS)}\"",
+  "replace": "\"${worktree}\"",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "the name of the worktree a fresh start runs in",
+  "note": "r1-outside-review-fixes, 2026-12-27; the outside review, claim 2"
+ },
+ {
+  "name": "r1 D1860 [2]: a fresh start's own lines print the worktree raw",
+  "file": "src/checkpoints.ts",
+  "find": "const shown = name ? printedName(name, PRINTED_NAME_CHARS) : null",
+  "replace": "const shown = name",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "the name of the worktree a fresh start runs in",
+  "note": "r1-outside-review-fixes, 2026-12-27; the outside review, claim 2"
+ },
+ {
+  "name": "r1 D1860 [3]: the lane's key is the cleaned name",
+  "file": "src/checkpoints.ts",
+  "find": "const own = name ? `worktree:${name}` : MAIN_LANE",
+  "replace": "const own = name ? `worktree:${printedName(name, PRINTED_NAME_CHARS)}` : MAIN_LANE",
+  "test": "tests/packet-printed-fields.test.ts",
+  "filter": "the name of the worktree a fresh start runs in",
+  "note": "r1-outside-review-fixes, 2026-12-27; the outside review, claim 2"
+ },
+ {
+  "name": "r1 marker: a refused rename leaves its temporary file, as before",
+  "file": "src/session-beacon.ts",
+  "find": "    try { unlinkSync(tmp) } catch { /* already gone, or held too */ }\n",
+  "replace": "    void 0\n",
+  "test": "tests/session-identity.test.ts",
+  "filter": "a marker whose rename is refused",
+  "note": "r1-outside-review-fixes, 2026-12-27; the outside review, claim 8"
+ },
+ {
+  "name": "r1 D1932 [4]: ccr's configuration that cannot be kept aside is replaced all the same",
+  "file": "src/server/ccr-pane.ts",
+  "find": "      throw new Error(`${target} could not be kept aside as ${outcome.backedUpTo} (${(err as NodeJS.ErrnoException).code ?? String(err)}); nothing was written. Run the command again, or move the file yourself first.`)\n",
+  "replace": "      void err\n",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "does not parse and cannot be kept aside",
+  "note": "r1-outside-review-fixes, after the review, 2026-12-27; F1"
+ },
+ {
+  "name": "r1 D1932 [5]: the tries follow each other with no wait",
+  "file": "src/server/rename-over.ts",
+  "find": "      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, wait)\n",
+  "replace": "      void wait\n",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "an instructions file, on Windows: refused once",
+  "note": "r1-outside-review-fixes, after the review, 2026-12-27; N4"
+ },
+ {
+  "name": "r1 D1933 [4]: a worker's client's own session is read as a lane",
+  "file": "src/flat-store.ts",
+  "find": "workerLaneOf(this.db, named)?.sessionId === named ? named : null",
+  "replace": "workerLaneOf(this.db, named) !== null ? named : null",
+  "test": "tests/worker-lane-search.test.ts",
+  "filter": "any other session's id",
+  "note": "r1-outside-review-fixes, after the review, 2026-12-27; N4"
+ }
+]
