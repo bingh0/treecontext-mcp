@@ -156,6 +156,8 @@ What the journal does not do yet, or does but has not been checked against a rec
 
 - **A search inside a run started with `treecontext run` finds only the run's opening line**, though its reply says it searched every lane of the run. Search the whole store (`scope: "all"`) or read the run with `treecontext_export` and `run`.
 
+- **A worker's session is not found by the id `treecontext run` prints.** `treecontext_export` with `session` and that `worker-...` id answers that no such session is registered, though the journal holds it. Read the worker by its client's own session id, or read its run with `treecontext_export` and `run`.
+
 - **A note can carry a mark that hides it from search.** A note written with metadata copied from another entry may carry that entry's own bookkeeping (a key that begins with `_`, such as `_index_len`); `treecontext_export` with its id still returns it.
 
 - **A configuration file install cannot parse is replaced by a fresh one.** The file as it was is kept beside it under a `.bak` name, so nothing is lost, but what you had configured in it is no longer in force until you put it back.
