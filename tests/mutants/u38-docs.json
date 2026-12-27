@@ -164,8 +164,8 @@
  {
   "name": "u38 docs [19]: going back does not say that doing nothing is safe",
   "file": "README.md",
-  "find": "  - **If you do nothing, the journal is safe.** Run `npm install -g\n    treecontext-mcp@beta` and beta.6 opens it again, with what was captured\n    in between.\n",
-  "replace": "",
+  "find": "**If you do nothing, the journal is safe.**",
+  "replace": "**If you do nothing:**",
   "test": "tests/release-notes-words.test.ts",
   "filter": "the README has the upgrade to beta.6",
   "note": "u38-docs; re-aimed 2026-12-27 at the owner's model of going back (D1931)"
@@ -191,8 +191,8 @@
  {
   "name": "u38 docs [22]: going back does not say that the sweep deletes the copy",
   "file": "README.md",
-  "find": "  - **`treecontext stores sweep` deletes the copy.** Doctor suggests it after\n    an upgrade: run it only once you will not go back.\n",
-  "replace": "",
+  "find": "**`treecontext stores sweep` deletes the copy.**",
+  "replace": "**`treecontext stores sweep` tidies up.**",
   "test": "tests/release-notes-words.test.ts",
   "filter": "the README has the upgrade to beta.6",
   "note": "u38-docs; re-aimed 2026-12-27 at the owner's model of going back (D1931)"

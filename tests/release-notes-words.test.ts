@@ -61,7 +61,8 @@ describe('the pages say what beta.6 does (u38-docs, the audit of 2026-12-24)', (
     // 54 is beta.5's schema: what a released store is at. 56 is beta.6's: until beta.6 is out it is the
     // newest the code has, so a migration added before then is told here; a later release's is not.
     const version = (JSON.parse(read('package.json')) as { version: string }).version
-    if (version === '0.1.0-beta.5') expect(maxSupportedVersion).toBe(56)
+    // At the bump to 0.1.0-beta.6 this read only beta.5 and so checked nothing (the mutant of the migrations' list survived).
+    if (version === '0.1.0-beta.5' || version === '0.1.0-beta.6') expect(maxSupportedVersion).toBe(56)
     expect(upgrade).toContain('moves from 54 to 56 the first time')
     expect(upgrade).toContain('copy `treecontext.db.pre-migration-v54.bak` beside it')
     for (const v of migrations.map((m) => m.version).filter((n) => n > 54 && n <= 56)) expect(upgrade).toContain(`Migration 0${v}`)
