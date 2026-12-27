@@ -1391,7 +1391,7 @@ index is a transcription, not a new decision.
 | How it works mechanically | [ARCHITECTURE.md](../ARCHITECTURE.md) |
 | The multi-user model | `tests/server/design/store-as-arbiter.md`, then `multi-user.md` |
 | The security contract | [docs/security.md](../docs/security.md) |
-| What 0.1 means | [docs/release-charter-0.1.md](../docs/release-charter-0.1.md) |
+| What 0.1 promises | [docs/what-0.1-promises.md](../docs/what-0.1-promises.md) (the owner's statement of 2026-12-27, D1930); the charter of 2026-08-12 is historical |
 | The spec methodology | `tests/journal/README.md` |
 | Session identity (and its v2) | [docs/session-identity.md](../docs/session-identity.md) |
 
@@ -1552,3 +1552,4 @@ newest lines had been prepended out of order.*
   says that a subagent's compaction leaves no recovery snapshot; the fence on the compaction lifecycle says whose
   compaction leaves one; no other constraint changed.
 - **2026-12-25** — the status reply is lighter and says what it listed, and the packet's line on the plan is shorter (D1844 to D1847, the owner's rulings of 2026-12-02; D1848 to D1850 for what the rulings left to the merge gates and the build): the two-kinds-of-checkpoint constraint, the main-checkout-as-a-lane and the record-authorises-nothing paragraphs and the three-outcomes constraint say so; no other constraint changed.
+- **2026-12-27** — what `0.1` promises is the owner's statement of the day (D1930, `docs/what-0.1-promises.md`): seven promises as the bare minimum, nine further surfaces promised beside them, Codex CLI and Antigravity CLI as the main client best effort; "Reading order" points there, and the charter of 2026-08-12 stays as history. No constraint changed.
