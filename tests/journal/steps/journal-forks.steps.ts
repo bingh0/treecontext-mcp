@@ -1164,8 +1164,10 @@ function isThisRelease(release: string): { ok: boolean; why: string } {
   const beta = (v: string): [string, number] | null => { const m = /^(.*-beta\.)(\d+)$/.exec(v); return m ? [m[1]!, Number(m[2])] : null }
   const a = beta(pkg)
   const b = beta(release)
-  const ok = a !== null && b !== null && a[0] === b[0] && b[1] === a[1] + 1
-  return { ok, why: `package.json is ${pkg}: the Given's ${release} is accepted only as this version or the beta after it (the release bumps package.json)` }
+  // An earlier beta of the same line is this build's too: what a release wired, every later one wires
+  // (found at the bump to 0.1.0-beta.6, where the Given's 0.1.0-beta.5 was refused as "not this build").
+  const ok = a !== null && b !== null && a[0] === b[0] && b[1] <= a[1] + 1
+  return { ok, why: `package.json is ${pkg}: the Given's ${release} is accepted only as this version, an earlier beta of its line, or the beta after it (the release bumps package.json)` }
 }
 
 // ── /fork and --fork-session: a copy (D887, D866, D868, D872) ─────────────
