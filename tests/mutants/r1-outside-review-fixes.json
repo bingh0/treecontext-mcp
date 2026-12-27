@@ -52,5 +52,23 @@
   "test": "tests/worker-lane-search.test.ts",
   "filter": "a worker with no hooks",
   "note": "r1-outside-review-fixes, 2026-12-27; the outside review, claim 4"
+ },
+ {
+  "name": "r1 D1818 [1]: the line stands after a long input's full text, as before",
+  "file": "src/hooks/interrupt.ts",
+  "find": "  if (e.previewLen === null) return { content: e.content + added, indexLen: e.indexLen, previewLen: null }",
+  "replace": "  if (e.previewLen === null || e.previewLen > 0) return { content: e.content + added, indexLen: e.indexLen, previewLen: e.previewLen }",
+  "test": "tests/hooks/interrupt.test.ts",
+  "filter": "a stopped call whose input has",
+  "note": "r1-outside-review-fixes, 2026-12-27; the outside review, claim 3"
+ },
+ {
+  "name": "r1 D1818 [2]: the index boundary passes the cap by the line",
+  "file": "src/hooks/interrupt.ts",
+  "find": "Math.min(activeIndexCap('tool'), (e.indexLen ?? e.content.length) + added.length)",
+  "replace": "Math.max(0, (e.indexLen ?? e.content.length) + added.length)",
+  "test": "tests/hooks/interrupt.test.ts",
+  "filter": "a stopped call whose input has 9000",
+  "note": "r1-outside-review-fixes, 2026-12-27; the outside review, claim 3"
  }
 ]

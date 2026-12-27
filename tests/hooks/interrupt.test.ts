@@ -25,6 +25,7 @@ import { gapLedgerPaths } from '../../src/hooks/gap-ledger.js'
 import { stagingHookOf } from '../../src/hooks/shared.js'
 import { CLI_TS, nodeTsArgs, sandboxedSpawnEnv } from '../helpers/cli-spawn.js'
 import { type CaptureWorld, openCaptureWorld, drainStaging, rawJournal } from '../journal/capture-harness.js'
+import { mcpOver, parseTool, type World } from '../journal/world.js'
 import { TS_ROOT, sleep } from '../journal/proc.js'
 import { clientTranscriptAsItStood, recordedSession, recordedTranscriptLines } from '../journal/standins.js'
 
@@ -183,6 +184,35 @@ describe("what the line's row and the entries keep", () => {
     expect(staged(w).map((r) => r['tool_use_id'])).toEqual(['c-rule', 'c-input', 'c-done', 'c-run', 'c-before', 'c-word', 'c-none'])
     for (const r of staged(w)) expect(line!.content).toContain(`(${String(r['tool_use_id'])})`)
   }, 60_000)
+
+  for (const size of [600, 9_000]) {
+    it(`a stopped call whose input has ${size} characters: the hit says it was stopped, those words find it, and its export holds the whole input (the recorded lines, the command alone made longer)`, async () => {
+      const w = await world()
+      const path = clientTranscriptAsItStood(w, VERSION, FILE)
+      const start = 'echo zebra; ', end = '; echo quagga'
+      const command = start + 'x'.repeat(size - start.length - end.length) + end
+      expect(LINES[1], 'the recorded call').toContain('"command":"sleep 40"')
+      writeFileSync(path, LINES.map((l, i) => `${i === 1 ? l.replaceAll('"command":"sleep 40"', `"command":"${command}"`) : l}\n`).join(''))
+      fire(w, at(w, CALL_TURN, path))
+      await drainStaging(w)
+      const said = 'Result: none. The turn was interrupted while this call was running (Claude Code\'s transcript says so); what it had done by then is not known.'
+      const id = rawJournal(w).find((r) => r.metadata['tool_use_id'] === CALL)!.nodeId
+      const client = await mcpOver(w as unknown as World)
+      const hitFor = async (query: string): Promise<{ content: string } | undefined> =>
+        (parseTool(await client.callTool({ name: 'treecontext_query', arguments: { query, scope: 'all', top_k: 20 } }))['results'] as Array<{ nodeId: string; content: string }>).find((h) => h.nodeId === id)
+      for (const words of ['zebra', 'what it had done by then is not known']) {
+        const hit = await hitFor(words)
+        expect(hit, words).toBeDefined()
+        expect(hit!.content, words).toContain(`\n${said}`)
+        expect(hit!.content, 'the hit shows the preview, not the whole input').not.toContain('quagga')
+      }
+      const [node] = parseTool(await client.callTool({ name: 'treecontext_export', arguments: { node_id: id } }))['nodes'] as Array<{ content: string }>
+      expect(node!.content).toContain(command)
+      expect(node!.content.split(said)).toHaveLength(2)
+      const row = staged(w).find((r) => r['tool_use_id'] === CALL)!
+      expect(row['index_len']).toBe(Math.min(8_000, String(row['content']).length))
+    }, 60_000)
+  }
 
   it('a result that lands later resolves the call\'s entry, both rows kept (a recorded success, its session and call id changed)', async () => {
     const w = await world()
