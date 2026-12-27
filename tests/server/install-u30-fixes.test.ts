@@ -613,7 +613,9 @@ describe('D1932: a refused rename never leaves the developer with neither file',
         expect(once, code).toMatchObject({ threw: undefined, tries: 2, gone: false, left: [file] })
         expect(once.text).toContain(sign)
       }
+      const from = performance.now()
       const always = refused('win32', 'EPERM', Infinity, file, seed, act)
+      expect(performance.now() - from, 'the tries are spread over about half a second').toBeGreaterThanOrEqual(600)
       expect(always).toEqual({ threw: 'EPERM', tries: 6, gone: false, left: [file], text: seed })
     })
     it(`${what}: a refusal of another kind, or on another system, is not tried again, and the old file is as it was`, () => {

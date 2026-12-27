@@ -87,7 +87,12 @@ describe('the call named for a worker\'s lane finds the worker\'s own entries (D
     expect(await by('worker-nobody')).toEqual([nobody])
     const client = (JSON.parse(rawAll<{ c: string }>(w, 'SELECT client_sessions AS c FROM session_registry WHERE session_id = ?', lane)[0]!.c) as Array<{ id: string }>)[0]!.id
     expect(client).not.toBe(lane)
+    // Never read as a lane of its own: a note whose metadata names it is found, one that stands under it and does not is not.
     expect(await by(client)).toEqual([])
+    const names = (await w.store!.insert(`${WORDS} of a note that names the client's session`, { metadata: { session_id: client } })).nodeId
+    const under = (await w.store!.insert(`${WORDS} of a note written in the client's session`, { metadata: { _cc_session_id: client } })).nodeId
+    expect(rawAll<{ id: string }>(w, 'SELECT node_id AS id FROM nodes WHERE session_key = ?', client).map((r) => r.id).sort()).toEqual([names, under].sort())
+    expect(await by(client)).toEqual([names])
     expect(await by(7)).toEqual([])
   }, 120_000)
 })

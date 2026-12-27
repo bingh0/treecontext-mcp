@@ -115,5 +115,23 @@
   "test": "tests/server/install-u30-fixes.test.ts",
   "filter": "does not parse and cannot be kept aside",
   "note": "r1-outside-review-fixes, after the review, 2026-12-27; F1"
+ },
+ {
+  "name": "r1 D1932 [5]: the tries follow each other with no wait",
+  "file": "src/server/rename-over.ts",
+  "find": "      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, wait)\n",
+  "replace": "      void wait\n",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "an instructions file, on Windows: refused once",
+  "note": "r1-outside-review-fixes, after the review, 2026-12-27; N4"
+ },
+ {
+  "name": "r1 D1933 [4]: a worker's client's own session is read as a lane",
+  "file": "src/flat-store.ts",
+  "find": "workerLaneOf(this.db, named)?.sessionId === named ? named : null",
+  "replace": "workerLaneOf(this.db, named) !== null ? named : null",
+  "test": "tests/worker-lane-search.test.ts",
+  "filter": "any other session's id",
+  "note": "r1-outside-review-fixes, after the review, 2026-12-27; N4"
  }
 ]
