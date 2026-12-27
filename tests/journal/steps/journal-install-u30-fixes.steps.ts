@@ -358,7 +358,7 @@ export const installU30FixesDefiner = (reg: Registry<InstallWorld>): void => {
     const changes = readFileSync(factsOf(w).log!, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { how: string; path: string; there: boolean })
     for (const f of factsOf(w).files!) {
       // Windows alone takes the old file away first.
-      expect(changes.filter((c) => c.path === f).map(({ how, there }) => ({ how, there })), f).toEqual([{ how: 'rename', there: process.platform !== 'win32' }])
+      expect(changes.filter((c) => c.path === f).map(({ how, there }) => ({ how, there })), f).toEqual([{ how: 'rename', there: true }])
     }
   })
 

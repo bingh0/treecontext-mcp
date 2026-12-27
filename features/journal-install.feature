@@ -1061,9 +1061,8 @@ Feature: Journal install — setup is auditable, reversible, and honest
     When install is run on it, and every change of a file is watched
     Then each hook script, the launcher and the settings file changed once, by another file taking its name, never opened and rewritten where it stood
     # A script cut short is an empty one for a moment, and an empty script
-    # exits 0: the event was lost with no gap mark. On Windows the old file
-    # goes a moment before the new one takes its name, since a rename onto a
-    # file that is there can fail.
+    # exits 0: the event was lost with no gap mark. It is so on Windows too
+    # (D1932): the old file is never taken away before the new one is there.
 
   @D1859 @D51
   Scenario: a second global config that does not parse takes nothing from the first, and install says where it is kept

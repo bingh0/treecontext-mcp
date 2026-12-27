@@ -28,10 +28,11 @@
 
 import {
   existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync,
-  renameSync, statSync, unlinkSync, writeFileSync,
+  renameSync, statSync, writeFileSync,
 } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
+import { renameOver } from './rename-over.js'
 import { SIDECAR_FILES, type PaneName } from './sidecar-blob.js'
 
 export type { PaneName }
@@ -486,19 +487,7 @@ export function applyWire(outcome: WireOutcome): void {
 
   const tmp = `${target}.tmp.${process.pid}`
   writeFileSync(tmp, outcome.content, { encoding: 'utf8', mode: 0o644 })
-  try {
-    // POSIX: atomic replace. The target is never absent for a window.
-    renameSync(tmp, target)
-  } catch {
-    // Windows: rename onto an existing file fails, so remove and retry —
-    // and if THAT fails, put the temp file back rather than leaving the
-    // operator with neither file.
-    try { unlinkSync(target) } catch { /* may not exist */ }
-    try {
-      renameSync(tmp, target)
-    } catch (e) {
-      try { unlinkSync(tmp) } catch { /* best effort */ }
-      throw e
-    }
-  }
+  // The target is never absent for a window, and a refused rename leaves it
+  // as it was: the operator never ends with neither file (D1932).
+  renameOver(tmp, target)
 }

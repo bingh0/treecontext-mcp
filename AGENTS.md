@@ -1236,7 +1236,8 @@ node dist/server/cli.js doctor      # after a build
 - Install writes a file only where its bytes change (`atomicWrite` compares,
   `writeOwnScript` for the launcher and the hook scripts, D1858) and replaces
   it by one rename: a hook may be starting while install runs, so never write
-  one of these in place, and never unlink first except on Windows. A new
+  one of these in place, and never unlink first, on Windows neither
+  (`renameOver`, src/server/rename-over.ts, D1932). A new
   write of install's goes through them and reports `unchanged` where they say
   nothing was written. A file install writes whole goes
   through `keepEditedCopy` first (D1762, D1890), which keeps a copy of one

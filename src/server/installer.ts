@@ -22,6 +22,7 @@ import { homedir, hostname } from 'node:os'
 import { join, dirname, basename, resolve, isAbsolute, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse as parseToml, stringify as stringifyToml } from 'smol-toml'
+import { renameOver } from './rename-over.js'
 import { SIDECAR_JOURNAL_FILE } from './sidecar-blob.js'
 import {
   CCR_MIN_VERSION, ccrConfigPath, ccrInstanceDirs, cycleHint, readCcrConfig,
@@ -764,15 +765,13 @@ function writeReplacing(filePath: string, content: string, mode?: number): void 
   writeFileSync(tmp, content, { mode: mode ?? keep ?? 0o644 })
   try {
     if (mode === undefined && keep !== undefined && process.platform !== 'win32') chmodSync(tmp, keep)
-    // On Windows a rename onto an existing file can fail, so there the old
-    // file goes first. Anywhere else the rename replaces it in one step, and
-    // no reader ever finds the file gone (D1858).
-    if (process.platform === 'win32') try { unlinkSync(filePath) } catch { /* may not exist yet */ }
-    renameSync(tmp, filePath)
   } catch (err) {
     try { unlinkSync(tmp) } catch { /* already gone */ }
     throw err
   }
+  // In one step on every system: no reader finds the file gone (D1858), and
+  // a refused rename leaves the old file as it was (D1932).
+  renameOver(tmp, filePath)
 }
 
 // ── JSON config merge ──────────────────────────────────────────────

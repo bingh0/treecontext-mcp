@@ -1,0 +1,29 @@
+[
+ {
+  "name": "r1 D1932 [1]: the retry gives up at once",
+  "file": "src/server/rename-over.ts",
+  "find": "      if (wait === undefined) {",
+  "replace": "      if (wait === undefined || tried === 0) {",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "on Windows: refused once, the new text is there",
+  "note": "r1-outside-review-fixes, 2026-12-27; the outside review, claim 1"
+ },
+ {
+  "name": "r1 D1932 [2]: the old file is unlinked first on Windows, as before",
+  "file": "src/server/rename-over.ts",
+  "find": "  for (let tried = 0; ; tried++) {",
+  "replace": "  if (process.platform === 'win32') try { unlinkSync(file) } catch { /* not there */ }\n  for (let tried = 0; ; tried++) {",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "on Windows: refused once, the new text is there",
+  "note": "r1-outside-review-fixes, 2026-12-27; the outside review, claim 1"
+ },
+ {
+  "name": "r1 D1932 [3]: a refused rename leaves its temporary file",
+  "file": "src/server/rename-over.ts",
+  "find": "        try { unlinkSync(tmp) } catch { /* already gone, or held too */ }\n",
+  "replace": "        void unlinkSync\n",
+  "test": "tests/server/install-u30-fixes.test.ts",
+  "filter": "a refusal of another kind, or on another system",
+  "note": "r1-outside-review-fixes, 2026-12-27; the outside review, claim 1"
+ }
+]
