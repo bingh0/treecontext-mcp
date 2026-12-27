@@ -25,5 +25,32 @@
   "test": "tests/server/install-u30-fixes.test.ts",
   "filter": "a refusal of another kind, or on another system",
   "note": "r1-outside-review-fixes, 2026-12-27; the outside review, claim 1"
+ },
+ {
+  "name": "r1 D1933 [1]: a worker's lane is compared with the entries' metadata, as before",
+  "file": "src/flat-store.ts",
+  "find": "workerLaneOf(this.db, named)?.sessionId === named ? named : null",
+  "replace": "workerLaneOf(this.db, named)?.sessionId === `${named}?` ? named : null",
+  "test": "tests/worker-lane-search.test.ts",
+  "filter": "a worker with no hooks",
+  "note": "r1-outside-review-fixes, 2026-12-27; the outside review, claim 4"
+ },
+ {
+  "name": "r1 D1933 [2]: every session's id is read as a lane",
+  "file": "src/flat-store.ts",
+  "find": "typeof named === 'string' && workerLaneOf(this.db, named)?.sessionId === named ? named : null",
+  "replace": "typeof named === 'string' ? named : null",
+  "test": "tests/worker-lane-search.test.ts",
+  "filter": "any other session's id",
+  "note": "r1-outside-review-fixes, 2026-12-27; the outside review, claim 4"
+ },
+ {
+  "name": "r1 D1933 [3]: the other keys of the filter are dropped with the lane's",
+  "file": "src/flat-store.ts",
+  "find": "Object.keys(beside).length > 0 ? beside : undefined",
+  "replace": "Object.keys(beside).length < 0 ? beside : undefined",
+  "test": "tests/worker-lane-search.test.ts",
+  "filter": "a worker with no hooks",
+  "note": "r1-outside-review-fixes, 2026-12-27; the outside review, claim 4"
  }
 ]

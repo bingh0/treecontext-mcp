@@ -10350,3 +10350,11 @@ D1932 2026-12-27 [I] amends D1858
   serves: N9
   touches: D1858 D53 D51
 # the outside review of the release of `0.1.0-beta.6`, claim 1, reproduced from source with the platform said to be Windows; `D1858`'s last clause rested on a rename that cannot replace a file on Windows, and Node's does; every release up to `0.1.0-beta.5` removed the old file first on every system; src/server/rename-over.ts `renameOver`; unit r1-outside-review-fixes
+
+D1933 2026-12-27 [I] amends D1928
+  resp:  the way to search a worker that `D1928` gives reaches every entry of the worker's lane, its notes, its checkpoints and its report as well as its captured calls: a search's `metadata_filter` whose `session_id` is the session of a worker the registry holds is read as that worker's lane, whatever key of an entry carries it; any other value of that key, a worker's client's own session among them, is compared with the entries' metadata as before [I]
+  ->     structural
+  sib:   none -- a search that answers nothing of a worker whose best entry the reply has just named is what this prevents, not a behaviour
+  serves: N39 N34
+  touches: D1928 D1912 D268 D1917
+# the outside review of the release of `0.1.0-beta.6`, claim 4, reproduced through the real ticket door: the call found 1 of 5 entries of a worker with hooks and 0 of 4 of one without; no release gave that call. For every session alike it would change what recorded searches return, which is not this unit's to decide; a worker whose rows a merge brought with no registration is still searched by the metadata alone; src/flat-store.ts `workerLaneNamed`; unit r1-outside-review-fixes

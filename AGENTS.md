@@ -1038,6 +1038,10 @@ node dist/server/cli.js doctor      # after a build
   a lane from `_writer` alone: a library row with no stamp in a worktree's
   session is the worktree's. The search's own-chapter seat reads the same
   lane; the search's scope does not
+- A `metadata_filter` `session_id` naming a registered worker's lane is read by
+  `nodes.session_key` (D1933, `workerLaneNamed` in flat-store.ts): the worker's
+  own writes carry `_cc_session_id`, its captured rows `session_id`. Never for
+  another session: that changes recorded searches and needs a ruling
 - A session-start event that names an `agent_id` is a subagent's compaction,
   never the session's start (D1881, `isSubagentsStart`): no registration,
   marker, packet, told-once line or recovery note, live and at the held
