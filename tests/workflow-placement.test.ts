@@ -164,6 +164,207 @@ describe('two workflows at once (two-workflows-at-once.ndjson, 2.1.328)', () => 
   }, 180_000)
 })
 
+describe('a stop whose path names a run with no launch on record, its lane standing in another run by counting (D669: never a guessed run)', () => {
+  // two-workflows-at-once with its first launch's hook left out until every
+  // subagent has stopped: the launch the store never took. The five starts
+  // then find one launch open, or are joined by it.
+  it('the lane goes back to waiting with that run as its candidate and its rows lose the wrong run; a stop that agrees changes nothing; the launch arriving later places it', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession(V, 'two-workflows-at-once.ndjson')
+    const [a, b] = launchesOf(events)
+    const late = events.findIndex((e) => e['hook_event_name'] === 'PostToolUse' && workflowLaunchOf(e['tool_name'], e['tool_response'])?.run === a.run)
+    const firstStop = events.findIndex((e) => e['hook_event_name'] === 'SubagentStop')
+    const lastStop = events.reduce((n, e, i) => (e['hook_event_name'] === 'SubagentStop' ? i : n), -1)
+    replayRecordedSession(w, events, { lines: (l) => l < firstStop && l !== late })
+    await drainStaging(w)
+    // All five stand in the one run on record, some by their start, one by its launch.
+    expect(new Set(regs(w).map((r) => r.workflow_run))).toEqual(new Set([b.run]))
+    expect(new Set(regs(w).map((r) => r.workflow_placed_by))).toEqual(new Set([PLACED_BY_START, PLACED_BY_LAUNCH]))
+    const by = new Map(regs(w).map((r) => [r.agent_id, r.workflow_placed_by]))
+    // Each event drained before the next: a lane's calls are rows of the wrong run before its stop.
+    const wrong = new Set<string>()
+    for (let i = firstStop; i <= lastStop; i++) {
+      replayRecordedSession(w, events, { lines: (l) => l === i })
+      if (events[i]!['hook_event_name'] === 'SubagentStop') continue
+      await drainStaging(w)
+      for (const x of rows<{ agent: string }>(w.dbPath!, "SELECT DISTINCT json_extract(metadata_json, '$._writer_agent_id') AS agent FROM nodes WHERE json_extract(metadata_json, '$._writer_run') = ?", b.run)) wrong.add(x.agent)
+    }
+    await drainStaging(w)
+    const named = new Map(events.filter((e) => e['hook_event_name'] === 'SubagentStop').map((e) => [String(e['agent_id']), workflowRunOfTranscriptPath(e['agent_transcript_path'])]))
+    const ofA = regs(w).filter((r) => named.get(r.agent_id) === a.run)
+    const ofB = regs(w).filter((r) => named.get(r.agent_id) === b.run)
+    expect([ofA.length, ofB.length]).toEqual([3, 2])
+    expect(ofA.every((r) => wrong.has(r.agent_id)), 'every lane of the lost launch had a row naming the other run before its stop').toBe(true)
+    for (const r of ofA) {
+      expect([r.workflow_run, r.workflow_wait, r.workflow_placed_by, r.workflow_restamp], r.agent_id).toEqual([null, 1, null, null])
+      expect(rows(w.dbPath!, 'SELECT workflow_candidates AS c FROM session_registry WHERE agent_id = ?', r.agent_id)).toEqual([{ c: JSON.stringify([a.run]) }])
+      const xs = laneRows(w, r.agent_id)
+      expect(xs.length).toBeGreaterThan(1)
+      for (const x of xs) expect([x.writer, x.run], r.agent_id).toEqual([`${WORKFLOW_SUBAGENT_TYPE}@${r.agent_id}`, null])
+    }
+    for (const r of ofB) {
+      expect([r.workflow_run, r.workflow_wait, r.workflow_placed_by], r.agent_id).toEqual([b.run, null, by.get(r.agent_id)])
+      for (const x of laneRows(w, r.agent_id)) expect([x.run, x.restamped]).toEqual([b.run, null])
+    }
+    expect(w.store!.runLanes(b.run)!.lanes.map((l) => l.agent_id).sort()).toEqual(ofB.map((r) => r.agent_id).sort())
+    expect(w.store!.runLanes(b.run)!.run_not_yet_known.lanes).toBe(0)
+    // The launch arrives at last: each is placed in it, by the path its stop named.
+    replayRecordedSession(w, events, { lines: (l) => l === late })
+    await drainStaging(w)
+    for (const r of regs(w).filter((x) => named.get(x.agent_id) === a.run)) {
+      expect([r.workflow_run, r.workflow_wait, r.workflow_placed_by], r.agent_id).toEqual([a.run, null, PLACED_BY_STOP_PATH])
+      for (const x of laneRows(w, r.agent_id)) expect(x.run, r.agent_id).toBe(a.run)
+    }
+    expect(w.store!.runLanes(a.run)!.lanes).toHaveLength(3)
+    expect(regs(w).filter((r) => r.workflow_run === b.run)).toHaveLength(2)
+  }, 180_000)
+
+  /** One session with wf_B launched and a lane in it, placed by `by`. */
+  async function inB(by: string | null): Promise<{ w: CaptureWorld; db: never; reg: () => unknown[] }> {
+    const w = world()
+    await openCaptureWorld(w)
+    const s = w.store!
+    s.openWorkflowRun({ sessionId: 's1', launch: { run: 'wf_B', taskId: 't-B', label: 'B', transcriptDir: null }, at: 10 })
+    registerSubagent(s.store.database as never, 's1', 'a1', WORKFLOW_SUBAGENT_TYPE, { worktree: null, branch: null, cwd: '/p', toplevel: null, commonDir: null }, 11)
+    s.store.database.prepare("UPDATE session_registry SET workflow_run = 'wf_B', workflow_wait = NULL, workflow_placed_by = ?, workflow_restamp = NULL WHERE agent_id = 'a1'").run(by)
+    return { w, db: s.store.database as never, reg: () => { const r = regs(w)[0]!; return [r.workflow_run, r.workflow_wait, r.workflow_placed_by, r.workflow_restamp] } }
+  }
+  const stopIn = (run: string): string => `/p/s1/subagents/workflows/${run}/agent-a1.jsonl`
+
+  it('only a join by counting gives way: a lane its stop\'s path or the client\'s run file placed keeps its run, one an earlier build joined with no word of how does not', async () => {
+    for (const by of [PLACED_BY_STOP_PATH, PLACED_BY_RUN_FILE]) {
+      const t = await inB(by)
+      expect(placeAtStop(t.db, 's1', 'a1', stopIn('wf_A'), 13)).toBeNull()
+      expect(t.reg(), by).toEqual(['wf_B', null, by, null])
+    }
+    for (const by of [PLACED_BY_START, PLACED_BY_LAUNCH, null]) {
+      const t = await inB(by)
+      expect(placeAtStop(t.db, 's1', 'a1', stopIn('wf_A'), 13)).toBeNull()
+      expect(t.reg(), String(by)).toEqual([null, 1, null, 13])
+      // The same stop again (a replay of it) changes nothing.
+      expect(placeAtStop(t.db, 's1', 'a1', stopIn('wf_A'), 14)).toBeNull()
+      expect(t.reg(), String(by)).toEqual([null, 1, null, 13])
+    }
+  })
+
+  it('a stop that agrees, or names no run, changes nothing', async () => {
+    const t = await inB(PLACED_BY_START)
+    for (const p of [stopIn('wf_B'), '/p/s1/subagents/agent-a1.jsonl', null]) {
+      expect(placeAtStop(t.db, 's1', 'a1', p, 13)).toBeNull()
+      expect(t.reg()).toEqual(['wf_B', null, PLACED_BY_START, null])
+    }
+  })
+
+  it('the launch landing between the stop\'s read of the launches and its write: the lane is placed in it, not left waiting', async () => {
+    const t = await inB(PLACED_BY_START)
+    const s = t.w.store!
+    let opened = false
+    const real = s.store.database
+    const staged = { prepare: (sql: string) => {
+      if (!opened && sql.startsWith('UPDATE session_registry SET workflow_run = NULL')) {
+        opened = true
+        s.openWorkflowRun({ sessionId: 's1', launch: { run: 'wf_A', taskId: 't-A', label: 'A', transcriptDir: null }, at: 12 })
+      }
+      return real.prepare(sql)
+    } }
+    expect(placeAtStop(staged as never, 's1', 'a1', stopIn('wf_A'), 13)).toBe('wf_A')
+    expect(opened).toBe(true)
+    expect(t.reg()).toEqual(['wf_A', null, PLACED_BY_STOP_PATH, 13])
+  })
+
+  // One workflow, its launch's hook left out until its subagents have
+  // stopped: nothing was open at their starts, so no join is undone.
+  for (const [file, launch, stopped] of [['workflow-1-subagent-1-call.ndjson', 10, 1], ['two-workflows-at-once.ndjson', -1, 5]] as const) {
+    it(`a subagent that stood in no run when it stopped waits for the run its stop names, and that run's launch, recorded later, places it (${file})`, async () => {
+      const w = world()
+      await openCaptureWorld(w)
+      const events = recordedSession(V, file)
+      const isLaunch = (e: Record<string, unknown>): boolean => e['hook_event_name'] === 'PostToolUse' && workflowLaunchOf(e['tool_name'], e['tool_response']) !== null
+      const late = events.flatMap((e, i) => (isLaunch(e) ? [i] : []))
+      if (launch !== -1) expect(late).toEqual([launch])
+      const lastStop = events.reduce((n, e, i) => (e['hook_event_name'] === 'SubagentStop' ? i : n), -1)
+      const named = new Map(events.filter((e) => e['hook_event_name'] === 'SubagentStop').map((e) => [String(e['agent_id']), workflowRunOfTranscriptPath(e['agent_transcript_path'])]))
+      expect(named.size).toBe(stopped)
+      replayRecordedSession(w, events, { lines: (l) => l <= lastStop && !late.includes(l) })
+      await drainStaging(w)
+      expect(regs(w)).toHaveLength(stopped)
+      for (const r of regs(w)) {
+        expect([r.workflow_run, r.workflow_wait], r.agent_id).toEqual([null, 1])
+        expect(rows(w.dbPath!, 'SELECT workflow_candidates AS c FROM session_registry WHERE agent_id = ?', r.agent_id)).toEqual([{ c: JSON.stringify([named.get(r.agent_id)]) }])
+      }
+      replayRecordedSession(w, events, { lines: (l) => late.includes(l) })
+      await drainStaging(w)
+      for (const r of regs(w)) {
+        expect([r.workflow_run, r.workflow_wait, r.workflow_placed_by, r.workflow_restamp], r.agent_id).toEqual([named.get(r.agent_id), null, PLACED_BY_STOP_PATH, null])
+        const xs = laneRows(w, r.agent_id)
+        expect(xs.length).toBeGreaterThan(0)
+        for (const x of xs) expect([x.writer, x.run], r.agent_id).toEqual([`${WORKFLOW_SUBAGENT_TYPE}@${r.agent_id}`, named.get(r.agent_id)])
+      }
+    }, 180_000)
+  }
+
+  /** a1 of s1, of a type, standing in no run: waiting with `candidates`, or not waiting (null). */
+  async function unplaced(type: string, wait: number | null, candidates: string[] | null): Promise<{ w: CaptureWorld; db: never; reg: () => unknown[]; candidates: () => unknown }> {
+    const t = await inB(null)
+    t.w.store!.store.database.prepare("UPDATE session_registry SET agent_type = ?, workflow_run = NULL, workflow_placed_by = NULL, workflow_wait = ?, workflow_candidates = ?, workflow_restamp = NULL WHERE agent_id = 'a1'")
+      .run(type, wait, candidates === null ? null : JSON.stringify(candidates))
+    return { ...t, candidates: () => JSON.parse(rows<{ c: string }>(t.w.dbPath!, "SELECT workflow_candidates AS c FROM session_registry WHERE agent_id = 'a1'")[0]!.c ?? 'null') }
+  }
+  const launchA = (w: CaptureWorld, session = 's1'): void => { w.store!.openWorkflowRun({ sessionId: session, launch: { run: 'wf_A', taskId: 't-A', label: 'A', transcriptDir: null }, at: 20 }) }
+
+  it('one that waits with another run among its candidates keeps that one and gains the run its stop names, whose launch places it', async () => {
+    const t = await unplaced(WORKFLOW_SUBAGENT_TYPE, 1, ['wf_B'])
+    expect(placeAtStop(t.db, 's1', 'a1', stopIn('wf_A'), 13)).toBeNull()
+    expect(t.candidates()).toEqual(['wf_B', 'wf_A'])
+    launchA(t.w)
+    expect(t.reg()).toEqual(['wf_A', null, PLACED_BY_STOP_PATH, 20])
+    expect(t.w.store!.runLanes('wf_B')!.run_not_yet_known.lanes).toBe(0)
+  })
+
+  it('a named type started with no workflow on record waits from its stop on; one the Agent tool named never does', async () => {
+    const t = await unplaced('limited3', null, null)
+    expect(placeAtStop(t.db, 's1', 'a1', stopIn('wf_A'), 13)).toBeNull()
+    expect(t.reg()).toEqual([null, 1, null, 13])
+    launchA(t.w)
+    expect(t.reg()).toEqual(['wf_A', null, PLACED_BY_STOP_PATH, 20])
+    const own = await unplaced('limited3', 0, null)
+    expect(placeAtStop(own.db, 's1', 'a1', stopIn('wf_A'), 13)).toBeNull()
+    expect(own.reg()).toEqual([null, 0, null, null])
+    launchA(own.w)
+    expect(own.reg()).toEqual([null, 0, null, null])
+  })
+
+  it('the client\'s run file placing the lane between the stop\'s read and its write: that placement stands, the stop clears only the run it read', async () => {
+    const t = await inB(PLACED_BY_START)
+    const real = t.w.store!.store.database
+    let moved = false
+    const staged = { prepare: (sql: string) => {
+      if (!moved && sql.startsWith('UPDATE session_registry SET workflow_run = NULL')) {
+        moved = true
+        real.prepare("UPDATE session_registry SET workflow_run = 'wf_C', workflow_placed_by = ? WHERE agent_id = 'a1'").run(PLACED_BY_RUN_FILE)
+      }
+      return real.prepare(sql)
+    } }
+    expect(placeAtStop(staged as never, 's1', 'a1', stopIn('wf_A'), 13)).toBeNull()
+    expect(moved).toBe(true)
+    expect(t.reg()).toEqual(['wf_C', null, PLACED_BY_RUN_FILE, null])
+  })
+
+  it('a launch places only what waits in its own session or one a /clear links to it: another session\'s lane waiting for a run of that id stays', async () => {
+    const t = await unplaced(WORKFLOW_SUBAGENT_TYPE, 1, ['wf_A'])
+    launchA(t.w, 's2')
+    expect(t.reg()).toEqual([null, 1, null, null])
+  })
+
+  it('a relaunch of a run on record places no waiting lane: what waits for that run was never named by a stop', async () => {
+    const t = await inB(null)
+    t.w.store!.store.database.prepare("UPDATE session_registry SET workflow_run = NULL, workflow_wait = 1, workflow_candidates = '[\"wf_B\"]', stopped_at = 12 WHERE agent_id = 'a1'").run()
+    t.w.store!.openWorkflowRun({ sessionId: 's1', launch: { run: 'wf_B', taskId: 't-B2', label: 'B', transcriptDir: null }, at: 20 })
+    expect(t.reg()).toEqual([null, 1, null, null])
+  })
+})
+
 describe('two workflows of one name, one stopped (two-workflows-one-name-one-stopped.ndjson, 2.1.328)', () => {
   const file = 'two-workflows-one-name-one-stopped.ndjson'
 

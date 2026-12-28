@@ -24,10 +24,12 @@ import { emptyJournal, type DoorWait } from './door-wait.js'
  * moment `at`: its session marked with the outage (so its later events wait
  * behind it, and a waiting mark never stands without the outage that set
  * it), the event kept as an outage's, `wait` the door's wait it met first,
- * if any. Returns how it was kept, as waitAtDoor.
+ * if any. `shape` `door`: its own row is staged already and only what the
+ * door does with it was refused (D1934: a workflow's launch), so the replay
+ * writes that part alone. Returns how it was kept, as waitAtDoor.
  */
 export function holdAtOutage(dbPath: string, input: Record<string, unknown>, o: {
-  hook: string; at: number; refusal: string; wait?: DoorWait | null; extra?: Record<string, unknown>
+  hook: string; at: number; refusal: string; shape?: 'whole' | 'door'; wait?: DoorWait | null; extra?: Record<string, unknown>
 }): 'whole' | 'cut' | 'not-kept' {
   const sessionId = String(input['session_id'])
   const id = markSessionOutage(dbPath, sessionId, o.refusal, Date.now())
@@ -35,7 +37,7 @@ export function holdAtOutage(dbPath: string, input: Record<string, unknown>, o: 
     schema: o.wait?.schema ?? null, namespace: o.wait?.namespace ?? namespaceIfReadable(dbPath, sessionId),
     outage: o.refusal, outageId: id, refused: true,
   }
-  return waitAtDoor(dbPath, input, { hook: o.hook, shape: 'whole', at: o.at, wait, ...(o.extra ? { extra: o.extra } : {}) })
+  return waitAtDoor(dbPath, input, { hook: o.hook, shape: o.shape ?? 'whole', at: o.at, wait, ...(o.extra ? { extra: o.extra } : {}) })
 }
 
 /** The namespace a session resolves to, read on one short connection; null

@@ -38,6 +38,7 @@ import { lockStore, killAndReap } from './journal/run-world.js'
 import { sandboxedSpawnEnv } from './helpers/cli-spawn.js'
 import { storesDirIn } from './helpers/home.js'
 import { join } from 'node:path'
+import { builtPackageRoot } from './helpers/built-package.js'
 import { openCaptureWorld, drainStaging, runHook, type CaptureWorld } from './journal/capture-harness.js'
 import { mcpOver, parseTool } from './journal/world.js'
 import {
@@ -1108,10 +1109,20 @@ describe('a run of an earlier turn still open when a new turn launches another (
 
 // ── 3. Best effort at size: every 2.1.328 session at once in one store ──
 
+/** One count read from the store. */
+const countIn = (path: string, q: string): number => {
+  const db = new DatabaseSync(path, { readOnly: true })
+  try { return Number((db.prepare(q).get() as { n: number }).n) } finally { db.close() }
+}
+
 describe('best effort at size (D665): every 2.1.328 recording\'s session writing at once into one store', () => {
   it.skipIf(!canHoldHooksAtBarrier())('every row of every session keeps its writer, lane, run and moment', async () => {
     const w = world()
     await openCaptureWorld(w)
+    // The hooks as users run them, compiled (tests/workflow-outage.test.ts
+    // holds the launch refused between its hook's two writes, D1934, which
+    // the source under tsx met here by its slowness alone).
+    const cli = join(builtPackageRoot(), 'dist', 'server', 'cli.js')
     // The workflow and Agent-tool sessions of 2.1.328, each its own session
     // id as recorded; the killed session is left out (its second session
     // starts in the same directory 20 s later, an order waves would break).
@@ -1122,12 +1133,17 @@ describe('best effort at size (D665): every 2.1.328 recording\'s session writing
       // The i-th event of every session, at once: one store, its sessions'
       // hooks contending for it together.
       const wave = sessions.filter((s) => i < s.events.length)
-      const fired = await replayEventsAtOnce(w, wave.map((s) => ({ events: s.events, line: i })))
+      const fired = await replayEventsAtOnce(w, wave.map((s) => ({ events: s.events, line: i })), { cli })
       wave.forEach((s, j) => keep(s, [fired[j]!]))
       if (i % 8 === 7) await drainStaging(w)
     }
     await drainStaging(w)
     const c = census(w, sessions)
+    // The launches the store refused at their second write, for the report:
+    // those kept beside the store and replayed, and those a gap says were lost.
+    const kept = countIn(w.dbPath!, "SELECT COUNT(*) AS n FROM held_events WHERE kind = 'door-event' AND json_extract(payload, '$.tool_name') = 'Workflow' AND json_extract(payload, '$.shape') = 'door'")
+    const lost = countIn(w.dbPath!, "SELECT COUNT(*) AS n FROM nodes WHERE json_extract(metadata_json, '$.source') = 'capture-gap'")
+    console.log(`[row-integrity] launches refused at their second write and kept: ${kept}; capture gaps: ${lost}; mismatches: ${c.mismatches.length}`)
     expect(c.mismatches).toEqual([])
     // The sizes, for the report: every agent's calls and summaries.
     expect(c.agents).toBeGreaterThan(30)

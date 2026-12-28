@@ -1,0 +1,146 @@
+[
+ {
+  "name": "r3 D1934 [1]: the refused launch writes a gap again",
+  "file": "src/hooks/post-tool-door.ts",
+  "find": "    if (!landed && admitsByWrite() && OUTAGE_RE.test(error)) {",
+  "replace": "    if (false as boolean) {",
+  "test": "tests/workflow-outage.test.ts",
+  "filter": "lock begun just after the row of the launch at line 4",
+  "note": "r3-launch-kept, 2026-12-28; DIAGNOSE-size-race, fix A"
+ },
+ {
+  "name": "r3 D1934 [2]: the kept launch waits whole, its call's row staged again",
+  "file": "src/hooks/post-tool-door.ts",
+  "find": "{ hook: 'post-tool-use', shape: 'door', at, refusal: error }",
+  "replace": "{ hook: 'post-tool-use', at, refusal: error }",
+  "test": "tests/workflow-outage.test.ts",
+  "filter": "lock begun just after the row of the launch at line 4",
+  "note": "r3-launch-kept, 2026-12-28; DIAGNOSE-size-race, fix A"
+ },
+ {
+  "name": "r3 D1934 [3]: a launch already in the store is kept to be opened again",
+  "file": "src/hooks/post-tool-door.ts",
+  "find": "    if (!landed && admitsByWrite() && OUTAGE_RE.test(error)) {",
+  "replace": "    if (admitsByWrite() && OUTAGE_RE.test(error)) {",
+  "test": "tests/workflow-outage.test.ts",
+  "filter": "later step of its hook meets the lock",
+  "note": "r3-launch-kept, 2026-12-28; DIAGNOSE-size-race, fix A"
+ },
+ {
+  "name": "r3 D669 [1]: the contradicting stop is ignored again",
+  "file": "src/workflow-runs.ts",
+  "find": "    if (reg.workflow_run === stopPath || launched.has(stopPath) || !joinedByCounting(reg.workflow_placed_by)) return null",
+  "replace": "    if (to === null) return null",
+  "test": "tests/workflow-placement.test.ts",
+  "filter": "the lane goes back to waiting with that run as its candidate",
+  "note": "r3-launch-kept, 2026-12-28; DIAGNOSE-size-race, fix B"
+ },
+ {
+  "name": "r3 D669 [2]: a lane a stop's path or a run file placed is cleared too",
+  "file": "src/workflow-runs.ts",
+  "find": "launched.has(stopPath) || !joinedByCounting(reg.workflow_placed_by)) return null",
+  "replace": "launched.has(stopPath)) return null",
+  "test": "tests/workflow-placement.test.ts",
+  "filter": "only a join by counting gives way",
+  "note": "r3-launch-kept, 2026-12-28; DIAGNOSE-size-race, fix B"
+ },
+ {
+  "name": "r3 D669 [3]: a launch landing beside the stop leaves the lane waiting",
+  "file": "src/workflow-runs.ts",
+  "find": "  if (!launchedRunsOf(db, sessionId).has(stopPath)) return null",
+  "replace": "  if (launched !== null) return null",
+  "test": "tests/workflow-placement.test.ts",
+  "filter": "the launch landing between the stop's read",
+  "note": "r3-launch-kept, 2026-12-28; DIAGNOSE-size-race, fix B"
+ },
+ {
+  "name": "r3 D669 [4]: the late launch places nothing",
+  "file": "src/flat-store.ts",
+  "find": "        if (launched) placeLanesAwaitingLaunch(",
+  "replace": "        if (false as boolean) placeLanesAwaitingLaunch(",
+  "test": "tests/workflow-placement.test.ts",
+  "filter": "the lane goes back to waiting with that run as its candidate",
+  "note": "r3-launch-kept, 2026-12-28; DIAGNOSE-size-race, fix B"
+ },
+ {
+  "name": "r3 D669 [5]: a relaunch places a lane that waits by counting",
+  "file": "src/workflow-runs.ts",
+  "find": "  if (db.prepare(`SELECT 1 FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ? AND task_id != ? LIMIT 1`).get(launch.run, launch.taskId) !== undefined) return\n",
+  "replace": "  // (no look at the earlier launches)\n",
+  "test": "tests/workflow-placement.test.ts",
+  "filter": "a relaunch of a run on record places no waiting lane",
+  "note": "r3-launch-kept, 2026-12-28; DIAGNOSE-size-race, fix B"
+ },
+ {
+  "name": "r3 D669 [6]: the wrong run stays on the rows drained before the stop",
+  "file": "src/workflow-runs.ts",
+  "find": "workflow_placed_by = NULL, workflow_wait = 1, workflow_restamp = ?${",
+  "replace": "workflow_placed_by = NULL, workflow_wait = 1, workflow_restamp = ? + NULL${",
+  "test": "tests/workflow-placement.test.ts",
+  "filter": "the lane goes back to waiting with that run as its candidate",
+  "note": "r3-launch-kept, 2026-12-28; DIAGNOSE-size-race, fix B"
+ },
+ {
+  "name": "r3 D669 [7]: a lane that stood in no run does not learn the run its stop names",
+  "file": "src/workflow-runs.ts",
+  "find": "  if (reg.workflow_run === null) markWaiting(db, reg.session_id, agentId, at, [stopPath])",
+  "replace": "  if (reg.workflow_run === null) return null",
+  "test": "tests/workflow-outage.test.ts",
+  "filter": "starts and stops before its launch is refused",
+  "note": "r3-launch-kept, 2026-12-28; review note N1"
+ },
+ {
+  "name": "r3 D669 [8]: a late launch places only a lane with no other candidate",
+  "file": "src/workflow-runs.ts",
+  "find": "        AND EXISTS (SELECT 1 FROM json_each(workflow_candidates) WHERE value = ?)`,\n  ).run(launch.run",
+  "replace": "        AND json_array_length(workflow_candidates) = 1 AND EXISTS (SELECT 1 FROM json_each(workflow_candidates) WHERE value = ?)`,\n  ).run(launch.run",
+  "test": "tests/workflow-placement.test.ts",
+  "filter": "keeps that one and gains the run its stop names",
+  "note": "r3-launch-kept, 2026-12-28; review note N1"
+ },
+ {
+  "name": "r3 D669 [9]: a named type that did not wait is left out at its stop",
+  "file": "src/workflow-runs.ts",
+  "find": "  if (reg.workflow_run === null) markWaiting(db, reg.session_id, agentId, at, [stopPath])",
+  "replace": "  if (reg.workflow_run === null) { if (db.prepare('SELECT 1 FROM session_registry WHERE agent_id = ? AND workflow_wait = 1').get(agentId) !== undefined) markWaiting(db, reg.session_id, agentId, at, [stopPath]) }",
+  "test": "tests/workflow-placement.test.ts",
+  "filter": "a named type started with no workflow on record",
+  "note": "r3-launch-kept, 2026-12-28; review note N1"
+ },
+ {
+  "name": "r3 D1934 [4]: a launch refused for itself is kept as an outage's",
+  "file": "src/hooks/post-tool-door.ts",
+  "find": "    if (!landed && admitsByWrite() && OUTAGE_RE.test(error)) {",
+  "replace": "    if (!landed && admitsByWrite() && error !== '') {",
+  "test": "tests/workflow-outage.test.ts",
+  "filter": "refuses for itself, no outage",
+  "note": "r3-launch-kept, 2026-12-28; review note N2"
+ },
+ {
+  "name": "r3 D1934 [5]: a replayed launch the store refuses is kept again, its replay taken for done",
+  "file": "src/hooks/post-tool-door.ts",
+  "find": "    if (!landed && admitsByWrite() && OUTAGE_RE.test(error)) {",
+  "replace": "    if (!landed && OUTAGE_RE.test(error)) {",
+  "test": "tests/workflow-outage.test.ts",
+  "filter": "whose replay the store refuses too",
+  "note": "r3-launch-kept, 2026-12-28; review note N2"
+ },
+ {
+  "name": "r3 D669 [10]: the stop clears a placement made since it read",
+  "file": "src/workflow-runs.ts",
+  "find": "WHERE session_id = ? AND agent_id = ? AND workflow_run = ?`,\n    ).run(at, ...(has",
+  "replace": "WHERE session_id = ? AND agent_id = ? AND ? IS NOT NULL`,\n    ).run(at, ...(has",
+  "test": "tests/workflow-placement.test.ts",
+  "filter": "the stop clears only the run it read",
+  "note": "r3-launch-kept, 2026-12-28; review note N3"
+ },
+ {
+  "name": "r3 D669 [11]: a launch places another session's waiting lane",
+  "file": "src/workflow-runs.ts",
+  "find": "WHERE session_id IN (${inList(sessions.length)}) AND workflow_wait = 1 AND workflow_run IS NULL AND workflow_candidates IS NOT NULL",
+  "replace": "WHERE (1 = 1 OR session_id IN (${inList(sessions.length)})) AND workflow_wait = 1 AND workflow_run IS NULL AND workflow_candidates IS NOT NULL",
+  "test": "tests/workflow-placement.test.ts",
+  "filter": "places only what waits in its own session",
+  "note": "r3-launch-kept, 2026-12-28; review note N3"
+ }
+]

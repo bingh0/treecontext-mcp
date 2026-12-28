@@ -1965,9 +1965,13 @@ export async function replayRecordedAtOnce(
 }
 
 /** replayRecordedAtOnce over events of several recordings: each pick is a
- *  line of its own recording, all held at the one barrier. */
+ *  line of its own recording, all held at the one barrier. `cli`: the CLI of
+ *  a compiled package (tests/helpers/built-package.ts builtPackageRoot), run
+ *  in place of the source under tsx: what a user's hooks run, and what a test
+ *  of many hooks at once must run, since tsx makes each several times slower
+ *  under Node 24 and so spends the hook's own budget. */
 export async function replayEventsAtOnce(
-  w: CaptureWorld, picks: ReadonlyArray<{ events: Array<Record<string, unknown>>; line: number }>, opts: { sessionId?: string } = {},
+  w: CaptureWorld, picks: ReadonlyArray<{ events: Array<Record<string, unknown>>; line: number }>, opts: { sessionId?: string; cli?: string } = {},
 ): Promise<ReplayedEvent[]> {
   if (!canHoldHooksAtBarrier()) throw new Error('replayRecordedAtOnce needs /proc/<pid>/syscall to hold its hooks at a barrier')
   const env = sandboxedSpawnEnv(w.home!, { TREECONTEXT_BINDINGS_FILE: join(w.home!, '.treecontext', 'bindings.json') })
@@ -1983,7 +1987,8 @@ export async function replayEventsAtOnce(
     for (const command of installedCommandsFor(payload)) {
       const dispatch = hookDispatchOf(command)
       if (dispatch === null) continue
-      const child = spawn(process.execPath, nodeTsArgs(CLI_TS, ['hook', dispatch, ...hookArgsOf(command)]), { env, cwd: TS_ROOT, stdio: ['pipe', 'pipe', 'pipe'] })
+      const hook = ['hook', dispatch, ...hookArgsOf(command)]
+      const child = spawn(process.execPath, opts.cli !== undefined ? [opts.cli, ...hook] : nodeTsArgs(CLI_TS, hook), { env, cwd: TS_ROOT, stdio: ['pipe', 'pipe', 'pipe'] })
       const run = { pick, line, payload, dispatch, child, stdout: '', stderr: '', exit: new Promise<number | null>((res) => { child.on('close', (code) => res(code)) }) }
       child.stdout!.setEncoding('utf8').on('data', (d: string) => { run.stdout += d })
       child.stderr!.setEncoding('utf8').on('data', (d: string) => { run.stderr += d })
