@@ -120,8 +120,16 @@ Asked by the owner before the release ("is all documentation up to date"), and f
   names Windows gives a held folder, and the teardown says what is left and which processes run. Flake record, row 14.
   Green on the next run.
 - **The size test on Node 24.16.0 is not noise.** It failed in runs 2, 4 and 5 and passed in 1 and 3; no other job has
-  failed it. It is the fault of row 13: reproduced locally, present at the tag `v0.1.0-beta.5`, not diagnosed. The
-  test was not changed, skipped or re-run until it passed. **Whether to release with that job red is the owner's.**
+  failed it. The test was not changed, skipped or re-run until it passed. **Diagnosed** by a second agent, with one
+  session's events in order and a lock placed by hand: a workflow's launch can be lost between its hook's two writes
+  (the hook's 7 seconds run out while it loads the journal's code, and a lock held at that instant fails the second
+  write, which is then dropped as a gap and not kept beside the store). Its subagents are then under no run, or, where
+  the session has a second workflow open, under the other one, which D669 says never happens. It is a fault of the
+  product, present at the tag `v0.1.0-beta.5`. The test's rig is what triggers it in CI: it runs the hooks from
+  source, five times slower under Node 24 than the built package, with which the test passes on Node 24 on one core.
+  By load alone a user needs 60 to 100 hooks at once on a core. Two fixes were tried and not built (the beta.7 list,
+  19f); one needs the owner's word, since it changes a decision a test pins. **Whether to release with that job red,
+  or to fix first, is the owner's.**
 
 ## The package
 
