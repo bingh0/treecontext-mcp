@@ -92,7 +92,8 @@ hand-written models, never the client's word.
   retention valve (archive → tombstone → delete, never destroy)
 - `src/persistence/` — SQLite/WAL layer: schema plus additive migrations,
   role-weighted FTS5 columns, zstd content codec, preview/index split,
-  staging table, store lock, backup
+  staging table, leases (leases.ts: who drains, who sweeps, whose namespace;
+  no lock file), backup
 - `src/server/server.ts` — the MCP server (official SDK v2,
   `@modelcontextprotocol/server`), 8 tools
 - `src/server/cli.ts` — CLI: serve, install/uninstall, doctor, init, hook,
@@ -802,8 +803,9 @@ node dist/server/cli.js doctor      # after a build
   the PostCompact hook stages the payload's `agent_id`, and `agent_type` with
   it only, never alone (`--agent` sets it on the session's own); the drain
   stamps it by `agentStampOf`, never `claude-code` with an id beside it. The
-  lane's search reads no such row (`LANE_OWN_KINDS`) and counts it with the
-  trail. A hit on any compaction summary is cut at
+  lane's search reads no such row (`LANE_OWN_KINDS`) and leaves it to the
+  trail, which a reply names and never counts (D1925). A hit on any
+  compaction summary is cut at
   `COMPACTION_SUMMARY_PREVIEW_CAP` by its kind, at the read (`summaryPartOf`,
   D1910), from where the summary begins after the client's `<analysis>` notes
   (`notesLengthOf`, src/compaction-preview.ts, D1911), both sides counted, in a
@@ -814,8 +816,9 @@ node dist/server/cli.js doctor      # after a build
   session (`workerLaneOf`), as it does the worker's other captures (not yet
   those of a worker run with `claude --agent`: a row with an agent type and no
   id is read as no worker's, a known gap); a side call
-  there stays `claude-code`. The starting session's search counts it in
-  `trails` by the worker's session (`worker_session`, D1913), never by the
+  there stays `claude-code`. The starting session's search leaves it out; a
+  reply that names the worker's lane names it by the worker's session
+  (`worker_session`, D1913, D1928), never by the
   agent id `worker`, which every worker bears. It is not the worker's own write
   (a damaged ticket's worker is not ended by it)
 - A compaction's summary is one entry, however late the client delivers it
@@ -1076,7 +1079,8 @@ node dist/server/cli.js doctor      # after a build
   window. A scoped relevance page of two or more keeps its last place,
   never the first by rule, for the newest of the lane's own live pointers
   that is not a bookmark and that the search matched, whatever other
-  pointer the page holds (`seatOrder`, `seatOwnChapter`; D1776, D1777): the
+  pointer the page holds (`seatOrder` in flat-store.ts, `seatLast` in
+  search-page.ts; D1776, D1777): the
   searching session's own /clear chain's first (`QueryOptions.laneSession`,
   named by the query tool), else the lane's. Never pick it by rank, and
   look past the candidate pool for every pointer preferred to the one the
