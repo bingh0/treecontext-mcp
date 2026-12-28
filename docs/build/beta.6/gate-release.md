@@ -47,6 +47,53 @@ third agent. Brief: `release/r1-outside-review-fixes.md`; hand-over and review b
   lane of the matrix is its first real run. What only that lane can show: whether a file a client or a scanner holds
   is released within the wait, and how a copy of a held file behaves.
 
+## The smoke test of the packed build
+
+`smoke-release.md`, on fd18b35b: no failure, no journal lost or damaged. The README's "Going back" was followed word for
+word, both ways, after a clean stop and after a killed server; the step that destroyed a journal on 2026-12-25 passes.
+Two of its sentences were made exact afterwards (what a bare `stores sweep` does; a folder with no `-v54` copy that this
+build never opened). One thing it saw is listed as known and not fixed: a handoff file can hold the full path of a
+worker's project folder (`_cwd`).
+
+## The matrix
+
+Three runs on three heads. Every fix it forced is in tests; no product code changed for it.
+
+| Run | Head | Linux, Node lts | Linux, Node 24.16.0 | Windows | macOS |
+|---|---|---|---|---|---|
+| 52144025882 | fd18b35b | green | green | **12 failed**, one cause | cancelled at the failure |
+| 52161129055, first attempt | 6cfd8a17 | green | **1 failed** | **1 failed** | cancelled at the failure |
+| 52161129055, failed jobs again | 6cfd8a17 | | green | green | **1 failed** (6225 passed) |
+| 52197438223 | f46ad49d | green | green | green | no runner assigned, twice |
+
+- **Windows, twelve tests** (`tests/hooks/subagent-compaction.test.ts`, one scenario of the orchestration shard): git
+  on Windows spells a checkout's top with forward slashes, and the tests compared it with the system's spelling. They
+  belong to units merged since the last matrix (u36, u41) and had never run on Windows. The helper that reads a
+  session's place now gives the top in the system's spelling (6cfd8a17). On the next run the assertions behind that
+  comparison ran on Windows for the first time, and passed.
+- **Windows, one test** (`tests/server/install-state.test.ts`, eight processes by twenty updates): one process gave up
+  after the 10 seconds install's record waits for its lock. The flake record's row 9, the product's limit, open for the
+  owner. Green on the next two runs.
+- **Linux on Node 24.16.0, one test** (`tests/row-integrity.test.ts`, "best effort at size", D665): rows of workflow
+  subagents with no run, and in one recording six naming the other of two runs. Reproduced here: Node 24 held to two
+  cores fails 3 of 3; with all cores, or under Node 26, it passes 9 of 9; **at the tag `v0.1.0-beta.5` under the same
+  squeeze it fails 2 of 2 the same way.** Not of this release; six more drains do not mend it; not diagnosed. The flake
+  record's row 13, and item 19f of the beta.7 list: the wrong-run case is against D669. Green on the next two runs.
+- **macOS, one test** (`tests/search-page-differential.test.ts`): 76 of 1437 recorded searches differed, every one an
+  adaptive search with the same page. The recording rounds a hit's score for two machines' arithmetic and did not round
+  the adaptive decision's `confidence`, a quotient of those scores. Rounded, and recorded again (f46ad49d): no page
+  changed; 115 records' hashes changed, every one an adaptive search; the 40 mutant rows aimed at that test all RED.
+- **macOS on f46ad49d did not run.** Both of its jobs were cancelled after fifteen minutes with "The job was not
+  acquired by Runner of type hosted even after multiple attempts", twice. So that one comparison's fix has not run on
+  macOS; everything else passed there on 6cfd8a17.
+
+## The package
+
+`npm run pack:beta` on f46ad49d: the release gate and scan clean; **the whole suite 357 files passed and 1 skipped,
+6261 tests passed and 6 skipped, 0 failed**; the build; `treecontext-mcp-0.1.0-beta.6.tgz`, 453 files, 5.4 MB unpacked,
+npm's shasum `e77de5368e2389b41672cd5cb8aedf41f38e7427`, sha256
+`5c0daf0cbaee2212be23a6231f60d7432e7be46542ab79fd9d44f0fcbc10c230`; the install smoke passes.
+
 ## Left as it is, and where it is written
 
 | What | Where |
