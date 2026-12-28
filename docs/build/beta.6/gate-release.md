@@ -64,7 +64,7 @@ Three runs on three heads. Every fix it forced is in tests; no product code chan
 | 52144025882 | fd18b35b | green | green | **12 failed**, one cause | cancelled at the failure |
 | 52161129055, first attempt | 6cfd8a17 | green | **1 failed** | **1 failed** | cancelled at the failure |
 | 52161129055, failed jobs again | 6cfd8a17 | | green | green | **1 failed** (6225 passed) |
-| 52197438223 | f46ad49d | green | green | green | no runner assigned, twice |
+| 52197438223 | f46ad49d | green | green | green | **green**, at the third attempt (no runner was assigned at the first two) |
 
 - **Windows, twelve tests** (`tests/hooks/subagent-compaction.test.ts`, one scenario of the orchestration shard): git
   on Windows spells a checkout's top with forward slashes, and the tests compared it with the system's spelling. They
@@ -83,9 +83,11 @@ Three runs on three heads. Every fix it forced is in tests; no product code chan
   adaptive search with the same page. The recording rounds a hit's score for two machines' arithmetic and did not round
   the adaptive decision's `confidence`, a quotient of those scores. Rounded, and recorded again (f46ad49d): no page
   changed; 115 records' hashes changed, every one an adaptive search; the 40 mutant rows aimed at that test all RED.
-- **macOS on f46ad49d did not run.** Both of its jobs were cancelled after fifteen minutes with "The job was not
-  acquired by Runner of type hosted even after multiple attempts", twice. So that one comparison's fix has not run on
-  macOS; everything else passed there on 6cfd8a17.
+- **macOS on f46ad49d.** Its test job was cancelled twice after fifteen minutes with "The job was not acquired by
+  Runner of type hosted even after multiple attempts" (GitHub's note: capacity constraints on its macOS arm64
+  runners), then ran and passed. **So every test job is green on f46ad49d, on all three systems.** Its package job
+  (build, pack and install the tarball on macOS) got no runner in four attempts and has not run on this head; it passed
+  on 6cfd8a17, and no packaged file changed since (only tests and a recording). The tag's own matrix runs it again.
 
 ## The package
 
