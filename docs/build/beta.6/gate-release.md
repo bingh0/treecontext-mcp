@@ -131,6 +131,40 @@ Asked by the owner before the release ("is all documentation up to date"), and f
   19f); one needs the owner's word, since it changes a decision a test pins. **Whether to release with that job red,
   or to fix first, is the owner's.**
 
+## Unit r3-launch-kept
+
+The owner's word on the one red job (2026-12-28): "fix first A". Branch `b6/r3-launch-kept`, built on Opus, reviewed
+on Opus MERGEABLE WITH NOTES, fixed by a third agent; the fix round then had a review of its own, because one of its
+commits went past what the first reviewer had tried: MERGE AS IT IS. Brief: `release/r3-launch-kept.md`; hand-over
+and first review beside this file.
+
+| Item | Verdict | In one line |
+|---|---|---|
+| A, a refused launch | MERGE | A workflow's launch that an outage refuses after its call's row landed waits beside the store and is replayed, where it was dropped with a gap (D1934 `[V]`, amends D1010) |
+| B, a stop that contradicts | MERGE | A subagent whose own stop names another run than the one it was joined to by counting goes back to "run not yet known", and its launch, recorded late, places it (D669) |
+| C, the size test's rig | MERGE | It runs the built package, as users do; with C taken out the test still passes with A and B, so C hides nothing |
+| D, the record | MERGE | The changelog, the flake record's row 13 (closed), item 19f of the beta.7 list, `AGENTS.md` |
+
+- **Read:** the three results, both reviews, the hand-over's two "For the owner" sections, and the changed lines of
+  `src/workflow-runs.ts` (`placeAtStop`, `placeLanesAwaitingLaunch`) and `src/hooks/post-tool-door.ts`. **Not read:**
+  the tests.
+- **The fault, before and after, by the first reviewer:** a lock of 9 seconds from a separate process, begun just
+  after the launch's own row is staged. On the base: 3 of 5 lanes in the wrong run and one gap (line 4), 2 of 5
+  (line 7). On the head: 5 of 5 right, no gap. Held too: a lock that outlasts the hook, both launches refused, a
+  launch delivered again, a replay failing five times (set aside once, one gap, no loop), a `/clear` while it waits.
+- **The size test under what failed in CI** (Node 24 held to two cores): 3 of 3 failed before; 3 of 3 pass with A and
+  B alone (7 to 12 launches refused each run, all kept, no gap); 3 of 3 pass with C too (none refused).
+- **Merged** in the trial worktree with no conflict (head 11901230). Typecheck, lint, release scan and release gate
+  clean. **The whole suite: 357 files passed and 1 skipped (it runs only when asked), 6279 tests passed and 6 skipped,
+  0 failed**, in 784 s. **Mutants of the unit's files and of every file a target depends on: 924 of 924 RED.**
+- **Left for beta.7** (the list, 19i to 19n): the words said while a launch waits speak of an upgrade; a launch lost
+  for good while a second workflow is open leaves its subagents counted in that workflow's "run not yet known" for
+  good; a subagent resumed while it waits; a report handed back after such a stop; a candidates column that is not
+  JSON; a test's title that says more than it checks; and a workflow's RESULT, which can be lost at its hook's second
+  write as the launch could.
+- **Not run by anyone:** Windows, macOS, a launch made by a subagent. The matrix on this head is the proof for the
+  job that failed.
+
 ## The package
 
 `npm run pack:beta` on e1986b00, after the documentation: the release gate and scan clean; **the whole suite 357 files
@@ -155,7 +189,9 @@ the product's code changed: the README, the documents, and one fixture's words. 
 1. **Should install say so when it replaces a line of its own that the developer edited** (a log redirection, a
    variable)? Today it says `[updated]`. D1854 calls the line treecontext's. *The builder recommends* saying it, as
    install does for an edited script, in beta.7. Not attacked.
-2. **D1932 and D1933** are `[I]`: the builder's, his to ratify. D1931 is his own.
+2. **D1932 and D1933** are `[I]`: the builder's, his to ratify. D1931 is his own. **D1934** is `[V]` on his "fix first A"; its wording of what option A is, is the drafter's.
 3. **The thirteen items of "Known in this build"** and the rest of `docs/beta7-list-2026-12-27.md` ship as they are.
 
-**The docket.** `[V]`: D1930 (what `0.1` promises), D1931 (going back). `[I]`: D1932, D1933.
+4. **A workflow's result can be lost as its launch could** (the run then stays open, with a gap). *The builder recommends* making it wait beside the store too, in beta.7. Not attacked.
+
+**The docket.** `[V]`: D1930 (what `0.1` promises), D1931 (going back), D1934 (a refused launch waits). `[I]`: D1932, D1933.
