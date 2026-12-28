@@ -25,5 +25,59 @@
   "test": "tests/workflow-outage.test.ts",
   "filter": "later step of its hook meets the lock",
   "note": "r3-launch-kept, 2026-12-28; DIAGNOSE-size-race, fix A"
+ },
+ {
+  "name": "r3 D669 [1]: the contradicting stop is ignored again",
+  "file": "src/workflow-runs.ts",
+  "find": "  if (reg.workflow_run === null || reg.workflow_run === stopPath || launched.has(stopPath) || !joinedByCounting(reg.workflow_placed_by)) return null",
+  "replace": "  if (to === null) return null",
+  "test": "tests/workflow-placement.test.ts",
+  "filter": "the lane goes back to waiting with that run as its candidate",
+  "note": "r3-launch-kept, 2026-12-28; DIAGNOSE-size-race, fix B"
+ },
+ {
+  "name": "r3 D669 [2]: a lane a stop's path or a run file placed is cleared too",
+  "file": "src/workflow-runs.ts",
+  "find": "launched.has(stopPath) || !joinedByCounting(reg.workflow_placed_by)) return null",
+  "replace": "launched.has(stopPath)) return null",
+  "test": "tests/workflow-placement.test.ts",
+  "filter": "only a join by counting gives way",
+  "note": "r3-launch-kept, 2026-12-28; DIAGNOSE-size-race, fix B"
+ },
+ {
+  "name": "r3 D669 [3]: a launch landing beside the stop leaves the lane waiting",
+  "file": "src/workflow-runs.ts",
+  "find": "  if (!launchedRunsOf(db, sessionId).has(stopPath)) return null",
+  "replace": "  if (launched !== null) return null",
+  "test": "tests/workflow-placement.test.ts",
+  "filter": "the launch landing between the stop's read",
+  "note": "r3-launch-kept, 2026-12-28; DIAGNOSE-size-race, fix B"
+ },
+ {
+  "name": "r3 D669 [4]: the late launch places nothing",
+  "file": "src/flat-store.ts",
+  "find": "        if (launched) placeLanesAwaitingLaunch(",
+  "replace": "        if (false as boolean) placeLanesAwaitingLaunch(",
+  "test": "tests/workflow-placement.test.ts",
+  "filter": "the lane goes back to waiting with that run as its candidate",
+  "note": "r3-launch-kept, 2026-12-28; DIAGNOSE-size-race, fix B"
+ },
+ {
+  "name": "r3 D669 [5]: a relaunch places a lane that waits by counting",
+  "file": "src/workflow-runs.ts",
+  "find": "  if (db.prepare(`SELECT 1 FROM ${WORKFLOW_LAUNCHES_TABLE} WHERE run = ? AND task_id != ? LIMIT 1`).get(launch.run, launch.taskId) !== undefined) return\n",
+  "replace": "  // (no look at the earlier launches)\n",
+  "test": "tests/workflow-placement.test.ts",
+  "filter": "a relaunch of a run on record places no waiting lane",
+  "note": "r3-launch-kept, 2026-12-28; DIAGNOSE-size-race, fix B"
+ },
+ {
+  "name": "r3 D669 [6]: the wrong run stays on the rows drained before the stop",
+  "file": "src/workflow-runs.ts",
+  "find": "workflow_placed_by = NULL, workflow_wait = 1, workflow_restamp = ?${",
+  "replace": "workflow_placed_by = NULL, workflow_wait = 1, workflow_restamp = ? + NULL${",
+  "test": "tests/workflow-placement.test.ts",
+  "filter": "the lane goes back to waiting with that run as its candidate",
+  "note": "r3-launch-kept, 2026-12-28; DIAGNOSE-size-race, fix B"
  }
 ]

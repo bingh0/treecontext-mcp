@@ -100,7 +100,7 @@ import {
   workflowRunCloseLine, workflowRunCloseReason, turnStartOf, OPENED_VIA_WORKFLOW, WORKFLOW_SUBAGENT_TYPE, WORKFLOW_LAUNCHES_TABLE, CLIENT_COMPLETED_STATUS, CLOSED_BY_WORKFLOW_RESULT,
   WORKFLOW_LABEL_KEY, WORKFLOW_TASK_KEY, WORKFLOW_LAUNCH_CALL_KEY, WORKFLOW_TRANSCRIPT_DIR_KEY, WORKFLOW_SESSION_TRANSCRIPT_KEY, CLIENT_STATUS_KEY, CLOSED_VIA_KEY,
   CLOSED_BY_WORKFLOW_FINISHING, WRITER_RUN_KEY, type WorkflowLaunch,
-  workflowLaneStateOf, markWaiting, placeFromRunFile, readRunFilesFor, waitingLanesOf, PLACED_BY_START, PLACED_BY_LAUNCH, runNamedAgainAt,
+  workflowLaneStateOf, markWaiting, placeLanesAwaitingLaunch, placeFromRunFile, readRunFilesFor, waitingLanesOf, PLACED_BY_START, PLACED_BY_LAUNCH, runNamedAgainAt,
 } from './workflow-runs.js'
 import { registryChainOf, hasWorkflowPlacement, registryHasColumn, clientFenceSql, fenceOpenedBy, clientKindLine, isFencedKind, landsAsSideCall, asSideCall, CLIENT_WRITER, CLIENT_SIDE_CALL_KIND, COMPACTION_SUMMARY_KIND } from './persistence/session-registry.js'
 import { countLineBoundsOf, withMovedHistory } from './fork-history-read.js'
@@ -2297,6 +2297,8 @@ export class FlatStore implements MemoryStore {
           `INSERT OR IGNORE INTO ${WORKFLOW_LAUNCHES_TABLE} (task_id, run, session_id, launched_at, launch_tool_use_id) VALUES (?, ?, ?, ?, ?)`,
         ).run(o.launch.taskId, o.launch.run, o.sessionId, o.at, o.launchCallId ?? null) as { changes?: number }
         launched = (r.changes ?? 0) > 0
+        // D669: a subagent of it that stopped before this launch was recorded.
+        if (launched) placeLanesAwaitingLaunch(this.db, { sessionId: o.sessionId, run: o.launch.run, taskId: o.launch.taskId }, o.at)
       }
       const existing = runOpenOf(this.db, this.treeId, o.launch.run)
       // D616, ratified by D625: a relaunch (a new launch of a run already
