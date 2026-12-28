@@ -112,6 +112,6 @@ npm's shasum `e77de5368e2389b41672cd5cb8aedf41f38e7427`, sha256
    variable)? Today it says `[updated]`. D1854 calls the line treecontext's. *The builder recommends* saying it, as
    install does for an edited script, in beta.7. Not attacked.
 2. **D1932 and D1933** are `[I]`: the builder's, his to ratify. D1931 is his own.
-3. **The eleven items of "Known in this build"** and the rest of `docs/beta7-list-2026-12-27.md` ship as they are.
+3. **The thirteen items of "Known in this build"** and the rest of `docs/beta7-list-2026-12-27.md` ship as they are.
 
 **The docket.** `[V]`: D1930 (what `0.1` promises), D1931 (going back). `[I]`: D1932, D1933.
