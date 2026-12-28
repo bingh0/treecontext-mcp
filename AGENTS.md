@@ -273,7 +273,10 @@ hand-written models, never the client's word.
   `placeAtStop`) or, at a run's result or a list dropping it, the client's
   run file of that run or another still joinable (`placeFromRunFile`)
   places it, by `placementOf` (a run the session launched; the path
-  outranks a join by counting; two files naming it place it nowhere); the
+  outranks a join by counting, and undoes one where the run it names has no
+  launch on record: the lane waits for that run, and its first launch,
+  recorded late, places it, `placeLanesAwaitingLaunch`; two files naming it
+  place it nowhere); the
   Agent tool naming a subagent (return, background launch, notification)
   ends its wait. Both signals are assumptions (D670): absent, nothing is
   placed. A waiting lane names the runs it may belong to
@@ -594,7 +597,9 @@ hand-written models, never the client's word.
   `src/persistence/outage.ts`, `src/persistence/held-marks.ts`,
   `src/persistence/pending-events.ts` — a hook learns from its own write
   that the store cannot be written, keeps the event whole beside the store,
-  and the drain replays it (D563 to D565, D588)
+  and the drain replays it (D563 to D565, D588); a workflow's launch refused
+  after its call's row landed is kept too, its door part alone (D1934), where
+  every other later refusal is a gap
 - `src/persistence/capture-seq.ts` — the capture sequence number that orders
   rows of one instant (migration 045, the owner's ruling of 2026-11-20)
 - `src/worker-starts.ts` — which lane started a `treecontext run` worker
