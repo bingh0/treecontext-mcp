@@ -57,7 +57,9 @@ worker's project folder (`_cwd`).
 
 ## The matrix
 
-Five runs on five heads. Every fix it forced is in tests; no product code changed for it. **The last run is green on every job but one: the tests on Linux under Node 24.16.0, where one test fails, the size test below, in three runs of five.**
+Six runs on six heads. **The last, 52360009956 on cad1ea6d (the head the package was built from), is green on all nine jobs**, its
+Windows and macOS tests at the second attempt. Before unit r3 one test failed on Linux under Node 24.16.0 in three
+runs of five, the size test below; r3 fixed the product's fault behind it. Every other fix the matrix forced is in tests.
 
 | Run | Head | Linux, Node lts | Linux, Node 24.16.0 | Windows | macOS |
 |---|---|---|---|---|---|
@@ -67,7 +69,8 @@ Five runs on five heads. Every fix it forced is in tests; no product code change
 | 52197438223 | f46ad49d | green | green | green | **green**, at the third attempt (no runner was assigned at the first two) |
 | 52237448936 | 8f75623f | green | **1 failed** | **2 failed** | green; its package job too, for the first time |
 | 52259335863 | 27794d84 | green | **1 failed** | green | green |
-| 52360009956 | cad1ea6d, with r3 | green | **green** | **1 failed** | no runner assigned to its tests; its package job green |
+| 52360009956, first attempt | cad1ea6d, with r3 | green | **green** | **1 failed** | no runner assigned to its tests; its package job green |
+| 52360009956, those two jobs again | cad1ea6d | | | green | green |
 
 - **Windows, twelve tests** (`tests/hooks/subagent-compaction.test.ts`, one scenario of the orchestration shard): git
   on Windows spells a checkout's top with forward slashes, and the tests compared it with the system's spelling. They
@@ -169,7 +172,8 @@ and first review beside this file.
 - **With r3, the job that failed is green** (run 52360009956): Linux under Node 24.16.0 passed, the size test with it.
   On Windows one other test failed in its cleanup, its assertions passed: closing the store took 14 seconds against a
   limit of 10 (flake record, row 15: the limit is the test's, the close is the database's own). macOS's test job got
-  no runner. Both jobs were run again.
+  no runner. Both jobs were run again, and both
+  passed; the slow close did not recur.
 
 ## The package
 
@@ -178,6 +182,38 @@ skipped, 6279 tests passed and 6 skipped, 0 failed**; the build; `treecontext-mc
 unpacked, npm's shasum `ce002456d9d79160800b3cedce01da7aa449e08e`, sha256
 `79d0aa73eca1d91c00921baeaaa3362c27ac9a19ce5adfbd3413fc01f1be7f72`; the install smoke passes. The two packages
 before it (of f46ad49d and of e1986b00) are replaced: the README changed, then r3 changed the product's code.
+
+## The smoke tests on real machines
+
+2026-12-28, the packed tarball (sha256 `79d0aa73...`) installed by the owner on two Linux machines, under the live
+Claude Code. No failure on either.
+
+- **The development machine.** The installed files are those of the tarball. The project's store went from schema 54 to
+  56 with all 22,483 entries of the copy made before it present, `quick_check` ok, no new capture gap. A workflow of two
+  subagents: the run opened and closed, both lanes placed at their start and ended with a summary, each note stamped
+  with its own subagent. A `/clear`: the old session ended with the reason "clear", the new one linked to it, the
+  packet's bookmark and its counts true against the store. The capture census of the cleared session: 33 of 33 calls
+  stored, 0 lost.
+- **The second machine.** 16 checks, reported by the agent there: a subagent, the ticket door with a real `claude -p`,
+  Esc, retention, and the migration of a store of 21,986 entries among them.
+- **Not exercised live on this build:** a compaction, real Codex CLI and Antigravity CLI sessions, r3's kept launch (no
+  store refused a write), going back on these machines.
+
+## The last check before the release
+
+2026-12-28. One agent was told to break the recommendation to release; a second, on the strongest model, judged what it
+left open.
+
+- **The twelve breaches of the beta.7 list's section 1 are all in `0.1.0-beta.5` already**, none is worse here, and each
+  is in the changelog. Ten were run on both builds, one at the classifier alone, one read.
+- **Going back and coming forward** were run on this package, on two stores, as the README says it.
+- **One thing beta.5 did better:** the report of a workflow's subagent, a briefed subagent or a `treecontext run` worker
+  was searched at a note's weight and is now at prose's (D1824), so it can fall off the first page. It was in the
+  judge's page and in gate 13 before the owner ruled to ship without the re-balance; the changelog did not say it, and
+  now does. The changelog is not in the package, so the package stands.
+- **npm's `latest`** moves to this build once the registry's copy is verified: a store this build has opened cannot be
+  opened by beta.5, which is what a bare install would otherwise fetch.
+- **The full difference between beta.5 and this build was not read again** by either.
 
 ## Left as it is, and where it is written
 
