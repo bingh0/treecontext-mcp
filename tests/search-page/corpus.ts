@@ -492,8 +492,11 @@ function roundScore(v: number): number {
 /**
  * A reply in the form two runs are compared in: node ids replaced by the
  * row's place in the store where `ordinals` is given (a generated journal's
- * ids are new at every build), every `similarity` rounded to twelve digits,
- * and nothing else touched: every hit, its order, its text, its window, the
+ * ids are new at every build), every `similarity` rounded to twelve digits
+ * and so the adaptive decision's `confidence`, which is a quotient of those
+ * scores (unrounded, it differed in its last digits on macOS's processors:
+ * the release matrix of 0.1.0-beta.6, 76 of 183 adaptive searches), and
+ * nothing else touched: every hit, its order, its text, its window, the
  * adaptive decision and every aside are in it.
  */
 export function canonical(replyText: string, ordinals?: ReadonlyMap<string, string>): string {
@@ -505,7 +508,7 @@ export function canonical(replyText: string, ordinals?: ReadonlyMap<string, stri
     if (Array.isArray(v)) return v.map(walk)
     if (v !== null && typeof v === 'object') {
       const out: Record<string, unknown> = {}
-      for (const [k, x] of Object.entries(v)) out[k] = k === 'similarity' && typeof x === 'number' ? roundScore(x) : walk(x)
+      for (const [k, x] of Object.entries(v)) out[k] = (k === 'similarity' || k === 'confidence') && typeof x === 'number' ? roundScore(x) : walk(x)
       return out
     }
     return v

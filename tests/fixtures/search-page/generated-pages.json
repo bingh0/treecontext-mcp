@@ -1143,39 +1143,39 @@
   },
   "[\"tool\",\"m2\",\"what was I working on, what was the next step\",{\"adaptive\":true}]": {
    "page": "#624@7.37211863789 #625@2.25749072853",
-   "sha": "ae9bd7cfc8434d6f"
+   "sha": "091e04fae99769c6"
   },
   "[\"tool\",\"m1\",\"what was I working on, what was the next step\",{\"adaptive\":true}]": {
    "page": "#624@7.37211863789 #625@2.25749072853 #628@9.40189945436 #627@9.14755635938 #629@9.14755635938 #621@7.75788487506 #626@1.80941711601",
-   "sha": "81c82a07f44be371"
+   "sha": "f0b1b5a28aba07a1"
   },
   "[\"tool\",\"w1\",\"what was I working on, what was the next step\",{\"adaptive\":true}]": {
    "page": "#630@7.57174923008 #631@8.32012206829",
-   "sha": "4fedbac0238baae8"
+   "sha": "8eb535ad37ffa586"
   },
   "[\"tool\",\"m2\",\"csrf token mismatch\",{\"adaptive\":true}]": {
    "page": "#634@5.06069299782 #637@4.7361194995",
-   "sha": "f6072cd1d9768341"
+   "sha": "b680c3e4ce6ec93d"
   },
   "[\"tool\",\"m1\",\"csrf token mismatch\",{\"adaptive\":true}]": {
    "page": "#181@12.1031021305 #171@11.1431692029 #602@11.1039658224",
-   "sha": "d968bd5dcc568b5f"
+   "sha": "9d9b5a683e681b66"
   },
   "[\"tool\",\"w1\",\"csrf token mismatch\",{\"adaptive\":true}]": {
    "page": "#543@10.7666829155 #62@10.4077383445",
-   "sha": "438aed2e04c51d30"
+   "sha": "1a385d03f836ef9a"
   },
   "[\"tool\",\"none\",\"csrf token mismatch\",{\"adaptive\":true}]": {
    "page": "#181@12.1031021305",
-   "sha": "478163eae31805ce"
+   "sha": "1ca2d943f400238c"
   },
   "[\"tool\",\"sub:m2:a3:Explore\",\"gasket amber tiebreak\",{\"adaptive\":true}]": {
    "page": "#625@5.94888229126",
-   "sha": "9099050a562038b7"
+   "sha": "47b2e48ae658f90e"
   },
   "[\"tool\",\"m2\",\"omega zephyr plan step\",{\"adaptive\":true}]": {
    "page": "#625@9.16951353085",
-   "sha": "625a0af0e1b59297"
+   "sha": "af11ee15e492564d"
   },
   "[\"tool\",\"sub:w1:a4:reviewer\",\"doctor table\",{\"adaptive\":true}]": {
    "page": "#178@2.21582988283",
@@ -1183,59 +1183,59 @@
   },
   "[\"tool\",\"m1\",\"report review lane placement registry\",{\"adaptive\":true}]": {
    "page": "#489@12.2063681013",
-   "sha": "b628187b38650e2e"
+   "sha": "0c760a999a1ef7ae"
   },
   "[\"tool\",\"w1\",\"the next step\",{\"adaptive\":true}]": {
    "page": "#590@1.87203194174 #599@1.7443959806 #630@1.46713772309 #631@1.74306183283",
-   "sha": "34ca6775fd7b989d"
+   "sha": "d87ea67e66202a07"
   },
   "[\"tool\",\"u1\",\"zzpool\",{\"adaptive\":true}]": {
    "page": "#674@2.97362475865 #721@1.28797815592 #675@2.89306496227",
-   "sha": "9d1d28e0c053e621"
+   "sha": "53e0582d9998c32a"
   },
   "[\"tool\",\"none\",\"entry r23 csrf\",{\"adaptive\":true}]": {
    "page": "#331@4.53486329668 #389@4.46481501554 #181@4.39689783361 #271@4.39689783361",
-   "sha": "c7e8455cd08d3525"
+   "sha": "0c62c8232c09b7ca"
   },
   "[\"tool\",\"m2\",\"what was I working on, what was the next step\",{\"adaptive\":true,\"adaptive_max\":4}]": {
    "page": "#624@7.37211863789 #625@2.25749072853",
-   "sha": "9e2fe0750987480a"
+   "sha": "739a31c867b2d65a"
   },
   "[\"tool\",\"m1\",\"what was I working on, what was the next step\",{\"adaptive\":true,\"adaptive_max\":4}]": {
    "page": "#624@7.37211863789 #625@2.25749072853 #626@1.80941711601",
-   "sha": "597bb40759d45e2d"
+   "sha": "5b7ac874880d03eb"
   },
   "[\"tool\",\"w1\",\"what was I working on, what was the next step\",{\"adaptive\":true,\"adaptive_max\":4}]": {
    "page": "#630@7.57174923008 #631@8.32012206829",
-   "sha": "fdd3d37f279fa88f"
+   "sha": "91fb3ecaadc829b5"
   },
   "[\"tool\",\"m2\",\"csrf token mismatch\",{\"adaptive\":true,\"adaptive_max\":4}]": {
    "page": "#634@5.06069299782 #637@4.7361194995",
-   "sha": "f6072cd1d9768341"
+   "sha": "b680c3e4ce6ec93d"
   },
   "[\"tool\",\"m1\",\"csrf token mismatch\",{\"adaptive\":true,\"adaptive_max\":4}]": {
    "page": "#181@12.1031021305",
-   "sha": "da52fa87c6b5a5e3"
+   "sha": "6f7d2d5edd157242"
   },
   "[\"tool\",\"w1\",\"csrf token mismatch\",{\"adaptive\":true,\"adaptive_max\":4}]": {
    "page": "#543@10.7666829155 #62@10.4077383445",
-   "sha": "dd280ec384b440cd"
+   "sha": "14bd5cdef29a65cb"
   },
   "[\"tool\",\"w1\",\"retention valve archive tombstone evict budget\",{\"adaptive\":true,\"adaptive_max\":4}]": {
    "page": "#510@16.0646542982 #239@15.4411448896",
-   "sha": "ef57446592fd8523"
+   "sha": "b2399ad69cb059cd"
   },
   "[\"tool\",\"u1\",\"omega zephyr plan step\",{\"adaptive\":true,\"adaptive_max\":4}]": {
    "page": "#625@9.16951353085",
-   "sha": "03f170d0e2e6e735"
+   "sha": "0d99a88a16670d5a"
   },
   "[\"tool\",\"none\",\"report review lane placement registry\",{\"adaptive\":true,\"adaptive_max\":4}]": {
    "page": "#479@12.5567736063 #489@12.2063681013",
-   "sha": "55d9460f54886dd3"
+   "sha": "fc1f0ca163ec52b5"
   },
   "[\"tool\",\"sub:m2:a3:Explore\",\"the next step\",{\"adaptive\":true,\"adaptive_max\":4}]": {
    "page": "#624@1.47120996195 #625@1.11342482086 #626@0.594083176192",
-   "sha": "6575a35cb00d1897"
+   "sha": "105f7ac558f86022"
   },
   "[\"tool\",\"m2\",\"r17\",{\"adaptive\":true,\"adaptive_max\":4}]": {
    "page": "",
@@ -1255,47 +1255,47 @@
   },
   "[\"tool\",\"m2\",\"what was I working on, what was the next step\",{\"adaptive\":true,\"top_k\":5,\"adaptive_max\":12}]": {
    "page": "#624@7.37211863789 #625@2.25749072853",
-   "sha": "daae018d31a28ccd"
+   "sha": "b942ee973dc0b110"
   },
   "[\"tool\",\"m1\",\"what was I working on, what was the next step\",{\"adaptive\":true,\"top_k\":5,\"adaptive_max\":12}]": {
    "page": "#624@7.37211863789 #625@2.25749072853 #628@9.40189945436 #627@9.14755635938 #629@9.14755635938 #621@7.75788487506 #626@1.80941711601",
-   "sha": "7aec8c2b4c726144"
+   "sha": "6f5bccb19f5e44c3"
   },
   "[\"tool\",\"w1\",\"what was I working on, what was the next step\",{\"adaptive\":true,\"top_k\":5,\"adaptive_max\":12}]": {
    "page": "#630@7.57174923008 #631@8.32012206829",
-   "sha": "dd3f08797a6e5eb4"
+   "sha": "c4820cebac3613a3"
   },
   "[\"tool\",\"none\",\"what was I working on, what was the next step\",{\"adaptive\":true,\"top_k\":5,\"adaptive_max\":12}]": {
    "page": "#630@7.57174923008 #624@7.37211863789 #625@2.25749072853 #628@9.40189945436 #627@9.14755635938 #629@9.14755635938 #631@8.32012206829 #621@7.75788487506 #622@7.26746372915",
-   "sha": "229857deb8c35e30"
+   "sha": "fbe1cd2ef1a557e1"
   },
   "[\"tool\",\"m2\",\"csrf token mismatch\",{\"adaptive\":true,\"top_k\":5,\"adaptive_max\":12}]": {
    "page": "#634@5.06069299782 #637@4.7361194995",
-   "sha": "f6072cd1d9768341"
+   "sha": "b680c3e4ce6ec93d"
   },
   "[\"tool\",\"m1\",\"csrf token mismatch\",{\"adaptive\":true,\"top_k\":5,\"adaptive_max\":12}]": {
    "page": "#181@12.1031021305 #171@11.1431692029 #602@11.1039658224 #610@10.5798873898 #20@10.1810495928",
-   "sha": "861a0bb317a3c5d3"
+   "sha": "c634ff3254b2aa26"
   },
   "[\"tool\",\"w1\",\"csrf token mismatch\",{\"adaptive\":true,\"top_k\":5,\"adaptive_max\":12}]": {
    "page": "#543@10.7666829155 #62@10.4077383445",
-   "sha": "349181a979a559cf"
+   "sha": "8e07d88272121817"
   },
   "[\"tool\",\"sub:m2:a3:Explore\",\"retention valve archive tombstone evict budget\",{\"adaptive\":true,\"top_k\":5,\"adaptive_max\":12}]": {
    "page": "#268@5.66745921454 #76@5.60177088157 #187@5.20828867617",
-   "sha": "e89bd2d314ce2b09"
+   "sha": "a687bd5cfaf557ab"
   },
   "[\"tool\",\"m2\",\"gasket amber tiebreak\",{\"adaptive\":true,\"top_k\":5,\"adaptive_max\":12}]": {
    "page": "#625@5.94888229126",
-   "sha": "9099050a562038b7"
+   "sha": "47b2e48ae658f90e"
   },
   "[\"tool\",\"sub:w1:a4:reviewer\",\"omega zephyr plan step\",{\"adaptive\":true,\"top_k\":5,\"adaptive_max\":12}]": {
    "page": "#642@4.63744681061",
-   "sha": "f624fd9fc672ff7b"
+   "sha": "b62d231ec19a6fc2"
   },
   "[\"tool\",\"m1\",\"doctor table\",{\"adaptive\":true,\"top_k\":5,\"adaptive_max\":12}]": {
    "page": "#259@10.0935343358 #657@9.04950151465 #658@8.62935871338 #660@8.62935871338 #250@8.43122140428 #623@7.89098374134 #220@7.7402211057 #659@7.5752266923 #569@6.98006454421",
-   "sha": "e85b41d87692c983"
+   "sha": "bc739bb9bcee8b80"
   },
   "[\"tool\",\"w1\",\"nothingmatchesthisword\",{\"adaptive\":true,\"top_k\":5,\"adaptive_max\":12}]": {
    "page": "",
@@ -1311,7 +1311,7 @@
   },
   "[\"tool\",\"sub:m2:a3:Explore\",\"journal entry\",{\"adaptive\":true,\"top_k\":5,\"adaptive_max\":12}]": {
    "page": "#508@2.97325958802e-7 #187@2.90028212183e-7 #397@2.83080123879e-7",
-   "sha": "421ba4883298e5cf"
+   "sha": "38d6fa4d2d8d2e02"
   },
   "[\"tool\",\"m2\",\"what was I working on, what was the next step\",{\"adaptive\":true,\"recency_weight\":0.25}]": {
    "page": "#625@2.25749072853 #624@7.37211863789 #626@1.80941711601",
@@ -1367,35 +1367,35 @@
   },
   "[\"tool\",\"m2\",\"what was I working on, what was the next step\",{\"adaptive\":true,\"sort_by\":\"chronological\"}]": {
    "page": "#624@7.37211863789 #629@9.14755635938",
-   "sha": "02c34d19197875e4"
+   "sha": "49768e0e94765e46"
   },
   "[\"tool\",\"m1\",\"what was I working on, what was the next step\",{\"adaptive\":true,\"sort_by\":\"chronological\"}]": {
    "page": "#621@7.75788487506 #622@7.26746372915 #623@6.98175439867 #624@7.37211863789 #627@9.14755635938 #628@9.40189945436 #629@9.14755635938",
-   "sha": "e4efb00439128380"
+   "sha": "f0a7f1f7931c6ee1"
   },
   "[\"tool\",\"w1\",\"what was I working on, what was the next step\",{\"adaptive\":true,\"sort_by\":\"chronological\"}]": {
    "page": "#630@7.57174923008 #631@8.32012206829",
-   "sha": "4fedbac0238baae8"
+   "sha": "8eb535ad37ffa586"
   },
   "[\"tool\",\"m2\",\"csrf token mismatch\",{\"adaptive\":true,\"sort_by\":\"chronological\"}]": {
    "page": "#634@5.06069299782 #637@4.7361194995",
-   "sha": "f6072cd1d9768341"
+   "sha": "b680c3e4ce6ec93d"
   },
   "[\"tool\",\"m1\",\"csrf token mismatch\",{\"adaptive\":true,\"sort_by\":\"chronological\"}]": {
    "page": "#602@11.1039658224 #171@11.1431692029 #181@12.1031021305",
-   "sha": "cf02acca526af731"
+   "sha": "e18e19cbc75cb7e1"
   },
   "[\"tool\",\"w1\",\"csrf token mismatch\",{\"adaptive\":true,\"sort_by\":\"chronological\"}]": {
    "page": "#543@10.7666829155 #62@10.4077383445",
-   "sha": "438aed2e04c51d30"
+   "sha": "1a385d03f836ef9a"
   },
   "[\"tool\",\"sub:m2:a3:Explore\",\"csrf token mismatch\",{\"adaptive\":true,\"sort_by\":\"chronological\"}]": {
    "page": "#634@5.06069299782 #637@4.7361194995",
-   "sha": "f6072cd1d9768341"
+   "sha": "b680c3e4ce6ec93d"
   },
   "[\"tool\",\"m2\",\"retention valve archive tombstone evict budget\",{\"adaptive\":true,\"sort_by\":\"chronological\"}]": {
    "page": "#187@5.20828867617 #268@5.66745921454 #76@5.60177088157",
-   "sha": "d486bbd4c98dd3a2"
+   "sha": "d162840396afa111"
   },
   "[\"tool\",\"sub:w1:a4:reviewer\",\"gasket amber tiebreak\",{\"adaptive\":true,\"sort_by\":\"chronological\"}]": {
    "page": "#642@2.66095364685",
@@ -1403,31 +1403,31 @@
   },
   "[\"tool\",\"m1\",\"omega zephyr plan step\",{\"adaptive\":true,\"sort_by\":\"chronological\"}]": {
    "page": "#625@9.16951353085",
-   "sha": "ce602e9e275b9715"
+   "sha": "8575227cab94ca8c"
   },
   "[\"tool\",\"w1\",\"report review lane placement registry\",{\"adaptive\":true,\"sort_by\":\"chronological\"}]": {
    "page": "#479@12.5567736063",
-   "sha": "0e1f97f462f9a749"
+   "sha": "bd0a4c2c1de66cb8"
   },
   "[\"tool\",\"u1\",\"the next step\",{\"adaptive\":true,\"sort_by\":\"chronological\"}]": {
    "page": "#322@1.94879346574 #590@1.87203194174",
-   "sha": "eaaed2b4cf60d144"
+   "sha": "85f95a3a4b723d38"
   },
   "[\"tool\",\"none\",\"zzpool\",{\"adaptive\":true,\"sort_by\":\"chronological\"}]": {
    "page": "#675@2.89306496227 #674@2.97362475865 #676@2.81675499473",
-   "sha": "34b04b00eae15fbb"
+   "sha": "2df3b386c4d08cfb"
   },
   "[\"tool\",\"sub:m2:a3:Explore\",\"entry r23 csrf\",{\"adaptive\":true,\"sort_by\":\"chronological\"}]": {
    "page": "#634@1.8310203762 #637@1.99993940015",
-   "sha": "24b1d54c94ecea10"
+   "sha": "cc13742019ce8100"
   },
   "[\"tool\",\"m2\",\"journal entry\",{\"adaptive\":true,\"sort_by\":\"chronological\"}]": {
    "page": "#187@2.90028212183e-7 #397@2.83080123879e-7 #508@2.97325958802e-7",
-   "sha": "5d382f7b9fc20cc7"
+   "sha": "1ca5ba184dc3dcab"
   },
   "[\"tool\",\"m2\",\"what was I working on, what was the next step\",{\"adaptive\":true,\"top_k\":1}]": {
    "page": "#624@7.37211863789 #625@2.25749072853",
-   "sha": "c19105e9c8f52b0c"
+   "sha": "33bde8728ba81c7d"
   },
   "[\"tool\",\"m1\",\"what was I working on, what was the next step\",{\"adaptive\":true,\"top_k\":1}]": {
    "page": "#624@7.37211863789",
@@ -1435,31 +1435,31 @@
   },
   "[\"tool\",\"w1\",\"what was I working on, what was the next step\",{\"adaptive\":true,\"top_k\":1}]": {
    "page": "#630@7.57174923008 #631@8.32012206829",
-   "sha": "06a989213f55df48"
+   "sha": "281b6407cc64a8dd"
   },
   "[\"tool\",\"m2\",\"csrf token mismatch\",{\"adaptive\":true,\"top_k\":1}]": {
    "page": "#634@5.06069299782 #637@4.7361194995",
-   "sha": "a0bb46acf77dbbb9"
+   "sha": "d7483626ec1e93b5"
   },
   "[\"tool\",\"m1\",\"csrf token mismatch\",{\"adaptive\":true,\"top_k\":1}]": {
    "page": "#181@12.1031021305",
-   "sha": "5e4fb5b775a55605"
+   "sha": "92402692d68036f8"
   },
   "[\"tool\",\"w1\",\"csrf token mismatch\",{\"adaptive\":true,\"top_k\":1}]": {
    "page": "#543@10.7666829155 #62@10.4077383445",
-   "sha": "c2a0a3e6db1a5269"
+   "sha": "67d07251c8618f3c"
   },
   "[\"tool\",\"u1\",\"retention valve archive tombstone evict budget\",{\"adaptive\":true,\"top_k\":1}]": {
    "page": "#320@19.0422576598 #92@18.9611507243",
-   "sha": "522e00f5fdfbc569"
+   "sha": "2a09bbacf1de1a4e"
   },
   "[\"tool\",\"none\",\"omega zephyr plan step\",{\"adaptive\":true,\"top_k\":1}]": {
    "page": "#625@9.16951353085",
-   "sha": "9a5549c214a9ac7f"
+   "sha": "f82149910181ee50"
   },
   "[\"tool\",\"sub:m2:a3:Explore\",\"report review lane placement registry\",{\"adaptive\":true,\"top_k\":1}]": {
    "page": "#639@5.90653023004",
-   "sha": "dab70190dc4b5ded"
+   "sha": "4ac0d86d3fa45fa1"
   },
   "[\"tool\",\"m2\",\"nothingmatchesthisword\",{\"adaptive\":true,\"top_k\":1}]": {
    "page": "",
@@ -1467,7 +1467,7 @@
   },
   "[\"tool\",\"sub:w1:a4:reviewer\",\"the next step\",{\"adaptive\":true,\"top_k\":1}]": {
    "page": "#630@1.46713772309 #631@1.74306183283",
-   "sha": "fa03120620d6a3bd"
+   "sha": "c4468ee395ecf47b"
   },
   "[\"tool\",\"m1\",\"r17\",{\"adaptive\":true,\"top_k\":1}]": {
    "page": "#18@0.790885615569",
@@ -2059,39 +2059,39 @@
   },
   "[\"tool\",\"m2\",\"what was I working on, what was the next step\",{\"namespace_weights\":{\"beta\":4},\"adaptive\":true}]": {
    "page": "#624@7.37211863789 #625@2.25749072853",
-   "sha": "ae9bd7cfc8434d6f"
+   "sha": "091e04fae99769c6"
   },
   "[\"tool\",\"m1\",\"what was I working on, what was the next step\",{\"namespace_weights\":{\"beta\":4},\"adaptive\":true}]": {
    "page": "#628@9.40189945436 #627@9.14755635938 #629@9.14755635938 #621@7.75788487506 #624@7.37211863789 #625@2.25749072853 #626@1.80941711601",
-   "sha": "4cb543928a893939"
+   "sha": "7b259b410fe82e77"
   },
   "[\"tool\",\"w1\",\"what was I working on, what was the next step\",{\"namespace_weights\":{\"beta\":4},\"adaptive\":true}]": {
    "page": "#631@8.32012206829 #630@7.57174923008",
-   "sha": "c8f08ff3f25df6a6"
+   "sha": "1c2b5f0a6c73756d"
   },
   "[\"tool\",\"m2\",\"csrf token mismatch\",{\"namespace_weights\":{\"beta\":4},\"adaptive\":true}]": {
    "page": "#634@5.06069299782 #637@4.7361194995",
-   "sha": "f6072cd1d9768341"
+   "sha": "b680c3e4ce6ec93d"
   },
   "[\"tool\",\"m1\",\"csrf token mismatch\",{\"namespace_weights\":{\"beta\":4},\"adaptive\":true}]": {
    "page": "#181@12.1031021305 #171@11.1431692029 #602@11.1039658224",
-   "sha": "d968bd5dcc568b5f"
+   "sha": "9d9b5a683e681b66"
   },
   "[\"tool\",\"w1\",\"csrf token mismatch\",{\"namespace_weights\":{\"beta\":4},\"adaptive\":true}]": {
    "page": "#543@10.7666829155 #62@10.4077383445",
-   "sha": "438aed2e04c51d30"
+   "sha": "1a385d03f836ef9a"
   },
   "[\"tool\",\"u1\",\"retention valve archive tombstone evict budget\",{\"namespace_weights\":{\"beta\":4},\"adaptive\":true}]": {
    "page": "#320@19.0422576598 #92@18.9611507243",
-   "sha": "029d1074b1da4af8"
+   "sha": "78c41c0b541d32ae"
   },
   "[\"tool\",\"none\",\"omega zephyr plan step\",{\"namespace_weights\":{\"beta\":4},\"adaptive\":true}]": {
    "page": "#625@9.16951353085",
-   "sha": "17ac97c31adeea5a"
+   "sha": "72dd6d035510b655"
   },
   "[\"tool\",\"sub:m2:a3:Explore\",\"report review lane placement registry\",{\"namespace_weights\":{\"beta\":4},\"adaptive\":true}]": {
    "page": "#639@5.90653023004",
-   "sha": "7b5cea206e51e507"
+   "sha": "16d7d88594443491"
   },
   "[\"tool\",\"m2\",\"nothingmatchesthisword\",{\"namespace_weights\":{\"beta\":4},\"adaptive\":true}]": {
    "page": "",
@@ -2099,7 +2099,7 @@
   },
   "[\"tool\",\"sub:w1:a4:reviewer\",\"the next step\",{\"namespace_weights\":{\"beta\":4},\"adaptive\":true}]": {
    "page": "#631@1.74306183283 #630@1.46713772309",
-   "sha": "b280873de4eb0f58"
+   "sha": "31f3185a3d1e1a53"
   },
   "[\"tool\",\"m1\",\"r17\",{\"namespace_weights\":{\"beta\":4},\"adaptive\":true}]": {
    "page": "#18@0.790885615569",
@@ -3555,47 +3555,47 @@
   },
   "[\"tool\",\"m2\",\"what was I working on, what was the next step\",{\"scope\":\"all\",\"adaptive\":true}]": {
    "page": "#630@7.57174923008 #624@7.37211863789 #625@2.25749072853",
-   "sha": "52186f8cb7a032f2"
+   "sha": "4b29e607e34cbfa0"
   },
   "[\"tool\",\"m1\",\"what was I working on, what was the next step\",{\"scope\":\"all\",\"adaptive\":true}]": {
    "page": "#630@7.57174923008 #624@7.37211863789 #625@2.25749072853",
-   "sha": "ca6b63eef4d8cbea"
+   "sha": "7ea76a8c169ce189"
   },
   "[\"tool\",\"w1\",\"what was I working on, what was the next step\",{\"scope\":\"all\",\"adaptive\":true}]": {
    "page": "#630@7.57174923008 #624@7.37211863789 #625@2.25749072853",
-   "sha": "ca6b63eef4d8cbea"
+   "sha": "7ea76a8c169ce189"
   },
   "[\"tool\",\"u1\",\"what was I working on, what was the next step\",{\"scope\":\"all\",\"adaptive\":true}]": {
    "page": "#630@7.57174923008 #624@7.37211863789 #625@2.25749072853",
-   "sha": "ca6b63eef4d8cbea"
+   "sha": "7ea76a8c169ce189"
   },
   "[\"tool\",\"m2\",\"csrf token mismatch\",{\"scope\":\"all\",\"adaptive\":true}]": {
    "page": "#181@12.1031021305",
-   "sha": "a5bd2f8175614672"
+   "sha": "0138dd4b06ef7c95"
   },
   "[\"tool\",\"m1\",\"csrf token mismatch\",{\"scope\":\"all\",\"adaptive\":true}]": {
    "page": "#181@12.1031021305",
-   "sha": "69bc839ef4494941"
+   "sha": "6709d5b1f15d7dc0"
   },
   "[\"tool\",\"w1\",\"csrf token mismatch\",{\"scope\":\"all\",\"adaptive\":true}]": {
    "page": "#181@12.1031021305",
-   "sha": "69bc839ef4494941"
+   "sha": "6709d5b1f15d7dc0"
   },
   "[\"tool\",\"none\",\"retention valve archive tombstone evict budget\",{\"scope\":\"all\",\"adaptive\":true}]": {
    "page": "#320@19.0422576598 #92@18.9611507243",
-   "sha": "73a341defc9fcf44"
+   "sha": "192da9b64f19d8c5"
   },
   "[\"tool\",\"sub:m2:a3:Explore\",\"omega zephyr plan step\",{\"scope\":\"all\",\"adaptive\":true}]": {
    "page": "#625@9.16951353085",
-   "sha": "515c1babf6e42808"
+   "sha": "42e851f1bd94d509"
   },
   "[\"tool\",\"m2\",\"doctor table\",{\"scope\":\"all\",\"adaptive\":true}]": {
    "page": "#259@10.0935343358",
-   "sha": "2803396bae1a33c7"
+   "sha": "18458d79737b8d93"
   },
   "[\"tool\",\"sub:w1:a4:reviewer\",\"report review lane placement registry\",{\"scope\":\"all\",\"adaptive\":true}]": {
    "page": "#479@12.5567736063 #489@12.2063681013",
-   "sha": "70fdc6a615c9c6f3"
+   "sha": "ede31415851e59fd"
   },
   "[\"tool\",\"m1\",\"nothingmatchesthisword\",{\"scope\":\"all\",\"adaptive\":true}]": {
    "page": "",
@@ -4071,35 +4071,35 @@
   },
   "[\"tool\",\"m2\",\"what was I working on, what was the next step\",{\"adaptive\":true,\"top_k\":20,\"adaptive_max\":20}]": {
    "page": "#624@7.37211863789 #625@2.25749072853",
-   "sha": "1451d17cad4cd073"
+   "sha": "1cb47daea413afc2"
   },
   "[\"tool\",\"m1\",\"what was I working on, what was the next step\",{\"adaptive\":true,\"top_k\":20,\"adaptive_max\":20}]": {
    "page": "#624@7.37211863789 #625@2.25749072853 #626@1.80941711601 #628@9.40189945436 #627@9.14755635938 #629@9.14755635938 #621@7.75788487506",
-   "sha": "e89c24e93b04a21d"
+   "sha": "108315cf53c9c932"
   },
   "[\"tool\",\"w1\",\"what was I working on, what was the next step\",{\"adaptive\":true,\"top_k\":20,\"adaptive_max\":20}]": {
    "page": "#630@7.57174923008 #631@8.32012206829",
-   "sha": "2cf266f1fd3aee8d"
+   "sha": "8252a1e00b8f09be"
   },
   "[\"tool\",\"m2\",\"csrf token mismatch\",{\"adaptive\":true,\"top_k\":20,\"adaptive_max\":20}]": {
    "page": "#634@5.06069299782 #637@4.7361194995",
-   "sha": "f6072cd1d9768341"
+   "sha": "b680c3e4ce6ec93d"
   },
   "[\"tool\",\"m1\",\"csrf token mismatch\",{\"adaptive\":true,\"top_k\":20,\"adaptive_max\":20}]": {
    "page": "#181@12.1031021305 #171@11.1431692029 #602@11.1039658224 #610@10.5798873898 #20@10.1810495928 #620@9.75606021674 #601@9.36512992164 #643@9.12442204705 #331@8.19985610879 #272@7.71703854733 #241@7.66740214834 #389@7.55150539136 #449@7.42531357831 #560@7.42531357831 #329@7.09387398504 #429@6.72937242631 #369@6.60494570641 #353@6.57795122504 #544@6.04567447198 #291@5.80413693904",
-   "sha": "ed5711561f52db92"
+   "sha": "b8afa163c154644a"
   },
   "[\"tool\",\"w1\",\"csrf token mismatch\",{\"adaptive\":true,\"top_k\":20,\"adaptive_max\":20}]": {
    "page": "#543@10.7666829155 #62@10.4077383445",
-   "sha": "32e67366326eae71"
+   "sha": "3d32836bf2697be9"
   },
   "[\"tool\",\"u1\",\"csrf token mismatch\",{\"adaptive\":true,\"top_k\":20,\"adaptive_max\":20}]": {
    "page": "#181@12.1031021305 #171@11.1431692029 #602@11.1039658224 #543@10.7666829155 #610@10.5798873898 #62@10.4077383445 #20@10.1810495928 #620@9.75606021674 #601@9.36512992164 #643@9.12442204705 #331@8.19985610879 #272@7.71703854733 #241@7.66740214834 #389@7.55150539136 #449@7.42531357831 #560@7.42531357831 #329@7.09387398504 #262@7.01707845611 #429@6.72937242631 #369@6.60494570641",
-   "sha": "f4da773bbb97a3e2"
+   "sha": "f72fe3a1a4ce7ead"
   },
   "[\"tool\",\"none\",\"gasket amber tiebreak\",{\"adaptive\":true,\"top_k\":20,\"adaptive_max\":20}]": {
    "page": "#661@13.5357745297 #662@13.5357745297 #663@13.5357745297 #664@13.5357745297 #665@13.5357745297 #666@13.5357745297 #667@13.5357745297 #668@13.5357745297 #671@13.51727422 #670@13.0093728101 #669@12.0930979266",
-   "sha": "943b2e15e35d64e0"
+   "sha": "51a8407183f93c6f"
   },
   "[\"tool\",\"sub:m2:a3:Explore\",\"doctor table\",{\"adaptive\":true,\"top_k\":20,\"adaptive_max\":20}]": {
    "page": "#157@1.49857228077",
@@ -4107,7 +4107,7 @@
   },
   "[\"tool\",\"m2\",\"report review lane placement registry\",{\"adaptive\":true,\"top_k\":20,\"adaptive_max\":20}]": {
    "page": "#639@5.90653023004",
-   "sha": "7b5cea206e51e507"
+   "sha": "16d7d88594443491"
   },
   "[\"tool\",\"sub:w1:a4:reviewer\",\"nothingmatchesthisword\",{\"adaptive\":true,\"top_k\":20,\"adaptive_max\":20}]": {
    "page": "",
@@ -4115,7 +4115,7 @@
   },
   "[\"tool\",\"m1\",\"the next step\",{\"adaptive\":true,\"top_k\":20,\"adaptive_max\":20}]": {
    "page": "#322@1.94879346574",
-   "sha": "5b7a9f6a486493fe"
+   "sha": "b5a51cca0661842f"
   },
   "[\"tool\",\"w1\",\"zzpool\",{\"adaptive\":true,\"top_k\":20,\"adaptive_max\":20}]": {
    "page": "",
@@ -4123,7 +4123,7 @@
   },
   "[\"tool\",\"u1\",\"entry r23 csrf\",{\"adaptive\":true,\"top_k\":20,\"adaptive_max\":20}]": {
    "page": "#331@4.53486329668 #389@4.46481501554 #181@4.39689783361 #271@4.39689783361",
-   "sha": "dbc194481d78d470"
+   "sha": "68b56838b84f9643"
   },
   "[\"library\",null,\"what was I working on, what was the next step\",{}]": {
    "page": "#630@7.57174923008 #624@7.37211863789 #625@2.25749072853 #628@9.40189945436 #627@9.14755635938",
@@ -4351,31 +4351,31 @@
   },
   "[\"library\",null,\"what was I working on, what was the next step\",{\"adaptive\":true}]": {
    "page": "#630@7.57174923008 #624@7.37211863789 #625@2.25749072853 #628@9.40189945436 #627@9.14755635938 #629@9.14755635938 #631@8.32012206829 #621@7.75788487506 #622@7.26746372915",
-   "sha": "d2c24eca545f07ed"
+   "sha": "2981f4dee08d1d10"
   },
   "[\"library\",null,\"csrf token mismatch\",{\"adaptive\":true}]": {
    "page": "#181@12.1031021305 #171@11.1431692029 #602@11.1039658224 #543@10.7666829155 #610@10.5798873898",
-   "sha": "ce96dd023c63d86b"
+   "sha": "1eb96a27ad8fecbd"
   },
   "[\"library\",null,\"doctor table\",{\"adaptive\":true}]": {
    "page": "#259@10.0935343358 #657@9.04950151465 #658@8.62935871338 #660@8.62935871338 #250@8.43122140428 #623@7.89098374134 #220@7.7402211057 #659@7.5752266923 #569@6.98006454421",
-   "sha": "2461b35c07409ebe"
+   "sha": "8d68cea31d7a69ab"
   },
   "[\"library\",null,\"entry r23 csrf\",{\"adaptive\":true}]": {
    "page": "#331@4.53486329668 #389@4.46481501554 #181@4.39689783361 #271@4.39689783361",
-   "sha": "45e859d4b36bcf04"
+   "sha": "09b09e8b754dce88"
   },
   "[\"library\",null,\"what was I working on, what was the next step\",{\"adaptive\":true,\"adaptiveMax\":4,\"topK\":2}]": {
    "page": "#630@7.57174923008 #624@7.37211863789 #625@2.25749072853",
-   "sha": "1bfe28f0a857895d"
+   "sha": "b2eb256e653a9a56"
   },
   "[\"library\",null,\"csrf token mismatch\",{\"adaptive\":true,\"adaptiveMax\":4,\"topK\":2}]": {
    "page": "#181@12.1031021305",
-   "sha": "95ddf054e075dcd9"
+   "sha": "383f91a0491bed73"
   },
   "[\"library\",null,\"the next step\",{\"adaptive\":true,\"adaptiveMax\":4,\"topK\":2}]": {
    "page": "#322@1.94879346574 #590@1.87203194174",
-   "sha": "c6f7e3576e6eba4e"
+   "sha": "579c32efddaffa50"
   },
   "[\"library\",null,\"?! ...\",{\"adaptive\":true,\"adaptiveMax\":4,\"topK\":2}]": {
    "page": "#669@0 #719@0",
@@ -4575,19 +4575,19 @@
   },
   "[\"library\",null,\"what was I working on, what was the next step\",{\"lane\":\"main\",\"laneSession\":\"m2\",\"adaptive\":true,\"topK\":3}]": {
    "page": "#624@7.37211863789 #625@2.25749072853 #628@9.40189945436 #627@9.14755635938 #629@9.14755635938 #621@7.75788487506 #622@7.26746372915",
-   "sha": "9c803bfcfded87a7"
+   "sha": "60efe563e7bbc68d"
   },
   "[\"library\",null,\"csrf token mismatch\",{\"lane\":\"main\",\"laneSession\":\"m2\",\"adaptive\":true,\"topK\":3}]": {
    "page": "#181@12.1031021305 #171@11.1431692029 #602@11.1039658224",
-   "sha": "0bbf2dce4bc1c776"
+   "sha": "09c72af4be762128"
   },
   "[\"library\",null,\"doctor table\",{\"lane\":\"main\",\"laneSession\":\"m2\",\"adaptive\":true,\"topK\":3}]": {
    "page": "#259@10.0935343358",
-   "sha": "3b07a9fada7c43a3"
+   "sha": "d45d657d95fb73b4"
   },
   "[\"library\",null,\"entry r23 csrf\",{\"lane\":\"main\",\"laneSession\":\"m2\",\"adaptive\":true,\"topK\":3}]": {
    "page": "#331@4.53486329668 #389@4.46481501554 #181@4.39689783361",
-   "sha": "929e1abde6989059"
+   "sha": "7be7f4dc7a2311e8"
   },
   "[\"library\",null,\"what was I working on, what was the next step\",{\"lane\":\"main\",\"laneSession\":\"m2\",\"chapterPlacement\":false,\"topK\":3}]": {
    "page": "#628@9.40189945436 #627@9.14755635938 #629@9.14755635938",
@@ -5407,31 +5407,31 @@
   },
   "[\"library\",null,\"what was I working on, what was the next step\",{\"adaptive\":true,\"topK\":20,\"adaptiveMax\":20}]": {
    "page": "#630@7.57174923008 #624@7.37211863789 #625@2.25749072853 #628@9.40189945436 #627@9.14755635938 #629@9.14755635938 #631@8.32012206829 #621@7.75788487506 #622@7.26746372915",
-   "sha": "97be78ca7b63598b"
+   "sha": "b361243e7f2a43e2"
   },
   "[\"library\",null,\"csrf token mismatch\",{\"adaptive\":true,\"topK\":20,\"adaptiveMax\":20}]": {
    "page": "#181@12.1031021305 #171@11.1431692029 #602@11.1039658224 #543@10.7666829155 #610@10.5798873898 #62@10.4077383445 #20@10.1810495928 #620@9.75606021674 #601@9.36512992164 #643@9.12442204705 #331@8.19985610879 #272@7.71703854733 #241@7.66740214834 #389@7.55150539136 #449@7.42531357831 #560@7.42531357831 #329@7.09387398504 #262@7.01707845611 #429@6.72937242631 #369@6.60494570641",
-   "sha": "b8dc5f12a76c52bf"
+   "sha": "ebd8931519d978e8"
   },
   "[\"library\",null,\"retention valve archive tombstone evict budget\",{\"adaptive\":true,\"topK\":20,\"adaptiveMax\":20}]": {
    "page": "#320@19.0422576598 #92@18.9611507243 #290@17.7660974064 #513@17.5086619863 #101@17.2883328044 #252@17.2713086943 #592@16.4080365254 #510@16.0646542982 #239@15.4411448896 #553@15.4109842119 #21@15.384013483 #12@15.1069278984 #501@14.7831164614 #149@14.1818179812 #573@13.8281398847 #521@13.5261897444 #189@13.3403309344 #551@13.1747374585 #10@13.0693420043 #243@12.0852834337",
-   "sha": "1d183528b60fcb50"
+   "sha": "9669d77440dbb22b"
   },
   "[\"library\",null,\"gasket amber tiebreak\",{\"adaptive\":true,\"topK\":20,\"adaptiveMax\":20}]": {
    "page": "#661@13.5357745297 #662@13.5357745297 #663@13.5357745297 #664@13.5357745297 #665@13.5357745297 #666@13.5357745297 #667@13.5357745297 #668@13.5357745297 #671@13.51727422 #670@13.0093728101 #669@12.0930979266",
-   "sha": "e131834f70ceffbe"
+   "sha": "4a73f8b34f85254d"
   },
   "[\"library\",null,\"omega zephyr plan step\",{\"adaptive\":true,\"topK\":20,\"adaptiveMax\":20}]": {
    "page": "#625@9.16951353085 #603@8.26321714766 #182@8.25750802386 #661@7.8578903077 #662@7.8578903077 #663@7.8578903077 #664@7.8578903077 #665@7.8578903077 #666@7.8578903077 #667@7.8578903077 #668@7.8578903077 #281@7.64367592649 #511@7.49999784759 #162@7.23239019776 #183@7.22568796305 #503@6.73331534756",
-   "sha": "bf96eaf73c3024ab"
+   "sha": "dc9ffc00ef35a180"
   },
   "[\"library\",null,\"doctor table\",{\"adaptive\":true,\"topK\":20,\"adaptiveMax\":20}]": {
    "page": "#259@10.0935343358 #657@9.04950151465 #658@8.62935871338 #660@8.62935871338 #250@8.43122140428 #623@7.89098374134 #220@7.7402211057 #659@7.5752266923 #569@6.98006454421 #282@5.42263977757 #343@5.02269919573 #40@4.97469151174 #143@4.80101962511 #202@4.80101962511 #94@3.90493569483 #500@3.86285790055 #134@3.83562621169 #173@3.79613372314 #394@3.72821895659 #240@3.62098594709",
-   "sha": "6ebbb42185a9877b"
+   "sha": "29712ac9a761f44d"
   },
   "[\"library\",null,\"report review lane placement registry\",{\"adaptive\":true,\"topK\":20,\"adaptiveMax\":20}]": {
    "page": "#479@12.5567736063 #489@12.2063681013",
-   "sha": "bafad3c2fafa1e10"
+   "sha": "1b6650029a3d252b"
   },
   "[\"library\",null,\"nothingmatchesthisword\",{\"adaptive\":true,\"topK\":20,\"adaptiveMax\":20}]": {
    "page": "",
@@ -5439,7 +5439,7 @@
   },
   "[\"library\",null,\"the next step\",{\"adaptive\":true,\"topK\":20,\"adaptiveMax\":20}]": {
    "page": "#322@1.94879346574 #590@1.87203194174 #149@1.78874051137 #599@1.7443959806 #624@1.47120996195 #630@1.46713772309 #625@1.11342482086 #631@1.74306183283 #129@1.71526790114 #479@1.70628506526 #353@1.68713416214 #340@1.65599665817 #173@1.63505930228 #93@1.60934934706 #628@1.60420566476 #539@1.58019476406 #281@1.5695416444 #289@1.48055194044 #1@1.47816066071 #621@1.47120996195",
-   "sha": "1cf0513daf4ff576"
+   "sha": "b890b86641dd11c2"
   },
   "[\"library\",null,\"r17\",{\"adaptive\":true,\"topK\":20,\"adaptiveMax\":20}]": {
    "page": "#18@0.790885615569",
@@ -5447,7 +5447,7 @@
   },
   "[\"library\",null,\"zzpool\",{\"adaptive\":true,\"topK\":20,\"adaptiveMax\":20}]": {
    "page": "#674@2.97362475865 #721@1.28797815592 #744@1.00827904545 #675@2.89306496227 #676@2.81675499473 #677@2.74436720696 #678@2.67560678704 #679@2.61020774703 #680@2.54792948435 #681@2.48855382397 #682@2.43188246465 #683@2.37773476649 #684@2.3259458275 #685@2.27636480621 #686@2.22885345438 #687@2.1832848296 #688@2.1395421628 #689@2.09751785906 #690@2.05711261405 #691@2.01823463053",
-   "sha": "d0d51d169f602b1e"
+   "sha": "fedaac4b47a46960"
   },
   "[\"library\",null,\"journal entry r17\",{\"adaptive\":true,\"topK\":20,\"adaptiveMax\":20}]": {
    "page": "#18@0.790885615569",
@@ -5455,7 +5455,7 @@
   },
   "[\"library\",null,\"entry r23 csrf\",{\"adaptive\":true,\"topK\":20,\"adaptiveMax\":20}]": {
    "page": "#331@4.53486329668 #389@4.46481501554 #181@4.39689783361 #271@4.39689783361",
-   "sha": "09463ec633557f2a"
+   "sha": "dac44b7980f9f48d"
   },
   "[\"library\",null,\"journal entry\",{\"adaptive\":true,\"topK\":20,\"adaptiveMax\":20}]": {
    "page": "#10@0.00000269092060702 #39@0.00000269092060702 #82@0.00000269092060702 #83@0.00000269092060702 #192@0.00000269092060702 #280@0.00000269092060702 #303@0.00000269092060702 #341@0.00000269092060702 #380@0.00000269092060702 #403@0.00000269092060702 #429@0.00000269092060702 #440@0.00000269092060702 #480@0.00000269092060702 #482@0.00000269092060702 #502@0.00000269092060702 #552@0.00000269092060702 #582@0.00000269092060702",
@@ -5559,7 +5559,7 @@
   },
   "[\"tool\",\"w2\",\"zzpool\",{\"adaptive\":true,\"adaptive_max\":50}]": {
    "page": "#674@2.97362475865 #721@1.28797815592 #744@1.00827904545",
-   "sha": "4374e0b9198c70c6"
+   "sha": "15072f62692676f2"
   },
   "[\"tool\",\"w2\",\"zzpool\",{\"adaptive\":true,\"adaptive_max\":30,\"recency_weight\":2}]": {
    "page": "#719@1.31981466593 #733@1.12513536757 #744@1.00827904545",
@@ -5603,7 +5603,7 @@
   },
   "[\"tool\",\"none\",\"zzpool\",{\"adaptive\":true,\"adaptive_max\":50}]": {
    "page": "#674@2.97362475865 #721@1.28797815592 #744@1.00827904545",
-   "sha": "d242408ea6527ccf"
+   "sha": "8abbefc9667366b5"
   },
   "[\"tool\",\"none\",\"zzpool\",{\"adaptive\":true,\"adaptive_max\":30,\"recency_weight\":2}]": {
    "page": "#719@1.31981466593 #733@1.12513536757 #732@1.13711610631",
@@ -5643,7 +5643,7 @@
   },
   "[\"library\",null,\"zzpool\",{\"adaptive\":true,\"adaptiveMax\":50,\"topK\":3}]": {
    "page": "#674@2.97362475865 #721@1.28797815592 #744@1.00827904545",
-   "sha": "fda84c2598a6bf97"
+   "sha": "92a0828d98c8a4c2"
   },
   "[\"library\",null,\"zzpool\",{\"lane\":\"worktree:wt2\",\"laneSession\":\"w2\",\"topK\":3,\"recencyWeight\":0.25}]": {
    "page": "#674@2.97362475865 #721@1.28797815592 #744@1.00827904545",
@@ -5659,7 +5659,7 @@
   },
   "[\"library\",null,\"zzpool\",{\"lane\":\"worktree:wt2\",\"laneSession\":\"w2\",\"topK\":3,\"adaptive\":true}]": {
    "page": "#674@2.97362475865 #721@1.28797815592 #744@1.00827904545",
-   "sha": "402bcad9e7e0d049"
+   "sha": "2251cd1fb36eaba7"
   },
   "[\"library\",null,\"zzpool\",{\"lane\":\"worktree:wt2\",\"topK\":1}]": {
    "page": "#674@2.97362475865",
