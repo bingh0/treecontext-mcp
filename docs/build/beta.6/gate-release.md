@@ -167,12 +167,11 @@ and first review beside this file.
 
 ## The package
 
-`npm run pack:beta` on e1986b00, after the documentation: the release gate and scan clean; **the whole suite 357 files
-passed and 1 skipped, 6261 tests passed and 6 skipped, 0 failed**; the build; `treecontext-mcp-0.1.0-beta.6.tgz`, 453
-files, 5.4 MB unpacked, npm's shasum `4223e3278528bdacd85ea174765b31807ba95922`, sha256
-`ebcc6289e9b9bc4a82d439d7939b655010807f953df85d9de87b0517fd4f8087`; the install smoke passes. (The first package, of
-f46ad49d, is replaced: the README is packed, and it changed.) Since f46ad49d, the head the matrix ran on, no file of
-the product's code changed: the README, the documents, and one fixture's words. The tag's own matrix runs it all again.
+`npm run pack:beta` on cad1ea6d, after r3: the release gate and scan clean; **the whole suite 357 files passed and 1
+skipped, 6279 tests passed and 6 skipped, 0 failed**; the build; `treecontext-mcp-0.1.0-beta.6.tgz`, 453 files, 5.4 MB
+unpacked, npm's shasum `ce002456d9d79160800b3cedce01da7aa449e08e`, sha256
+`79d0aa73eca1d91c00921baeaaa3362c27ac9a19ce5adfbd3413fc01f1be7f72`; the install smoke passes. The two packages
+before it (of f46ad49d and of e1986b00) are replaced: the README changed, then r3 changed the product's code.
 
 ## Left as it is, and where it is written
 
