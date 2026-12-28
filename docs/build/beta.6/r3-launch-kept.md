@@ -49,8 +49,7 @@ Also left:
 - A launch is still lost where its hook is killed between the two writes, or no place beside the store takes it.
 - A launch already in the store when a later step of its hook fails is a gap, as before, and the gap's words ("was not
   opened") are then untrue, as they were.
-- A lane that already WAITS (no run) and whose stop names a run with no launch on record keeps the candidates it had, as
-  the brief says. So a late launch does not place it by that stop; the client's run file still can.
+- (A lane that already waits when its stop names a run with no launch on record: no longer left, see "After the review", N1.)
 - The comment in `hook-store.ts` that the journal's load "waits on no budget" is not true in effect (the diagnosis).
 
 ## Surprises
@@ -92,3 +91,34 @@ stays open for good and its subagents may read as live. The replay already knows
 line beside the result has by then said the journal is unavailable, and D1010's rule stays simpler with one exception
 than with two. Recommendation: yes, in beta.7 (item 19f), not in this release. The other notes are worth less and can
 stay gaps.
+
+## After the review
+
+The review: `review-r3-launch-kept.md`, MERGEABLE WITH NOTES. Each note was reproduced before it was acted on.
+
+| Note | Reproduced | Done | Commit |
+|---|---|---|---|
+| N1, a subagent that stood in no run when it stopped is not placed by its launch landing later | the real hooks, `workflow-1-subagent-1-call`, launch refused last and replayed: run open, subagent "run not yet known", no candidate | Its stop's run joins the candidates it had, and a late first launch places a lane that has its run among them | feea6683 |
+| N2, two conditions of A had no test | both mutants, now RED | A launch refused by a trigger is one gap and nothing waits; a kept launch whose replay is refused stays the one event waiting, and a later drain opens its run. No code changed | db3f7530 |
+| N3, two guards of B had no test | both mutants, now RED | A case for each. No code changed | cdb20850 |
+| N4, the words said while a launch waits are the upgrade's | the line of a session's start, with a kept launch | Not built: outside the brief, and said of every event an outage held. Item 19i of the beta.7 list | "On the beta.7 list ..." |
+| N5, the docket row's tag | `[I>V]` tried: the docket lint refuses it (236 findings, "D1934 amends D1010 under [I>V], below the chain's [V]") | The tag stays `[V]`, as the brief says; the row's comment now says that only "fix first A" is his and the wording is the drafter's | "D1934 says which words ..." |
+
+**N1 goes one step past the reviewer's fix.** A named agent type started with no workflow on record did not wait at all,
+so the reviewer's condition ("where the lane waits") would have left it a plain subagent for good. It now waits from its
+stop on, since its path names a workflow's run. One the Agent tool named never does (D1351), and a test says so. If the
+launch never comes, that subagent reads "run not yet known" where it read as a plain one.
+
+**Left:** with a second workflow open, a lane waiting for a lost launch is still counted in that workflow's "run not yet
+known". Its candidates are added to, never replaced (the D670 test in `workflow-placement.test.ts` holds that).
+
+**Run after the fixes** (Node 26.15.1 unless said), all green: `workflow-outage`, `workflow-placement`, `workflow-runs`,
+`feature-guards`, `mutation-table-guard` (150); the `journal-workflows` and `journal-workflow-continuity` shards,
+`upgrade-window-ledger`, `subagent-endings`, `field-check` (348); `row-integrity` whole (46); `workflow-joins-after-link`,
+`workflow-run-read`, `workflow-start` and three fork files (97). The size test on Node 24.24.0 with two cores: passed once,
+0 launches refused, 0 gaps. All 16 rows of `tests/mutants/r3-launch-kept.json` RED (7 new; the find text of "D669 [1]"
+re-aimed), and 9 earlier rows on the placement code RED. Typecheck, lint, release scan with the files staged; docket lint
+235, as on the base. Not run: the size test from source again (A is unchanged), Windows and macOS, the whole suite, the
+whole table.
+
+**For the owner:** nothing new. The question above (a workflow's result) stands.
