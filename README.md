@@ -76,6 +76,12 @@ npm install -g treecontext-mcp@beta
 treecontext install
 ```
 
+`treecontext install` also turns Claude Code's idle compaction off. When the
+client summarises an idle session it throws away the prompt cache, which the
+journal exists to keep. You can turn it back on in the client's `/config`
+(the Idle compaction row, Claude Code 2.1.302 and later) or with
+`"idleCompaction": true` in `~/.claude/settings.json`.
+
 ### If your agent installs it
 
 You can ask your agent to run the two commands. Neither asks a question, so
@@ -84,10 +90,10 @@ as much as for you.
 
 1. Run `npm install -g treecontext-mcp@beta`, then `treecontext install`, as
    two separate commands, and read what each prints.
-2. `treecontext install` writes into the client's own folder: the server's
-   entry, the hooks, a skill, and the approval of four of treecontext's tools.
-   Section 3 lists every file. A client may stop its own agent from changing
-   those files. If either command is refused, or fails with `Read-only file
+2. `treecontext install` writes the server's entry to `~/.claude.json`; the
+   hooks, a skill and the approval of four of treecontext's tools to
+   `~/.claude`; and its own settings to `~/.treecontext`. Section 3 lists
+   every file. A client may stop its own agent from changing its files. If either command is refused, or fails with `Read-only file
    system`, `Operation not permitted` or `EACCES`, stop there. Do not try
    again with `sudo` or outside the sandbox, and do not edit the files by
    hand. Ask the developer to run the command themselves. In Claude Code they
@@ -95,17 +101,23 @@ as much as for you.
 3. Run `treecontext doctor` and read its rows. The row for the client should
    say `MCP configured` and `hooks installed`. Report every row marked
    `[warn]` or `[err]` with the `fix:` line under it. Do not run a fix that
-   removes or merges a store without asking first.
+   removes or merges a store without asking first. If `treecontext install`
+   printed `No coding agents detected`, nothing was wired, although it ended
+   without an error. Stop, and tell the developer to install Claude Code and
+   then run `treecontext install` again. Do not repeat it because `doctor`
+   says to.
 4. Tell the developer what was done: the files install created or updated,
    which its output names one by one; that `treecontext_status`, `_query`,
-   `_export` and `_insert` now run without a prompt; and the one setting of
-   Claude Code's that install changes, which is described further down. Then
+   `_export` and `_insert` now run without a prompt; and that install turned
+   off the setting of Claude Code's described above, with how to turn it back
+   on. Then
    ask them to quit the client and start a new session. The session that ran
    the install does not have treecontext's tools. The next one does, and it
    opens by saying which store it journals into.
 
-For an upgrade, quit every other session first, as "Upgrading between beta
-releases" says.
+If `npm ls -g treecontext-mcp` already lists a version, this is an upgrade:
+ask the developer to quit every other session first, as "Upgrading between
+beta releases" says.
 
 ### Windows: the recommended setup
 
@@ -133,12 +145,6 @@ limit that only Windows has: see "Windows and sessions" and "Windows and
 links" in section 7, and "Headless workers" in section 5. An agent in WSL2 and
 an agent on native Windows keep separate journals, because each has its own
 home folder.
-
-`treecontext install` also turns Claude Code's idle compaction off. When the
-client summarises an idle session it throws away the prompt cache, which the
-journal exists to keep. You can turn it back on in the client's `/config`
-(the Idle compaction row, Claude Code 2.1.302 and later) or with
-`"idleCompaction": true` in `~/.claude/settings.json`.
 
 Section 3 says what `treecontext install` writes and how to audit or restrict
 it. Section 4 checks that it all landed.
