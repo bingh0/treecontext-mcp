@@ -1,28 +1,41 @@
 # treecontext
 
-**Context for your working tree: a searchable chat-session journal for AI
-coding agents.**
+A searchable local journal of your AI coding agent's sessions.
 
-Install once, forget it exists. Your agent's sessions — your messages, its
-tool calls, its own curated notes — land in a local SQLite journal, one per
-working tree, that it searches at the next cold start. Recall replaces
-context compaction: instead of trusting a lossy summary (and paying the
-prompt-cache invalidation that comes with it), the agent asks the journal
-what it was doing and reads the answer.
+An agent forgets. When a session's context fills up, the client compacts it
+into a summary, and the details go: the exact command that failed, the reason
+a plan was dropped, what you told it an hour ago. A new session starts with
+none of it. You explain the same things again, or the agent quietly re-decides
+something you had already settled.
 
-No embedding model, no LLM calls, no network, no telemetry. Retrieval is
-lexical — SQLite FTS5 BM25 with per-role weights. Dense (embedding)
-search is not planned.
+treecontext keeps the record. Hooks in the client write every message, tool
+call and reply into a SQLite file on your machine, one journal for each
+project. The agent adds notes of its own: decisions, plans, what it ruled out
+and why. At the next start, or after a `/clear`, it searches the journal and
+reads what was said and done, in the original words. Because the record is in
+the journal, you can clear a long session instead of letting the client
+summarise it.
 
-New here? [features/DESIGN.md](features/DESIGN.md) is the orienting document — what this
-is and why it is shaped this way; [ARCHITECTURE.md](ARCHITECTURE.md) is
-how it hangs together; [docs/security.md](docs/security.md) is the
-trust contract.
+Search goes by the words themselves, using SQLite's full-text index (FTS5,
+BM25), and weighs what you typed above what a tool printed. There is no
+embedding model and no call to a language model. treecontext makes no network
+connection and sends no telemetry. Search by embeddings is not planned.
+
+It is built for Claude Code. Codex CLI and Antigravity CLI work as headless
+workers that a Claude Code session starts; as the main client they are best
+effort.
+
+If you are new here, [features/DESIGN.md](features/DESIGN.md) says what this
+is and why it is shaped this way, [ARCHITECTURE.md](ARCHITECTURE.md) how it
+fits together, and [docs/security.md](docs/security.md) what it protects and
+what it does not. [docs/what-0.1-promises.md](docs/what-0.1-promises.md) says
+what the `0.1` release will promise.
 
 > **This is a public beta (`0.1.0-beta.6`).** It installs from npm under
-> the `beta` dist-tag, as `treecontext-mcp@beta`. The store schema may still change between beta
-> releases; migrations are additive, but treat your journal as replaceable
-> for now.
+> the `beta` dist-tag, as `treecontext-mcp@beta`. The journal's schema can
+> still change between beta releases. Migrations only add to it, and every
+> upgrade keeps a copy of the journal as it was, but treat your journal as
+> replaceable for now.
 
 ---
 
@@ -30,23 +43,23 @@ trust contract.
 
 | | |
 | --- | --- |
-| **Node.js** | 24.16 or newer — check with `node -v` |
+| **Node.js** | 24.16 or newer (check with `node -v`) |
 | **Claude Code** | the CLI, the VS Code extension, or both |
 
-`treecontext` has no native dependency and no install script: the
-database is Node's built-in `node:sqlite`, so installation needs no
-compiler on any platform, and nothing to approve under npm's
-install-scripts policy. The floor is 24.16 because that is the first Node
-whose `node:sqlite` loads without an experimental warning and reads text
-with an embedded NUL intact. A Node built against a system SQLite without
-FTS5 (some distribution packages) cannot run treecontext; `treecontext
-doctor` says so on its SQLite row — install Node from nodejs.org or a
-version manager instead.
+treecontext has no native dependency and no install script. The database is
+Node's built-in `node:sqlite`, so installing it needs no compiler on any
+platform and nothing to approve under npm's install-scripts policy. Node 24.16
+is the floor because it is the first whose `node:sqlite` loads without an
+experimental warning and reads text that holds a NUL character intact.
+
+Some distribution packages build Node against a system SQLite without FTS5.
+That Node cannot run treecontext, and `treecontext doctor` says so on its
+SQLite row. Install Node from nodejs.org or with a version manager instead.
 
 ## 2. Install
 
-Two commands. The first puts the `treecontext` command on your PATH; the
-second wires it into your agent. Run both before you check anything:
+There are two commands. The first puts the `treecontext` command on your PATH,
+and the second wires it into your agent. Run both before you check anything:
 `doctor` reports the agent as not set up until the second has run.
 
 ### macOS / Linux
@@ -65,38 +78,39 @@ treecontext install
 
 ### Windows: the recommended setup
 
-On Windows, treecontext works best when your coding agent runs in Linux. It
-runs wherever the agent runs (the agent starts it on every event), so put
-both in one of these:
+On Windows, treecontext works best when your coding agent runs in Linux.
+treecontext runs wherever the agent runs, because the agent starts it on every
+event, so put both in one of these:
 
-- **WSL2.** Inside your WSL2 distribution, install Node, your agent (Claude
-  Code, Codex CLI) and treecontext, with the macOS / Linux commands above,
-  and start the agent from the WSL2 shell. treecontext then behaves exactly
-  as on Linux. Keep your repositories in the distribution's own filesystem
-  (under `~`), not under `/mnt/c`.
+- **WSL2.** Inside your WSL2 distribution, install Node, your agent and
+  treecontext with the macOS / Linux commands above, and start the agent from
+  the WSL2 shell. treecontext then behaves exactly as on Linux. Keep your
+  repositories in the distribution's own filesystem, under `~`, and not under
+  `/mnt/c`.
 - **A Linux dev container on Docker Desktop**, with either of its Linux
-  engines: Docker VMM (Docker Desktop 4.101 and later; no administrator
-  rights needed, and fast with large repositories) or WSL2. Run the agent
-  and treecontext both inside the container. Your repository can be a
+  engines: Docker VMM (Docker Desktop 4.101 and later, which needs no
+  administrator rights and is fast with large repositories) or WSL2. Run the
+  agent and treecontext both inside the container. Your repository can be a
   folder mounted from Windows. Keep `~/.treecontext` and the agent's own
-  folder (`~/.claude`) on a Docker volume instead, so the journal survives
-  the container: the journal's database needs the file locking a Linux
-  filesystem gives, and a folder mounted from Windows is not one.
+  folder, `~/.claude`, on a Docker volume, so that the journal survives the
+  container. The journal's database needs the file locking a Linux filesystem
+  gives, and a folder mounted from Windows does not give it.
 
-Native Windows (the agent started from PowerShell or cmd) is still
-supported and tested on every release. It is the setup most likely to meet
-a Windows-only limit (section 7, "Windows and sessions" and "Windows and
-links"; section 5, "Headless workers"). A WSL2 agent and a native Windows agent keep separate journals,
-because each has its own home folder.
+Native Windows, with the agent started from PowerShell or cmd, is still
+supported and tested on every release. It is the setup most likely to meet a
+limit that only Windows has: see "Windows and sessions" and "Windows and
+links" in section 7, and "Headless workers" in section 5. An agent in WSL2 and
+an agent on native Windows keep separate journals, because each has its own
+home folder.
 
-`treecontext install` also turns Claude Code's idle compaction off, because
-the client summarising an idle session throws away the prompt cache the
-journal exists to keep; turn it back on in the client's `/config` row
-(Idle compaction, Claude Code 2.1.302 and later) or with
+`treecontext install` also turns Claude Code's idle compaction off. When the
+client summarises an idle session it throws away the prompt cache, which the
+journal exists to keep. You can turn it back on in the client's `/config`
+(the Idle compaction row, Claude Code 2.1.302 and later) or with
 `"idleCompaction": true` in `~/.claude/settings.json`.
 
-Section 3 says what `treecontext install` writes and how to audit or
-restrict it; section 4 checks that it all landed.
+Section 3 says what `treecontext install` writes and how to audit or restrict
+it. Section 4 checks that it all landed.
 
 <details>
 <summary><b>Alternative: clone and build</b> (if you want to patch or debug)</summary>
@@ -111,12 +125,12 @@ node dist/server/cli.js doctor
 ```
 
 With a checkout you run the CLI as `node dist/server/cli.js <command>`
-everywhere this README says `treecontext <command>`. A checkout puts
-nothing on PATH: `doctor` run from it says so on its `Command on PATH`
-row, and if a `treecontext` is already on PATH, names the build it
-belongs to. To make the checkout the command, `npm install -g .` from
-its root after `npm run build` — npm links the folder rather than
-copying it, so the command follows your checkout.
+wherever this README says `treecontext <command>`. A checkout puts nothing on
+PATH. `doctor` run from it says so on its `Command on PATH` row, and if a
+`treecontext` is already on PATH, it names the build that command belongs to.
+To make the checkout the command, run `npm install -g .` from its root after
+`npm run build`. npm links the folder and does not copy it, so the command
+follows your checkout.
 </details>
 
 ### Upgrading between beta releases
