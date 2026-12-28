@@ -632,6 +632,34 @@ describe('a workflow\'s launch refused after its call\'s row landed waits beside
     expect(new Set(rows.map((r) => r['run']))).toEqual(new Set([run]))
   }, LONG)
 
+  it('a launch the store refuses for itself, no outage, is not kept: one gap, and nothing waits (a trigger of the test that refuses the launch\'s row)', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession('2.1.328', FILE)
+    replayRecordedSession(w, events, { lines: (l) => l < 4 })
+    const db = new DatabaseSync(w.dbPath!)
+    try { db.exec("CREATE TRIGGER no_launch BEFORE INSERT ON workflow_launches BEGIN SELECT RAISE(ABORT, 'refused for the test'); END") } finally { db.close() }
+    replayRecordedSession(w, events, { lines: (l) => l === 4 })
+    expect(readPendingLines(w.dbPath!)).toEqual([])
+    expect(claimHookGaps(w.dbPath!, { graceMs: 0 }).gaps.map((g) => [g.error, g.lost])).toEqual([['refused for the test', expect.stringContaining('Its workflow\'s run was not opened')]])
+  }, LONG)
+
+  it('a kept launch whose replay the store refuses too stays the one event waiting, with no gap, and a later drain opens its run', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession('2.1.328', FILE)
+    replayRecordedSession(w, events, { lines: (l) => l < 4 })
+    firedAfterRow(w, events, 4)
+    const [kept] = readPendingLines(w.dbPath!).map((l) => heldEventOfLine(l))
+    const open = vi.spyOn(FlatStore.prototype, 'openWorkflowRun').mockImplementation(() => { throw new Error('database is locked') })
+    try { await drain(w.dbPath!); expect(open).toHaveBeenCalled() } finally { vi.restoreAllMocks() }
+    expect(readPendingLines(w.dbPath!).map((l) => heldEventOfLine(l)).map((e) => [e.ledgerId, e.receivedAt, e.door!.shape])).toEqual([[kept!.ledgerId, kept!.receivedAt, 'door']])
+    await drain(w.dbPath!)
+    expect(rowsOf(w.dbPath!, 'SELECT COUNT(*) AS n FROM workflow_launches')).toEqual([{ n: 1 }])
+    expect(readPendingLines(w.dbPath!)).toEqual([])
+    expect(rowsOf(w.dbPath!, "SELECT COUNT(*) AS n FROM nodes WHERE json_extract(metadata_json, '$.source') = 'capture-gap'")).toEqual([{ n: 0 }])
+  }, LONG)
+
   it('a launch already in the store when a later step of its hook meets the lock is not kept to be opened again: a gap, as before', async () => {
     const { toolCallAtDoor } = await import('../src/hooks/post-tool-door.js')
     const w = world()

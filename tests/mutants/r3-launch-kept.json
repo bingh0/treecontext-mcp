@@ -106,5 +106,23 @@
   "test": "tests/workflow-placement.test.ts",
   "filter": "a named type started with no workflow on record",
   "note": "r3-launch-kept, 2026-12-28; review note N1"
+ },
+ {
+  "name": "r3 D1934 [4]: a launch refused for itself is kept as an outage's",
+  "file": "src/hooks/post-tool-door.ts",
+  "find": "    if (!landed && admitsByWrite() && OUTAGE_RE.test(error)) {",
+  "replace": "    if (!landed && admitsByWrite() && error !== '') {",
+  "test": "tests/workflow-outage.test.ts",
+  "filter": "refuses for itself, no outage",
+  "note": "r3-launch-kept, 2026-12-28; review note N2"
+ },
+ {
+  "name": "r3 D1934 [5]: a replayed launch the store refuses is kept again, its replay taken for done",
+  "file": "src/hooks/post-tool-door.ts",
+  "find": "    if (!landed && admitsByWrite() && OUTAGE_RE.test(error)) {",
+  "replace": "    if (!landed && OUTAGE_RE.test(error)) {",
+  "test": "tests/workflow-outage.test.ts",
+  "filter": "whose replay the store refuses too",
+  "note": "r3-launch-kept, 2026-12-28; review note N2"
  }
 ]
