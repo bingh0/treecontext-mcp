@@ -2633,7 +2633,9 @@ export const installDefiner = (reg: Registry<InstallWorld>): void => {
       // process still closing): retried, as file tools on Windows do.
       for (let attempt = 0; ; attempt++) {
         try { renameSync(w.ihome!, moved); break } catch (e) {
-          if (process.platform !== 'win32' || attempt >= 40 || (e as NodeJS.ErrnoException).code !== 'EPERM') throw e
+          // EBUSY and EACCES too: Windows answers any of the three for a held directory (the release
+          // matrix of 0.1.0-beta.6 met EBUSY, which this loop then threw at once).
+          if (process.platform !== 'win32' || attempt >= 40 || !['EPERM', 'EBUSY', 'EACCES'].includes((e as NodeJS.ErrnoException).code ?? '')) throw e
           Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500)
         }
       }

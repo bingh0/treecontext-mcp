@@ -10,6 +10,7 @@ import { sandboxedSpawnEnv, spawnCli, type CliSpawnResult } from '../helpers/cli
 import { markClaudeCodeInstalled } from '../helpers/home.js'
 
 export { markClaudeCodeInstalled }
+import { removeOrSayWhy } from './teardown-evidence.js'
 import type { World } from './world.js'
 import { TS_ROOT } from './proc.js'
 import { killProbeTree } from '../../src/server/codex-client.js'
@@ -606,7 +607,10 @@ export async function openInstallWorld(w: InstallWorld, agentDirs: string[] = ['
     // Retried: on Windows a server a client started in the home (Codex's
     // app server starts the MCP servers its configuration names) may still
     // be closing, and a directory a live process holds cannot be removed.
-    rmSync(w.ihome!, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
+    // A failure says what is left and which processes run (teardown-evidence.ts):
+    // the release matrix of 0.1.0-beta.6 failed one scenario here on Windows
+    // (EPERM), its assertions passed, and the error did not name the holder.
+    removeOrSayWhy(w.ihome!)
   })
   for (const d of agentDirs) mkdirSync(join(w.ihome, d), { recursive: true })
   // A world that lays out `~/.claude` means Claude Code to be there: since
