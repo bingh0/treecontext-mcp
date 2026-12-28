@@ -67,6 +67,7 @@ Five runs on five heads. Every fix it forced is in tests; no product code change
 | 52197438223 | f46ad49d | green | green | green | **green**, at the third attempt (no runner was assigned at the first two) |
 | 52237448936 | 8f75623f | green | **1 failed** | **2 failed** | green; its package job too, for the first time |
 | 52259335863 | 27794d84 | green | **1 failed** | green | green |
+| 52360009956 | cad1ea6d, with r3 | green | **green** | **1 failed** | no runner assigned to its tests; its package job green |
 
 - **Windows, twelve tests** (`tests/hooks/subagent-compaction.test.ts`, one scenario of the orchestration shard): git
   on Windows spells a checkout's top with forward slashes, and the tests compared it with the system's spelling. They
@@ -164,6 +165,11 @@ and first review beside this file.
   write as the launch could.
 - **Not run by anyone:** Windows, macOS, a launch made by a subagent. The matrix on this head is the proof for the
   job that failed.
+
+- **With r3, the job that failed is green** (run 52360009956): Linux under Node 24.16.0 passed, the size test with it.
+  On Windows one other test failed in its cleanup, its assertions passed: closing the store took 14 seconds against a
+  limit of 10 (flake record, row 15: the limit is the test's, the close is the database's own). macOS's test job got
+  no runner. Both jobs were run again.
 
 ## The package
 
