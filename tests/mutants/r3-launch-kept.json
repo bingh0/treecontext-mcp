@@ -29,8 +29,8 @@
  {
   "name": "r3 D669 [1]: the contradicting stop is ignored again",
   "file": "src/workflow-runs.ts",
-  "find": "  if (reg.workflow_run === null || reg.workflow_run === stopPath || launched.has(stopPath) || !joinedByCounting(reg.workflow_placed_by)) return null",
-  "replace": "  if (to === null) return null",
+  "find": "    if (reg.workflow_run === stopPath || launched.has(stopPath) || !joinedByCounting(reg.workflow_placed_by)) return null",
+  "replace": "    if (to === null) return null",
   "test": "tests/workflow-placement.test.ts",
   "filter": "the lane goes back to waiting with that run as its candidate",
   "note": "r3-launch-kept, 2026-12-28; DIAGNOSE-size-race, fix B"
@@ -79,5 +79,32 @@
   "test": "tests/workflow-placement.test.ts",
   "filter": "the lane goes back to waiting with that run as its candidate",
   "note": "r3-launch-kept, 2026-12-28; DIAGNOSE-size-race, fix B"
+ },
+ {
+  "name": "r3 D669 [7]: a lane that stood in no run does not learn the run its stop names",
+  "file": "src/workflow-runs.ts",
+  "find": "  if (reg.workflow_run === null) markWaiting(db, reg.session_id, agentId, at, [stopPath])",
+  "replace": "  if (reg.workflow_run === null) return null",
+  "test": "tests/workflow-outage.test.ts",
+  "filter": "starts and stops before its launch is refused",
+  "note": "r3-launch-kept, 2026-12-28; review note N1"
+ },
+ {
+  "name": "r3 D669 [8]: a late launch places only a lane with no other candidate",
+  "file": "src/workflow-runs.ts",
+  "find": "        AND EXISTS (SELECT 1 FROM json_each(workflow_candidates) WHERE value = ?)`,\n  ).run(launch.run",
+  "replace": "        AND json_array_length(workflow_candidates) = 1 AND EXISTS (SELECT 1 FROM json_each(workflow_candidates) WHERE value = ?)`,\n  ).run(launch.run",
+  "test": "tests/workflow-placement.test.ts",
+  "filter": "keeps that one and gains the run its stop names",
+  "note": "r3-launch-kept, 2026-12-28; review note N1"
+ },
+ {
+  "name": "r3 D669 [9]: a named type that did not wait is left out at its stop",
+  "file": "src/workflow-runs.ts",
+  "find": "  if (reg.workflow_run === null) markWaiting(db, reg.session_id, agentId, at, [stopPath])",
+  "replace": "  if (reg.workflow_run === null) { if (db.prepare('SELECT 1 FROM session_registry WHERE agent_id = ? AND workflow_wait = 1').get(agentId) !== undefined) markWaiting(db, reg.session_id, agentId, at, [stopPath]) }",
+  "test": "tests/workflow-placement.test.ts",
+  "filter": "a named type started with no workflow on record",
+  "note": "r3-launch-kept, 2026-12-28; review note N1"
  }
 ]

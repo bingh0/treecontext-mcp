@@ -274,8 +274,9 @@ hand-written models, never the client's word.
   run file of that run or another still joinable (`placeFromRunFile`)
   places it, by `placementOf` (a run the session launched; the path
   outranks a join by counting, and undoes one where the run it names has no
-  launch on record: the lane waits for that run, and its first launch,
-  recorded late, places it, `placeLanesAwaitingLaunch`; two files naming it
+  launch on record: the lane waits for that run, as one that stood in no
+  run does from such a stop on, and the run's first launch, recorded late,
+  places it, `placeLanesAwaitingLaunch`; two files naming it
   place it nowhere); the
   Agent tool naming a subagent (return, background launch, notification)
   ends its wait. Both signals are assumptions (D670): absent, nothing is

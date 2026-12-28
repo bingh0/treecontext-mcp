@@ -792,10 +792,14 @@ function registrationOf(db: RegistryHandle, sessionId: string, agentId: string):
  * nothing (D670: the lane stays as it was), but one that contradicts a join
  * made by counting (its start's, its launch's open's) undoes that join: the
  * right run's launch was never recorded, so the count was a guess, and the
- * lane waits with the path's run as its one candidate (D669). Returns the
- * run it was placed in, or null. A few indexed reads and one write (a second
- * only where the launch lands meanwhile): cheap in the stop's hook; its
- * earlier rows are stamped anew by the drain.
+ * lane waits with the path's run as its one candidate (D669). A lane that
+ * stands in no run waits for the path's run too, beside the candidates it
+ * had, a named type's that no open workflow made wait included (never one
+ * the Agent tool named, markWaiting): the run's launch, recorded later,
+ * places it (placeLanesAwaitingLaunch). Returns the run it was placed in, or
+ * null. A few indexed reads and one write (a second only where the launch
+ * lands meanwhile): cheap in the stop's hook; its earlier rows are stamped
+ * anew by the drain.
  */
 export function placeAtStop(db: RegistryHandle, sessionId: string, agentId: string, transcriptPath: unknown, at: number): string | null {
   if (!hasWorkflowPlacement(db)) return null
@@ -809,11 +813,14 @@ export function placeAtStop(db: RegistryHandle, sessionId: string, agentId: stri
     placeLane(db, reg.session_id, agentId, to.run, to.by, at)
     return to.run
   }
-  if (reg.workflow_run === null || reg.workflow_run === stopPath || launched.has(stopPath) || !joinedByCounting(reg.workflow_placed_by)) return null
-  db.prepare(
-    `UPDATE session_registry SET workflow_run = NULL, workflow_placed_by = NULL, workflow_wait = 1, workflow_restamp = ?${hasWorkflowCandidates(db) ? ', workflow_candidates = ?' : ''}
-      WHERE session_id = ? AND agent_id = ? AND workflow_run = ?`,
-  ).run(at, ...(hasWorkflowCandidates(db) ? [JSON.stringify([stopPath])] : []), reg.session_id, agentId, reg.workflow_run)
+  if (reg.workflow_run === null) markWaiting(db, reg.session_id, agentId, at, [stopPath])
+  else {
+    if (reg.workflow_run === stopPath || launched.has(stopPath) || !joinedByCounting(reg.workflow_placed_by)) return null
+    db.prepare(
+      `UPDATE session_registry SET workflow_run = NULL, workflow_placed_by = NULL, workflow_wait = 1, workflow_restamp = ?${hasWorkflowCandidates(db) ? ', workflow_candidates = ?' : ''}
+        WHERE session_id = ? AND agent_id = ? AND workflow_run = ?`,
+    ).run(at, ...(hasWorkflowCandidates(db) ? [JSON.stringify([stopPath])] : []), reg.session_id, agentId, reg.workflow_run)
+  }
   // The launch's hook may run beside this one: its open either finds the
   // lane waiting (placeLanesAwaitingLaunch) or is seen by this read.
   if (!launchedRunsOf(db, sessionId).has(stopPath)) return null
@@ -829,7 +836,7 @@ function joinedByCounting(by: string | null): boolean {
 
 /**
  * A run's first launch recorded after a subagent of it had stopped: the lane
- * waiting with that run as its one candidate is placed in it, by its stop's
+ * waiting with that run among its candidates is placed in it, by its stop's
  * path. Every other candidate is a run with a launch on record (a start's or
  * an open's count of the open runs), so a candidate whose first launch this
  * is was named by a stop (placeAtStop). A relaunch places nothing.
@@ -840,8 +847,9 @@ export function placeLanesAwaitingLaunch(db: RegistryHandle, launch: { sessionId
   const sessions = [...new Set([...registryChainOf(db, launch.sessionId), ...sessionsContinuing(db, launch.sessionId)])]
   db.prepare(
     `UPDATE session_registry SET workflow_run = ?, workflow_wait = NULL, workflow_placed_by = ?, workflow_restamp = ?
-      WHERE session_id IN (${inList(sessions.length)}) AND workflow_wait = 1 AND workflow_run IS NULL AND workflow_candidates = ?`,
-  ).run(launch.run, PLACED_BY_STOP_PATH, at, ...sessions, JSON.stringify([launch.run]))
+      WHERE session_id IN (${inList(sessions.length)}) AND workflow_wait = 1 AND workflow_run IS NULL AND workflow_candidates IS NOT NULL
+        AND EXISTS (SELECT 1 FROM json_each(workflow_candidates) WHERE value = ?)`,
+  ).run(launch.run, PLACED_BY_STOP_PATH, at, ...sessions, launch.run)
 }
 
 /** The client's run files read at one result or drop are bounded together

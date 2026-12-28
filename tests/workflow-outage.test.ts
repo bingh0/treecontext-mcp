@@ -615,6 +615,23 @@ describe('a workflow\'s launch refused after its call\'s row landed waits beside
     })
   }, LONG)
 
+  it('the one subagent of the only workflow open starts and stops before its launch is refused: the replayed launch places it by the run its stop named (2.1.328 workflow-1-subagent-1-call, line 10 fired last)', async () => {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession('2.1.328', 'workflow-1-subagent-1-call.ndjson')
+    expect([events[10]!['tool_name'], events[18]!['hook_event_name']]).toEqual(['Workflow', 'SubagentStop'])
+    const run = workflowRunOfTranscriptPath(events[18]!['agent_transcript_path'])
+    expect(run).not.toBeNull()
+    replayRecordedSession(w, events, { lines: (l) => l <= 18 && l !== 10 })
+    firedAfterRow(w, events, 10)
+    expect(readPendingLines(w.dbPath!)).toHaveLength(1)
+    await drain(w.dbPath!)
+    expect(rowsOf(w.dbPath!, "SELECT workflow_run AS run, workflow_wait AS wait, workflow_placed_by AS placed FROM session_registry WHERE agent_id != ''")).toEqual([{ run, wait: null, placed: 'stop-path' }])
+    const rows = rowsOf(w.dbPath!, "SELECT json_extract(metadata_json, '$._writer_run') AS run FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') IS NOT NULL")
+    expect(rows.length).toBeGreaterThan(1)
+    expect(new Set(rows.map((r) => r['run']))).toEqual(new Set([run]))
+  }, LONG)
+
   it('a launch already in the store when a later step of its hook meets the lock is not kept to be opened again: a gap, as before', async () => {
     const { toolCallAtDoor } = await import('../src/hooks/post-tool-door.js')
     const w = world()
