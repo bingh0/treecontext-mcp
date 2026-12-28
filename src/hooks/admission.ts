@@ -20,7 +20,9 @@
  *    budget on a store that already refused it;
  *  - once a write of the event has landed, a later refusal is a gap as it
  *    always was: part of the event is in the store, and a replay of the
- *    whole would write that part twice.
+ *    whole would write that part twice. One is not a gap: a workflow's launch
+ *    refused after its call's row landed waits with only what the door does
+ *    with it to replay (D1934, post-tool-door.ts openWorkflowRunAt).
  *
  * A write has landed when a statement outside a transaction changed a row,
  * or a transaction in which a statement changed a row committed (the hook

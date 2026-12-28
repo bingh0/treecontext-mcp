@@ -1,0 +1,29 @@
+[
+ {
+  "name": "r3 D1934 [1]: the refused launch writes a gap again",
+  "file": "src/hooks/post-tool-door.ts",
+  "find": "    if (!landed && admitsByWrite() && OUTAGE_RE.test(error)) {",
+  "replace": "    if (false as boolean) {",
+  "test": "tests/workflow-outage.test.ts",
+  "filter": "lock begun just after the row of the launch at line 4",
+  "note": "r3-launch-kept, 2026-12-28; DIAGNOSE-size-race, fix A"
+ },
+ {
+  "name": "r3 D1934 [2]: the kept launch waits whole, its call's row staged again",
+  "file": "src/hooks/post-tool-door.ts",
+  "find": "{ hook: 'post-tool-use', shape: 'door', at, refusal: error }",
+  "replace": "{ hook: 'post-tool-use', at, refusal: error }",
+  "test": "tests/workflow-outage.test.ts",
+  "filter": "lock begun just after the row of the launch at line 4",
+  "note": "r3-launch-kept, 2026-12-28; DIAGNOSE-size-race, fix A"
+ },
+ {
+  "name": "r3 D1934 [3]: a launch already in the store is kept to be opened again",
+  "file": "src/hooks/post-tool-door.ts",
+  "find": "    if (!landed && admitsByWrite() && OUTAGE_RE.test(error)) {",
+  "replace": "    if (admitsByWrite() && OUTAGE_RE.test(error)) {",
+  "test": "tests/workflow-outage.test.ts",
+  "filter": "later step of its hook meets the lock",
+  "note": "r3-launch-kept, 2026-12-28; DIAGNOSE-size-race, fix A"
+ }
+]

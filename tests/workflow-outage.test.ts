@@ -28,6 +28,7 @@ import { noteOutage, downDuring, LATE_RUN_KEY_PREFIX } from '../src/persistence/
 import { UNAVAILABLE_RESULT_LINE } from '../src/hooks/workflow-result.js'
 import { mcpOver, parseTool } from './journal/world.js'
 import { runHook } from './journal/capture-harness.js'
+import { workflowRunOfTranscriptPath } from '../src/workflow-runs.js'
 import {
   openWorkflow, fire, lockWrites, unlock, drain, wiredLines, contextOf, rowsOf, runCalls, tombstonesOf, autoEntries,
   type WorkflowOutageWorld,
@@ -485,18 +486,19 @@ describe('R-2 (live): a no-report stop whose retirement the store refuses for a 
   }, LONG)
 })
 
-describe('R-3: a lock met after the event\'s own row landed: each later open takes what is left of the hook\'s budget, and a registry note it loses is a gap', () => {
-  /** A recorded line fired through the installed hook with a lock taken
-   *  right after its staged row landed; the hook's wall time. */
-  const firedAfterRow = (w: CaptureWorld, events: Array<Record<string, unknown>>, line: number): number => {
-    const env = lockAfter(w as WorkflowOutageWorld, /^\s*INSERT INTO staging/)
-    const t0 = Date.now()
-    replayRecordedSession(w, events, { lines: (l) => l === line, env })
-    const ms = Date.now() - t0
-    expect(lockTaken(env), 'the row landed before the lock').toBe(true)
-    return ms
-  }
+/** A recorded line fired through the installed hook with a lock taken
+ *  right after its staged row landed, held till the hook exits; the hook's
+ *  wall time. */
+const firedAfterRow = (w: CaptureWorld, events: Array<Record<string, unknown>>, line: number): number => {
+  const env = lockAfter(w as WorkflowOutageWorld, /^\s*INSERT INTO staging/)
+  const t0 = Date.now()
+  replayRecordedSession(w, events, { lines: (l) => l === line, env })
+  const ms = Date.now() - t0
+  expect(lockTaken(env), 'the row landed before the lock').toBe(true)
+  return ms
+}
 
+describe('R-3: a lock met after the event\'s own row landed: each later open takes what is left of the hook\'s budget, and a registry note it loses is a gap', () => {
   it('R-3: the Agent tool\'s return (2.1.328 agent-tool-turn-limit-6, line 23): the unwait and the settlement it could not note are two gaps, and the hook ends within one budget', async () => {
     const w = world()
     await openCaptureWorld(w)
@@ -538,7 +540,7 @@ describe('R-3: a lock met after the event\'s own row landed: each later open tak
     ])
   }, LONG)
 
-  it('R-3: a workflow\'s launch (2.1.328 workflow-1-subagent-1-call, line 10): its field check and its run\'s open share one budget', async () => {
+  it('R-3: a workflow\'s launch (2.1.328 workflow-1-subagent-1-call, line 10): its field check and its run\'s open share one budget, and the launch it could not record waits beside the store', async () => {
     const w = world()
     await openCaptureWorld(w)
     const events = recordedSession('2.1.328', 'workflow-1-subagent-1-call.ndjson')
@@ -546,7 +548,10 @@ describe('R-3: a lock met after the event\'s own row landed: each later open tak
     replayRecordedSession(w, events, { lines: (l) => l < 10 })
     const ms = firedAfterRow(w, events, 10)
     expect(ms, `the hook took ${ms} ms`).toBeLessThan(HOOK_DB_TIMEOUT_MS + 3500)
-    expect(claimHookGaps(w.dbPath!, { graceMs: 0 }).gaps.map((g) => g.lost)).toEqual([expect.stringContaining('Its workflow\'s run was not opened')])
+    // D1934: the launch waits beside the store, its own row staged already, and no gap says it was lost.
+    expect(waiting(w as WorkflowOutageWorld)).toEqual([{ hook: 'post-tool-use', outage: expect.stringMatching(/locked/i) }])
+    expect(readPendingLines(w.dbPath!).map((l) => heldEventOfLine(l).door!.shape)).toEqual(['door'])
+    expect(claimHookGaps(w.dbPath!, { graceMs: 0 }).gaps).toEqual([])
   }, LONG)
 
   it('R-3: a workflow\'s result (2.1.328 workflow-1-subagent-1-call, line 19): its run\'s close and the field check at it share one budget', async () => {
@@ -558,6 +563,74 @@ describe('R-3: a lock met after the event\'s own row landed: each later open tak
     const ms = firedAfterRow(w, events, 19)
     expect(ms, `the hook took ${ms} ms`).toBeLessThan(HOOK_DB_TIMEOUT_MS + 3500)
     expect(claimHookGaps(w.dbPath!, { graceMs: 0 }).gaps.map((g) => g.lost)).toEqual([expect.stringContaining('was not closed at its result')])
+  }, LONG)
+})
+
+describe('a workflow\'s launch refused after its call\'s row landed waits beside the store and is replayed (D1934; 2.1.328 two-workflows-at-once)', () => {
+  const FILE = 'two-workflows-at-once.ndjson'
+  /** The session one event at a time through the installed hooks, `line`
+   *  met by `outage`, then the drain: each lane's run, as its registration
+   *  and every row of it say. */
+  async function lanesAfter(line: number, outage: (w: WorkflowOutageWorld, events: Array<Record<string, unknown>>) => Promise<void> | void): Promise<WorkflowOutageWorld> {
+    const w = world()
+    await openCaptureWorld(w)
+    const events = recordedSession('2.1.328', FILE)
+    expect([events[line]!['hook_event_name'], events[line]!['tool_name']]).toEqual(['PostToolUse', 'Workflow'])
+    replayRecordedSession(w, events, { lines: (l) => l < line })
+    await outage(w, events)
+    replayRecordedSession(w, events, { lines: (l) => l > line })
+    await drain(w.dbPath!)
+    // The run each subagent's own stop names, by the client's word.
+    const named = Object.fromEntries(events.filter((e) => e['hook_event_name'] === 'SubagentStop').map((e) => [String(e['agent_id']), workflowRunOfTranscriptPath(e['agent_transcript_path'])]))
+    expect(Object.keys(named)).toHaveLength(5)
+    expect(new Set(Object.values(named)).size).toBe(2)
+    expect(Object.fromEntries(rowsOf(w.dbPath!, "SELECT agent_id, workflow_run FROM session_registry WHERE agent_id != ''").map((r) => [r['agent_id'], r['workflow_run']]))).toEqual(named)
+    const rows = rowsOf(w.dbPath!, "SELECT json_extract(metadata_json, '$._writer_agent_id') AS agent, json_extract(metadata_json, '$._writer_run') AS run FROM nodes WHERE json_extract(metadata_json, '$._writer_agent_id') IS NOT NULL")
+    expect(new Set(rows.map((r) => r['agent']))).toEqual(new Set(Object.keys(named)))
+    for (const r of rows) expect(r['run'], String(r['agent'])).toBe(named[String(r['agent'])])
+    // Both launches on record at their own calls, the call's row once, no gap, nothing waiting.
+    expect(rowsOf(w.dbPath!, 'SELECT COUNT(DISTINCT run) AS n FROM workflow_launches')).toEqual([{ n: 2 }])
+    expect(rowsOf(w.dbPath!, "SELECT COUNT(*) AS n FROM nodes WHERE json_extract(metadata_json, '$.tool_use_id') = ?", String(events[line]!['tool_use_id']))).toEqual([{ n: 1 }])
+    expect(rowsOf(w.dbPath!, "SELECT COUNT(*) AS n FROM nodes WHERE json_extract(metadata_json, '$.source') = 'capture-gap'")).toEqual([{ n: 0 }])
+    expect(readPendingLines(w.dbPath!)).toEqual([])
+    return w
+  }
+
+  for (const line of [4, 7]) {
+    it(`a lock begun just after the row of the launch at line ${line} is staged: all five subagents end in the run their stops name, and no gap`, async () => {
+      await lanesAfter(line, (w, events) => {
+        firedAfterRow(w, events, line)
+        expect(readPendingLines(w.dbPath!).map((l) => heldEventOfLine(l).door).map((d) => [d!.hook, d!.shape])).toEqual([['post-tool-use', 'door']])
+      })
+    }, LONG)
+  }
+
+  it('a lock begun before the hook of the launch at line 4: the launch waits whole, and the five end the same', async () => {
+    await lanesAfter(4, async (w, events) => {
+      w.wo = { events, file: FILE, run: '', task: '', locker: null, fired: [], outageFrom: 4, resultLine: -1, agents: [] }
+      await lockWrites(w)
+      replayRecordedSession(w, events, { lines: (l) => l === 4 })
+      await unlock(w)
+      expect(readPendingLines(w.dbPath!).map((l) => heldEventOfLine(l).door).map((d) => [d!.hook, d!.shape])).toEqual([['post-tool-use', 'whole']])
+    })
+  }, LONG)
+
+  it('a launch already in the store when a later step of its hook meets the lock is not kept to be opened again: a gap, as before', async () => {
+    const { toolCallAtDoor } = await import('../src/hooks/post-tool-door.js')
+    const w = world()
+    await openCaptureWorld(w)
+    const e = recordedSession('2.1.328', FILE)[4]!
+    const open = FlatStore.prototype.openWorkflowRun
+    vi.spyOn(FlatStore.prototype, 'openWorkflowRun').mockImplementation(function (this: FlatStore, o) {
+      vi.spyOn(this, 'close').mockRejectedValueOnce(new Error('database is locked'))
+      return open.call(this, o)
+    })
+    try {
+      await toolCallAtDoor({ input: { ...e, cwd: w.proj }, failed: false, sessionId: e['session_id'], toolName: 'Workflow', toolInput: e['tool_input'], toolOutput: e['tool_response'], dbPath: w.dbPath!, toolUseId: String(e['tool_use_id']), at: 1000 })
+    } finally { vi.restoreAllMocks() }
+    expect(rowsOf(w.dbPath!, 'SELECT COUNT(*) AS n FROM workflow_launches')).toEqual([{ n: 1 }])
+    expect(readPendingLines(w.dbPath!)).toEqual([])
+    expect(claimHookGaps(w.dbPath!, { graceMs: 0 }).gaps).toHaveLength(1)
   }, LONG)
 })
 

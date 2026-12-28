@@ -24,6 +24,7 @@ import { laneSpanWithMoved, mergeLaneSpan, plainSpan, takenBackCutSql, spanBefor
 import { registrationSessionOf, stoppedRegistrationAlongChain } from '../persistence/session-registry.js'
 import { replaying, replayGap } from './replay-context.js'
 import { isCodexHook } from './hook-client.js'
+import { admitsByWrite, OUTAGE_RE } from './door-wait.js'
 import { startingCallOf, noteStartingCall } from '../worker-starts.js'
 import { agentReturned, agentToolNamed, DROPPED_LAUNCH_LOST } from './post-tool-use.js'
 
@@ -265,13 +266,19 @@ function noteOnRegistry(dbPath: string, write: (db: DatabaseType) => boolean, wh
 
 /**
  * Open a workflow's run at its launch (workflow-runs.ts), through the hooks
- * door on the hook's own budget. A store the door may not write (another
- * schema, a refused write) leaves the launch to the gap ledger, never
- * silently away (D314); the launch's own tool row is staged as before.
+ * door on the hook's own budget; the launch's own tool row is staged by
+ * then. A launch the store refuses with an outage's refusal (OUTAGE_RE: a
+ * lock met at the moment of this second write, its first one landed) waits
+ * beside the store for the drain to open its run, and its session's later
+ * events wait behind it, so its subagents meet their launch (D1934). Any
+ * other refusal (another schema, a write that fails for itself) leaves it to
+ * the gap ledger, never silently away (D314).
  */
 async function openWorkflowRunAt(dbPath: string, sessionId: string, launch: WorkflowLaunch, input: Record<string, unknown>, callId: string | null, at: number): Promise<void> {
   const { agentId, agentType } = payloadWriter(input)
   let db: DatabaseType | null = null
+  // Once the launch is in the store a replay would find it and do nothing.
+  let landed = false
   try {
     // What is left of the hook's budget: the call's row and the field
     // check's note were written on connections closed by now (R-3).
@@ -286,6 +293,7 @@ async function openWorkflowRunAt(dbPath: string, sessionId: string, launch: Work
     try {
       const sessionTranscript = typeof input['transcript_path'] === 'string' && input['transcript_path'] !== '' ? input['transcript_path'] : null
       const r = opened.store.openWorkflowRun({ sessionId, launch, at, agentId: agentId ?? null, agentType: agentType ?? null, launchCallId: callId, sessionTranscript })
+      landed = true
       dbg('hook:post-tool', 'workflow run opened', { run: launch.run, opened: r.opened, joined: r.joined })
       // D904: a launch of the original made before the fork started and
       // landing after the move (a held one, replayed) is the fork's: its
@@ -300,6 +308,11 @@ async function openWorkflowRunAt(dbPath: string, sessionId: string, launch: Work
     }
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err)
+    if (!landed && admitsByWrite() && OUTAGE_RE.test(error)) {
+      const kept = (await import('./door-hold.js')).holdAtOutage(dbPath, input, { hook: 'post-tool-use', shape: 'door', at, refusal: error })
+      dbg('hook:post-tool', 'workflow run open refused by an outage — the launch waits beside the store', { run: launch.run, error, kept })
+      return
+    }
     dbg('hook:post-tool', 'workflow run open FAILED — recorded as a capture gap', { run: launch.run, error })
     recordHookGap(dbPath, { hook: 'post-tool-use', sessionId, agentId: agentId ?? null, agentType: agentType ?? null, at, error, lost: DROPPED_LAUNCH_LOST })
   } finally {

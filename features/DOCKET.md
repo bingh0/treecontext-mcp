@@ -10358,3 +10358,11 @@ D1933 2026-12-27 [I] amends D1928
   serves: N39 N34
   touches: D1928 D1912 D268 D1917
 # the outside review of the release of `0.1.0-beta.6`, claim 4, reproduced through the real ticket door: the call found 1 of 5 entries of a worker with hooks and 0 of 4 of one without; no release gave that call. For every session alike it would change what recorded searches return, which is not this unit's to decide; a worker whose rows a merge brought with no registration is still searched by the metadata alone; src/flat-store.ts `workerLaneNamed`; unit r1-outside-review-fixes
+
+D1934 2026-12-28 [V] amends D1010
+  resp:  a workflow's launch whose call has its row in the store, and whose run the store then refuses to record because it cannot be written at that moment, is not lost to a capture gap: the launch waits beside the store with the moment it arrived, its session's later events wait behind it, and once the store can be written the run is opened and its subagents are placed in it, as for an event the store refused from the start (`D564`); the call's row is not written a second time. The launch's hook still ends within its one budget, and the notes `D1010` names (a reply, a settlement, a worker's tie) are gaps as before [V]
+  ->     structural
+  sib:   none -- a workflow's subagents filed under no run, or under another workflow's, because the store was busy between the launch's two writes is what this prevents, not a behaviour
+  serves: N33 N34 N35
+  touches: D1010 D1118 D564 D563 D669 D517
+# the owner, in chat, 2026-12-28, on the choice between fixing this first and releasing with one job of the matrix red: "fix first A"; it changes the decision made under his delegation (`D878`) on finding R-3 of the second outside review. The release matrix met it on Linux under Node 24.16.0 in three runs of five, and `v0.1.0-beta.5` has the same fault. Still a gap: a refusal that is no outage's (another schema, a write that fails for itself), a launch already in the store when a later step fails, and a launch that no place beside the store takes; src/hooks/post-tool-door.ts `openWorkflowRunAt`, src/hooks/door-hold.ts `holdAtOutage`; unit r3-launch-kept
