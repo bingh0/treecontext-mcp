@@ -124,5 +124,23 @@
   "test": "tests/workflow-outage.test.ts",
   "filter": "whose replay the store refuses too",
   "note": "r3-launch-kept, 2026-12-28; review note N2"
+ },
+ {
+  "name": "r3 D669 [10]: the stop clears a placement made since it read",
+  "file": "src/workflow-runs.ts",
+  "find": "WHERE session_id = ? AND agent_id = ? AND workflow_run = ?`,\n    ).run(at, ...(has",
+  "replace": "WHERE session_id = ? AND agent_id = ? AND ? IS NOT NULL`,\n    ).run(at, ...(has",
+  "test": "tests/workflow-placement.test.ts",
+  "filter": "the stop clears only the run it read",
+  "note": "r3-launch-kept, 2026-12-28; review note N3"
+ },
+ {
+  "name": "r3 D669 [11]: a launch places another session's waiting lane",
+  "file": "src/workflow-runs.ts",
+  "find": "WHERE session_id IN (${inList(sessions.length)}) AND workflow_wait = 1 AND workflow_run IS NULL AND workflow_candidates IS NOT NULL",
+  "replace": "WHERE (1 = 1 OR session_id IN (${inList(sessions.length)})) AND workflow_wait = 1 AND workflow_run IS NULL AND workflow_candidates IS NOT NULL",
+  "test": "tests/workflow-placement.test.ts",
+  "filter": "places only what waits in its own session",
+  "note": "r3-launch-kept, 2026-12-28; review note N3"
  }
 ]

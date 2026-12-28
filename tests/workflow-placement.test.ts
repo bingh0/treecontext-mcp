@@ -335,6 +335,28 @@ describe('a stop whose path names a run with no launch on record, its lane stand
     expect(own.reg()).toEqual([null, 0, null, null])
   })
 
+  it('the client\'s run file placing the lane between the stop\'s read and its write: that placement stands, the stop clears only the run it read', async () => {
+    const t = await inB(PLACED_BY_START)
+    const real = t.w.store!.store.database
+    let moved = false
+    const staged = { prepare: (sql: string) => {
+      if (!moved && sql.startsWith('UPDATE session_registry SET workflow_run = NULL')) {
+        moved = true
+        real.prepare("UPDATE session_registry SET workflow_run = 'wf_C', workflow_placed_by = ? WHERE agent_id = 'a1'").run(PLACED_BY_RUN_FILE)
+      }
+      return real.prepare(sql)
+    } }
+    expect(placeAtStop(staged as never, 's1', 'a1', stopIn('wf_A'), 13)).toBeNull()
+    expect(moved).toBe(true)
+    expect(t.reg()).toEqual(['wf_C', null, PLACED_BY_RUN_FILE, null])
+  })
+
+  it('a launch places only what waits in its own session or one a /clear links to it: another session\'s lane waiting for a run of that id stays', async () => {
+    const t = await unplaced(WORKFLOW_SUBAGENT_TYPE, 1, ['wf_A'])
+    launchA(t.w, 's2')
+    expect(t.reg()).toEqual([null, 1, null, null])
+  })
+
   it('a relaunch of a run on record places no waiting lane: what waits for that run was never named by a stop', async () => {
     const t = await inB(null)
     t.w.store!.store.database.prepare("UPDATE session_registry SET workflow_run = NULL, workflow_wait = 1, workflow_candidates = '[\"wf_B\"]', stopped_at = 12 WHERE agent_id = 'a1'").run()
