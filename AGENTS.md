@@ -838,8 +838,11 @@ node dist/server/cli.js doctor      # after a build
   drain's. Honest timestamps are what make temporal recall trustworthy
 - Tree-era stores (embedding blobs, `backend_mode='tree'`) still open, but
   refusal is loud and read-only — never "migrate" one silently
-- Persistence still round-trips tree-era embedding blobs so old stores stay
-  readable; that code is deliberate, not dead
+- The `embedding_*` columns of `nodes` are kept, and empty in every store this
+  build makes; a tree-era store may still hold its old ones. Nothing reads or
+  writes them, and dropping them needs a table rebuild that would renumber the
+  search index (migration 019). `embedding_model` is read only to tell a
+  tree-era store
 - `_writer` and `_writer_src` (and the rest of `WRITER_STAMP_KEYS`) are
   stamped by the store, never trusted from a caller: the insert tool drops
   a caller's copy, as it drops caller `_handoff_*` keys
