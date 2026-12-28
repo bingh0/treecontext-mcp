@@ -8,9 +8,9 @@ a plan was dropped, what you told it an hour ago. A new session starts with
 none of it. You explain the same things again, or the agent quietly re-decides
 something you had already settled.
 
-treecontext keeps the record. Hooks in the client write every message, tool
-call and reply into a SQLite file on your machine, one journal for each
-project. The agent adds notes of its own: decisions, plans, what it ruled out
+treecontext keeps the record. Hooks in the client write your messages, every
+tool call and the reply that ends each turn into a SQLite file on your
+machine, one journal for each project. The agent adds notes of its own: decisions, plans, what it ruled out
 and why. At the next start, or after a `/clear`, it searches the journal and
 reads what was said and done, in the original words. Because the record is in
 the journal, you can clear a long session instead of letting the client
@@ -33,9 +33,9 @@ what the `0.1` release will promise.
 
 > **This is a public beta (`0.1.0-beta.6`).** It installs from npm under
 > the `beta` dist-tag, as `treecontext-mcp@beta`. The journal's schema can
-> still change between beta releases. Migrations only add to it, and every
-> upgrade keeps a copy of the journal as it was, but treat your journal as
-> replaceable for now.
+> still change between beta releases. Migrations add to it, and some re-label
+> or re-index entries already there. Every upgrade keeps a copy of the journal
+> as it was, but treat your journal as replaceable for now.
 
 ---
 
@@ -75,6 +75,37 @@ treecontext install
 npm install -g treecontext-mcp@beta
 treecontext install
 ```
+
+### If your agent installs it
+
+You can ask your agent to run the two commands. Neither asks a question, so
+neither hangs when there is no terminal. This section is written for the agent
+as much as for you.
+
+1. Run `npm install -g treecontext-mcp@beta`, then `treecontext install`, as
+   two separate commands, and read what each prints.
+2. `treecontext install` writes into the client's own folder: the server's
+   entry, the hooks, a skill, and the approval of four of treecontext's tools.
+   Section 3 lists every file. A client may stop its own agent from changing
+   those files. If either command is refused, or fails with `Read-only file
+   system`, `Operation not permitted` or `EACCES`, stop there. Do not try
+   again with `sudo` or outside the sandbox, and do not edit the files by
+   hand. Ask the developer to run the command themselves. In Claude Code they
+   type it in the prompt box after a `!`, as in `! treecontext install`.
+3. Run `treecontext doctor` and read its rows. The row for the client should
+   say `MCP configured` and `hooks installed`. Report every row marked
+   `[warn]` or `[err]` with the `fix:` line under it. Do not run a fix that
+   removes or merges a store without asking first.
+4. Tell the developer what was done: the files install created or updated,
+   which its output names one by one; that `treecontext_status`, `_query`,
+   `_export` and `_insert` now run without a prompt; and the one setting of
+   Claude Code's that install changes, which is described further down. Then
+   ask them to quit the client and start a new session. The session that ran
+   the install does not have treecontext's tools. The next one does, and it
+   opens by saying which store it journals into.
+
+For an upgrade, quit every other session first, as "Upgrading between beta
+releases" says.
 
 ### Windows: the recommended setup
 
@@ -548,6 +579,10 @@ earlier backup) before a fresh one is written (treecontext's own
 install names the copy, a dry run moves nothing, and a backup that cannot
 be made refuses the write.
 
+In an instruction file (`AGENTS.md`, `GEMINI.md`), install replaces what
+stands between its two markers and keeps no copy of it: write your own lines
+outside them.
+
 **A relocated config directory.** Where `CLAUDE_CONFIG_DIR` is set
 (multi-profile launchers set it per profile), Claude Code reads its
 settings, its skills and `.claude.json` from that directory, and install
@@ -686,7 +721,10 @@ Your data lives at:
 One store per project, named from your git remote (or, if there isn't
 one, the directory name plus a short hash of the project's identity,
 such as `my-app-3f9c2a`). Clones and worktrees of the same repository share
-one store. When a project's identity changes — you add a remote, or run
+one store. The name is the last part of the remote's address, so two
+repositories whose addresses end in the same name, `org-a/app` and
+`org-b/app` or a repository and its fork, share one store too. The line at a
+session's start says which store it uses. When a project's identity changes — you add a remote, or run
 `git init` above a directory you'd already used — treecontext carries
 the existing journal forward to the new identity and tells you it did,
 rather than starting an empty one. If two journals were already split
@@ -824,7 +862,9 @@ expect.
   constraint, say, but never a bookmark) and your subagents' summaries. The
   whole journal is a deliberate choice: captured tool output can hold
   secrets, tokens and keys, so the agent is warned first and writes only
-  once you confirm.
+  once you confirm. Read the default file too before you commit it: a report
+  can quote what its subagent read, and a worker's names the folder it ran
+  in, your home folder's name included.
   The file says at its head who exported it, when, from which project,
   with which treecontext version, what it holds, and the one step that
   imports it. Your teammate pulls and asks their agent to import that
@@ -1791,7 +1831,8 @@ calls, no accounts, no analytics.
 
 **What gets captured:** your prompts, your agent's tool calls *including
 their inputs and outputs*, its end-of-turn responses, and any notes it
-writes. Tool output that merely re-reads your repo is stored as a bounded
+writes. Text the agent writes before a tool call, in the middle of a turn,
+is not kept yet. Tool output that merely re-reads your repo is stored as a bounded
 preview; execution and external output is kept in full. On Claude Code a
 call that fails is captured with the client's error text as its output
 (marked `outcome` `failed`), and a call the client
@@ -1874,8 +1915,9 @@ a guessed prompt as something you said.
   how long the whole is; `treecontext_export` with the entry's id gives all
   of it, the notes included.
   When Claude Code compacts a subagent's conversation, the summary is kept
-  in that subagent's lane: your main agent's search leaves it out and
-  counts it with the subagent's other matches, a search with
+  in that subagent's lane: your main agent's search leaves it out, and
+  names that subagent only where its lane holds an entry with more of your
+  words than any hit; a search with
   `scope: "all"` finds it, and its hit says "at a compaction of a
   subagent". This needs Claude Code 2.1.323 or later; an older one does
   not say whose the summary is, and it is kept as the session's, as
