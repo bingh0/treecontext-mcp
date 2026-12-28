@@ -57,7 +57,7 @@ worker's project folder (`_cwd`).
 
 ## The matrix
 
-Three runs on three heads. Every fix it forced is in tests; no product code changed for it.
+Five runs on five heads. Every fix it forced is in tests; no product code changed for it. **The last run is green on every job but one: the tests on Linux under Node 24.16.0, where one test fails, the size test below, in three runs of five.**
 
 | Run | Head | Linux, Node lts | Linux, Node 24.16.0 | Windows | macOS |
 |---|---|---|---|---|---|
@@ -65,6 +65,8 @@ Three runs on three heads. Every fix it forced is in tests; no product code chan
 | 52161129055, first attempt | 6cfd8a17 | green | **1 failed** | **1 failed** | cancelled at the failure |
 | 52161129055, failed jobs again | 6cfd8a17 | | green | green | **1 failed** (6225 passed) |
 | 52197438223 | f46ad49d | green | green | green | **green**, at the third attempt (no runner was assigned at the first two) |
+| 52237448936 | 8f75623f | green | **1 failed** | **2 failed** | green; its package job too, for the first time |
+| 52259335863 | 27794d84 | green | **1 failed** | green | green |
 
 - **Windows, twelve tests** (`tests/hooks/subagent-compaction.test.ts`, one scenario of the orchestration shard): git
   on Windows spells a checkout's top with forward slashes, and the tests compared it with the system's spelling. They
@@ -111,6 +113,15 @@ Asked by the owner before the release ("is all documentation up to date"), and f
   the agent itself: what to do when a write is refused, when no client is found, what to report, and that the session
   which ran the install has no tools until the next one. Not shown by the rig: a client refusing its agent's write,
   the install from the registry, the new session.
+
+- **Windows, two scenarios in a throw-away install home** (run 52237448936): the home could not be renamed (`EBUSY`,
+  which the step's retry loop threw at once, since it retried `EPERM` alone) and could not be removed at a scenario's
+  end (`EPERM`; the assertions had passed, and the error did not name the holder). The step now retries the three
+  names Windows gives a held folder, and the teardown says what is left and which processes run. Flake record, row 14.
+  Green on the next run.
+- **The size test on Node 24.16.0 is not noise.** It failed in runs 2, 4 and 5 and passed in 1 and 3; no other job has
+  failed it. It is the fault of row 13: reproduced locally, present at the tag `v0.1.0-beta.5`, not diagnosed. The
+  test was not changed, skipped or re-run until it passed. **Whether to release with that job red is the owner's.**
 
 ## The package
 
