@@ -89,12 +89,37 @@ Three runs on three heads. Every fix it forced is in tests; no product code chan
   (build, pack and install the tarball on macOS) got no runner in four attempts and has not run on this head; it passed
   on 6cfd8a17, and no packaged file changed since (only tests and a recording). The tag's own matrix runs it again.
 
+## The documentation
+
+Asked by the owner before the release ("is all documentation up to date"), and from now a step of every release
+(`docs/release-checklist.md`, step 4).
+
+- **An audit by an agent that wrote none of the changes** read every document, by reader, against the eight units
+  merged since the last audit and against the source: 25 statements wrong, 12 things built or known and said nowhere
+  their reader would look, 10 stale and harmless. All 25 are corrected (one in other words than the audit's, where a
+  second agent found the audit's own text too strong); 9 of the 12 are added, one goes to the beta.7 list (19h), two
+  the audit advised leaving. What agents are told (the handshake, the skill, every tool's and parameter's description)
+  was read whole and found true, the ranking numbers equal to the code's; every relative link resolves.
+- **Two corrections are in the owner's documents**, for him to see: `features/DESIGN.md` no longer says an access log
+  exists (it is ruled in, not built, deferred by the fence), and says of a search's reply what D1925 made it;
+  `features/USER-NEEDS.md` marks N18 as covered by the orchestration scenarios. N19, N22 and N38 are untouched.
+- **The README's first screen is in the owner's voice** (the opening, the requirements, the install section), every
+  fact as before; the rest keeps its voice until beta.7 (item 48 of the list).
+- **The install instructions were run by an agent**, as most users will have one run them: the README's commands as
+  written, no terminal, a throw-away home, the built package. With a client present every command ended without an
+  error, none waited for input, and doctor's row used the words the README names. The README now has a section for
+  the agent itself: what to do when a write is refused, when no client is found, what to report, and that the session
+  which ran the install has no tools until the next one. Not shown by the rig: a client refusing its agent's write,
+  the install from the registry, the new session.
+
 ## The package
 
-`npm run pack:beta` on f46ad49d: the release gate and scan clean; **the whole suite 357 files passed and 1 skipped,
-6261 tests passed and 6 skipped, 0 failed**; the build; `treecontext-mcp-0.1.0-beta.6.tgz`, 453 files, 5.4 MB unpacked,
-npm's shasum `e77de5368e2389b41672cd5cb8aedf41f38e7427`, sha256
-`5c0daf0cbaee2212be23a6231f60d7432e7be46542ab79fd9d44f0fcbc10c230`; the install smoke passes.
+`npm run pack:beta` on e1986b00, after the documentation: the release gate and scan clean; **the whole suite 357 files
+passed and 1 skipped, 6261 tests passed and 6 skipped, 0 failed**; the build; `treecontext-mcp-0.1.0-beta.6.tgz`, 453
+files, 5.4 MB unpacked, npm's shasum `4223e3278528bdacd85ea174765b31807ba95922`, sha256
+`ebcc6289e9b9bc4a82d439d7939b655010807f953df85d9de87b0517fd4f8087`; the install smoke passes. (The first package, of
+f46ad49d, is replaced: the README is packed, and it changed.) Since f46ad49d, the head the matrix ran on, no file of
+the product's code changed: the README, the documents, and one fixture's words. The tag's own matrix runs it all again.
 
 ## Left as it is, and where it is written
 
