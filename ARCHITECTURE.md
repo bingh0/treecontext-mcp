@@ -7,9 +7,11 @@ this document owns the **interactions** — the cross-cutting properties
 no single subsystem document is responsible for, which is where late
 surprises hide. Written 2026-08-15, at the v0.1 release candidate, and brought up to
 the code as built at 0.1.0-beta.1 (2026-10-08); the install, capture and
-migration parts were brought up to 0.1.0-beta.4 (2026-11-10), and the
-module-by-module map of what beta.3 and beta.4 added (legs, workers and
-runs, the ticket door, Codex CLI and Antigravity CLI capture) is
+migration parts were brought up to 0.1.0-beta.4 (2026-11-10), and the page
+corrected against the code at 0.1.0-beta.6 (2026-12-28) for the hook block,
+store selection, migrations, search and writer stamps; the rest was last
+read whole at 0.1.0-beta.1. The module-by-module map of what beta.3 and
+beta.4 added (legs, workers and runs, the ticket door, Codex CLI and Antigravity CLI capture) is
 [AGENTS.md](AGENTS.md)'s "Architecture" section;
 subsystem deep-dives are linked where they exist and this file defers
 to them for their internals.*
@@ -27,7 +29,8 @@ agent host (e.g. Claude Code)
  ├─ hooks ───────── tc-<event> wrappers ─── exec → node cli.js hook <event>
  │                  (one process per fire: session-start, pre-compact,
  │                   post-compact, post-tool-use, user-prompt-submit, stop,
- │                   subagent-start, subagent-stop, interrupt)
+ │                   subagent-start, subagent-stop, interrupt,
+ │                   session-end, stop-failure, call-record)
  │
  └─ user shell ──── treecontext <cmd>  (install, doctor, backup, stores,
                                         export, import, config, …)
@@ -48,10 +51,10 @@ library consumers ─ FlatStore.open()  (no server, no hooks, same store)
   never for a formality). The dispatcher lives in its own leaf module
   (`server/hook-dispatch.ts`) so hook spawns don't import the
   installer graph.
-- **The agent surface** install also writes: an eighth script,
+- **The agent surface** install also writes: one more script,
   `tc-session-reminder` — a static orientation heredoc on
   SessionStart, silent for a compacted subagent (D1882), not a
-  dispatcher event (the other seven are) — plus the
+  dispatcher event (the other twelve of Claude Code's are) — plus the
   reference skill and
   the AGENTS.md instruction block. Together they are why a
   cold-starting agent calls `status`/`query` before doing anything
@@ -59,8 +62,9 @@ library consumers ─ FlatStore.open()  (no server, no hooks, same store)
   `journal-agent-surface.feature`.
 - **The hook block** install writes into `~/.claude/settings.json`
   (`applyClaudeHookBlock`, `server/installer.ts`): SessionStart on the
-  `startup`, `resume`, `clear` and `compact` matchers (reminder, then
-  session-start), PreCompact, PostCompact (Claude Code's block alone: the
+  `startup`, `resume`, `clear`, `compact` and `fork` matchers (reminder, then
+  session-start), PreToolUse for treecontext's own tools (who makes each
+  call, D1240), PreCompact, PostCompact (Claude Code's block alone: the
   compaction's summary, one `compaction-summary` row, D1640, a subagent's in
   that subagent's lane, D1905, a worker's in the worker's, D1912), PostToolUse,
   PostToolUseFailure and
@@ -68,7 +72,8 @@ library consumers ─ FlatStore.open()  (no server, no hooks, same store)
   call, D400, and the batch's account of calls no event of their own
   captured, D401), UserPromptSubmit, Stop, SubagentStart,
   SubagentStop, and SessionEnd and StopFailure (D519, D607: held as the
-  client sent them in `held_events`, never staged, nothing acting on them yet;
+  client sent them in `held_events`, never staged: an exit settles what its
+  session held open, a failure settles the subagent it names;
   Claude Code's block alone, never the copy for another client), and Interrupt
   (D1816: a turn an interrupt ended and the calls it stopped; only where the
   Claude Code found is 2.1.335 or later, D1821). From Codex CLI 0.167.0 install writes Codex its own
@@ -107,7 +112,7 @@ library consumers ─ FlatStore.open()  (no server, no hooks, same store)
 │   ├── sidecar.json / -threads / -trail   display panes, rewritten per
 │   │                                      drain by the drain owner ONLY
 │   └── query-telemetry.jsonl              ONLY if opted in
-├── bindings.json                          project → store-name map
+├── bindings.d/<fingerprint>.json          one per project: its store name
 ├── config.toml                            written by install
 ├── shield/                          0700  shielded oversize responses, 0600
 └── logs/debug-*.log                 0700  diagnostics (no message bodies)
@@ -130,13 +135,14 @@ keys on **project identity**, resolved outside the repo
 1. Identity = git remote URL when one exists (every clone and worktree
    of a remote shares one store), else the realpath of the project
    root. Fingerprint = truncated SHA-256.
-2. `bindings.json` maps fingerprint → store name. Miss → one-time
+2. `bindings.d/<fingerprint>.json` names the project's store (the older
+   `bindings.json` is read for a project with no file yet, never
+   written). Miss → one-time
    legacy sticky-file migration, else a derived name (git slug, or
    basename+hash), written through.
-3. **Preserve, never clobber** (ruled 2026-08-15): the file is
-   machine-wide state rewritten by background hooks, so a corrupt or
-   unknown-version file is side-filed to `bindings.json.corrupt`
-   before any rewrite, a symlinked path is refused for reading *and*
+3. **Preserve, never clobber** (ruled 2026-08-15): a damaged or
+   unknown-version file is set aside as
+   `<fingerprint>.json.corrupt-<moment>-…`, a symlinked path is refused for reading *and*
    writing, loaded values are re-validated with neighbors surviving,
    and a read *error* (EACCES/EMFILE) is not corruption — it earns no
    rewrite at all. Read-only surfaces (`backup`, doctor) use a lookup
@@ -305,7 +311,8 @@ With:
   role and an imported close ends no brief (D360). `journal-runs.feature`.
 - **Checkpoints and the /clear packet** (`checkpoints.ts`): a chapter
   summary is a `next_session` pointer, a bookmark the same with
-  `kind: "bookmark"` (ranked at 0.25). The Stop hook asks once for a
+  `kind: "bookmark"` (placed below a live chapter it shares a match with,
+  D275). The Stop hook asks once for a
   bookmark when the interval passes (default 20 rounds or 45 minutes,
   per store via `treecontext config checkpoint-interval`, kept in
   `store_config`). After a `/clear` the session-start hook emits a
@@ -351,7 +358,8 @@ failing mid-write). Highlights:
   what it cannot archive**, never touches the newest session, and
   never fragments a session. `journal-storage.feature`,
   `retention-demotion.feature`.
-- **Migrations**: a versioned ladder (currently v37: 025 makes the
+- **Migrations**: a versioned ladder (currently v56; what 044 to 056 do is in
+  AGENTS.md's "Architecture"; 025 makes the
   curated unique index partial over handoff lanes, 026 adds the
   `node_refs` reverse index with its triggers and backfill, 027 adds
   `session_registry` and staging's `agent_id`/`agent_type`/`kind`; 028
@@ -367,7 +375,8 @@ failing mid-write). Highlights:
   add legs, workers and runs to the registry; 033 a worker lane's own
   curated index; 034 staging's `tool_use_id`, `outcome` and
   `captured_from`; 035 a worker's pid namespace; 036 staging's
-  `stated_by`; 037 staging's `client`; all additive). Any pending
+  `stated_by`; 037 staging's `client`; all additive but 002, 019 and 024,
+  though several also re-label or re-index rows). Any pending
   migration, additive or destructive (D59, D256), copies the store
   aside first (`VACUUM INTO`) and records a **verdict** at
   completion while backup and store are still twins; doctor lists
@@ -471,8 +480,9 @@ who is speaking. The store stamps the writer instead
 - **Captured rows** take `_writer` from the payload's agent fields at the
   drain (`_writer_src: "hook"`); a row naming none is the session's own
   agent's.
-- **Tool-written rows** are stamped at insert from the registry
-  (`resolveWriter`): `self` when no subagent is live (`main`, or
+- **Tool-written rows** are stamped at insert: `call`, exact, where the
+  call's own record names the agent that made it (Claude Code, D1350);
+  else from the registry (`resolveWriter`): `self` when no subagent is live (`main`, or
   `worktree:<name>`); `concurrent` (the self) when a subagent is live
   but a hook saw the session's own agent after the oldest live subagent
   started; `provisional` (that subagent) when exactly one is live and the
@@ -604,8 +614,10 @@ surfaces, not in the record.
   Mode assertions are POSIX-only tests, visible skips, never silent
   passes — and mode tests pin the umask, since a 077 machine makes a
   dropped `0600` invisible.
-- **POSIX rename replaces; Windows refuses an existing destination** —
-  every side-file site unlinks first.
+- **A rename replaces the old file on every system** (D1932,
+  `src/server/rename-over.ts`). On Windows a program that holds the file can
+  refuse it: it is tried again for about 0.6 s, then thrown, the old file as
+  it was.
 - **Unlink-while-open**: POSIX allows it, Windows does not — why every
   test closes its stores, and why the full-matrix Windows lane is a
   release gate (it has caught real defects three releases running).
@@ -640,7 +652,7 @@ it — the table to extend when a new one is ruled:
 | Archive before delete; refuse eviction without archive | `journal-storage.feature`, `retention-demotion.feature` |
 | Newest session never evicted; sessions never fragmented | `journal-storage.feature`, `ingestion-fidelity.feature` |
 | Hook exits never non-zero | `hook-dispatch.feature` |
-| bindings.json preserved, never clobbered | `store-bindings.feature` |
+| A binding is preserved, never clobbered | `store-bindings.feature` |
 | User's config never flipped, never destroyed | `config-file.feature` |
 | Migration backups verdicted while twins; sweep deletes only verified | `features/design/backup-lifecycle.feature`, `features/design/backup-sweep.feature` |
 | Uninstall reverses wiring, never the record | `journal-install.feature` |

@@ -154,6 +154,10 @@ are found (`PACKAGE_DIRS`, `posixModuleGlobs`).
   `batch`. Every captured call carries `tool_use_id`. On a store below
   schema 034 a failure stages unmarked and the batch adds nothing. The
   live payloads are recorded under `tests/fixtures/claude-code-hooks/`.
+  On `PostToolBatch` it also compares what the model was given with
+  treecontext's own answer (`src/other-hooks.ts`, D1895): another tool's
+  hook that replaced or refused it is noted, and one session start says so
+  once on a machine.
 - **`stop`** — captures the assistant's final response of the turn: the
   payload's `last_assistant_message`, and only for a payload without it
   the last assistant text block of `transcript_path`

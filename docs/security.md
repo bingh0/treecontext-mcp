@@ -41,12 +41,17 @@ Data on disk, per store (`src/server/cli.ts`, `src/session-beacon.ts`,
 | `~/.treecontext/install-state.db` | install's own record (a small SQLite database; an older build's `install-state.json` is imported once and left as it was) of what it wrote: the Claude Code settings file it wrote `idleCompaction` into, the tool approvals it wrote for each client, the hooks it wrote into Codex's and Antigravity CLI's hooks files, and every file install wrote, by its real path, with the SHA-256 of a file it wrote whole, so uninstall takes back that and nothing else (`src/server/install-state.ts`) |
 | `~/.treecontext/install-state.made` | a mark that the record has existed, so a lost record reads as unknown |
 | `~/.treecontext/replaced/<UTC moment>/` | your edited copy of a file a reinstall replaced (the reference skill, a hook script, the server's launcher), and, from the first install over `0.1.0-beta.5` or earlier, a copy of each such file it replaced, edited or not; treecontext never deletes it |
+| `~/.treecontext/other-hooks-told` | a mark, holding a moment, that the line about another tool's hook was told on this machine; what was seen (the tool, sizes, the start of a refusal's words) is in the store's `store_config` |
 | `~/.treecontext/shield/` | shielded oversize tool responses — **only if** shielding is enabled, see §3 |
 | `~/.treecontext/logs/` | debug logs (paths and event names, never message bodies), `0o700` |
 
 One store per project identity, selected by fingerprint
-(`src/server/bindings.ts`), not by a file inside the repository — a
-malicious checkout cannot redirect your store. The identity is the git
+(`src/server/bindings.ts`), not by a file inside the repository, so no
+file in a checkout can redirect your store. One way in is open and
+known: a new project's store is named by the last part of its remote's
+address, so a repository of someone else's whose address ends in the
+same name as yours (a fork, say) shares your journal. Check the store a
+session names at its start. The identity is the git
 remote URL when one exists — every clone and worktree of the same
 remote shares one store — and the realpath of the project root
 otherwise.
@@ -80,6 +85,14 @@ damaged or unrecognized binding file is side-filed to
 the older `bindings.json` is read through the same symlink refusal and
 never written; and stored values are re-validated against
 `SAFE_STORE_RE` on every load.
+
+**A repository's `treecontext.toml` is obeyed.** It is read in place of
+`~/.treecontext/config.toml`, so one that comes with a clone can lower
+the retention limits (what is moved out is archived first) and can have
+large replies written to a folder it names (`shield_threshold`,
+`shield_dir`). `capture = false` there changes nothing for a server
+install wired: its command line says `--capture`, and hooks read no
+configuration. Look for the file in a repository you do not trust.
 
 ## 2. What the hooks capture
 
@@ -185,6 +198,11 @@ the server additionally runs `VACUUM` plus
 `wal_checkpoint(TRUNCATE)` to scrub the WAL. This covers only SQLite —
 OS filesystem journals are out of scope; use full-disk encryption
 (LUKS, FileVault, BitLocker) for defense in depth.
+
+One thing `treecontext_clear` does not reach: captured events of the last
+day stay in the store's staging table, in this mode too, until they are
+purged a day after they were captured. To be rid of them at once, quit
+every session and remove the store (`treecontext stores rm <name> --yes`).
 
 **What a delete leaves:** `treecontext_delete` removes the one entry it
 names. Where hooks capture a client's calls, the journal also keeps each
@@ -411,6 +429,15 @@ or web page — is returned verbatim by `treecontext_query` and can read
 as instructions to an LLM. treecontext deliberately does not sanitize
 stored content (that would destroy legitimate entries); the trust
 boundary is in how the consuming agent frames retrieved text.
+
+Stored text also reaches an agent that did not search for it: the packet
+at a start (a plan, a bookmark, a brief) and after `/clear` (the same,
+your last prompts, other sessions' messages, the names of imported
+handoffs), and the first message of a subagent or worker under a brief
+(the brief and the checkpoints in effect). Names in it are cleaned and
+cut to one line, an entry's text is not, and the packet says that no
+entry authorises anything new. That is guidance; what holds is the
+client's own permissions.
 
 Recommendations for consuming agents:
 

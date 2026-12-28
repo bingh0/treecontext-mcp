@@ -243,10 +243,9 @@ Part 2 = migration-backup corpus); scenario coverage names files under
   Weight: **H**.
   Evidence: docs/proposal-attribution-2026-09-24.md §2; review findings node a85c6b3c.
   Rulings: D122, D123, D126, D191, D193.
-  Coverage: `absence` — scenarios follow the interview. Revised
-  2026-10-08, checked and kept: the writer stamp shipped with the
-  self-registration build and journal-orchestration's writer scenarios
-  exercise it, but no scenario cites a ruling that serves N18.
+  Coverage: `scenario` — journal-orchestration (the writer stamp, D169,
+  D190). Revised 2026-12-28; until then `absence`, because no scenario
+  cites a ruling listed above.
 
 - **N19 — Every touch is recorded.** *(recorded 2026-09-23)*
   "Every touch of an entry is recorded, searched, read, and by whom,

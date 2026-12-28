@@ -19,7 +19,10 @@ for the three-layer model.
   nothing on a store below schema 034; a failure is one gap record for the
   batch before the lookup answered, one per call it was adding after,
   D401; the lookup is a plain read, and only a batch with a call to add
-  takes the write lock). What the hook stages is what the client hands
+  takes the write lock). On `PostToolBatch` it also compares what the model
+  was given with treecontext's own answer (`src/other-hooks.ts`, D1895):
+  another tool's hook that replaced or refused it is noted, and one session
+  start says so once on a machine. What the hook stages is what the client hands
   it: Claude Code 2.1.319 gives at most the first 30,000 characters of a
   shell command's output (a successful call's payload also names the
   client's own file with all of it, `persistedOutputPath` and
@@ -107,7 +110,8 @@ for the three-layer model.
   `stop-failure`) in the store's `held_events` table
   (persistence/held-events.ts, migration 038), a subagent's failure under
   its agent fields. Never staged, so no drain of any build journals it;
-  what the journal does with them is later units'. A store below 038 or one
+  an exit settles what its session held open, and a failure settles the
+  subagent it names or leaves a `turn-failed` row. A store below 038 or one
   that refuses the write gets the event pending, whole, in a file of its own
   under `held-events-kept.d/<session>/` beside it, where the drain of
   `0.1.0-beta.5` does not look and from where this build's drain moves it
@@ -233,7 +237,8 @@ never a dependency of the other two hooks on that signal.
   chapter summary, bookmark, newest five developer turns, handoff lines,
   reminder) or, on the other sources, the source-branched rehydration
   payload, opened in a linked worktree by that worktree's own chapter
-  and brief
+  and brief. One start says, once on a machine, that another tool's hook
+  replaced or refused treecontext's answers (`src/other-hooks.ts`, D1895)
 - `git-self.ts` — where a session runs, as git reports it for the
   payload's cwd
 

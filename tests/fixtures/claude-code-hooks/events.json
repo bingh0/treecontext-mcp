@@ -122,7 +122,7 @@
       "event": "MessageDisplay",
       "when": "assistant text is displayed",
       "disposition": "not-captured",
-      "lost": "assistant text while it is displayed; the turn's text is captured at its end (Stop)",
+      "lost": "assistant text the client displays before a tool call: Stop carries the turn's last message alone, so the earlier text is in no entry and no gap marks it",
       "observed": true
     },
     {

@@ -594,12 +594,13 @@ ratification. [ruled: D253] The constraints the build must not cross:
   (`agentStampOf`), so its trail, its role's search and its run's read
   hold it and the restamp of a lane placed late carries it. The lane's
   search reads a helper's report and the client's side calls, never such
-  a summary, and the reply counts it with the helper's trail; the
+  a summary, and the reply names that trail where it holds more of the
+  words than any hit; the
   session's own names no agent and is the lane's. [ruled: D1905, D1907,
   D1908] A ticket-door worker's own compaction names no agent either; its
   summary is the worker's by its session, a row of the worker's lane like
-  its other captures, left out of the starting session's search and counted
-  there under the worker's session. [ruled: D1912, D1913] The fold of a
+  its other captures, left out of the starting session's search and named
+  there by the worker's session. [ruled: D1912, D1913, D1928] The fold of a
   summary delivered again is read by the session and the agent id,
   never by the writer. [ruled: D1909] A hit on any compaction summary is
   its first 1000 characters and the marker that names the export, a
@@ -823,7 +824,8 @@ ratification. [ruled: D253] The constraints the build must not cross:
   deciding no permission; the server reads it by the request's own id
   inside the handler and deletes it, every handler at its start. A
   caller told by its record searches as a `provisional` one does, or,
-  the main agent, its own lane with the breadcrumbs and the count line,
+  the main agent, its own lane with the names of where else to
+  look and the count line,
   whatever else is live; every other caller as before, the reply saying
   why no record told it where the time rule cannot. The insert's stamp
   is unchanged. [ruled: D1240, D1241, D1242, D1243]
@@ -1357,10 +1359,10 @@ index is a transcription, not a new decision.
 - the sidecar is a post-charter surface, not charter detail (h): pane files on disk beside the store, pure data conformant to the reader's pane contract; the renderer never runs treecontext's code, stale health never reads as an all-clear, only the drain owner writes a pane and rewrites it on every drain, and a drain that fails confesses [ruled: D102]
 - all six client integrations stand, Cursor included: Claude Code, Gemini CLI, VS Code, Codex, Cursor, OpenCode [ruled: D104] — noted 2026-11-09: Gemini CLI retired as an archived platform (D399), Antigravity CLI its successor in the agent table (D383) — noted 2026-10-08: the VS Code and Cursor adapters are in source and unwired; the installer writes nothing for those two clients, which read the Claude settings file (D226)
 - version skew is stated policy: stores migrate forward, the oldest supported store version is named per release, a store with a newer schema is refused by name, and in mixed-version lanes the laggards refuse until upgraded [ruled: D116]
-- an append-only access log exists; more data is better forensics later, and a performance cost is optimized only when it appears [ruled: D125]
+- an append-only access log is ruled in and not built: more data is better forensics later, and a performance cost is optimized only when it appears [ruled: D125] — deferred by the fence [ruled: D203, D267]
 - an agent registry exists, one record per agent lifetime, so a row needs only an agent identity and the rest is a join [ruled: D126]
 - a subagent restricts its search through an option on the query tool rather than through a namespace; treecontext offers the flexibility and a project's `AGENTS.md` documents the workflow [ruled: D127]
-- the access log and the agent registry are two tables, not one: the registry is one row per agent lifetime and joins onto rows, the log is one row per read event and will need its own retention [ruled: D128]
+- the access log, when built, and the agent registry are two tables, not one: the registry is one row per agent lifetime and joins onto rows, the log is one row per read event and will need its own retention [ruled: D128]
 - namespaces stay as they are, the hard boundary between separate processes, and are not extended by this program; documented as an advanced, process-level lane [ruled: D129]
 - the store-byte budget default rises from `64 MiB` to `128 MiB`, and both the budget and the session cap become operator-settable per store through a key in the config file; subagents multiply a session's content without multiplying the session count, which is what the old sizing did not anticipate [ruled: D141] — amended 2026-11-19: the default rises again, from `128 MiB` to `256 MiB`, now that agents write to the store [ruled: D687]
 - the build item of D141 lands: a `128 MiB` default, the config file's `retention` table with `max_store_bytes` and `max_sessions`, a project's `./treecontext.toml` ahead of `~/.treecontext/config.toml`, the project file found at the root the store binding resolves, both passed to every store handle serve opens, an entry safety net of two hundred per configured session, reported by status, and an over-budget warning that names the key and the file [ruled: D255] — amended 2026-11-19: a `256 MiB` default, the discovery clause as D419 has it [ruled: D688]
@@ -1554,3 +1556,4 @@ newest lines had been prepended out of order.*
 - **2026-12-25** — the status reply is lighter and says what it listed, and the packet's line on the plan is shorter (D1844 to D1847, the owner's rulings of 2026-12-02; D1848 to D1850 for what the rulings left to the merge gates and the build): the two-kinds-of-checkpoint constraint, the main-checkout-as-a-lane and the record-authorises-nothing paragraphs and the three-outcomes constraint say so; no other constraint changed.
 - **2026-12-27** — what `0.1` promises is the owner's statement of the day (D1930, `docs/what-0.1-promises.md`): seven promises as the bare minimum, nine further surfaces promised beside them, Codex CLI and Antigravity CLI as the main client best effort; "Reading order" points there, and the charter of 2026-08-12 stays as history. No constraint changed.
 - **2026-12-27** — going back to an older release is always possible to the moment of the upgrade, by the copy, and no further (D1931, the owner's, amending D575): the fence entry on going back in place says so for every release and when it reopens; the README's "Going back" moves whole folders. No constraint changed.
+- **2026-12-28** — five statements corrected to what is built, from an audit of the documents at the release of beta.6: the access log is ruled in and not built, deferred by the fence (D125, D128, D203, D267), and a search's reply names a helper's or a worker's trail and never counts it (D1925, D1928), said in three places. No constraint changed.

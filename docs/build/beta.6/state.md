@@ -1,5 +1,7 @@
 # Where the beta.6 build stands (kept by the coordinator; read this first after a /clear)
 
+Overtaken on 2026-12-27: read `gate-release.md` and `docs/beta7-list-2026-12-27.md`. What stands below is the state of 2026-12-26.
+
 Written 2026-12-25 10:05 UTC; batch 12 added 2026-12-26. The branch is `beta.6/scoping`, ahead of its remote; nothing since 1546e98 is pushed.
 Batches 7, 8 and 10 passed their gates and are merged at 86776d4: `gate-batch7.md` (second part), `gate-batch8.md`, `gate-batch10.md`.
 "The notes folder" is the coordinator's, outside the repository; the journal's newest chapter names it.
