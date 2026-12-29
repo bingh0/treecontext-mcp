@@ -227,6 +227,8 @@ left open.
 - **npm.** Published by the owner. npm answered 202 and took some minutes to serve it. The registry's file is byte for
   byte the tested tarball; `treecontext-mcp@beta` installed from the registry into an empty home: install and doctor
   exit 0, no failure. The owner then moved `latest`: both tags are at 0.1.0-beta.6.
+- **The tag's own matrix**, run 52431011219 on 86cb1304: all nine jobs green at the first attempt, on the three systems.
+  The run of the push to `main` is green too.
 
 ## Left as it is, and where it is written
 
