@@ -215,6 +215,19 @@ left open.
   opened by beta.5, which is what a bare install would otherwise fetch.
 - **The full difference between beta.5 and this build was not read again** by either.
 
+## Released
+
+2026-12-29 UTC, on the owner's word.
+
+- **GitHub.** Pull request 23; `main` fast-forwarded to 86cb1304 (documents only after cad1ea6d); the tag
+  `v0.1.0-beta.6` on it; the prerelease with the changelog's section as its notes. The pull request's lint, package and
+  both Linux test jobs were green. GitHub's code scan failed it on five alerts, read one by one and dismissed on the
+  owner's word: three short names made with SHA-1, their lines unchanged from beta.5, and two lines in tests. Row 49b
+  of the beta.7 list replaces the SHA-1.
+- **npm.** Published by the owner. npm answered 202 and took some minutes to serve it. The registry's file is byte for
+  byte the tested tarball; `treecontext-mcp@beta` installed from the registry into an empty home: install and doctor
+  exit 0, no failure. The owner then moved `latest`: both tags are at 0.1.0-beta.6.
+
 ## Left as it is, and where it is written
 
 | What | Where |
